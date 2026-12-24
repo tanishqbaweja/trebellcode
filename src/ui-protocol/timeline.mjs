@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { fileChangeEntry, timelineItem } from "./items.mjs";
+import { contextRoom, fileChangeEntry, timelineItem } from "./items.mjs";
 import { sendOnItsWay } from "./submit.mjs";
 
 // Threads and turns in the timeline shape (WIRE-SHAPE-01), the turn's phases (WIRE-PHASE-01, WIRE-PHASE-02) and the reads that answer
@@ -49,6 +49,9 @@ export const turnChanges=z.object({
   added:z.int().nonnegative().optional(),removed:z.int().nonnegative().optional(),more:z.int().positive().optional(),
 });
 export const turnChangesUpdated=z.object({threadId:id,turnId:id,changes:turnChanges});
+// The thread's context was compacted (WIRE-COMPACT-01): between two turns, or in the turn it names, whose item says the rest. Trebell
+// Native also says through which turn its brief goes.
+export const threadCompacted=z.object({threadId:id,turnId:id.optional(),compaction:z.object({id,throughTurnId:nullableString.optional(),createdAt:z.number().optional(),context:contextRoom.optional()}).optional()});
 
 // A turn as stored and as its frames carry it; a frame or a page may leave out what the turn does not have yet (a running turn has no
 // end), so only its id, status and items are always there.
@@ -61,6 +64,8 @@ export const timelineTurn=z.object({
   error:turnError.optional(),
   model:nullableString.optional(),
   modelLabel:nullableString.optional(),
+  // The Thinking level the message went with: "default" for the model's own, and nothing where the server does not know.
+  effort:nullableString.optional(),
   permissionProfile:nullableString.optional(),
   plan:turnPlan.nullable().optional(),
   retries:z.array(turnRetry).optional(),

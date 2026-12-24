@@ -310,6 +310,9 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.step.webSearchUnnamed` | Web search | A web search with no query (M2) |
 | `conv.step.page` | Web page: {page} | A page on the web a tool opened, by its address without the protocol |
 | `conv.step.helper` | Helper: {task} | An agent the agent gave a task to, by the task's words |
+| `conv.step.helpers` | Wait for {count} helper / Wait for {count} helpers | The agent waits until those come back |
+| `conv.step.helperTold` | Told a helper: {what} | The agent wrote to one of them |
+| `conv.step.helperEnded` | Ended a helper | The agent closed one of them |
 | `conv.step.skill` | Skill: {skill} | A skill the agent took up |
 | `conv.step.later` | Planned for later: {what} | Work the agent set a time for, by its reason |
 | `conv.step.asked` | one: Asked you a question, other: Asked you {count} questions | The agent's questions to the person |
@@ -422,8 +425,15 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.chart.loading` | Loading the chart {file} | A reply's chart until its page has loaded (CONV-TEXT-03) |
 | `conv.chart.missing` | Chart not found: {file} | The same, whose file is gone |
 | `conv.chart.failed` | Could not show the chart {file} | The same, whose file cannot be read |
+| `conv.choice.model` | From here on: {model} | The line before a message that goes to another model than the turn before it (CONV-CHOICE-01) |
+| `conv.choice.level` | From here on: Thinking {level} | The same for another Thinking level |
+| `conv.choice.both` | From here on: {model}, Thinking {level} | The same for both |
 | `conv.compaction.running` | Compacting the thread's context | The compaction divider while it runs (CONV-COMPACT-01) |
 | `conv.compaction.done` | Compacted the thread's context | The same once done |
+| `conv.compaction.held` | Compacted the thread's context: {before} full before | The same with how full the context was, a share of the model's window, while how full it is now is not known yet |
+| `conv.compaction.freed` | Compacted the thread's context: {before} full before, {after} after | The same with both |
+| `conv.compaction.heldTokens` | Compacted the thread's context: {before} tokens before | The same where the model's window is not known |
+| `conv.compaction.freedTokens` | Compacted the thread's context: {before} tokens before, {after} after | The same with both |
 | `conv.compaction.failed` | Could not compact the thread's context | The same when it failed, followed by the reason |
 | `conv.compaction.stopped` | The compaction stopped before it finished | The same when a Stop or an error ended it |
 | `conv.replaced` | Replaced attempt | A replaced attempt's fold (CONV-REPLACED-01) |
@@ -461,6 +471,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.working.stopping` | Stopping | The working line after a Stop, beside the Stop's clock |
 | `conv.live.call` | Calling {model} | The live tool line while Native waits on its model (CONV-LIVE-02) |
 | `conv.live.answering` | {model} is answering | The same once the call's text or reasoning starts to come |
+| `conv.live.helpers` | Waiting for {count} helper / Waiting for {count} helpers | The same while nothing is open but the helpers the model gave work to |
 | `conv.live.retry` | Waiting to send the request again | The live tool line while a harness waits to send its own request again (CONV-RETRY-01) |
 | `conv.live.steps` | one: {step} and 1 more; other: {step} and {count} more | The same while several steps are open, `{step}` the words of the one that started last (CONV-STEP-01) |
 | `conv.turn.meta` | {harness}, {model}, {access} | The right side of the working and fold lines |

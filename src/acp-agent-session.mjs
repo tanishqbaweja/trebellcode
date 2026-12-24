@@ -35,6 +35,8 @@ const RESUME_FIRST=new Set(["grok","antigravity"]);
 // The model ids Trebell used before real model lists; they mean "the harness's current model".
 const MODEL_ALIASES={grok:"grok-build",cursor:"cursor-default",antigravity:"antigravity-default"};
 const TOOL_STATE_LIMIT=1000;
+// The notes a harness sent about itself that wait for the next turn to stand in.
+const NOTES_HELD=20;
 const GROK_CANCEL_META=Object.freeze({cancelTrigger:"ctrl_c"});
 const GROK_TASK_PROMPT_PREFIX="task-completed-";
 const GROK_RATE_LIMIT_CODE=-32003;
@@ -575,6 +577,7 @@ export class AcpAgentSession{
     this.runtimeContextSent=false;this.runtimeContextModel=null;this.compactions=0;
     this.label=runtimeHarnessLabel(runtime);
     this.dead=false;this.deadError=null;this.closing=false;this.starting=false;this.settingModel=false;this.loading=false;
+    this.notes=[];
     // preparing: the prompt being set up before it goes out, which Stop marks too (prompt).
     this.activePrompt=null;this.preparing=null;this.wake=null;this.userWaits=new Set();this.tools=new Map();this.todos=new Map();this.taskList=new AcpTaskList({runtime,cwd});
     this.reasoningEffort=null;this.grokEffort=null;this.grokEffortSet=false;this.defaultMode=null;
@@ -739,11 +742,11 @@ export class AcpAgentSession{
       checkSelection?.();
       const {parts,command,compacting,model}=prepared;
       active.taken=!command&&typeof onDelivered==="function"?onDelivered:null;
-      this.preparing=null;this.activePrompt=active;
+      this.preparing=null;this.activePrompt=active;this.#showNotes();
       const compactions=this.compactions,silence=this.#watchSilence(active,this.client);
       try{
         const result=this.runtime==="grok"?await this.#grokPrompt(parts,active,messageId):await this.client.prompt(this.sessionId,parts,{messageId});
-        this.#promptTaken(active);
+        this.#promptTaken(active);this.#showNotes();
         // A /compact the harness finished (as the relay counts one: neither stopped nor refused) leaves it without the notes, so the
         // next ordinary prompt carries them again; a compaction that came during this prompt took the ones it carried.
         if(compacting&&result?.stopReason!=="cancelled"&&result?.stopReason!=="refusal")this.#compacted();
@@ -1027,6 +1030,7 @@ export class AcpAgentSession{
   #sessionUpdate(params){
     const update=params?.update&&typeof params.update==="object"?params.update:{},type=text(update.sessionUpdate);
     if(params?._meta?.isReplay===true)return;
+    if(type==="notice")return void this.#note(update);
     // A load replays the conversation; only session metadata passes while starting or loading.
     if((this.starting||this.loading)&&!METADATA_UPDATES.has(type))return;
     if(type==="config_option_update"&&Array.isArray(update.configOptions))this.sessionSetup=acpSetupWithConfigOptions(this.sessionSetup,update.configOptions);
@@ -1037,6 +1041,7 @@ export class AcpAgentSession{
     const promptId=params?._meta?.promptId;
     if(this.runtime==="grok"&&!this.activePrompt&&typeof promptId==="string"&&promptId.startsWith(GROK_TASK_PROMPT_PREFIX)&&this.wake?.promptId!==promptId){this.#finishWake("end_turn");this.#beginWake(promptId)}
     if(this.activePrompt?.transport)this.#watchCursorMessage(this.activePrompt,type,update);
+    if(this.activePrompt){this.activePrompt.writes=type==="agent_message_chunk";if(!this.activePrompt.writes&&!METADATA_UPDATES.has(type))this.#showNotes()}
     // Any update but session metadata while a prompt runs is the harness at work on it, so the prompt is in its conversation. It is
     // told before the update goes on, so the delivery is recorded ahead of the turn's first step.
     if(this.activePrompt&&!METADATA_UPDATES.has(type)){this.#promptTaken(this.activePrompt);this.#heard()}
@@ -1056,6 +1061,17 @@ export class AcpAgentSession{
     this.onUpdate?.(tool?{...params,update:{...acpToolFrame(tool.merged),sessionUpdate:type}}:this.#decorate(params,update,type));
     if(tool)this.#keepTool(tool.id,tool.merged);
   }
+
+  // A note the harness sends about itself (session.notices), as a skill it had to skip: it is no part of its reply. One that comes before
+  // the turn's prompt waits for it, and one in the middle of the reply for the end of those words.
+  #note(update){
+    const title=text(update.title).trim(),more=text(update.description).trim();if(!title)return;
+    const words=more?`${/[.!?\u2026]$/.test(title)?title:title+"."} ${more}`:title;
+    this.#heard();
+    if(![...this.notes,...(this.activePrompt?.notes??[])].some(note=>note.title===words))this.notes=[...this.notes,{sessionUpdate:"tool_call",toolCallId:`harness-notice:${randomUUID()}`,title:words,kind:"other",status:"completed",rawInput:{},rawOutput:{level:text(update.severity)||"info"}}].slice(-NOTES_HELD);
+    if(this.activePrompt&&!this.activePrompt.writes)this.#showNotes();
+  }
+  #showNotes(){for(const update of this.notes.splice(0)){(this.activePrompt.notes??=[]).push(update);this.onUpdate?.({sessionId:this.sessionId,update})}}
 
   // A tool frame merged into its call's last state; null for any other update and for a frame with no call id.
   #toolState(update,type){

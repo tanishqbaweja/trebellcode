@@ -1,4 +1,5 @@
 import type {
+  ContextRoom,
   SubmitDraft,
   ThreadFeedRecord,
   TimelineItem,
@@ -30,6 +31,8 @@ export interface TurnRecord {
   readonly error: TurnError;
   readonly model: string | null;
   readonly modelLabel: string | null;
+  /** The Thinking level it ran with, "default" for the model's own; null where the server does not know. */
+  readonly effort?: string | null;
   readonly permissionProfile: string | null;
   /** What the turn is doing (WIRE-PHASE-01): the last phase the server named, until the turn ends. */
   readonly phase: TurnPhaseValue | null;
@@ -110,6 +113,8 @@ export interface SendRecord {
   readonly model: string | null;
   /** The model's name as the window shows it, when the window gave one, for the working line until the turn carries its own. */
   readonly modelLabel: string | null;
+  /** The Thinking level it goes with, as a turn names it (TurnRecord); absent on a send that does not say. */
+  readonly effort?: string;
   readonly permissionMode: string;
   /** A follow-up to the thread's running turn, queued or steered in, which starts no turn of its own at the press. */
   readonly followUp: "queue" | "steer" | null;
@@ -158,6 +163,10 @@ export interface CompactionRecord {
   readonly afterTurnId: string | null;
   /** The send whose compaction step it is, or null. */
   readonly submissionId: string | null;
+  /** When it started, in the server's ms; null for one the window did not see start. */
+  readonly startedAtMs: number | null;
+  /** How full the context was before it and after it, as far as the server has said. */
+  readonly context: ContextRoom | null;
 }
 
 /**

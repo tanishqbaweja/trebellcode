@@ -559,7 +559,7 @@ test("CONV-COMPACT-01 a: the person's Compact shows one divider reading Compacti
   const divider=hook(page,"conv.compaction");
   await expect(divider).toHaveCount(1);
   await expect(divider).toHaveAttribute("data-tb-state","running");
-  await expect(divider).toHaveText("Compacting the thread's context");
+  await expect(divider).toHaveText(/^Compacting the thread's context\d+:\d\d$/);
   const key=await divider.getAttribute("data-tb-row-id");
   const sent=await page.evaluate(()=>window.__tbConversation.sent().filter(request=>request.method==="thread/compact/start").length);
   expect(sent).toBe(1);

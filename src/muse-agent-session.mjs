@@ -646,14 +646,20 @@ export class MuseAgentSession{
     return done;
   }
   // The compaction's item ends it: compacted, nothing compacted (noop), stopped, or failed with Muse's reason. Its start shows nothing
-  // more than the row Compact put up. One Muse ran on its own (trigger auto) is not the /compact asked for.
+  // more than the row Compact put up.
   #compactionItem(item){
-    const compaction=this.compaction;if(!compaction||item.trigger==="auto"||item.status==="inProgress")return;
+    const compaction=this.compaction;if(!compaction||item.status==="inProgress")return;
     const outcome=text(item.outcome);
     if(item.status==="completed"&&(!outcome||outcome==="compacted"))return compaction.settle({compacted:true});
     if(outcome==="noop")return compaction.fail(new Error(MUSE_NOTHING_TO_COMPACT));
     if(item.status==="cancelled"||outcome==="cancelled")return compaction.fail(new Error(MUSE_COMPACTION_STOPPED));
     compaction.fail(new Error(compactionFailure(item.reason||item.failureReason)));
+  }
+
+  // One Muse makes by itself, as its context fills up: where it happened, and how it went. One that found nothing to compact stopped.
+  #ownCompaction(item){
+    const outcome=text(item.outcome),status=item.status==="inProgress"?"in_progress":item.status==="cancelled"||["cancelled","noop"].includes(outcome)?"cancelled":item.status==="completed"&&(!outcome||outcome==="compacted")?"completed":"failed";
+    this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"context_compaction",compactionId:text(item.itemId),status,...(status==="failed"?{error:compactionFailure(item.reason||item.failureReason)}:{})}});
   }
 
   // Stop: turn/interrupt for the running turn once Muse has admitted it, then its turn/completed. A host that does not confirm
@@ -908,7 +914,7 @@ export class MuseAgentSession{
     // The thread's context meter, whichever turn runs.
     if(method==="session/contextUsage")return void this.#contextUsage(params);
     // The /compact under way, whose item names the turn whose context it compacts, not a turn of Trebell's.
-    if(this.compaction&&ITEM_EVENTS.has(method)&&params.item?.kind==="compaction")return void this.#compactionItem(params.item);
+    if(ITEM_EVENTS.has(method)&&params.item?.kind==="compaction")return void(params.item.trigger==="auto"?this.#ownCompaction(params.item):this.#compactionItem(params.item));
     // The end of a command Muse sent to the background, whichever turn runs (#backgroundEnded).
     if(ITEM_EVENTS.has(method)&&params.item?.kind==="backgroundTerminalCompletion")return void this.#backgroundEnded(params.item);
     if(ITEM_EVENTS.has(method))this.#nameAgents(params.item);

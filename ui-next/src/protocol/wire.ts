@@ -19,6 +19,7 @@ export type CommandExecutionItem = z.infer<typeof items.commandExecutionItem>;
 export type ContextItem = z.infer<typeof items.contextItem>;
 export type SessionHandoffItem = z.infer<typeof items.sessionHandoffItem>;
 export type NoticeItem = z.infer<typeof items.noticeItem>;
+export type ContextRoom = z.infer<typeof items.contextRoom>;
 export type ToolStatus = z.infer<typeof items.toolStatus>;
 /** An item of a kind the contract names, each kind with its own fields. */
 export type KnownTimelineItem = z.infer<typeof items.knownTimelineItem>;

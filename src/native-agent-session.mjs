@@ -580,7 +580,7 @@ export class NativeAgentSession{
   setProvider(provider){const next=provider?String(provider):null;if(next!==this.provider){this.lastProviderResponseId=null;dropAnthropicContent(this.messages)}this.provider=next}
   async setModel(model){const next=String(model||"")||null;if(next!==this.model)this.lastProviderResponseId=null;this.model=next;return {model:this.model}}
   setReasoningEffort(value){const next=value==null||String(value).trim()===""?null:String(value).trim();if(next!==this.reasoningEffort)this.lastProviderResponseId=null;this.reasoningEffort=next;return {reasoningEffort:this.reasoningEffort}}
-  setServiceTier(value){const next=value==null||String(value).trim()===""?null:String(value).trim().toLowerCase();if(next!==this.serviceTier)this.lastProviderResponseId=null;this.serviceTier=next;return {serviceTier:this.serviceTier}}
+  setServiceTier(value){const next=value==null||String(value).trim()===""?null:String(value).trim().toLowerCase();if(next!==this.serviceTier){this.lastProviderResponseId=null;this.speedNote=""}this.serviceTier=next;return {serviceTier:this.serviceTier}}
   setContextWindow(value){const number=Number(value);this.contextWindow=Number.isFinite(number)&&number>0?Math.trunc(number):null;return {contextWindow:this.contextWindow}}
   // The server compaction threshold of the model's NATIVE_MEASURED_MODELS row (nativeModelSettings in native-configuration.mjs; it
   // rests on the readouts), applied with its window on every turn: a switch to a model without a row disarms it, and the armed state
@@ -819,7 +819,7 @@ export class NativeAgentSession{
   async prompt(prompt,{messageId=null,maxModelTurns=NATIVE_BUDGETS.maxModelTurns,maxToolCalls=NATIVE_BUDGETS.maxToolCalls,maxOutputTokens=null,maxWallTimeMs=NATIVE_BUDGETS.maxWallTimeMs,toolAllowlist=null}={}){
     if(this.closed)throw new Error("Native session is closed");if(!this.model)throw new Error("Trebell Native requires a model");
     if(this.turnActive)throw new Error("Trebell Native already has a running turn");
-    this.controller=new AbortController();this.turnActive=true;this.pendingSteering=[];this.steeringWake=new AbortController();const user=promptMessage(prompt),statedMode=this.permissionMode,modeNote=statedMode!==this.statedPermissionMode?nativePermissionModeMessage(this.statedPermissionMode,statedMode):null,observationSnapshot=new Map(this.observationCache),processCursorSnapshot=new Map(this.processOutputCursors),preserveCacheHistory=preserveCacheableProviderHistory(this.provider),userMeta=user[NATIVE_PROMPT_PROVENANCE],freshEntries=Array.isArray(userMeta?.contextEntries)?userMeta.contextEntries:[],hasFreshWorkingContext=Boolean(String(userMeta?.contextText||"").trim()&&freshEntries.length),exactWorkspaceContents=new Map(),postEditExpected=new Map(),priorTerminalRuns=this.previousTerminalRuns.slice(-16),currentTerminalRuns=[];let providerHistoryCooledThrough=0,lastOpenAiInputTokens=0,contextUsage=null;
+    this.controller=new AbortController();this.turnActive=true;this.pendingSteering=[];this.steeringWake=new AbortController();const user=promptMessage(prompt),statedMode=this.permissionMode,modeNote=statedMode!==this.statedPermissionMode?nativePermissionModeMessage(this.statedPermissionMode,statedMode):null,observationSnapshot=new Map(this.observationCache),processCursorSnapshot=new Map(this.processOutputCursors),preserveCacheHistory=preserveCacheableProviderHistory(this.provider),userMeta=user[NATIVE_PROMPT_PROVENANCE],freshEntries=Array.isArray(userMeta?.contextEntries)?userMeta.contextEntries:[],hasFreshWorkingContext=Boolean(String(userMeta?.contextText||"").trim()&&freshEntries.length),exactWorkspaceContents=new Map(),postEditExpected=new Map(),priorTerminalRuns=this.previousTerminalRuns.slice(-16),currentTerminalRuns=[];let providerHistoryCooledThrough=0,lastOpenAiInputTokens=0,contextUsage=null;const speeds=new Set();
     const priorContext=preserveCacheHistory||!hasFreshWorkingContext?{messages:this.messages,count:0,savedChars:0,supersededEntries:0,retainedEntries:0}:coolSupersededWorkingContext(this.messages,freshEntries),base=[...priorContext.messages,...(modeNote?[modeNote]:[]),user],projectProviderHistory=preserveCacheHistory?createDirectTerminalStatusProviderHistoryProjector():compactDirectTerminalStatusProviderHistory;
     const coolProviderHistory=messages=>{
       const source=Array.isArray(messages)?messages:[],boundary=Math.min(providerHistoryCooledThrough,source.length),cooled=coolNativeProviderHistorySince(source,boundary);providerHistoryCooledThrough=source.length;return cooled;
@@ -1059,6 +1059,7 @@ export class NativeAgentSession{
             if(segmentCall)segmentCall.returned(response);
             // The context reading the turn's usage carries (nativeContextReading): the latest coding request's, never a gate's fork.
             if(!completionGate&&response?.usage&&typeof response.usage==="object")contextUsage=response.usage;
+            if(this.serviceTier==="fast"&&response?.serviceTier)speeds.add(response.serviceTier==="fast");
             if(this.provider==="openai"){
               this.maxOpenAiInputTokens=Math.max(this.maxOpenAiInputTokens,Math.trunc(Number(response?.usage?.inputTokens)||0));
               if(!completionGate)lastOpenAiInputTokens=Math.max(0,Math.trunc(Number(response?.usage?.inputTokens)||0));
@@ -1094,6 +1095,7 @@ export class NativeAgentSession{
       // turn as a final segment of its own.
       if(this.streamSegments)this.#endSegments(result.text?String(result.text):"");
       if(result.text)this.onUpdate({update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:result.text}}});
+      this.#toldSpeed(speeds);
       this.onUpdate({update:{sessionUpdate:"usage_update",usage:{input_tokens:result.usage.inputTokens,output_tokens:result.usage.outputTokens,reasoning_tokens:result.usage.reasoningOutputTokens,cache_read_input_tokens:result.usage.cachedInputTokens,cache_write_input_tokens:result.usage.cacheWriteInputTokens},used:result.usage.totalTokens,size:this.contextWindow||0,...nativeContextReading(contextUsage)}});
       this.previousTerminalRuns=currentTerminalRuns.slice(-16);
       return {stopReason:"end_turn",messageId,providerMessageId:result.lastResponse?.id||null,raw:{usage:result.usage,modelTurns:result.modelTurns,toolCalls:result.toolCalls,provider:result.provider,model:result.model}};
@@ -1113,6 +1115,13 @@ export class NativeAgentSession{
       if(this.controller.signal.aborted||error?.name==="AbortError")return {stopReason:"cancelled",messageId,raw:{cancelled:true}};
       throw error;
     }finally{if(draftsOn)this.draft=null;this.segment=null;this.lastSegment=null;this.segmentCall=null;this.modelController=null;this.pendingSteering=[];this.steeringWake=null;this.turnActive=false;this.controller=null}
+  }
+  // The person picked Fast, and the provider says it answered at its normal speed (an account may have none left): the turn says so, once
+  // until the next one runs fast. It gives no reason, so none is said.
+  #toldSpeed(speeds){
+    const note=!speeds.has(false)?"":speeds.has(true)?"Part of this ran at normal speed, not Fast.":"This ran at normal speed, not Fast.";
+    if(note&&!this.speedNote)this.onUpdate({update:{sessionUpdate:"tool_call",toolCallId:`harness-notice:${randomUUID()}`,title:note,kind:"other",status:"completed",rawInput:{},rawOutput:{level:"info"}}});
+    if(speeds.size)this.speedNote=note;
   }
   cancel(){if(this.controller&&!this.controller.signal.aborted)this.controller.abort();if(this.modelController&&!this.modelController.signal.aborted)this.modelController.abort()}
   async close(){if(this.closed)return;this.cancel();this.closed=true;await this.onClose?.()}

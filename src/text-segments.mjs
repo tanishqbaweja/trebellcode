@@ -90,8 +90,8 @@ export function withoutTextSegments(items){
 // has neither.
 export function turnWithoutTextSegments(turn){
   // Nor does it hold the plan, the retries and the changes the turn keeps beside its items (WIRE-PLAN-01, WIRE-RETRY-01, WIRE-CHANGES-01),
-  // which such a reader gets as its frames alone.
-  if(turn&&typeof turn==="object"&&["plan","retries","changes"].some(key=>Object.hasOwn(turn,key))){const {plan:_plan,retries:_retries,changes:_changes,...rest}=turn;turn=rest}
+  // which such a reader gets as its frames alone, or the Thinking level it ran with (WIRE-SHAPE-01).
+  if(turn&&typeof turn==="object"&&["plan","retries","changes","effort"].some(key=>Object.hasOwn(turn,key))){const {plan:_plan,retries:_retries,changes:_changes,effort:_effort,...rest}=turn;turn=rest}
   const items=turn?.items,id=turnIdOf(turn);
   if(!Array.isArray(items)||!items.some(item=>segmentsWindowOnly(item,id)))return turn;
   return {...turn,items:items.filter(item=>!segmentsWindowOnly(item,id))};

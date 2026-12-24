@@ -8,6 +8,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-steps): WIRE-SHAPE-01: a turn says which Thinking level its message went with (`effort`). WIRE-SHAPE-02: Codex's calls to its helpers read as steps.
+- 2026-12-24 (S2-steps): WIRE-COMPACT-01, new: a compaction says how full the context was before it and is after it, and one a harness makes by itself is an item of its turn.
 - 2026-12-24 (S2-steps): WIRE-CHANGES-01, new: a turn that ended says what it did to files, all together (`changes`), and `trebell/turn/changes` brings a harness's own word on it that comes later.
 - 2026-12-24 (S2-steps): WIRE-SHAPE-02: a step that changed files gives each file's change in one shape for every harness, with its lines counted; a command says which part of its line matters and what it is for; a harness's own tool says what it does (`does`) and what it answered as text (`answer`), and a web search the pages it found (`results`). WIRE-PLAN-01: a task list an ACP harness keeps with a tool of its own is its turn's plan.
 - 2026-12-24 (S2-codex): Codex's threads come to the new UI on the agent socket, in the timeline every harness's come in: WIRE-CODEX-01 (reading and following them), WIRE-CODEX-02 (Codex's requests) and WIRE-CODEX-03 (sharing a thread with a classic window). WIRE-SOCKET-01 and WIRE-HELLO-02: the new UI never opens the Codex socket. WIRE-HELLO-01, WIRE-RESUME-01, WIRE-SUBMIT-01 and WIRE-COEXIST-03 take Codex in. WIRE-SHAPE-02: a running MCP call's `progress`. Reason: a second socket would have needed a second protocol, a second way to send and a second state machine in the window, while the server needs the thread's state to send anyway.
@@ -172,7 +174,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Milestone:** M1.
 - **What is sent, and when:** with `timeline` on, `thread/read`, `thread/resume`, `thread/turns/list` and `thread/items/list` answer in the timeline shape:
   - a thread as the relay stores it: `{id, runtime, providerSessionId, cwd, model, agent, name, preview, providerMeta, createdAt, updatedAt, status:{type, activeFlags}, turns, archived, section}`, with `status.type` one of `idle`, `active`, `systemError` and times in seconds;
-  - a turn: `{id, status, startedAt, startedAtMs, completedAt, durationMs, error, model, modelLabel, permissionProfile, items}`, with `status` one of `inProgress`, `completed`, `failed`, `cancelled` (a stopped turn, and a turn a restart cut off, which the store keeps as `interrupted` and a timeline read gives as `cancelled`, with its `error`). `error` is null or `{message}`, with `usageLimit` true for a turn a usage limit of its harness's ended. Where its harness gave them it also has `plan` (WIRE-PLAN-01) and `retries` (WIRE-RETRY-01);
+  - a turn: `{id, status, startedAt, startedAtMs, completedAt, durationMs, error, model, modelLabel, effort, permissionProfile, items}`, with `status` one of `inProgress`, `completed`, `failed`, `cancelled` (a stopped turn, and a turn a restart cut off, which the store keeps as `interrupted` and a timeline read gives as `cancelled`, with its `error`). `error` is null or `{message}`, with `usageLimit` true for a turn a usage limit of its harness's ended. `effort` is the Thinking level the message went with, `default` for the model's own, and absent where the server does not know it; no other window gets it. Where its harness gave them it also has `plan` (WIRE-PLAN-01) and `retries` (WIRE-RETRY-01);
   - its items in the order they started, each `{type, id, ...}`. A window whose hello switched `segments` on as well, as the new UI's does, reads the model's text as `textSegment` items (WIRE-SEGMENT-01) in their places between the tool items; any other reads the items a classic window reads, the turn's reply item among them and no segment (WIRE-SEGMENT-03).
 - **States:** a stored turn / the running turn (its open items with their text so far, WIRE-RESUME-01).
 - **Data:** the stored thread (`src/agent-thread-store.mjs:263-268`), turn (`:299-304`, ended at `:341-347`) and items (`:333-339`, bounded and redacted at `:80-92`); the reads (`src/agent-relay.mjs:2305-2398`); today's item ids: the person's message `user-<turnId>` (`src/agent-thread-store.mjs:302`), a steered message `steer-<id>` (`src/agent-relay.mjs:2849`, `:2860`), the turn's reply `assistant-<turnId>` (`:1781`), a reply a restart cut off `assistant-<turnId>-restart<n>` (`src/agent-thread-store.mjs:24-28`), a run of reasoning `reasoning-<uuid>` (`src/agent-relay.mjs:1139-1143`), a tool item the harness's own call id; a text segment `segment-<turnId>-<n>`, numbered from 1 in its turn (S1-5); a run of Trebell Native's thinking `reasoning-<turnId>-<n>`, numbered from 1 in its turn, which only a window with `segments` reads (S1-7b; as of `86814b1f`, `nativeReasoningId`, `src/text-segments.mjs:36`; WIRE-STREAM-02). As of `86814b1f`, a read's items are chosen by `segments`, not by the timeline: a window with `segments` reads the turn's segments in their places without the reply item a final segment holds, and every other window the classic's items (`windowRead`, `src/agent-relay.mjs:2624-2628`).
@@ -222,10 +224,10 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `dynamicToolCall` | One of Trebell's tools, or a harness's own (`namespace` `agent`) | `namespace`, `tool`, `arguments`, `contentItems`, `success`, `status`; `changes` when it changed a file; `does` and `answer`; `file` (`path`, `text`, `from`, `note`) when it read one |
   | `webSearch`, `imageView`, `imageGeneration` | A search, an image looked at or made | `query`, `status`, `results` (`title`, `url`, `snippet`) or `answer`; the image's path |
   | `context` | The repository context the message went with (the submit's `context` step) | `title`, `files`, `tokens`, `status` |
-  | `contextCompaction` | A compaction of the thread's context | its status |
+  | `contextCompaction` | A compaction of the thread's context | its status; `context` and `reason` (WIRE-COMPACT-01) |
   | `sessionHandoff` | The thread moved to another session or harness | `harness`, `title` |
   | `notice` | What a harness itself tells the person (a hook's reason, a usage limit the turn waits for), which only a window with `segments` reads: another gets the finished `dynamicToolCall` it is stored as | `title`, `tone` (`info` or `warning`) |
-  | `collabAgentToolCall`, `subAgentActivity` | Work given to other agents (M4) | `tool`, `kind`, `status` |
+  | `collabAgentToolCall`, `subAgentActivity` | Work given to other agents (M4). Codex's calls to its helpers come as the calls they are until then: a `dynamicToolCall` whose `does` says which (a task given, a word to one, a wait for `count` of them, an end) | `tool`, `kind`, `status` |
   | `enteredReviewMode`, `exitedReviewMode` | A review's start and end (M4) | none |
 
   A tool item's `status` is one of `inProgress`, `completed`, `failed`, `declined`, `notRun`, `notAllowed`, `awaitingApproval`.
@@ -621,6 +623,31 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - b. Given a classic window on the same turn, then its frames and reads are what they were.
 - **Test hooks:** schemas `turnChanges`, `turnChangesUpdated`.
 - **Sources:** `tests/turn-changes.test.mjs`; CONV-CHANGES-01; LEDGER-CONV-22, LEDGER-CONV-45, LEDGER-CONV-97, LEDGER-CONV-139.
+
+### WIRE-COMPACT-01 A compaction and what it freed
+
+- **Milestone:** M2.
+- **What is sent, and when:** a compaction a harness makes in a turn is a `contextCompaction` item of that turn, from its start (`item/started`) to its end (`item/completed`). One between two turns is a `thread/compacted` frame with `{threadId, compaction: {id, context?}}` as it ends. `context` is `{before, after?, window?}`: how many tokens the thread's context held before and after it, and the model's window. When `after` is known only later, the item comes again whole, or the frame with the same `id`.
+- **States:** the item's `status`: `inProgress`, `completed`, `failed` (with a `reason`) or `stopped`.
+- **Data:** Claude Code's `status` and `compact_boundary` messages; OpenCode 1.x's `compaction` part and `session.compacted`, OpenCode 2's `session.compaction.started`, `.ended` and `.failed`; the Agent Client Protocol's `compaction_update`; Muse Code's `compaction` items it triggers itself; Codex's `contextCompaction` items; Trebell Native's own; `createThreadCompactions` (`src/thread-compactions.mjs`).
+- **Rules:**
+  - `before` is the thread's last context reading as the compaction starts. `after` is the harness's own count, else the last lower reading that came while it ran, else the first one after it. A reading that is not lower than `before` is none.
+  - The thread keeps the latest one between turns: `providerMeta.nativeCompaction` for Trebell Native, `providerMeta.lastCompaction` for any other harness.
+  - A compaction that a harness runs as a turn of its own at Trebell's request (Grok Build) is one item, also where the harness tells of it too.
+  - A classic window gets the same items without a later copy of one, and `thread/compacted` as before.
+  - Codex keeps an item for a compaction and not what it freed. The server says that for as long as it holds the turn.
+- **Example:**
+
+  ```
+  ← {"method":"item/completed","params":{"threadId":"th-41","turnId":"tu-8","item":{"type":"contextCompaction","id":"compaction-6d1f","status":"completed","context":{"before":164000,"after":21000,"window":200000}},"completedAtMs":1765350301000}}
+  ← {"method":"thread/compacted","params":{"threadId":"th-41","compaction":{"id":"compaction-9a02","context":{"before":160000,"window":200000}}}}
+  ```
+
+- **Checks:**
+  - a. Given each harness's own signs of a compaction in a turn, then the turn holds one item for it, with the counts the harness gave or the readings around it.
+  - b. Given a compaction between turns and a next request that reads 12,000 tokens, then the window gets the same `id` again with `after` 12,000, a classic window gets nothing more, and a later read of the thread has both counts.
+- **Test hooks:** schema `contextRoom`.
+- **Sources:** `tests/thread-compactions.test.mjs`; `tests/harness-compactions.test.mjs`; CONV-COMPACT-01; LEDGER-CONV-33, LEDGER-CONV-156, LEDGER-CONV-239.
 
 ### WIRE-PLAN-01 A turn's plan
 

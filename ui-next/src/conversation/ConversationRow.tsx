@@ -20,6 +20,7 @@ import { WaveformIcon } from "@phosphor-icons/react/dist/csr/Waveform";
 import { WrenchIcon } from "@phosphor-icons/react/dist/csr/Wrench";
 import { attachmentName } from "../../../src/attachment-line.mjs";
 import { clockText, durationText } from "../format/durations";
+import { LEVEL_NAMES, nameOf } from "../format/names";
 import { formatTokens } from "../format/tokens";
 import { recordFolder } from "../app/new-draft";
 import { useMarkdown } from "../markdown/load";
@@ -40,7 +41,7 @@ import { TAIL_LINES } from "./estimate";
 import { liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { planProgress, PlanSteps } from "./Plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
-import type { ChangesRow, CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
+import type { ChangesRow, ChoiceRow, CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer, rowKey } from "./rows";
 import { commandFacts, isCommand, runningTail } from "./step-details";
 import { LineCounts, StepBody } from "./StepBody";
@@ -163,6 +164,8 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
       return <LiveLineView row={row} />;
     case "compaction":
       return <CompactionRowView row={row} />;
+    case "choice":
+      return <ChoiceRowView row={row} />;
     case "hostNote":
       return <HostNoteRowView row={row} />;
     case "unknown":
@@ -1084,6 +1087,22 @@ function EndRowView({ row }: { readonly row: EndRow }) {
   );
 }
 
+/** That the thread goes on with another model or Thinking level from this message on (CONV-CHOICE-01). */
+function ChoiceRowView({ row: { key, model, effort } }: { readonly row: ChoiceRow }) {
+  useDraw(key);
+  const name = effort === "default" ? "composer.thinking.default" : nameOf(LEVEL_NAMES, effort);
+  const level = name === null ? (effort ?? "") : t(name);
+  return (
+    <div className={styles.row} data-tb-row-id={key} data-tb="conv.choice">
+      <div className={`${styles.lane} ${styles.divider}`}>
+        <span className={styles.dividerWords}>
+          <span>{model === null ? t("conv.choice.level", { level }) : t(effort === null ? "conv.choice.model" : "conv.choice.both", { model, level })}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 const COMPACTION_WORDS: Readonly<Record<CompactionRow["state"], StringId>> = {
   running: "conv.compaction.running",
   done: "conv.compaction.done",
@@ -1091,14 +1110,27 @@ const COMPACTION_WORDS: Readonly<Record<CompactionRow["state"], StringId>> = {
   stopped: "conv.compaction.stopped",
 };
 
+/** What the divider says. Once done, it says how full the context was and is, as the context meter does: a share of the model's window, or tokens where that is not known. */
+function compactionWords({ state, context }: CompactionRow): string {
+  if (state !== "done" || context === null) return t(COMPACTION_WORDS[state]);
+  const { before, after, window } = context;
+  const full = (tokens: number) => (window === undefined ? formatTokens(tokens) : `${String(Math.min(100, Math.max(1, Math.round((tokens / window) * 100))))}%`);
+  if (after === undefined) return t(window === undefined ? "conv.compaction.heldTokens" : "conv.compaction.held", { before: full(before) });
+  return t(window === undefined ? "conv.compaction.freedTokens" : "conv.compaction.freed", { before: full(before), after: full(after) });
+}
+
 function CompactionRowView({ row }: { readonly row: CompactionRow }) {
   useDraw(row.key);
+  const { store } = useScope();
+  const { turnKey, itemKey } = row;
+  const startedAtMs = useTrebellStore(store, state => (turnKey === null || itemKey === null ? row.startedAtMs : (itemTimesAt(state, turnKey, itemKey)?.startedAtMs ?? null)));
   return (
     <div className={styles.row} data-tb-row-id={row.key} data-tb="conv.compaction" data-tb-state={row.state}>
       <div className={`${styles.lane} ${styles.divider}`}>
         <span className={styles.dividerWords}>
           <ArrowsInLineVerticalIcon className={styles.mark} aria-hidden="true" focusable="false" />
-          <span>{t(COMPACTION_WORDS[row.state])}</span>
+          <span>{compactionWords(row)}</span>
+          {row.state === "running" && startedAtMs !== null && <Clock from={startedAtMs} rowKey={row.key} />}
         </span>
         {row.state === "failed" && row.reason && (
           <span className={styles.dividerReason} data-tb-data="">

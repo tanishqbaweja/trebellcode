@@ -8,6 +8,9 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (S2-steps): CONV-CHOICE-01, new: a line says where the thread went on with another model or Thinking level. CONV-LIVE-02: the live line says when the agent only waits for its helpers, and for how many (check i).
+- 2026-12-24 (S2-steps): CONV-COMPACT-01: the divider counts the time and says how full the context was before and is after, and a compaction a harness makes by itself has one too, in every harness that tells of it (checks f to h).
+- 2026-12-24 (S2-steps): CONV-NOTICE-01: a turn says when another model answered than the one picked and when it did not run fast, an agent's note about itself is no part of its reply, and Codex's warnings and the lines its hooks print show in their thread (checks g to i).
 - 2026-12-24 (S2-steps): CONV-CHANGES-01, new: a turn that changed files ends with one row that says how many files and lines and opens to each file, in every harness. It takes the place of the row CONV-STEP-02 had for a workspace diff.
 - 2026-12-24 (S2-steps): CONV-TEXT-04, new: a picture from the web in the model's text waits for the person's press. CONV-STEP-01, CONV-STEP-02, CONV-GROUP-01: a change says whether it created, edited, deleted or moved its file and how many lines it added and removed, in every harness, and a path reads from the thread's folder. A command is named by what the agent says it is for, else by the part of its line that matters, and its whole line shows in the colours of its shell. A harness's own tool says what it does in plain words, a web search opens to the pages it found, an answer shows as text and other data is laid out to read. CONV-LIVE-03, CONV-STEP-02: a Claude Code or OpenCode command prints while it runs, as every other harness's does; one that failed says its exit code; and a shortened output says so, with the path of all of it. An output keeps the colours its program gave it and shows a progress bar as one line. A read opens as the file it read, with its line numbers and colours. What is long scrolls inside itself.
 - 2026-12-24 (S2-codex): CONV-LIVE-02: what the line says while the person is asked something (check h). CONV-ERROR-01: Codex's own error words read as sentences.
@@ -378,7 +381,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - the repository context the message went with: "Trebell context, 14 files", with its size in tokens;
   - a step of the send that failed but let the turn go on, in the server's words ("Could not save a checkpoint, so this turn's file changes cannot be put back."), marked as a warning;
   - the thread moving to a new session or harness, in the server's words;
-  - what a harness itself tells the person (M2): a hook's reason for dropping their message, a switch to another model, a usage limit the turn waits for. It shows whole, in the harness's words, marked as a warning when it holds the message or the turn up. What it says between two turns, as when its host ended by itself, stands under the last reply, in no turn, with what the next message does, until the next turn starts.
+  - what a harness itself tells the person (M2): a hook's reason for dropping their message, a switch to another model, a usage limit the turn waits for, a skill it had to skip, what it warns of in its settings, a line one of the person's hooks printed. It shows whole, in the harness's words, marked as a warning when it holds the message or the turn up. What it says between two turns, as when its host ended by itself, stands under the last reply, in no turn, with what the next message does, until the next turn starts;
+  - that another model answered than the one the person picked, which one and why as far as the harness says, and that a turn they wanted fast ran at normal speed (M2).
 
   Every notice stays in view after the turn folds, in its place (CONV-FOLD-02). A notice does not open, and but for a harness's own words it is one line.
 - **States:** information / warning.
@@ -389,6 +393,9 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - A turn without context has no context line.
   - A harness's own words are no step of the turn and no answer: they count in neither, also where the harness repeats them as its result.
   - What a harness says between turns changes nothing of the turn before it, and is not kept: it is about the harness that ran then.
+  - A harness's note about itself is never part of its reply. One that comes before the turn has begun stands first in it, and one in the middle of the reply after those words.
+  - What holds for the whole thread shows once in it, not in each turn: a warning about the harness's settings, another model that goes on answering, a speed the account does not have. It shows again when it changes, or once it had stopped and begins anew.
+  - Nothing is made up: a reason shows only when the harness gives one, and a turn whose harness does not say which model or speed it ran with has no such line.
 - **Checks:**
   - a. Given a send in a project whose context step reports 14 files and 3,200 tokens, then the turn shows "Trebell context, 14 files" with "3.2k tokens" first among its items, live and after a reload.
   - b. Given a checkpoint step that fails with its notice, then the turn shows the notice as a warning, and it is still in view after the turn folds.
@@ -396,8 +403,11 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - d. Given a finished turn with its context line, a handoff line and steps, then after the fold the context line and the handoff line are still in view, the steps are not, and pressing the context line opens nothing.
   - e. Given a Claude Code hook that drops the person's message with a reason, then the turn shows that reason once, as a warning, live, folded and after a reload, and has no step and no answer.
   - f. Given a Muse Code host that exits between turns, then a warning under the last reply says so and that the next message starts it again, the turn before it stays finished, and the warning goes as that message's turn starts.
+  - g. Given a Claude Code thread on Claude Opus 5.5 with Fast, whose turn Claude Sonnet 5 answers at normal speed, then the turn says both, with Claude Code's reason for the speed, live and after a reload. The next turn, which goes the same way, says neither again.
+  - h. Given a harness that speaks the Agent Client Protocol and sends a note as its session starts and one in the middle of its reply, then the first stands first in the turn, the second after the words it came in, and the reply holds neither.
+  - i. Given a Codex thread whose Codex warns of a key in its settings with each start, and a hook that prints a line in color, then each shows once in the thread, as clean text, with the file and line of the setting.
 - **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="context"`, `sessionHandoff` or `notice`; `data-tb="turn.notice"` with `data-tb-kind="checkpoint|context|form|harness|sessionHandoff"` and `data-tb-tone="info|warning"`.
-- **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-57, LEDGER-CONV-61, LEDGER-CONV-76, LEDGER-CONV-90, LEDGER-CONV-91, LEDGER-CONV-183, LEDGER-CONV-218, LEDGER-CONV-258.
+- **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-57, LEDGER-CONV-61, LEDGER-CONV-76, LEDGER-CONV-90, LEDGER-CONV-91, LEDGER-CONV-183, LEDGER-CONV-218, LEDGER-CONV-258; `src/claude-notes.mjs`; `src/codex-notes.mjs`; `#note` in `src/acp-agent-session.mjs`; `#toldSpeed` in `src/native-agent-session.mjs`.
 
 ### CONV-ERROR-01 How a turn ends without an answer
 
@@ -458,8 +468,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 
 ### CONV-COMPACT-01 The compaction divider
 
-- **Milestone:** M1.
-- **What the person sees:** when the thread's context is compacted (the person's Compact, or the compaction a send runs first), a divider across the lane between the turns says so: "Compacting the thread's context" while it runs, then "Compacted the thread's context", or "Could not compact the thread's context" with the reason in the server's words. One compaction is one divider, which changes in place. A thread opened again shows the divider of its latest compaction, where it happened.
+- **Milestone:** M1, M2 (a harness's own, and how full the context was and is).
+- **What the person sees:** when the thread's context is compacted (the person's Compact, the compaction a send runs first, or one a harness makes by itself as the context fills up), a divider across the lane says so where it happened: "Compacting the thread's context" with a clock while it runs, then "Compacted the thread's context: 82% full before, 11% after", or "Could not compact the thread's context" with the reason in the server's words. One compaction is one divider, which changes in place. A thread opened again shows the divider of its latest compaction between the turns, and those in them.
 - **States:** running / done / failed / stopped (a compaction a Stop or an error ended never reads compacted).
 - **Data:** Compact sends `thread/compact/start`, which answers once Native has compacted and sends `thread/compacted {threadId, compaction:{id, throughTurnId, createdAt}}` (`src/agent-relay.mjs:2868-2884`), or fails with a plain reason (`:2872-2878`); the compaction a send runs first is the submission's `compaction` step (WIRE-SUBMIT-02, S1-10b); the thread keeps its latest Native compaction in `providerMeta.nativeCompaction`, with the turn it summarised through (`throughTurnId`) and the recent turns it kept as they were (`retainedTurnIds`) (`src/agent-relay.mjs:2879-2880`), which the timeline thread carries (WIRE-SHAPE-01); a harness's own compaction item, `contextCompaction` (WIRE-SHAPE-02; M2); the classic's one row per compaction (`ui/src/App.jsx:1528-1546`, `:3636-3652`).
 - **Rules:**
@@ -469,15 +479,37 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - A turn that holds nothing but a compaction (Codex compacts so, and Grok Build in a turn its own `/compact` opens) has not finished without a reply. Once done, one with no message is its divider alone. One that was stopped or failed keeps its line and says so.
   - A compaction runs until the server says how it ended, however long its harness takes. The window sets it no time limit, and a message that fails meanwhile does not end it.
   - Where the harness can end one between turns (Muse Code), the composer's button is Stop while the person's own Compact runs and the draft is empty (CONV-STOP-01). Stop of a message whose harness compacts first ends that compaction in the harness too, and gives the message back.
-  - Of the compactions between turns the server keeps only Native's latest, so a reopened thread shows only that one's divider, and those that are items of a turn.
+  - Of the compactions between turns the server keeps only the latest, so a reopened thread shows only that one's divider, and those that are items of a turn. Going back to a turn before it takes it away.
+  - Both shares are read as the context meter reads them (COMPOSER-CONTEXT-01), in tokens where the model's window is not known. The second is the harness's own count, or else what its next request reads, so until then the divider gives the first alone. A harness that says neither leaves both out, and so does one that failed or stopped.
+  - The clock counts from the compaction's start on the server. One the window did not see start has none.
+  - What a harness writes to shorten the conversation is no part of its reply.
 - **Checks:**
   - a. Given the person's Compact on a Native thread, then one divider reads "Compacting the thread's context", then "Compacted the thread's context" once `thread/compacted` comes, in place.
   - b. Given a send whose `compaction` step runs, then the divider shows before the person's message and reads compacted before the turn starts.
   - c. Given a compaction the provider refuses, then the divider reads that it could not compact, with the reason in plain words.
   - e. Given a Muse Code thread, when the person presses Stop while its Compact runs, also while its host is still starting, then the divider reads that the compaction stopped, and the next message goes on with the conversation.
   - d. Given a thread of five turns compacted through its third and keeping its fourth and fifth, when it is opened again, then its divider shows after the fifth turn.
+  - f. Given a Claude Code turn whose context fills up, then the divider counts the time in that turn while Claude Code compacts and then says how full the context was before and is after, live, folded and after a reload.
+  - g. Given an OpenCode turn, 1.x or 2, that OpenCode compacts by itself, then its divider shows where that happened, the reply holds nothing of the summary, and the next step's reading completes the divider.
+  - h. Given the person's Compact on a thread 80% full, then the divider reads "80% full before", also after a reload, and names what is left once the next message's request has been read.
 - **Test hooks:** `data-tb="conv.compaction"` with `data-tb-state="running|done|failed|stopped"`.
-- **Sources:** `src/agent-relay.mjs:2868-2884`; `ui/src/App.jsx:1528-1546`, `:3636-3652`; WIRE-SUBMIT-02; LEDGER-CONV-33, LEDGER-CONV-43, LEDGER-CONV-68, LEDGER-CONV-69, LEDGER-CONV-73, LEDGER-CONV-74, LEDGER-CONV-156, LEDGER-CONV-182, LEDGER-CONV-185, LEDGER-CONV-239, LEDGER-COMP-77, LEDGER-THREAD-38.
+- **Sources:** `src/agent-relay.mjs:2868-2884`; `ui/src/App.jsx:1528-1546`, `:3636-3652`; WIRE-SUBMIT-02, WIRE-COMPACT-01; LEDGER-CONV-33, LEDGER-CONV-43, LEDGER-CONV-68, LEDGER-CONV-69, LEDGER-CONV-73, LEDGER-CONV-74, LEDGER-CONV-156, LEDGER-CONV-182, LEDGER-CONV-185, LEDGER-CONV-239, LEDGER-COMP-77, LEDGER-THREAD-38.
+
+### CONV-CHOICE-01 Where the model or the Thinking level changed
+
+- **Milestone:** M2.
+- **What the person sees:** when a message goes to another model or Thinking level than the turn before it ran with, a thin line across the lane right before that message says what holds from there: "From here on: Claude Opus 5.5, Thinking High". It names only what changed, so the person can tell later which answer came from what.
+- **States:** none / the model / the level / both.
+- **Data:** a turn's `model`, `modelLabel` and `effort` (WIRE-SHAPE-01); of a message on its way, what it was sent with.
+- **Rules:**
+  - The line shows from the press of Send and stays at its place while the turn starts, runs and ends.
+  - It compares with the last turn before it that names a model, whichever harness ran it. A turn that names none, as one the harness began by itself, changes nothing. A level the server does not know on one side is no change.
+  - A model that moved in the middle of a turn has a notice there (CONV-NOTICE-01, WIRE-CODEX-03), and no line before that turn's message.
+  - The first turn the window holds has no line: what came before it is not known.
+- **Checks:**
+  - a. Given a thread whose second message goes to another model at Thinking High and whose third goes back to the model's own level, then a line before the second names both and one before the third reads "From here on: Thinking Default", from the press of Send, once the turns ended and after a reload; the first has none.
+- **Test hooks:** `data-tb="conv.choice"`.
+- **Sources:** `ChoiceRow` in `ui-next/src/conversation/rows.ts`; `addTurn` in `src/agent-thread-store.mjs`; COMPOSER-MODEL-01, COMPOSER-EFFORT-01.
 
 ### CONV-REPLACED-01 A replaced attempt
 
@@ -535,6 +567,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - while Trebell Native waits on its model: "Calling GPT-5.6" with that call's clock, then "GPT-5.6 is answering" once the call's text or reasoning starts to come (the text itself grows in its own row above);
   - while Native waits to send a call again: the wait, with its countdown (CONV-RETRY-01);
   - while the turn runs its tools: the step that started last among those still open (running or waiting for approval), in the words of that step's row and with its status mark (CONV-STEP-01, CONV-STEP-03), and, when other steps are open beside it, how many: "Read src/parser.mjs and 2 more". Between two steps of the phase, with none open, it names the step that ended last, with its done, failed or stopped mark;
+  - while the only steps open are helpers the agent gave work to, and it writes nothing itself: "Waiting for 2 helpers", with how many are still at work (M2);
   - while the person is asked something and no step is open: "Waiting for you", as the working line says;
   - after a Stop, what it named when the Stop came, until the turn ends; once the Stop goes unanswered, the unanswered note with Force stop (CONV-STOP-01).
 
@@ -550,6 +583,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - The model it names reads as the turn names it when the call is to the turn's model, else as the phase names it.
   - Its mark is the working line's: it pulses while the turn works and rests while a request waits on the person (CONV-LIVE-01).
   - A thread opened while its turn runs shows the line at once, from the `liveTurn`'s phase and open items.
+  - A helper that waits for its own approval is not at work, so the line names its step. Where the harness waits by a call of its own (Codex), the call says for how many.
 - **Checks:**
   - a. Given a scripted Native call that answers after 3 s with text, then the line reads "Calling GPT-5.6" with a clock counting from the phase's start, and "GPT-5.6 is answering" once the call's text starts to grow in its own row, the clock still counting.
   - b. Given a turn's calls, tools and text from its start to its end, then the element `data-tb="turn.live"` keeps one `data-tb-key`, is the turn's last row and is one line high in every frame from the first phase until the turn ends (no Stop was pressed).
@@ -559,6 +593,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - f. Given a thread opened while a command runs, then the line names that command at once, from the resume.
   - g. Given the turn's end, then the line is gone.
   - h. Given a question that waits with no step open, then the line reads "Waiting for you" and its mark does not move; given a card the person may leave (a step Codex's own reviewer refused), then the turn's lines go on saying what the turn does.
+  - i. Given a turn with two helpers and a command open, then the line names the step that started last and "2 more"; once the command ends it reads "Waiting for 2 helpers", then "Waiting for 1 helper" as one comes back, and the model's own words again once it writes.
 - **Test hooks:** `data-tb="turn.live"` with `data-tb-key`, `data-tb-state="call|answering|retry|step|waiting|unanswered"`, `data-tb-step-id` (the item it names, while it names a step) and `data-tb-more` (how many other steps are open); `data-tb-clock` on its clock; `data-tb-loop` on its mark while it pulses.
 - **Sources:** `src/native-agent-loop.mjs:1524-1525`, `:2209`; `src/platform-tool-catalog.mjs:60-66`; `src/agent-relay.mjs:1729-1741`, `:2125-2145`; WIRE-PHASE-01; WIRE-PHASE-02; WIRE-RESUME-01; PRIN-CALM-01; LEDGER-CONV-12.
 

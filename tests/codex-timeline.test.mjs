@@ -2,7 +2,7 @@
 // turns come in come out, each checked against the wire contract.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { codexItems, codexThreadStatus, codexTurn, createCodexTimeline } from "../src/codex-timeline.mjs";
+import { codexItems, codexThreadStatus, codexTurn, codexTurnNotes, createCodexTimeline } from "../src/codex-timeline.mjs";
 import { CODEX_GOAL_LEAD_IN } from "../src/codex-goal-start.mjs";
 import { LIVE_TOOL_OUTPUT_LIMIT } from "../src/native-command-output.mjs";
 import { frameIssues, timelineTurn } from "../src/ui-protocol/index.mjs";
@@ -19,6 +19,7 @@ function followed(options={}){
 }
 const completed0=say=>say("item/completed",{item:{type:"userMessage",id:"m1",content:[{type:"text",text:"Go"}]},completedAtMs:T0});
 const brief=frames=>frames.map(({method,params})=>[method.split("/").slice(1).join("/"),params.item?.id??params.itemId??params.turn?.id??params.phase?.kind??null,params.delta??params.item?.phase??params.item?.status??null]);
+const notices=frames=>frames.filter(({params})=>params.item?.type==="notice").map(({params})=>[params.item.title,params.item.tone]);
 // What a window that applies every frame holds of each item's text.
 function shown(frames){
   const items=new Map();
@@ -233,4 +234,54 @@ test("WIRE-CODEX-01, WIRE-USAGE-01: usage counts the turn over all its requests 
   started({type:"commandExecution",id:"c1",command:"yes",commandActions:[],cwd:"H:/work",status:"inProgress"});
   for(let i=0;i<3;i++)say("item/commandExecution/outputDelta",{itemId:"c1",delta:"y".repeat(LIVE_TOOL_OUTPUT_LIMIT/2)});
   assert.equal(shown(sent).get("c1").aggregatedOutput.length,LIVE_TOOL_OUTPUT_LIMIT);
+});
+
+test("CONV-NOTICE-01 i, WIRE-CODEX-01: what Codex warns of in its settings shows once in a thread as clean text with its file and line, also when Codex starts anew, and one said before a turn stands in the next one",()=>{
+  const config={summary:"Ignored the unknown key `modle`",details:"\u001b[33mDid you mean `model`?\u001b[0m",path:"H:/home/.codex/config.toml",range:{start:{line:4,column:1},end:{line:4,column:6}}},about={turnId:undefined,threadId:undefined};
+  const words="Ignored the unknown key `modle`. Did you mean `model`? See H:/home/.codex/config.toml, line 4.";
+  const first=followed({threadId:"warned"}),told=(world,method,params)=>notices(world.say(method,{...about,...params}));
+  assert.deepEqual(told(first,"configWarning",config),[],"no turn to stand in yet");
+  first.begin();completed0(first.say);assert.deepEqual(notices(first.sent),[[words,"warning"]]);
+  assert.deepEqual(told(first,"configWarning",config),[]);
+  assert.deepEqual(told(first,"deprecationNotice",{summary:"`tools.web_search` is deprecated",details:null}),[["`tools.web_search` is deprecated","warning"]]);
+  assert.deepEqual(notices(first.say("warning",{message:"Long threads make the model less accurate."})),[["Long threads make the model less accurate.","warning"]]);first.end();
+  const again=followed({threadId:"warned"});again.begin();completed0(again.say);
+  assert.deepEqual([...told(again,"configWarning",config),...notices(again.say("warning",{message:"Long threads make the model less accurate."}))],[]);
+  const other=followed({threadId:"other"});other.begin();completed0(other.say);assert.equal(told(other,"configWarning",config).length,1,"another thread has its own");
+});
+
+test("CONV-NOTICE-01 i, WIRE-CODEX-01: the lines a Codex hook prints show under the hook's name, once in a turn, and what it tells the model or why it stopped the turn is no line of its own",()=>{
+  const {say,begin}=followed({threadId:"hooks"});begin();completed0(say);
+  const run=(id,entries,more={})=>notices(say("hook/completed",{run:{id,eventName:"postToolUse",source:"project",status:"completed",entries,...more}}));
+  assert.deepEqual(run("h1",[{kind:"warning",text:"\u001b[32mFormatted\u001b[39m 2 files \r\n\n  src/a.js"},{kind:"context",text:"The formatter ran."}]),[["The project's PostToolUse hook: Formatted 2 files\nsrc/a.js","info"]]);
+  assert.deepEqual(run("h2",[{kind:"warning",text:"Formatted 2 files\nsrc/a.js"}]),[],"the same words again");
+  assert.deepEqual(run("h3",[{kind:"feedback",text:"Not that file."}],{eventName:"preToolUse",source:"user",status:"blocked"}),[["Your PreToolUse hook: Not that file.","warning"]]);
+  assert.deepEqual(run("h4",[{kind:"error",text:"exit code 2"}],{status:"failed"}),[["The project's PostToolUse hook failed: exit code 2","warning"]]);
+  assert.deepEqual([...run("h5",[{kind:"stop",text:"Outside working hours."}],{status:"stopped"}),...run("h6",[]),...run("h7",[{kind:"context",text:"For the model."}])],[]);
+});
+
+test("CONV-LIVE-02 i, WIRE-SHAPE-02: what a Codex turn does with its helpers reads as steps: the task it gave one, the wait with how many it is for and what they came back with, a word to one, and its end",()=>{
+  const {begin,say,started,completed,end}=followed({threadId:"helpers"});begin();completed0(say);
+  const agents=(id,tool,more={})=>({type:"collabAgentToolCall",id,tool,status:"completed",senderThreadId:"th",receiverThreadIds:["h1"],prompt:null,model:null,reasoningEffort:null,agentsStates:{},...more});
+  completed(agents("s1","spawnAgent",{prompt:"Read the parser.\nSay what it counts."}));
+  const [wait]=started(agents("w1","wait",{status:"inProgress",receiverThreadIds:["h1","h2"]})).slice(-1);assert.deepEqual([wait.params.item.status,wait.params.item.does],["inProgress",{act:"helpers",count:2}]);
+  completed(agents("w1","wait",{receiverThreadIds:["h1","h2"],agentsStates:{h1:{status:"completed",message:"It counts from one."},h2:{status:"running",message:null}}}));
+  completed(agents("t1","sendInput",{prompt:"Now the lexer."}));completed(agents("c1","closeAgent"));
+  const {turn}=end().at(-1).params;
+  assert.deepEqual(turn.items.slice(1).map(item=>[item.type,item.does.act,item.does.what??item.does.count??null]),[["dynamicToolCall","helper","Read the parser."],["dynamicToolCall","helpers",2],["dynamicToolCall","tell","Now the lexer."],["dynamicToolCall","dismiss",null]]);
+  assert.equal(turn.items[2].answer,"It counts from one.");
+});
+
+test("WIRE-COMPACT-01, WIRE-CHANGES-01, WIRE-SHAPE-01: a Codex turn says how full the context was around its compaction, its Thinking level and its own diff, and a stored turn says them again from a note of it",()=>{
+  const {timeline,begin,say,started,completed,end}=followed({threadId:"notes"}),used=tokens=>({threadId:"notes",tokenUsage:{total:{totalTokens:tokens},last:{totalTokens:tokens,inputTokens:tokens},modelContextWindow:200_000}});
+  timeline.expect({model:"gpt-6",effort:"high",permissionProfile:"edits"});begin();completed0(say);
+  say("thread/tokenUsage/updated",used(170_000));started({type:"contextCompaction",id:"k1"});say("thread/tokenUsage/updated",used(171_000));completed({type:"contextCompaction",id:"k1"});
+  // What is left, as Codex estimates it, names no kind of token.
+  const told=say("thread/tokenUsage/updated",{threadId:"notes",tokenUsage:{total:{totalTokens:190_000},last:{totalTokens:14_000,inputTokens:0},modelContextWindow:200_000}});
+  const context={before:170_000,after:14_000,window:200_000};assert.deepEqual(told.at(-1).params.item,{type:"contextCompaction",id:"k1",status:"completed",context});
+  say("turn/diff/updated",{diff:"diff --git a/a.js b/a.js\n--- a/a.js\n+++ b/a.js\n@@ -1 +1 @@\n-a\n+b\n"});
+  const {turn}=end().at(-1).params;assert.deepEqual([turn.effort,turn.items.at(-1).context,turn.changes.files.map(file=>file.path)],["high",context,["a.js"]]);
+  const notes=codexTurnNotes(turn);assert.deepEqual(Object.keys(notes),["effort","changes","rooms"]);
+  const again=codexTurn({id:"u1",status:"completed",items:[{type:"contextCompaction",id:"k1"}],startedAt:1,completedAt:2},{extra:notes});
+  assert.deepEqual([again.effort,again.items[0].context,again.changes.files[0].path,"rooms" in again],["high",context,"a.js",false]);assert.deepEqual(codexTurnNotes({items:[]}),{});
 });

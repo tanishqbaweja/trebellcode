@@ -21,7 +21,7 @@ const lines=async path=>(existsSync(path)?await readFile(path,"utf8"):"").split(
 
 /**
  * scenario: scripts ({words: steps}: the steps of a turn whose message holds the words; steps: any other's), models, pace (ms between two
- * pieces of text) and the ways the stand-in can misbehave. A step is one of {say, phase}, {think: [parts]}, {run: command, output, ask},
+ * pieces of text), configWarning (what it warns of in its settings) and the ways the stand-in can misbehave. A step is one of {say, phase}, {think: [parts]}, {run: command, output, ask},
  * {edit: path, ask}, {plan: [[words, status]]}, {propose: a plan in words}, {refuse: a command its own reviewer refuses, why}, {mcp: server, tool, progress: [words], output, hold}, {request, params, then}, {retry}, {fail}, {usage}, {tell, params}, {wait: name}, {stopped: true: the turn ends as one a hook stopped does}, {die}.
  * settings: Trebell's. options: more of createGuiServer's. cleanup: runs a function once the test ends.
  */

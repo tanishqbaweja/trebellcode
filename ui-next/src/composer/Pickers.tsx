@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
-import { ACCESS_NAMES, nameOf, PROVIDER_NAMES } from "../format/names";
+import { ACCESS_NAMES, LEVEL_NAMES, nameOf, PROVIDER_NAMES } from "../format/names";
 import { useCommandKey } from "../keys/commands";
 import { TipKey, TipLine, useTooltip } from "../sidebar/Tooltip";
 import { t, type StringId } from "../strings/strings";
@@ -16,18 +16,6 @@ import styles from "./Picker.module.css";
 // provider's, shown as data. Thinking names its level, Default first (the provider's own level) except on a model measured at a level of
 // its own, which shows that level marked as its default; Speed is Standard or Fast, Fast saying what it does and that it costs more; the
 // access level is one of the five.
-
-// The Thinking levels' names, by the ids the server gives them (composer.thinking.level.*): another harness's level has no name of its
-// own, and reads as its id comes (M2).
-const LEVEL_NAMES: Readonly<Record<string, StringId>> = Object.freeze({
-  none: "composer.thinking.level.none",
-  minimal: "composer.thinking.level.minimal",
-  low: "composer.thinking.level.low",
-  medium: "composer.thinking.level.medium",
-  high: "composer.thinking.level.high",
-  xhigh: "composer.thinking.level.xhigh",
-  max: "composer.thinking.level.max",
-});
 
 const SPEED_NAMES: Readonly<Record<string, StringId>> = Object.freeze({ fast: "composer.speed.fast" });
 

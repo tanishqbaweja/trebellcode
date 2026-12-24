@@ -292,6 +292,8 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
     }
     case "hostNote":
       return ROW_PAD_PX + 8 + Math.max(1, wrappedLines(row.message, lanePx - MARK_PX, UI_TEXT_PX)) * UI_LINE_PX;
+    case "choice":
+      return ROW_PAD_PX + 16 + UI_LINE_PX;
     case "compaction":
       return ROW_PAD_PX + 16 + UI_LINE_PX + (row.reason ? wrappedLines(row.reason, lanePx, UI_TEXT_PX) * UI_LINE_PX : 0);
     case "step": {

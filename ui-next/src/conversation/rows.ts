@@ -1,4 +1,4 @@
-import { isPlanItem, isTextItem, isUserMessageItem, type ItemKind, type TurnRetry } from "../protocol/wire";
+import { isPlanItem, isTextItem, isUserMessageItem, type ContextRoom, type ItemKind, type TurnRetry } from "../protocol/wire";
 import { insertRequests, requestsByTurn, type RequestRow } from "../requests/rows";
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
 import { itemKey, openingClientId, openingMessage, selectChoices, threadOwner, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
@@ -142,6 +142,18 @@ export interface SendNoticeRow {
   readonly notice: string;
 }
 
+/**
+ * That the thread goes on with another model or Thinking level than the turn before it ran with (CONV-CHOICE-01): a line across the lane
+ * before the message that did. Each is null when it stayed as it was.
+ */
+export interface ChoiceRow {
+  readonly kind: "choice";
+  readonly key: string;
+  /** The model's name. */
+  readonly model: string | null;
+  readonly effort: string | null;
+}
+
 /** What the harness said after the thread's last turn, in no turn of its own (CONV-NOTICE-01). */
 export interface HostNoteRow {
   readonly kind: "hostNote";
@@ -187,6 +199,11 @@ export interface CompactionRow {
   readonly key: string;
   readonly state: CompactionRecord["state"];
   readonly reason: string | null;
+  readonly context: ContextRoom | null;
+  /** When it started, for one between the turns. One that is an item of a turn has its start with the item's times. */
+  readonly startedAtMs: number | null;
+  readonly turnKey: string | null;
+  readonly itemKey: string | null;
 }
 
 /** An item of a kind the window does not know: one step line naming its kind. */
@@ -215,6 +232,7 @@ export type ConversationRow =
   | ChangesRow
   | LiveRow
   | CompactionRow
+  | ChoiceRow
   | HostNoteRow
   | UnknownRow;
 export type RowKind = ConversationRow["kind"];
@@ -433,9 +451,10 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
     }
     // A compaction in the turn never reads compacted unless it was: one its turn's end cut off stopped.
     if (item.type === "contextCompaction") {
-      const status = item["status"];
+      const { status, context, reason } = item as { readonly status?: string; readonly context?: ContextRoom; readonly reason?: string };
       const open = status === "inProgress" || status === "pending";
-      work.push({ kind: "compaction", key: own, state: status === "failed" ? "failed" : !open ? "done" : ended ? "stopped" : "running", reason: null });
+      const state = status === "failed" || status === "stopped" ? status : !open ? "done" : ended ? "stopped" : "running";
+      work.push({ kind: "compaction", key: own, state, reason: reason ?? null, context: context ?? null, startedAtMs: null, turnKey: tKey, itemKey: key });
       stays.add(own);
       continue;
     }
@@ -577,7 +596,22 @@ const compactionRow = (threadId: string, record: CompactionRecord): CompactionRo
   key: rowKey("compaction", threadId, record.key),
   state: record.state,
   reason: record.reason,
+  context: record.context,
+  startedAtMs: record.startedAtMs,
+  turnKey: null,
+  itemKey: null,
 });
+
+/** What a turn, or a send whose turn has not started, runs with; null for one that names no model. */
+interface Choice {
+  readonly model: string;
+  readonly label: string;
+  readonly effort: string | null;
+}
+const choiceOf = ({ model, modelLabel, effort }: Pick<TurnRecord, "model" | "modelLabel" | "effort">): Choice | null =>
+  model ? { model, label: modelLabel || (model.split("/").pop() ?? model), effort: effort ?? null } : null;
+// A model that moved in the middle of a turn has a notice of its own there (Codex's timeline), so the turn's message moved nothing.
+const movedWithin = (items: readonly ItemRecord[]): boolean => items.some(item => item.type === "notice" && /^(?:model|rerouted)-/.test(item.id));
 
 // Whether two rows say the same: the same fields with the same values (each card keeps its object until its state changes).
 function sameRow(a: ConversationRow, b: ConversationRow): boolean {
@@ -673,6 +707,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
   let unplaced: readonly RequestRow[] = [];
   let dividers = new Map<string, CompactionRow>();
   let hostNote: HostNoteRow | null = null;
+  let moves = new Map<string, ChoiceRow>();
   let held: ReadonlyMap<string, readonly ConversationRow[]> = new Map();
   let last: readonly ConversationRow[] = [];
   return state => {
@@ -732,8 +767,27 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
       after.set(place, [...(after.get(place) ?? []), row]);
     }
     dividers = nextDividers;
+    // Where the thread goes on with another model or level, before the message that did.
+    let before: Choice | null = null;
+    const nextMoves = new Map<string, ChoiceRow>();
+    const moved = (list: readonly ConversationRow[], now: Choice | null, within: () => boolean): ConversationRow[] => {
+      const was = before;
+      if (now) before = { ...now, effort: now.effort ?? was?.effort ?? null };
+      const message = list[0];
+      if (!was || !now || message?.kind !== "message" || message.steered) return [];
+      const model = now.model !== was.model && !within() ? now.label : null;
+      const effort = was.effort !== null && now.effort !== null && now.effort !== was.effort ? now.effort : null;
+      if (model === null && effort === null) return [];
+      const made: ChoiceRow = { kind: "choice", key: rowKey("choice", message.key), model, effort };
+      const row = moves.get(made.key);
+      nextMoves.set(made.key, row && sameRow(row, made) ? row : made);
+      return [nextMoves.get(made.key)!];
+    };
     const rows: ConversationRow[] = [...(after.get(null) ?? [])];
-    for (const [turnId, list] of byTurn) rows.push(...list, ...(after.get(turnId) ?? []));
+    for (const [turnId, list] of byTurn) {
+      const turn = turns.get(turnKey(threadId, turnId));
+      rows.push(...moved(list, turn ? choiceOf(turn.turn) : null, () => movedWithin(turn?.items ?? [])), ...list, ...(after.get(turnId) ?? []));
+    }
     // What the harness said between turns stands under the last one, until another comes.
     const note = state.hostNotes.byThread[threadId];
     const said = note && note.afterTurnId === (state.turns.byKey[order[order.length - 1] ?? ""]?.id ?? null) ? note.message : null;
@@ -745,9 +799,10 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
     for (const send of sends) {
       const list = kept(held.get(send.clientMessageId), sendRows(threadId, send, state, choices));
       nextSends.set(send.clientMessageId, list);
-      rows.push(...list);
+      rows.push(...moved(list, choiceOf(send), () => false), ...list);
     }
     held = nextSends;
+    moves = nextMoves;
     unplaced = kept(unplaced, requests.get(null) ?? []);
     rows.push(...unplaced);
     if (!sameList(rows, last)) last = rows;

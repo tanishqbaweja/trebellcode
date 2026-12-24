@@ -29,7 +29,7 @@ const textOf=parts=>(Array.isArray(parts)?parts:[{type:"text",text:String(parts?
 
 // Each stand-in: model, what the relay needs to run it, the texts it was sent in order, and release(), which lets a held turn end.
 // Its own options let a test play the turns itself: Claude Code's turn, control and init (scripted-claude-sdk.mjs), OpenCode's onPrompt
-// with version 2 for an OpenCode 2 server and its server options (fake-opencode2-server.mjs), and an ACP harness's scenario (acp) or
+// with version 2 for an OpenCode 2 server and its server's options (fake-opencode1-server.mjs, fake-opencode2-server.mjs), and an ACP harness's scenario (acp) or
 // what is started in the scripted agent's place (launch, asked at each start for its args and env). modeArgs: the harness takes its access
 // level as it is launched, as Cursor does, so another level starts it again.
 const STANDS={
@@ -55,7 +55,7 @@ const STANDS={
       onCleanup(t,()=>fake.close());
       return {model:FAKE_OPENCODE1_MODEL,sent:async()=>got,release(){},fake,session:OpenCode2AgentSession,calls:fake.calls,version:"2.0.24",manager:{childEnv:()=>({...process.env,FAKE_OPENCODE2_URL:fake.url})}};
     }
-    const fake=await startFakeOpenCode1({onPrompt:async turn=>{const {body}=turn,at=got.push(textOf(body.parts));if(onPrompt)return onPrompt({...turn,fake});if(hold&&at<=2)await (at===1||got.length>1?gate.promise:null);return "Checked."}});
+    const fake=await startFakeOpenCode1({...server,onPrompt:async turn=>{const {body}=turn,at=got.push(textOf(body.parts));if(onPrompt)return onPrompt({...turn,fake});if(hold&&at<=2)await (at===1||got.length>1?gate.promise:null);return "Checked."}});
     onCleanup(t,()=>fake.close());
     return {model:FAKE_OPENCODE1_MODEL,sent:async()=>got,release:()=>gate.resolve(),fake,profile:{serverUrl:fake.url},session:OpenCodeAgentSession,agents:[{name:"build"},{name:"plan"}],calls:fake.calls};
   },

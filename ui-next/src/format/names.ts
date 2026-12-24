@@ -25,5 +25,16 @@ export const PROVIDER_NAMES: Readonly<Record<string, StringId>> = Object.freeze(
   vyceai: "provider.vyceai",
 });
 
+/** The Thinking levels, by the ids the server gives them: another harness's level can have no name of its own, and reads as its id comes. */
+export const LEVEL_NAMES: Readonly<Record<string, StringId>> = Object.freeze({
+  none: "composer.thinking.level.none",
+  minimal: "composer.thinking.level.minimal",
+  low: "composer.thinking.level.low",
+  medium: "composer.thinking.level.medium",
+  high: "composer.thinking.level.high",
+  xhigh: "composer.thinking.level.xhigh",
+  max: "composer.thinking.level.max",
+});
+
 /** The string of an id's name among names, or null for an id Trebell has no name for, or none. */
 export const nameOf = (names: Readonly<Record<string, StringId>>, id: string | null | undefined): StringId | null => (id && Object.hasOwn(names, id) ? (names[id] ?? null) : null);

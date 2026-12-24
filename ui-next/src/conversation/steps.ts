@@ -206,6 +206,8 @@ const MEANINGS: Readonly<Record<string, readonly [id: StringId, value?: string]>
   read: ["conv.step.read", "file"],
   page: ["conv.step.page", "page"],
   helper: ["conv.step.helper", "task"],
+  tell: ["conv.step.helperTold", "what"],
+  dismiss: ["conv.step.helperEnded"],
   skill: ["conv.step.skill", "skill"],
   later: ["conv.step.later", "what"],
   plan: ["conv.step.plan"],
@@ -220,6 +222,7 @@ function meaningWords(does: Args, folder: string | null): StepWords | undefined 
   if (does["act"] === "own") return what === undefined ? undefined : { kind: "data", text: what };
   if (does["act"] === "look") return termWords({ text: textOf(does["text"]), files: textOf(does["files"]), folder: textOf(does["folder"]) }) ?? said("conv.step.lookedThrough");
   if (does["act"] === "question") return said("conv.step.asked", { count: Number(does["count"]) || 1 });
+  if (does["act"] === "helpers") return said("conv.step.helpers", { count: Number(does["count"]) || 1 });
   const [id, value] = MEANINGS[String(does["act"])] ?? [];
   if (id === undefined || (value !== undefined && what === undefined)) return undefined;
   return said(id, value === undefined ? undefined : { [value]: does["act"] === "read" ? shownPath(what ?? "", folder) : (what ?? "") });
@@ -227,6 +230,12 @@ function meaningWords(does: Args, folder: string | null): StepWords | undefined 
 
 /** A tool item as the step reads it: its kind (type) and the fields its kind may carry (WIRE-SHAPE-02). */
 export type ToolItem = Readonly<Record<string, unknown>> & { readonly type: string };
+
+/** How many helpers a step stands for: the one it gave work to, or those it waits for; 0 for any other step. */
+export function helpersOf(item: ToolItem): number {
+  const does = meaningOf(item);
+  return does?.["act"] === "helper" ? 1 : does?.["act"] === "helpers" ? Number(does["count"]) || 1 : 0;
+}
 
 /** The item kinds that are tool steps (WIRE-SHAPE-02): each is one step line. */
 export const TOOL_KINDS: ReadonlySet<string> = new Set(["commandExecution", "fileChange", "mcpToolCall", "dynamicToolCall", "webSearch", "imageView", "imageGeneration"]);

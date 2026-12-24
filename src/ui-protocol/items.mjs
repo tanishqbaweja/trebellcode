@@ -118,8 +118,10 @@ export const imageViewItem=z.object({type:z.literal("imageView"),id:itemId,path:
 export const imageGenerationItem=z.object({type:z.literal("imageGeneration"),id:itemId,path:z.string().optional()});
 // The repository context the message went with (trebellContextItem in src/agent-relay.mjs).
 export const contextItem=z.object({type:z.literal("context"),id:itemId,title:z.string(),files:z.int().nonnegative(),tokens:z.number().nonnegative(),status:toolStatus});
-// Codex stores a compaction's item only once it is done, with no status.
-export const contextCompactionItem=z.object({type:z.literal("contextCompaction"),id:itemId,status:toolStatus.optional()});
+// Codex stores a compaction's item only once it is done, with no status. context: how many tokens the thread's context held before it and
+// after it, beside the model's window, as far as they are known (src/thread-compactions.mjs).
+export const contextRoom=z.object({before:z.number().positive(),after:z.number().positive().optional(),window:z.number().positive().optional()});
+export const contextCompactionItem=z.object({type:z.literal("contextCompaction"),id:itemId,startedAtMs,status:toolStatus.optional(),context:contextRoom.optional(),reason:z.string().optional()});
 // What a harness itself tells the person in the turn (timelineItem in src/timeline-items.mjs): a warning holds their message or turn up.
 export const noticeItem=z.object({type:z.literal("notice"),id:itemId,title:z.string(),tone:z.enum(["info","warning"])});
 export const sessionHandoffItem=z.object({type:z.literal("sessionHandoff"),id:itemId,harness:nullableString.optional(),title:z.string()});

@@ -10,7 +10,8 @@
 // signIn: {methodId, env, keepRefusing} plays a signed-out harness: session/new, load and resume answer ACP's auth_required (-32000)
 // until an authenticate with methodId arrives, with the variable env set in the agent's own environment when one is named;
 // keepRefusing accepts that authenticate and stays signed out. cancels: a prompt that waits for its release ends cancelled on
-// session/cancel, as the harnesses do; without it the prompt goes on waiting, as one that does not hear the Stop.
+// session/cancel, as the harnesses do; without it the prompt goes on waiting, as one that does not hear the Stop. sessionUpdates: what the
+// harness says of a session as it opens a new one.
 import readline from "node:readline";
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
@@ -68,7 +69,11 @@ function answer(message){
   if(message.method==="authenticate"&&config.signIn)return send({jsonrpc:"2.0",id:message.id,...signIn(message)});
   if(!signedIn&&SETUPS.has(message.method))return send({jsonrpc:"2.0",id:message.id,error:{code:-32000,message:"Authentication required"}});
   if(message.method==="initialize")return reply(config.initialize||{protocolVersion:1,agentCapabilities:{}});
-  if(message.method==="session/new")return reply({sessionId:"scripted-session",...(config.sessionNew||{}),...(options?{configOptions:options}:{})});
+  if(message.method==="session/new"){
+    const made={sessionId:"scripted-session",...(config.sessionNew||{}),...(options?{configOptions:options}:{})};
+    const told=()=>{for(const update of config.sessionUpdates||[])send({jsonrpc:"2.0",method:"session/update",params:{sessionId:made.sessionId,update}})};
+    told();reply(made);return told();
+  }
   // A resumed session can report its model list too. As on load, the caller already has its session id.
   if(message.method==="session/resume"&&config.sessionResume?.models)return reply({models:config.sessionResume.models,...(options?{configOptions:options}:{})});
   if(message.method==="session/load"||message.method==="session/resume")return reply(options?{configOptions:options}:{});

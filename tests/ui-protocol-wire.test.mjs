@@ -129,7 +129,8 @@ test("the contract refuses frames that break the spec's rules",()=>{
   assert.ok(issues({id:5}).length>0,"an answer has a result or an error");
   assert.ok(issues({id:5,result:{},error:{code:1,message:"x"}}).length>0,"not both");
   assert.ok(issues([]).length>0);
-  assert.deepEqual(issues(frame("thread/compacted",{threadId:"th-41"})),[],"a classic frame the contract does not name is only checked as a message");
+  assert.deepEqual(issues(frame("thread/tools/updated",{threadId:"th-41"})),[],"a classic frame the contract does not name is only checked as a message");
+  assert.deepEqual(issues(frame("thread/compacted",{threadId:"th-41"})),[]);assert.ok(issues(frame("thread/compacted",{threadId:"th-41",compaction:{id:"c-1",context:{before:0}}})).length>0,"a context that held nothing is no reading");
 });
 
 test("CONV-MSG-01: item/notSent names the thread, turn and item and carries the server's sentence",()=>{

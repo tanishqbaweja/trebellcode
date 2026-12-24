@@ -57,6 +57,8 @@ function brief(row: ConversationRow): string {
       return `plan ${row.turnId}`;
     case "retry":
       return `retry ${row.retryId}`;
+    case "choice":
+      return `choice ${[row.model, row.effort].filter(Boolean).join(", ")}`;
     case "hostNote":
       return `host note ${row.message}`;
     case "notice":

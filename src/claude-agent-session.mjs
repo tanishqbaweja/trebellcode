@@ -9,6 +9,7 @@ import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { bmpToPng } from "./bmp-image.mjs";
 import { claudeCapabilities, claudeModelCatalog, claudeSlashCommands } from "./claude-capabilities.mjs";
 import { claudeCommandResult, followClaudeCommand } from "./claude-command-output.mjs";
+import { claudeNormalSpeedNote, claudeOtherModelNote } from "./claude-notes.mjs";
 import { documentTextPath, isDocumentTextPath } from "./document-text.mjs";
 import { fileUriPath } from "./file-uri.mjs";
 import { NativeAttachedFiles } from "./native-attached-files.mjs";
@@ -755,6 +756,8 @@ export class ClaudeAgentSession{
     this.capabilities=capabilities!==undefined?capabilities:(sdk?null:claudeCapabilities);
     this.idleReleaseMs=Math.max(1,Number(idleReleaseMs)||CLAUDE_IDLE_RELEASE_MS);
     this.helperSharesRuntime=!this.spawnProcess&&String(this.env.CLAUDE_CONFIG_DIR||"")===String(process.env.CLAUDE_CONFIG_DIR||"");
+    // said: the latest note on the model that answers and on the speed (#say).
+    this.said=new Map();
     this.sessionId=null;this.model=null;this.reasoningEffort=null;this.serviceTier=null;this.collaborationMode="default";this.agent=null;
     // opening: the prompt opening its process, which Stop and close mark stopped.
     this.closed=false;this.startedOnce=false;this.persistedTurns=persistedTurns;this.opening=null;
@@ -931,10 +934,10 @@ export class ClaudeAgentSession{
     return move;
   }
 
-  async setModel(model){this.model=model||null;return {modelId:this.model}}
+  async setModel(model){if((model||null)!==this.model)this.said.delete("model");this.model=model||null;return {modelId:this.model}}
   setPermissionMode(mode){this.permissionMode=normalizePermissionMode(mode);return this.permissionMode}
   setReasoningEffort(effort){const value=String(effort||"").trim().toLowerCase();this.reasoningEffort=CLAUDE_EFFORTS.has(value)?value:null;return this.reasoningEffort}
-  setServiceTier(tier){this.serviceTier=String(tier||"").trim().toLowerCase()==="fast"?"fast":null;return this.serviceTier}
+  setServiceTier(tier){const next=String(tier||"").trim().toLowerCase()==="fast"?"fast":null;if(next!==this.serviceTier)this.said.delete("speed");this.serviceTier=next;return this.serviceTier}
   setCollaborationMode(mode){this.collaborationMode=mode==="plan"?"plan":"default";return this.collaborationMode}
 
   // Stop: interrupt the running turn at once, then end the process (and with it any background work), and on Windows the programs
@@ -1013,8 +1016,9 @@ export class ClaudeAgentSession{
     }
     for(const row of treeLeft(tree,rows))if(row.pid!==own)try{this.endProcess(row.pid)}catch{}
   }
-  // Rejects, with Claude Code's reason, when the compaction failed (#finishTurn), so the relay never reports it compacted.
-  async compact(){return this.prompt([{type:"text",text:"/compact"}],{compact:true})}
+  // Rejects, with Claude Code's reason, when the compaction failed (#finishTurn), so the relay never reports it compacted. context: how
+  // many tokens the context held before and after, as Claude Code counts them.
+  async compact(){this.compacted=null;const result=await this.prompt([{type:"text",text:"/compact"}],{compact:true});return {...result,context:this.compacted}}
   async fork({upToMessageId=null}={}){
     const targetSessionId=randomUUID(),sourceSessionId=this.pendingFork?.sourceSessionId||this.sessionId;
     // A thread whose first prompt never ran has no transcript to copy: the fork starts its own conversation.
@@ -1283,8 +1287,9 @@ export class ClaudeAgentSession{
       notices:new Set(),compact:false,compactFailure:null,
       // steerIds: each steered message's parts by its uuid; taken: the uuids Claude Code's frames say the turn took in; stillQueued: the
       // uuids Stop's interrupt said Claude Code still held in its queue (null: it did not say). planShown: the turn showed Claude's plan
-      // (ExitPlanMode), which ends it.
-      steerIds:new Map(),taken:new Set(),stillQueued:null,planShown:false,
+      // (ExitPlanMode), which ends it. modelMoved: Claude Code told of its own that another model goes on.
+      // compactionId: the compaction Claude Code makes in it; compactionDone: it said that one succeeded.
+      steerIds:new Map(),taken:new Set(),stillQueued:null,planShown:false,modelMoved:false,compactionId:null,compactionDone:false,
     };
   }
   // Output Claude produces on its own while no prompt runs (a background task or agent finished): a turn of its own.
@@ -1521,6 +1526,9 @@ export class ClaudeAgentSession{
       // it for the /compact that fails with it (#finishTurn).
       const compactError=message.compact_result==="failed"?redactApiErrorText(plainText(message.compact_error))||null:null,turn=this.#liveTurn(live);
       if(turn&&message.compact_result!==undefined)turn.compactFailure=message.compact_result==="failed"?{message:compactError}:null;
+      if(message.status==="compacting")this.#compactionStep(live,{status:"in_progress"});
+      else if(message.compact_result==="failed")this.#compactionStep(live,{status:"failed",error:compactError});
+      else if(turn&&message.compact_result==="success")turn.compactionDone=true;
       this.#publishInventory({},{status:message.status??null,permissionMode:message.permissionMode,compactResult:message.compact_result,...(compactError?{compactError}:{})});
       return;
     }
@@ -1558,6 +1566,8 @@ export class ClaudeAgentSession{
         else if(type==="result"){this.#usage(live,null,message);return}
       }else if(type==="result"&&live.echoes&&message.origin&&message.origin.kind!=="human"){this.#usage(live,null,message);return}
     }
+    // Claude Code says how much a compaction kept a moment after it succeeded, and goes on. One it says nothing more of went through too.
+    if(root&&turn.compactionDone){turn.compactionDone=false;if(turn.compactionId)this.#compactionStep(live,{status:"completed"})}
     // The messages the turn took in so far, as its frames list them (a steered one among them once Claude Code folds it in).
     if(root)for(const uuid of echoedUuids(message))turn.taken.add(uuid);
     if(type==="stream_event"){if(root)this.#streamEvent(live,turn,message.event||{});return}
@@ -1569,6 +1579,7 @@ export class ClaudeAgentSession{
       // A reply that went through: what an earlier error frame said no longer names the turn's failure.
       Object.assign(turn,{rateLimited:false,apiErrorText:null,blockedLimit:null});
       if(message.uuid)turn.cursor=message.uuid;
+      this.#answeredBy(live,turn,message.message?.model);
       this.#usageFromSnapshot(live,turn,message.message);
       const messageId=message.message?.id||null;
       for(const block of blocks){
@@ -1588,6 +1599,7 @@ export class ClaudeAgentSession{
     // ended is the turn's end (a steer Claude Code still holds runs as a turn of its own).
     if(turn.steered&&!turn.cancelRequested&&!turn.planShown&&isAbortResult(message))return;
     this.#usage(live,turn,message);
+    if(this.serviceTier==="fast")this.#say("speed",claudeNormalSpeedNote(message));
     turn.result=message;
     this.#finishTurn(turn);
   }
@@ -1617,6 +1629,7 @@ export class ClaudeAgentSession{
   #streamEvent(live,turn,event){
     if(event.type==="message_start"){
       turn.stream={id:event.message?.id||null,blocks:new Map()};
+      this.#answeredBy(live,turn,event.message?.model);
       // The request's usage, which its message_delta then completes; one that comes without it is not measured.
       const usage=event.message?.usage;
       this.request=usage&&typeof usage==="object"?{id:event.message?.id||null,usage:{...usage}}:null;
@@ -1678,9 +1691,19 @@ export class ClaudeAgentSession{
   // Code says how much.
   #compacted(live,message){
     if(this.request)this.request.usage=null;
-    const kept=tokens(message.compact_metadata?.post_tokens);if(!kept)return;
+    const kept=tokens(message.compact_metadata?.post_tokens),context={before:tokens(message.compact_metadata?.pre_tokens)||null,after:kept||null};
+    this.compacted=context;this.#compactionStep(live,{status:"completed",...context});
+    if(!kept)return;
     this.meter.context={totalTokens:kept,inputTokens:kept,cachedInputTokens:0,cacheWriteInputTokens:0,outputTokens:0};
     this.#emitMeter(live);
+  }
+  // A compaction Claude Code makes by itself in a turn, or for a /compact sent as a message. The person's Compact runs in no turn
+  // (compact()), and says itself how it went.
+  #compactionStep(live,step){
+    const turn=this.#liveTurn(live);if(!turn||turn.compact)return;
+    if(step.status==="in_progress")turn.compactionId=randomUUID();
+    this.#emit({sessionUpdate:"context_compaction",compactionId:turn.compactionId??randomUUID(),...step});
+    if(step.status!=="in_progress")turn.compactionId=null;
   }
   // The result keeps its turn's usage and cost as the total (main-loop tokens, as its requests gave them); one that has no tokens (a
   // /compact's) leaves the total shown. What each model's running totals grew by since the process's result before is the turn's own
@@ -1729,8 +1752,20 @@ export class ClaudeAgentSession{
   #notice(live,message){
     const turn=this.#liveTurn(live),text=plainText(message.content);if(!turn||!text)return;
     if(message.subtype==="informational"&&text.startsWith(STOP_HOOK_LEAD)&&message.prevent_continuation!==true)return;
-    turn.notices.add(noticeKey(text));
+    turn.notices.add(noticeKey(text));turn.modelMoved||=message.subtype==="model_refusal_fallback";
     this.#emit({sessionUpdate:"tool_call",toolCallId:`claude-notice:${message.uuid||randomUUID()}`,title:text,kind:"other",status:"completed",rawInput:{},rawOutput:message});
+  }
+  // What Claude Code reports of a turn but does not tell the person (claude-notes.mjs): once, until it says otherwise.
+  #say(about,note){
+    if(note===(this.said.get(about)||""))return;
+    this.said.set(about,note);
+    if(note)this.#emit({sessionUpdate:"tool_call",toolCallId:`claude-notice:${randomUUID()}`,title:note,kind:"other",status:"completed",rawInput:{},rawOutput:{level:"info"}});
+  }
+  // The model that writes this reply, by its first word of it. A move Claude Code tells of itself (model_refusal_fallback) is said already.
+  #answeredBy(live,turn,answered){
+    if(typeof answered!=="string"||answered==="<synthetic>")return;
+    const note=claudeOtherModelNote({picked:this.model,runs:live.model,answered});
+    if(note&&turn.modelMoved)this.said.set("model",note);else this.#say("model",note);
   }
   // Claude Code's background tasks (its shells and agents in the background), listed whole on each change; an ambient one is no work
   // of the thread's. Each has a row that runs on past the turn it started in (runsPastTurn) and stays in that turn (turnKey), until

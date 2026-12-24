@@ -6,7 +6,7 @@ import { itemAt, itemTimesAt, threadOwner, turnItems, turnKey, type TrebellState
 import { harnessName } from "../sidebar/rows";
 import { t, type StringId } from "../strings/strings";
 import { runningRetry } from "./rows";
-import { stepOpen, stepStatus, stepWords, TOOL_KINDS, wordsText, type StepStatus, type ToolItem } from "./steps";
+import { helpersOf, stepOpen, stepStatus, stepWords, TOOL_KINDS, wordsText, type StepStatus, type ToolItem } from "./steps";
 
 // What a turn's two live lines say, worked out from the store alone (PRIN-THIN-01): the working line under the person's message, which
 // names the send's steps before the turn exists and becomes the fold line when the turn ends (CONV-LIVE-01, CONV-FOLD-01), and the live
@@ -281,6 +281,12 @@ function stepLine(times: Times, keys: readonly string[], items: readonly ItemRec
   const at = (step: (typeof steps)[number]) => open.length > 0 ? startOf(times, step.key) : times[step.key]?.completedAtMs;
   const timed = choices.every(step => at(step) != null);
   const named = choices.reduce((best, step) => !timed || Number(at(step)) >= Number(at(best)) ? step : best);
+  // Nothing is open but helpers at work, so the model waits for them.
+  const waits = open.length > 0 && open.every(step => step.status === "running" && helpersOf(step.item) > 0) && !items.some((item, index) => writing(times, keys[index] ?? "", item, index === items.length - 1));
+  if (waits) {
+    const count = open.reduce((sum, step) => sum + helpersOf(step.item), 0);
+    return { ...EMPTY_LIVE, state: "step", words: t("conv.live.helpers", { count }), stepId: String(named.item["id"] ?? ""), stepStatus: named.status };
+  }
   const words = stepWords(named.item, folder);
   return {
     ...EMPTY_LIVE,

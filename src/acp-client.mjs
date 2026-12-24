@@ -50,7 +50,7 @@ export function defaultAcpClientCapabilities(){
     terminal:true,
     auth:{terminal:true},
     plan:{},
-    session:{compaction:{}},
+    session:{compaction:{},notices:{}},
     elicitation:{form:{},url:{}},
   };
 }

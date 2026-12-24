@@ -11,6 +11,7 @@ import { isHarnessSessionLost } from "./harness-session-lost.mjs";
 import { isSessionRefusal } from "./session-refusal.mjs";
 import { threadHistoryHandoff } from "./thread-history-handoff.mjs";
 import { TEXT_SEGMENT, classicAnswer, classicFrame, isFinalTextSegment, isNativeReasoning, lastNativeReasoningNumber, lastTextSegmentNumber, nativeReasoningId, replyHeldBySegment, segmentsAnswer, segmentsFrame, storedTextSegment, textSegmentId, threadWithSegments, threadWithoutTextSegments, turnWithSegments, turnWithoutTextSegments } from "./text-segments.mjs";
+import { compactionsOfTurns, createThreadCompactions } from "./thread-compactions.mjs";
 import { diffChanges } from "./turn-changes.mjs";
 import { stepChanges } from "./step-changes.mjs";
 import { runtimeHarnessLabel } from "./runtime-instructions.mjs";
@@ -1245,6 +1246,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // The last context reading of each thread whose turn runs, kept on the thread when the turn ends (finishTurn).
   const tokenReadings=new Map();
+  const threadCompactions=createThreadCompactions({threadStore,peek:peekThread,emit,emitSegment,now,newId});
   // Each running turn's phase and its usage so far, by thread, which its end lets go (sendPhase and nativeTurnWork below).
   const turnPhases=new Map(),turnUsage=new Map();
   // A turn that was stopped or failed ends the calls it still had pending or running as stopped, in the thread and in the open window
@@ -1987,6 +1989,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(method==="turn/completed"&&params?.progressWake===true)threadFeed.wake(feedThreadId,params.turn?.id);
     if(deleted)threadFeed.forget(feedThreadId);else threadFeed.touch(feedThreadId);
   }
+  // A harness's word on a compaction of its own. What the model writes after one starts anew, as after a step (cutSegments).
+  function compactionStep(threadId,turnId,update,source){
+    const writer=source||sessions.get(threadId);
+    if(turnId){if(writer)writer.__assistantBreak=true;cutSegments(writer,threadId,turnId,`compaction-${update.compactionId}`)}
+    threadCompactions.step(threadId,turnId,update);
+  }
   // A frame of the model's text as segments (an item/started, a delta or an item/completed of a textSegment) or of Native's reasoning:
   // only the windows whose hello switched segments on get it. The journal keeps no such frame: what it kept of a turn stays what classic
   // windows get.
@@ -2059,7 +2067,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const next={...own,total:addNativeUsage(own.total,usage),reading:counted&&!own.gate?nativeContextReading(usage).context:own.reading};turnUsage.set(id,next);
       // The update a turn's end sends (NativeAgentSession's usage_update), read the same way, so the last call's frame is the end's.
       const tokenUsage=tokenUsageOf({usage:{input_tokens:next.total.inputTokens,output_tokens:next.total.outputTokens,reasoning_tokens:next.total.reasoningOutputTokens,cache_read_input_tokens:next.total.cachedInputTokens,cache_write_input_tokens:next.total.cacheWriteInputTokens},used:next.total.totalTokens,size:session?.contextWindow||0,...(next.reading?{context:next.reading}:{})});
-      next.tokenUsage=tokenUsage;emitFeature("phases","thread/tokenUsage/updated",{threadId:id,turnId,tokenUsage});
+      next.tokenUsage=tokenUsage;emitFeature("phases","thread/tokenUsage/updated",{threadId:id,turnId,tokenUsage});threadCompactions.read(id,tokenUsage);
     }
   }
 
@@ -2932,7 +2940,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const runtimeSession=source||sessions.get(threadId),own=update.carried?(update.cost?Object.fromEntries(Object.keys(snapshot).map(key=>[key,0])):null):snapshot;
       if(runtimeSession&&own)runtimeSession.__usage={usage:own,cost:update.cost||null,at:now()};
       tokenReadings.set(threadId,tokenUsage);
-      emit("thread/tokenUsage/updated",{threadId,turnId,tokenUsage});
+      emit("thread/tokenUsage/updated",{threadId,turnId,tokenUsage});threadCompactions.read(threadId,tokenUsage);
+    }else if(type==="context_compaction"){
+      compactionStep(threadId,turnId,update,source);
     }else if(type==="turn_changes"){
       // The harness's own word on what the turn did to files, which can come after the turn's end. The turn keeps it.
       const changes=turnId?diffChanges(update.diff):null;
@@ -2958,6 +2968,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const compactions={...(current.compactions||{}),[key]:nextEntry};
       threadStore.update(threadId,{providerMeta:{...current,compactions,compaction_update:nextEntry}});
       emit("thread/providerMetadata/updated",{threadId,type:"compaction_update",update:nextEntry});
+      if(type==="compaction_update")compactionStep(threadId,turnId,update,source);
     }else if(type==="elicitation_complete"){
       emit("thread/elicitation/completed",{threadId,turnId,elicitationId:update.elicitationId||null});
     }else if(type==="available_commands_update"||type==="config_option_update"||type==="current_mode_update"||type==="session_info_update"){
@@ -3418,7 +3429,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(runtimeSession instanceof ClaudeAgentSession){closedSessions.add(runtimeSession);const deleted=runtimeSession.delete();cancelThreadRequests(params.threadId);await deleted.catch(()=>{})}else if(runtimeSession)await closeThreadSession(runtimeSession,params.threadId).catch(()=>{});
       for(const [id,entry] of queuedWindows)if(entry.threadId===params.threadId)queuedWindows.delete(id);
       for(const row of agentQueue(state,params.threadId))queueNotStarted.delete(row.id);
-      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
+      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
     }
     if(method==="thread/section/move"){
       // The thread goes where beforeThreadId says (thread-section-order.mjs), and the place is kept with the thread. Neither a move nor
@@ -3852,7 +3863,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // Native's conversation is the thread itself, which holds the message from here.
       const native=session instanceof NativeAgentSession;
       // A message the submit sent keeps the window's own id for it (internal.clientId, WIRE-SUBMIT-01), which a read gives back.
-      const turn=threadStore.addTurn(thread.id,{inputText:textOfInput(params.input),inputFiles:fileInputs(params.input),status:"inProgress",model:typeof params.model==="string"?params.model:null,modelLabel:typeof params.modelLabel==="string"?params.modelLabel.slice(0,120):null,permissionProfile:permissionPatch.permissionProfile||null,...(native?{}:{delivered:false}),clientId:internal.clientId||null,submitReceipt:internal.submitReceipt});session.__assistant="";
+      const turn=threadStore.addTurn(thread.id,{inputText:textOfInput(params.input),inputFiles:fileInputs(params.input),status:"inProgress",model:typeof params.model==="string"?params.model:null,modelLabel:typeof params.modelLabel==="string"?params.modelLabel.slice(0,120):null,effort:Object.prototype.hasOwnProperty.call(params,"reasoningEffort")?String(params.reasoningEffort||"default").slice(0,60):null,permissionProfile:permissionPatch.permissionProfile||null,...(native?{}:{delivered:false}),clientId:internal.clientId||null,submitReceipt:internal.submitReceipt});session.__assistant="";
       const sender=internal.queuedSubmissionId?queuedWindows.get(internal.queuedSubmissionId)?.sender:internal.sender?.()??context;
       turnWindows.set(thread.id,{turnId:turn.id,sender});
       const delivered=native?null:awaitDelivery(thread.id,turn.id);
@@ -4006,6 +4017,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           // Reserve before the first await. Even a cold connection must exclude a turn that would change the thread's access.
           automaticCompactions.set(thread.id,signal);signal.addEventListener("abort",abandon,{once:true});
         }
+        threadCompactions.begin(thread.id);
         try{
           session??=await ensureSession(thread,context,{compactSignal:signal});
           signal?.throwIfAborted();
@@ -4013,18 +4025,23 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           result=await session.compact({maxOutputTokens:params.maxOutputTokens||NATIVE_COMPACTION.maxOutputTokens,recentMessages,deterministicContext}).catch(error=>{throw withMessage(error,plainProviderFailure(error?.message||String(error)))});
           signal?.throwIfAborted();
           if(sessions.get(thread.id)!==session)throw restartedWhileStarting();
-        }finally{signal?.removeEventListener("abort",abandon);release()}
-        const compaction={id:`native-compact-${newId()}`,summary:result.summary,throughTurnId:throughTurn.id,retainedTurnIds:retainedTurns.map(item=>item.id),createdAt:now(),model:result.model||thread.model||null,provider:result.provider||thread.providerMeta?.modelProvider||null,sourceMessageCount:result.sourceMessageCount||0,retainedRecentMessageCount:result.retainedRecentMessageCount||0,continuityChars:result.continuityChars||0};
+        }catch(error){threadCompactions.failed(thread.id);throw error}finally{signal?.removeEventListener("abort",abandon);release()}
+        const compaction=threadCompactions.native(thread.id,{id:`native-compact-${newId()}`,summary:result.summary,throughTurnId:throughTurn.id,retainedTurnIds:retainedTurns.map(item=>item.id),createdAt:now(),model:result.model||thread.model||null,provider:result.provider||thread.providerMeta?.modelProvider||null,sourceMessageCount:result.sourceMessageCount||0,retainedRecentMessageCount:result.retainedRecentMessageCount||0,continuityChars:result.continuityChars||0});
         const current=threadMetadata(thread.id)||thread;threadStore.update(thread.id,{providerMeta:{...(current.providerMeta||{}),nativeCompaction:compaction},...(signal?{tokenUsage:null}:{})});
         if(result.usage)state?.recordUsage?.({id:`native:${thread.id}:compaction:${compaction.id}`,runtime:"native",provider:compaction.provider,model:compaction.model,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:`compaction:${compaction.id}`,usage:result.usage,at:compaction.createdAt});
         journal?.record?.({runtime:"native",provider:compaction.provider,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,category:"context",name:"native.compaction.completed",status:"completed",data:{compactionId:compaction.id,throughTurnId:compaction.throughTurnId,retainedTurnIds:compaction.retainedTurnIds,sourceMessageCount:compaction.sourceMessageCount,retainedRecentMessageCount:compaction.retainedRecentMessageCount,continuityChars:compaction.continuityChars,summaryChars:compaction.summary.length}});
-        emit("thread/compacted",{threadId:thread.id,compaction:{id:compaction.id,throughTurnId:compaction.throughTurnId,createdAt:compaction.createdAt}});return {ok:true,compaction};
+        threadCompactions.tellNative(thread.id,compaction);return {ok:true,compaction};
       }
       const session=sessions.get(thread.id)||(thread.runtime==="muse"?await museCompactionHost(thread,context):await ensureSession(thread,context,{}));
-      if(session instanceof OpenCodeAgentSession||session instanceof ClaudeAgentSession){await session.compact();emit("thread/compacted",{threadId:thread.id});return {ok:true}}
+      const between=async holder=>{
+        threadCompactions.begin(thread.id);
+        try{threadCompactions.done(thread.id,(await holder.compact())?.context)}catch(error){threadCompactions.failed(thread.id);throw error}
+        return {ok:true};
+      };
+      if(session instanceof OpenCodeAgentSession||session instanceof ClaudeAgentSession)return between(session);
       // Muse Code compacts with session/compact, settled once its compaction item ends; a conversation with nothing
       // to compact says so, and the thread goes on. A host that stopped since its last turn (a Stop during a compaction) starts again.
-      if(session instanceof MuseAgentSession){await (session.dead?await museCompactionHost(thread,context):session).compact();emit("thread/compacted",{threadId:thread.id});return {ok:true}}
+      if(session instanceof MuseAgentSession)return between(session.dead?await museCompactionHost(thread,context):session);
       // Grok compacts with its own /compact command, run as a turn; a completed one adds the compaction item.
       // OpenCode in a remote environment runs on its ACP server, which answers /compact by summarizing the session, as the
       // local OpenCode server's compaction does.
@@ -4033,14 +4050,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(thread.status?.type==="active"||session.busy)throw new Error(`Stop the running ${label} turn before compacting its context.`);
         const turn=threadStore.addTurn(thread.id,{inputText:"/compact",status:"inProgress"});session.__assistant="";session.__usage=null;
         emit("turn/started",{threadId:thread.id,turn});
+        const compacting=status=>threadCompactions.step(thread.id,turn.id,{compactionId:turn.id,status});compacting("in_progress");
         const promptPromise=session.prompt([{type:"text",text:"/compact"}],{messageId:newId()}).then(result=>{
           // A compaction cut off at a limit is not one Trebell can say finished either.
           if(result?.stopReason==="cancelled"||earlyStopFailure(result?.stopReason)){
+            compacting(result.stopReason==="cancelled"?"cancelled":"failed");
             emit("error",{threadId:thread.id,turnId:turn.id,message:result.stopReason==="cancelled"?`${label}'s context compaction was stopped before it finished.`:result.stopReason==="refusal"?`${label} declined to compact its context.`:`${label} stopped its context compaction at a limit before it finished.`});
             return result;
           }
-          const item={type:"contextCompaction",id:`compaction-${turn.id}`,status:"completed"};
-          threadStore.addItem(thread.id,turn.id,item);emit("item/completed",{threadId:thread.id,turnId:turn.id,item,completedAtMs:now()});
+          compacting("completed");
           emit("thread/compacted",{threadId:thread.id,turnId:turn.id});
           return result;
         });
@@ -4071,7 +4089,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(live){sessions.delete(thread.id);await releaseSession(live)}
         const {historyHandoff:_handedOver,...providerMeta}=threadMetadata(thread.id)?.providerMeta||thread.providerMeta||{};
         if(index>0)providerMeta.historyHandoff={status:"pending",runtime:thread.runtime,revert:true,previousSessionId:thread.providerSessionId||null,sessionId:null,reason:"reverted",at:now()};
-        const updated=threadStore.update(thread.id,{turns:thread.turns.slice(0,index),providerSessionId:"",status:{type:"idle"},providerMeta});
+        const updated=threadStore.update(thread.id,{turns:thread.turns.slice(0,index),providerSessionId:"",status:{type:"idle"},providerMeta:compactionsOfTurns(providerMeta,thread.turns.slice(0,index))});
         emit("thread/reverted",{threadId:thread.id,thread:updated});return {thread:updated};
       }
       // Muse Code has no conversation rewind (rollback unavailable, and a fork of an earlier turn is refused), as Cursor has none:
@@ -4083,7 +4101,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // The thread continues in OpenCode's copy of the conversation before this turn; files stay as they are.
         const rewound=await session.rewind(providerMessageId);const index=thread.turns.findIndex(item=>item.id===params.beforeTurnId),retained=index>=0?thread.turns.slice(0,index):thread.turns;
         const providerMeta=revertedHistoryHandoff(threadMetadata(thread.id)?.providerMeta||thread.providerMeta,retained,{sessionId:rewound.sessionId});
-        threadStore.update(thread.id,{providerSessionId:rewound.sessionId,turns:remapOpenCodeTurns(retained,rewound),providerMeta});emit("thread/reverted",{threadId:thread.id});return {thread:threadStore.get(thread.id)};
+        threadStore.update(thread.id,{providerSessionId:rewound.sessionId,turns:remapOpenCodeTurns(retained,rewound),providerMeta:compactionsOfTurns(providerMeta,retained)});emit("thread/reverted",{threadId:thread.id});return {thread:threadStore.get(thread.id)};
       }
       if(session instanceof ClaudeAgentSession){
         const current={...thread,providerMeta:threadMetadata(thread.id)?.providerMeta||thread.providerMeta},{index,providerMessageId}=claudeRewindCheckpoint(current,params.beforeTurnId);
@@ -4091,7 +4109,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // A cursor is a turn of the conversation Claude Code holds now, so the fork keeps whatever it was handed over. The turns kept
         // are read again: the rows of the background tasks the rewind's end of Claude Code ended went to them meanwhile.
         const providerMeta=revertedHistoryHandoff(claudeRewindProviderMeta(current,index,forked,now()),thread.turns.slice(0,index),{sessionId:forked.sessionId,holdsHandoff:Boolean(providerMessageId)});
-        threadStore.update(thread.id,{providerSessionId:forked.sessionId,turns:(threadStore.get(thread.id)||thread).turns.slice(0,index),providerMeta});
+        threadStore.update(thread.id,{providerSessionId:forked.sessionId,turns:(threadStore.get(thread.id)||thread).turns.slice(0,index),providerMeta:compactionsOfTurns(providerMeta,thread.turns.slice(0,index))});
         emit("thread/reverted",{threadId:thread.id});return {thread:threadStore.get(thread.id)};
       }
       throw Object.assign(new Error(`${runtime} does not expose conversation rewind`),{code:-32601});
