@@ -328,8 +328,8 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
     const key = itemKey(threadId, turn.id, item.id);
     const own = rowKey("item", threadId, turn.id, item.id);
     if (item.type === "userMessage") {
-      // The turn's own message is its first; any later one the person steered into the turn while it ran, where it went in.
-      if (message !== null) {
+      // A wake turn has no opening message. Its first steer stays where it arrived and cannot take over the turn's line.
+      if (message !== null || item.id.startsWith("steer-")) {
         work.push({ kind: "message", key: own, itemKey: key, turnKey: tKey, sendId: null, turnId: turn.id, steered: true });
         stays.add(own);
         continue;

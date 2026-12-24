@@ -138,6 +138,48 @@ for(const force of [false,true])test(`CONV-MSG-01: ${force?"Force stop":"Stop"} 
   check();
 });
 
+test("CONV-MSG-01: a wake turn keeps its first steer after the command, with the relay's note live, folded and after reload",async({page})=>{
+  const {socket,turn,call,check,update}=await watch(page,{view:(_id,answer)=>answer.liveTurn?.status==="cancelled"?{thread:answer.thread}:answer});
+  await expect(item(page,call.id)).toBeVisible();
+  const threadId="claude",wake={id:"wake",status:"inProgress",startedAtMs:Date.now(),items:[]};
+  const path={threadId,turnId:wake.id};
+  const tool={...call,id:"wake-command",startedAtMs:wake.startedAtMs};
+  const steer={...message("steer-wake","Check the log too"),clientId:"other-window"};
+  const notSent="Not sent: the harness stopped before it read the follow-up.";
+  socket.frame("turn/completed",{threadId,turn:{...turn,status:"completed",items:[question,reason,before,{...call,status:"completed"},{...words,phase:"final"}]}});
+  socket.frame("turn/started",{threadId,turn:wake});
+  socket.frame("item/started",{...path,item:tool,startedAtMs:tool.startedAtMs});
+  await expect(item(page,tool.id)).toBeVisible();
+  const line=page.locator('[data-tb="turn.working"][data-tb-turn-id="wake"]'),bubble=item(page,steer.id);
+  const lineKey=await line.getAttribute("data-tb-row-id");
+  const order=()=>page.locator('[data-tb-turn-id="wake"]:is([data-tb="turn.working"],[data-tb="turn.item"])').evaluateAll(rows=>rows.map(row=>row.dataset.tbItemId??row.dataset.tb));
+  socket.frame("item/completed",{...path,item:steer,completedAtMs:Date.now()});
+  await expect(bubble).toBeVisible();
+  expect(await order()).toEqual(["turn.working",tool.id,steer.id]);
+  await expect(bubble).toHaveAttribute("data-tb-state","steered");
+  await expect(hook(bubble,"message.steered")).toHaveText("Sent during the turn");
+  const marked=async folded=>{
+    await expect(bubble).toHaveAttribute("data-tb-state","notSent");
+    await expect(hook(bubble,"message.notSent")).toHaveJSProperty("textContent",notSent);
+    await expect(hook(bubble,"message.steered")).toHaveCount(0);
+    await expect(line).toHaveAttribute("data-tb-row-id",lineKey);
+    expect(await order()).toEqual(folded?["turn.working",steer.id]:["turn.working",tool.id,steer.id]);
+    await expect(hook(page,"composer.input")).toHaveCount(0);
+  };
+  socket.frame("item/notSent",{...path,itemId:steer.id,notSent});
+  await marked(false);
+  const saved={...wake,status:"cancelled",durationMs:3000,items:[{...tool,status:"completed"},{...steer,notSent}]};
+  socket.frame("turn/completed",{threadId,turn:saved});
+  await expect(line).toHaveAttribute("data-tb-outcome","stopped");
+  await line.click();
+  await expect(line).toHaveAttribute("aria-expanded","false");
+  await marked(true);
+  update(saved);
+  await page.reload();
+  await marked(false);
+  check();
+});
+
 test("WIRE-RESYNC-02: a relay thread catches up after a drop, and a second server without that view gets no session start",async({page})=>{
   let allowed=["claude"];
   const {socket,turn,call,check,update}=await watch(page,{advertised:()=>allowed});

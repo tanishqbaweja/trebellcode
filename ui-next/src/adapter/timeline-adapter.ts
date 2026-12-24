@@ -26,7 +26,7 @@ import type {
   TurnPhaseParams,
   TurnStartedParams,
 } from "../protocol/wire";
-import type { ItemRecord, TurnRecord } from "../store/records";
+import type { ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
 import { itemKey, readsThread, threadOwner, turnKey, type TimelineSlices, type TrebellStore } from "../store/store";
 import {
   cacheAfterOpen,
@@ -230,6 +230,8 @@ const PERSON_REQUESTS: ReadonlySet<string> = new Set([
 // Both trebell/threads/list and thread/list give the window 200 records at a time.
 const LIST_PAGE = 200;
 const TURN_PAGE = 20;
+// A window may never reopen an evicted thread. Bound its outstanding drafts separately from the ten timelines.
+const MAX_EVICTED_STEERS = 100;
 
 const asRecord = (value: unknown): Record<string, unknown> | null => (value !== null && typeof value === "object" ? (value as Record<string, unknown>) : null);
 const isId = (value: unknown): value is string => typeof value === "string" && value.length > 0;
@@ -245,13 +247,13 @@ const ended = (turn: TurnRecord | undefined): boolean => turn !== undefined && t
 /** Whether the store holds a turn as ended with every item it has. */
 const endedWhole = (turn: TurnRecord | undefined): boolean => ended(turn) && turn?.itemsWhole === true;
 
-// A Force stop can finish the turn before the harness reports a missed steer. Older completed turns normally
-// need no work on a page read. Only reopen an item with a delivery note missing from this window's copy.
+// Force stop and the retry watch can both finish a turn before the harness reports a missed steer.
+// Only reopen a whole turn for a delivery note missing from this window's copy.
 function needsEnd(state: TimelineSlices, threadId: string, turn: TimelineTurn): boolean {
   if (turn.status === "inProgress") return false;
   const key = turnKey(threadId, turn.id);
   if (!endedWhole(state.turns.byKey[key])) return true;
-  if (turn.status !== "cancelled" || !Array.isArray(turn.items)) return false;
+  if ((turn.status !== "cancelled" && turn.status !== "failed") || !Array.isArray(turn.items)) return false;
   const held = state.items.byThread[threadId]?.[key];
   return turn.items.some(item => {
     if (item.type !== "userMessage" || !isId(item["notSent"])) return false;
@@ -349,6 +351,8 @@ export class TimelineAdapter {
   #lastArchived: ThreadFeedRecord | undefined;
   // The sends whose submit has not been answered yet, by client id.
   readonly #unanswered = new Map<string, Unanswered>();
+  // Only the sender has these. They carry no timeline and do not participate in rendering or reconnect retries.
+  #evictedSteers: { send: SendRecord; receipt: SubmissionRecord }[] = [];
   readonly #forcing = new Set<string>();
   readonly #queueListeners = new Set<(threadId: string) => void>();
   // Each drop starts a new generation: an answer to a read of an earlier one is not applied.
@@ -1031,6 +1035,7 @@ export class TimelineAdapter {
     this.#listReads = 0;
     this.#listWaiting = [];
     this.#unanswered.clear();
+    this.#evictedSteers = [];
     this.#recordReads.clear();
   }
 
@@ -1178,12 +1183,34 @@ export class TimelineAdapter {
    */
   #open(threadId: string): void {
     const { cache, evicted } = cacheAfterOpen(this.#store.getState().cache, threadId, this.#shown);
-    this.#replaceCache(cache, evicted);
+    this.#replaceCache(cache, evicted, threadId);
   }
 
-  #replaceCache(cache: TimelineSlices["cache"], evicted: readonly string[]): void {
+  // Only Claude Code can still report a missed steer after its receipt. A later turn is not proof of delivery:
+  // Force stop and the retry watch can both finish the steered turn before the harness answers.
+  #keepSteers(gone: ReadonlySet<string>): void {
+    const state = this.#store.getState();
+    for (const send of Object.values(state.sends.byClientId)) {
+      const { threadId, submissionId } = send;
+      if (!threadId || !gone.has(threadId) || send.harness !== "claude" || send.followUp !== "steer" || !submissionId ||
+        send.refused || send.unanswered || send.notSentIn || threadOwner(state, threadId) !== send.harness) continue;
+      const receipt = state.submissions.byId[submissionId];
+      if (receipt?.state !== "done" || receipt.threadId !== threadId || !receipt.turnId ||
+        !receipt.steps.some(step => step.step === "steer" && step.state === "done")) continue;
+      if (state.turns.byKey[turnKey(threadId, receipt.turnId)]?.status === "completed") continue;
+      this.#evictedSteers.push({ send, receipt });
+    }
+    if (this.#evictedSteers.length > MAX_EVICTED_STEERS) this.#evictedSteers = this.#evictedSteers.slice(-MAX_EVICTED_STEERS);
+  }
+
+  #replaceCache(cache: TimelineSlices["cache"], evicted: readonly string[], entering?: string): void {
+    const back = this.#evictedSteers.filter(({ send }) => send.threadId === entering);
+    if (back.length) this.#evictedSteers = this.#evictedSteers.filter(({ send }) => send.threadId !== entering);
     if (evicted.length > 0) {
       const gone = new Set(evicted);
+      // Archive and Delete remove a thread explicitly, rather than making room for another timeline.
+      if (entering !== undefined) this.#keepSteers(gone);
+      else this.#evictedSteers = this.#evictedSteers.filter(({ send }) => send.threadId !== null && !gone.has(send.threadId));
       for (const id of gone) {
         this.#opening.delete(id);
         this.#beforeDrop.delete(id);
@@ -1201,6 +1228,20 @@ export class TimelineAdapter {
     this.#write(
       state => (state.cache === cache ? {} : { cache }),
       state => withoutThreads(state, evicted),
+      // Rejoin the original send to its receipt before the new history or frame arrives. Only a matching note returns it.
+      state => {
+        if (!back.length || entering === undefined) return {};
+        const owner = threadOwner(state, entering);
+        const byClientId = { ...state.sends.byClientId }, byId = { ...state.submissions.byId };
+        for (const { send, receipt } of back) {
+          if (byClientId[send.clientMessageId] || (owner && owner !== send.harness)) continue;
+          const newer = byId[receipt.id];
+          if (newer && (newer.state !== "done" || newer.threadId !== entering || newer.turnId !== receipt.turnId)) continue;
+          byClientId[send.clientMessageId] = send;
+          byId[receipt.id] ??= receipt;
+        }
+        return { sends: { byClientId }, submissions: { byId } };
+      },
     );
   }
 
@@ -1209,7 +1250,7 @@ export class TimelineAdapter {
     const held = this.#store.getState().cache;
     const cache = cacheAfterTouch(held, threadId);
     if (cache === null) return false;
-    if (cache !== held) this.#write(() => ({ cache }));
+    if (cache !== held) this.#replaceCache(cache, [], threadId);
     return true;
   }
 

@@ -1031,6 +1031,36 @@ for (const read of ["reconnect during the turn", "reconnect after Force stop", "
   });
 }
 
+test("CONV-MSG-01: reconnect recovers a late delivery note after the retry watch already failed the turn", async () => {
+  const { store, adapter, of, thread, path, completed, stopped, saved, notSent } = completedSteer();
+  const { threadId, turnId, itemId } = path, key = turnKey(threadId, turnId);
+  const error = { message: "The retry stopped responding." };
+  const failed = { ...stopped, status: "failed", error };
+  const end = { method: "turn/completed", params: { threadId, turn: failed } };
+  adapter.receive(end);
+  const before = store.getState();
+  assert.equal(before.turns.byKey[key]?.status, "failed");
+  assert.equal(before.turns.byKey[key]?.itemsWhole, true);
+  assert.equal(field(before, turnId, itemId, "notSent"), undefined);
+  adapter.dropped();
+  adapter.showThread(threadId);
+  adapter.connected(TIMELINE_FEATURES);
+  of("trebell/thread/view")[0]!.answer({ thread });
+  await settle();
+  // The old completions wait behind the read. The saved failure now includes the harness's later report.
+  adapter.receive(completed);
+  adapter.receive(end);
+  of("thread/turns/list")[0]!.answer({ data: [{ ...saved, status: "failed", error }], nextCursor: null });
+  await settle();
+  const state = store.getState();
+  assert.equal(state.sync.byThread[threadId], "current");
+  assert.equal(field(state, turnId, itemId, "notSent"), notSent);
+  assert.equal(state.turns.byKey[key]?.status, "failed");
+  assert.deepEqual(state.turns.byKey[key]?.error, error);
+  assert.equal(state.items.byThread[threadId]?.[key]?.times, before.items.byThread[threadId]?.[key]?.times);
+  assert.deepEqual(itemIds(state, turnId), ["ask", "reply", itemId]);
+});
+
 const SUBMIT_FEATURES: readonly string[] = [...TIMELINE_FEATURES, "submit"];
 
 for (const missed of [false, true]) {
@@ -1087,6 +1117,88 @@ for (const missed of [false, true]) {
     assert.deepEqual(of("trebell/turn/submit"), []);
   });
 }
+
+test("CONV-MSG-01, PERF-P4: a completed steer receipt still returns the sender's draft once after ten other threads evict the running turn", async t => {
+  const { store, adapter, of } = handSocket(true);
+  const drafts = new DraftStore(null), key = threadDraftKey(THREAD);
+  t.after(giveBackEndedDrafts(store, drafts));
+  t.after(() => drafts.flush());
+  const others = Array.from({ length: 10 }, (_, index) => `other-${String(index)}`);
+  const threads = [THREAD, ...others].map(id => ({ ...feedOf(id, 1, "idle"), harness: "claude", runtimeInstanceId: null }));
+  store.getState().patchConnection({ status: "ready", protocol: 1, features: ALL_FEATURES, relayThreads: ["claude"] });
+  adapter.connected(ALL_FEATURES);
+  of("trebell/threads/list")[0]!.answer({ threads, seq: 1, nextCursor: null });
+  await settle();
+  const open = async (threadId: string, data: readonly unknown[] = []) => {
+    adapter.openThread(threadId);
+    const view = of("trebell/thread/view").at(-1)!;
+    assert.deepEqual(view.params, { threadId });
+    view.answer({ thread: { id: threadId, runtime: "claude", status: { type: "idle" } } });
+    await settle();
+    const page = of("thread/turns/list").at(-1)!;
+    assert.deepEqual(page.params, { ...NEWEST_TURNS, threadId });
+    page.answer({ data, nextCursor: null });
+    await settle();
+    assert.equal(store.getState().sync.byThread[threadId], "current");
+  };
+  const evict = async () => {
+    for (const id of others) await open(id);
+    const state = store.getState();
+    assert.deepEqual(state.cache.opened, others);
+    assert.equal(state.turns.byThread[THREAD], undefined);
+    assert.equal(state.items.byThread[THREAD], undefined);
+  };
+  await open(THREAD);
+  const file = { path: "H:/attachments/1-log.txt", name: "log.txt", mime: "text/plain", size: 91 };
+  const newer = { ...file, path: "H:/attachments/2-log.txt", id: "new", state: "attached", kind: "file" } as const;
+  // Only this window has the original draft. The relay's item and receipt say it was queued, not that the harness took it.
+  const steer = (clientId: string) => {
+    const turnId = `turn-${clientId}`, submissionId = `sub-${clientId}`;
+    const opening = { type: "userMessage", id: `ask-${clientId}`, content: [{ type: "text", text: "Check the parser" }] };
+    const item = { type: "userMessage", id: `steer-${clientId}`, clientId, content: [{ type: "text", text: "Server copy" }] };
+    adapter.receive({ method: "turn/started", params: { threadId: THREAD, turn: { id: turnId, status: "inProgress", items: [opening] } } });
+    store.setState(withSendStarted(store.getState(), {
+      clientMessageId: clientId, threadId: THREAD, harness: "claude", followUp: "steer", submissionId,
+      draft: { text: `Run ${clientId}`, attachments: [file], contextChips: [{ type: "mention", path: "test.js" }] },
+      model: null, modelLabel: null, permissionMode: "supervised", refused: false, reason: null, unanswered: false,
+    }));
+    adapter.receive({ method: "item/completed", params: { threadId: THREAD, turnId, item, completedAtMs: 42 } });
+    adapter.receive({ method: "trebell/submission/phase", params: { submissionId, threadId: THREAD, turnId, step: "steer", state: "done", atMs: 43 } });
+    assert.equal(store.getState().submissions.byId[submissionId]?.state, "done");
+    return { turnId, opening, item };
+  };
+  const earlier = steer("earlier");
+  const delivered = { id: earlier.turnId, status: "completed", items: [earlier.opening, earlier.item] };
+  adapter.receive({ method: "turn/completed", params: { threadId: THREAD, turn: delivered } });
+  const { turnId, opening, item } = steer("tests");
+  drafts.update(key, held => ({ ...held, text: "Keep my edits", files: [newer], chips: [{ type: "mention", path: "notes.txt" }] }));
+  const held = drafts.get(key);
+  await evict();
+  assert.equal(store.getState().sends.byClientId["earlier"], undefined, "a completed turn needs no pending draft");
+  assert.equal(store.getState().submissions.byId["sub-earlier"], undefined);
+  assert.equal(drafts.get(key), held, "eviction alone is not a delivery report");
+  const notSent = "Not sent: the harness stopped before it read this message.";
+  const saved = { id: turnId, status: "cancelled", items: [opening, { ...item, notSent }] };
+  await open(THREAD, [saved, delivered]);
+  assert.equal(field(store.getState(), turnId, item.id, "notSent"), notSent);
+  const back = drafts.get(key);
+  assert.equal(back.text, "Run tests\n\nKeep my edits");
+  assert.deepEqual(back.files.map(({ id: _id, ...fields }) => fields), [
+    { ...file, kind: "file", state: "attached" }, { ...file, path: newer.path, kind: "file", state: "attached" },
+  ]);
+  assert.deepEqual(back.chips.map(chip => chip.path), ["test.js", "notes.txt"]);
+  assert.equal(back.note?.kind, "not-sent");
+  drafts.clear(key);
+  drafts.setText(key, "A different message");
+  const edited = drafts.get(key);
+  adapter.receive({ method: "item/notSent", params: { threadId: THREAD, turnId, itemId: item.id, notSent } });
+  await evict();
+  assert.deepEqual(store.getState().sends.byClientId, {}, "a recovered steer no longer needs its draft");
+  assert.deepEqual(store.getState().submissions.byId, {});
+  await open(THREAD, [saved, delivered]);
+  assert.equal(drafts.get(key), edited, "a duplicate notice and a fresh history read cannot return the draft twice");
+  assert.deepEqual(of("trebell/turn/submit"), []);
+});
 
 const sendState = (store: TrebellStore, clientMessageId: string): string => {
   const send = store.getState().sends.byClientId[clientMessageId];
