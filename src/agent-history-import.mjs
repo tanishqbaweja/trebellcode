@@ -335,8 +335,8 @@ export async function importClaudeHistory(agentThreads,candidate,{getSessionMess
     runtime:"claude",cwd:candidate.cwd,providerSessionId:candidate.providerSessionId,model:candidate.model||null,
     name:candidate.title||null,preview:candidate.preview||candidate.title||null,turns,
     createdAt:candidate.createdAt,updatedAt:candidate.updatedAt,
-    // claudeRecord: the name the session had, which one given in a terminal later is told from (claude-sessions.mjs).
-    providerMeta:{historyImport:{source:"claude",sourceId:candidate.id,importedAt:Date.now()},claudeRecord:{id:candidate.providerSessionId,name:candidate.given||null}},
+    // name: the one the session had been given, which one given in a terminal later is told from (claude-sessions.mjs).
+    providerMeta:{historyImport:{source:"claude",sourceId:candidate.id,importedAt:Date.now(),name:candidate.given||null}},
   });
   return {status:"imported",thread};
 }

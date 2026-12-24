@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { addedOutside } from "../src/claude-sessions.mjs";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
+import { ClaudeRecordMarks } from "../src/claude-record-marks.mjs";
 import { claudeRecord, typedCommand } from "./fixtures/claude-record.mjs";
 import { asking, harnessWorld } from "./fixtures/harness-world.mjs";
 
@@ -15,7 +16,7 @@ const said=turn=>turn.items.filter(item=>["userMessage","agentMessage","textSegm
 async function world(t,{answer,...options}={}){
   const record=claudeRecord({answer}),world=await harnessWorld(t,"claude",{...record.options,...options});await record.keep(world);const window=await world.open(asking(["claude"]));
   return Object.assign(world,{
-    ...record,window,session:threadId=>world.store.get(threadId).providerSessionId,seen:threadId=>world.store.get(threadId).providerMeta.claudeRecord,
+    ...record,window,session:threadId=>world.store.get(threadId).providerSessionId,seen:threadId=>new ClaudeRecordMarks(world.store.path).of(threadId),
     say:async(id,target,patch)=>{const {threadId,turnId}=await world.send(window,world.draft(id,target,patch));await world.ended(window,turnId);return {threadId,turnId}},
     turns:async(threadId,from=window)=>(await from.request("thread/turns/list",{threadId,limit:20,itemsView:"full",sortDirection:"asc"})).data,
     view:threadId=>window.request("trebell/thread/view",{threadId}),
@@ -89,6 +90,9 @@ test("WIRE-CLAUDE-02: a thread named before Claude Code has written its conversa
   await w.window.request("thread/name/set",{threadId,name:"Named early"});await until(()=>w.seen(threadId).untold===true,"the name to wait");gate.resolve();await w.ended(w.window,turnId);
   const id=w.session(threadId);await until(()=>w.seen(threadId).untold===false,"the name to be told");assert.deepEqual(await w.names(id),["Named early"]);
   // An older thread: Trebell never saw which name its conversation has. Which of the two came later cannot be told.
-  w.store.keepMeta(threadId,{claudeRecord:undefined});await w.name(id,"Another name");await w.view(threadId);assert.equal(w.store.get(threadId).name,"Named early");
-  await w.name(id,"Named later");await w.view(threadId);assert.equal(w.store.get(threadId).name,"Named later");
+  const old=w.store.create({runtime:"claude",cwd:w.cwd,providerSessionId:randomUUID(),name:"Named long ago",providerMeta:{runtimeInstanceId:w.profile}}),name=()=>w.store.get(old.id).name;w.store.update(old.id,{runtimeInstanceId:w.profile});
+  await w.write(old.providerSessionId,[["user","Said long ago"],["assistant","Answered."]]);await w.name(old.providerSessionId,"Another name");await w.view(old.id);assert.equal(name(),"Named long ago");
+  await w.name(old.providerSessionId,"Named later");await w.view(old.id);assert.equal(name(),"Named later");
+  // What the server notes of it reaches no window, and goes with the thread.
+  assert.equal(JSON.stringify(w.window.frames).includes("untold"),false);assert.ok(w.seen(old.id));await w.window.request("thread/delete",{threadId:old.id});assert.equal(w.seen(old.id),null);
 });

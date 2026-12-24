@@ -112,13 +112,14 @@ export function addedOutside(messages,turns,sent=null){
  * whether nothing runs in it, and unless sending no message waits to; letGo(threadId): lets the Claude Code that rests between turns go, false
  * while it works; renamed(threadId,name) and added(threadId,turns): tell the open windows.
  *
- * What a thread saw of its record stays with it under the session's id (providerMeta.claudeRecord): bytes, how much was read; name, the one the
- * session had, null for none; untold, that the thread's own name still has to go there; and sent, the message Trebell sent last.
+ * What a thread saw of its record is the server's own note (marks, claude-record-marks.mjs), under the session's id: bytes, how much was read; name,
+ * the one the session had, null for none; untold, that the thread's own name still has to go there; and sent, the message Trebell sent last. A
+ * thread brought in from Claude Code's history knows the name its session had then.
  */
-export function claudeOutside({threads,metadata,recordOf,atRest,letGo,renamed,added,log=()=>{}}){
-  const seenOf=thread=>{const seen=thread?.providerMeta?.claudeRecord;return seen&&seen.id===thread.providerSessionId?seen:{}};
+export function claudeOutside({threads,marks,metadata,recordOf,atRest,letGo,renamed,added,log=()=>{}}){
+  const seenOf=thread=>{const seen=thread?marks.of(thread.id):null;return seen?.id===thread?.providerSessionId&&seen?seen:{name:thread?.providerMeta?.historyImport?.name}};
   function keep(thread,patch){
-    const now=metadata(thread.id);if(now?.providerSessionId===thread.providerSessionId)threads.keepMeta(thread.id,{claudeRecord:{...seenOf(now),...patch,id:thread.providerSessionId}});
+    const now=metadata(thread.id);if(now?.providerSessionId===thread.providerSessionId)marks.keep(thread.id,{...seenOf(now),...patch,id:thread.providerSessionId});
   }
   // One thing at a time for each thread, in the order it was asked.
   const last=new Map();
@@ -160,6 +161,8 @@ export function claudeOutside({threads,metadata,recordOf,atRest,letGo,renamed,ad
     named:threadId=>inTurn(threadId,()=>tell(threadId)),
     /** A turn of the thread ended: a name its session does not have yet goes there. */
     ended(threadId){const thread=metadata(threadId),seen=seenOf(thread);if(thread?.name&&(seen.untold||seen.name===undefined))void inTurn(threadId,()=>tell(threadId))},
+    /** The thread is gone. */
+    forget:threadId=>marks.forget(threadId),
     /** Trebell sent a message under this id. */
     sent(threadId,id){const thread=metadata(threadId);if(thread)keep(thread,{sent:id})},
   };

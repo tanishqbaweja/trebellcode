@@ -62,6 +62,7 @@ import { refusalOf } from "./refusal-note.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
 import { redactReplyText, redactSecretText, stableReplyPrefix } from "./secret-redactor.mjs";
 import { answerNotTaken, askedQuestions, storedQuestion } from "./asked-questions.mjs";
+import { ClaudeRecordMarks } from "./claude-record-marks.mjs";
 import { claudeOutside, claudeSessions } from "./claude-sessions.mjs";
 import { distinctNames } from "./choice-names.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
@@ -2149,7 +2150,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // A Claude Code thread on this computer in step with what the person did to its conversation outside Trebell Code (WIRE-CLAUDE-02). A classic
   // window reads the thread anew for it, and every other one is told the turns.
   const outside=claudeOutside({
-    threads:threadStore,metadata:threadMetadata,log,
+    threads:threadStore,marks:new ClaudeRecordMarks(threadStore?.path||null),metadata:threadMetadata,log,
     recordOf(thread){
       if(thread?.runtime!=="claude"||!thread.providerSessionId||threadRunsRemote(thread))return null;
       const profiles=runtimeManager.instances(),profile=profiles.find(item=>item.id===(thread.runtimeInstanceId??thread.providerMeta?.runtimeInstanceId)&&item.kind==="claude")??profiles.find(item=>item.kind==="claude");
@@ -3646,7 +3647,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(runtimeSession instanceof ClaudeAgentSession){closedSessions.add(runtimeSession);const deleted=runtimeSession.delete();cancelThreadRequests(params.threadId);await deleted.catch(()=>{})}else if(runtimeSession)await closeThreadSession(runtimeSession,params.threadId).catch(()=>{});
       for(const [id,entry] of queuedWindows)if(entry.threadId===params.threadId)queuedWindows.delete(id);
       for(const row of agentQueue(state,params.threadId))queueNotStarted.delete(row.id);
-      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);pictures.forget(params.threadId);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
+      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);pictures.forget(params.threadId);outside.forget(params.threadId);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
     }
     if(method==="thread/section/move")return {thread:moveToSection(params)};
     if(method==="thread/settings/update"){
