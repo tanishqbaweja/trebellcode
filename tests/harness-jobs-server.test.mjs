@@ -40,6 +40,13 @@ test("HARNESS-UPDATE-01 c, LEDGER-HARN-37: a page that asks later learns of the 
   const wrong=await w.api("/api/agent-runtimes",{action:"install",runtime:"codex",instanceId:"nobody",environmentId:null,job:true});assert.match(wrong.error,/no such harness/);assert.equal((await codex()).state,"ready");
 });
 
+test("HARNESS-VERSION-01 c, HARNESS-UPDATE-01 c, P-202 and P-205: a model that needs a newer Codex is named beside Codex's list with that version, and once Codex is updated its own list has it, with nobody asking for a refresh",{timeout:90_000},async t=>{
+  const row=id=>[id,["low","high"],"low"],old={version:"0.150.0",models:[row("gpt-5.6-sol")]},w=await codexWorld(step=>onCleanup(t,step),old,{npm:true,programs:{"npm --version":said("11.6.0"),"npm config":said(""),"npm view":said('"0.159.1"'),"npm install":async()=>{await w.script({version:"0.159.1",models:[row("gpt-5.6-sol"),row("gpt-6.1-terra")]});return said("changed 1 package")}}});
+  const window=await w.open(),read=async()=>{const {models,needsUpdate}=await w.api("/api/models?harness=codex&profile=codex-default");return [models,needsUpdate]};assert.deepEqual(await read(),[["gpt-5.6-sol"],[{id:"gpt-6.1-terra",name:"GPT-6.1 Terra",from:"0.159.0"}]]);
+  const {job}=await w.api("/api/agent-runtimes",{action:"install",runtime:"codex",instanceId:"codex-default",environmentId:null,job:true});await until(async()=>(await w.api("/api/jobs")).jobs.find(({id})=>id===job.id).state==="done","the update");
+  await window.waitFor(frame=>frame.method==="agentRuntime/models/updated"&&frame.params.runtime==="codex");assert.deepEqual(await read(),[["gpt-5.6-sol","gpt-6.1-terra"],undefined]);
+});
+
 test("HARNESS-UPDATE-01, S3-24: a session with work left in the background counts as working until that ends, and is closed for a change only then",{timeout:60_000},async t=>{
   let emit;const w=await harnessWorld(t,"claude",{turn:({message,emit:send})=>{emit=send;send({type:"system",subtype:"background_tasks_changed",tasks:[{task_id:"bg-1",description:"npm run dev"}]});send(claudeResult(message))}}),window=await w.open(),sent=await w.send(window,w.draft("one",w.project));
   assert.equal(sent.error,undefined,JSON.stringify(sent.error));assert.equal((await w.ended(window,sent.turnId)).status,"completed");const {relay}=w.relay;

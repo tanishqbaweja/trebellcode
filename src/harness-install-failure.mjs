@@ -14,6 +14,8 @@ const CLUES=[
   ["offline",/\b(?:ENOTFOUND|EAI_AGAIN|ETIMEDOUT|ESOCKETTIMEDOUT|ERR_SOCKET_TIMEOUT|ECONNREFUSED|ECONNRESET|ENETUNREACH|EHOSTUNREACH)\b|\bcurl: \((?:6|7|28|35|56)\)|remote name could not be resolved|unable to connect to the remote server/i],
   ["in-use",/\bEBUSY\b|\bEPERM: operation not permitted, (?:rename|unlink|copyfile)\b|being used by another process|\bText file busy\b/i],
 ];
+// What WinGet ends with while the program it would replace runs (microsoft/winget-cli, returnCodes.md: INSTALL_PACKAGE_IN_USE).
+const WINGET_IN_USE=0x8A150101;
 const TERMINAL_CODES=/\x1B\[[0-?]*[ -/]*[@-~]/g;
 // The registries anyone reads packages from: what stands behind their name is a package's own address.
 const PUBLIC_REGISTRIES=new Set(["registry.npmjs.org","registry.yarnpkg.com"]);
@@ -36,6 +38,6 @@ export function whyItFailed(text){
 }
 /** A tool's run that ended with an error, as the failure it is. message: what the classic UI shows of it. */
 export function toolFailure(tool,ran,message){
-  const text=[ran.stderr,ran.stdout,ran.error].filter(Boolean).join("\n"),code=CLUES.find(([,clue])=>clue.test(text))?.[0]??"tool-failed";
+  const text=[ran.stderr,ran.stdout,ran.error].filter(Boolean).join("\n"),code=CLUES.find(([,clue])=>clue.test(text))?.[0]??(ran.code>>>0===WINGET_IN_USE?"in-use":"tool-failed");
   return new InstallFailure(code,message,{facts:{tool},said:whyItFailed(ran.stderr||ran.stdout||ran.error)});
 }

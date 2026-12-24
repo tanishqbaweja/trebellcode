@@ -12,26 +12,25 @@ const turns=count=>`Waiting for ${count} turn${count===1?"":"s"} to end`;
 
 /**
  * jobs: the server's slow actions. runtimes: its AgentRuntimeManager. use: what runs in profiles of a harness here:
- * - rest(instances): closes what rests in them, and has what works close once that ends;
- * - release(instances): the same for what serves several threads, once no start gets through any more;
- * - working(instances): how many threads work in them;
+ * - working(instances): how many threads work in them, or have a message on its way there;
+ * - close(instances): closes what rests in them, and has what works close once that ends;
  * - changed(instances): they run another program from now on, so the lists kept of the one before go.
  */
 export function createHarnessJobs({jobs,runtimes,use,platform=process.platform}){
   // Where a program that runs cannot be replaced. A message sent while a job waits goes out all the same, to the program that is there.
   const quietIn=instances=>({
     async done(act){
-      await use.rest(instances);
       let working=use.working(instances);if(!working)return;
       const ended=(async()=>{
         while(working&&!act.signal.aborted){
-          await new Promise(resolve=>setTimeout(resolve,LOOK_MS));await use.rest(instances);
+          await new Promise(resolve=>setTimeout(resolve,LOOK_MS));
           const left=use.working(instances);if(left&&left!==working)act.step(turns(left));working=left;
         }
       })();
       await act.wait(turns(working),ended);
     },
-    async free(){await use.release(instances);return use.working(instances)===0},
+    // Nothing is closed before nothing works any more, and what comes at that moment is waited for again.
+    async free(){if(use.working(instances))return false;await use.close(instances);return use.working(instances)===0},
   });
   const waiting=({target})=>`Waiting for ${runtimes.nameOf(target.harness)}`;
   // Why it did not work, as the window words it, with what the program said.
@@ -48,13 +47,15 @@ export function createHarnessJobs({jobs,runtimes,use,platform=process.platform})
   }
   /** Installs a harness that is not here, or updates one that is. version: the release to put in place of the newest. */
   function install(instance,{version=null,batch=null}={}){
-    const {kind}=instance,here=runtimes.isHere(instance),{installWith}=runtimes.installWay(kind),by=here?runtimes.knownStatus(instance).update?.by??"npm":installWith;
+    const {kind}=instance,here=runtimes.isHere(instance),{installWith}=runtimes.installWay(kind),update=runtimes.knownStatus(instance).update,by=here?update?update.by:"npm":installWith;
+    // A tool that keeps many programs writes to one folder for all of them, so what it installs waits for what it installed before.
+    const shared=["own","launcher","installer","download",null].includes(by)?[]:[`tool:${by}`];
     return start(instance,here?"update":"install",{
-      step:by==="download"?"Downloading":`${here?"Updating":"Installing"} with ${runtimes.toolName(kind,by)}`,together:[...(by==="npm"?["npm"]:[]),...(batch?[`batch:${batch.id}`]:[])],batch,
+      step:by==="download"?"Downloading":`${here?"Updating":"Installing"} with ${runtimes.toolName(kind,by)}`,together:[...shared,...(batch?[`batch:${batch.id}`]:[])],batch,
       run:async(act,shared)=>{
         const installed=await runtimes.installFor(instance,{version,act,quiet:here&&platform==="win32"?quietIn(shared):null});
         // Elsewhere the threads go on with the program they have in memory, and take the new one with their next message.
-        if(platform!=="win32")await use.rest(shared);
+        if(platform!=="win32")await use.close(shared);
         await use.changed(shared);return {version:installed.version??installed.targetVersion};
       },
     });

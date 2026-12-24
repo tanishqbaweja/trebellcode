@@ -5,12 +5,25 @@ import { z } from "zod";
 // its newest release), as GET /api/agent-runtimes?as=known gives it.
 
 const state=z.enum(["off","checking","not-installed","installing","signed-out","signing-in","no-key","key-refused","wrong-version","starting","no-models","not-answering","ready"]);
-const why=z.enum(["unfinished","companion","no-provider","timed-out","ended","cannot-start","account-unread","models-unread","server-password","server-closed","server-away","no-ipv6","no-folder"]);
+const why=z.enum(["unfinished","companion","no-provider","timed-out","ended","cannot-start","account-unread","models-unread","server-password","server-closed","server-away","no-ipv6","no-folder","too-old","too-new","fault"]);
 const note=z.enum(["own-endpoint","own-provider","sign-in-unchecked","old-key"]);
+// Who may update a program (HARNESS-UPDATE-01): npm, its own updater, Meta's launcher, Trebell Code's download, or the tool that keeps it.
+const by=z.enum(["npm","own","launcher","download","winget","homebrew","pnpm","bun","yarn","volta","vite-plus","mise"]);
 export const HARNESS_STATES=Object.freeze(state.options);
 export const HARNESS_REASONS=Object.freeze(why.options);
 export const HARNESS_NOTES=Object.freeze(note.options);
 
+/** What is known of a newer release of the program a profile runs (HARNESS-UPDATE-01, HARNESS-VERSION-01). */
+export const harnessUpdate=z.object({
+  /** latest: the newest release this program can go to with the tool that keeps it. canUpdate: whether Trebell Code can put it in place. */
+  current:z.string().nullable(),latest:z.string().nullable(),newer:z.boolean(),canUpdate:z.boolean(),
+  /** by, and tool, its name; command: what Update runs, or what the person is to run; binary: where the program is. */
+  by:by.nullable(),tool:z.string().nullable(),command:z.string().nullable(),binary:z.string().nullable(),
+  /** A newer one that npm on this computer does not take yet, with the day it does, or null where npm is told a date. */
+  held:z.object({version:z.string().min(1),fromMs:z.number().nullable()}).nullable(),
+  /** Its tool has nothing newer yet; an OpenCode server of the person's own on this computer that still runs an older version. */
+  toolBehind:z.literal(true).optional(),serverVersion:z.string().optional(),serverAddress:z.string().optional(),
+});
 export const harnessStatus=z.object({
   id:z.string().min(1),kind:z.string().min(1),state,why:why.nullable(),note:note.nullable(),
   /** The limit a check ran out of; what the program printed or its provider said; a sentence of the server's for a why the window does not know. */
@@ -18,6 +31,9 @@ export const harnessStatus=z.object({
   checking:z.boolean(),checkedAtMs:z.number().nullable(),available:z.boolean(),version:z.string().nullable().optional(),
   /** While its state is installing: which slow action of its program is on its way. */
   work:z.enum(["install","update","remove"]).optional(),
+  update:harnessUpdate.nullable().optional(),
+  /** While its state is wrong-version: the release to install in place of this one, where one is known. */
+  install:z.string().nullable().optional(),
   /** The copy of the program that Trebell Code downloaded itself. */
   copy:z.object({version:z.string().min(1),bytes:z.number()}).optional(),
 });

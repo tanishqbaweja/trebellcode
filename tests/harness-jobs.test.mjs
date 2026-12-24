@@ -5,6 +5,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { failed, harnessComputer, missing, said, until } from "./fixtures/harness-computer.mjs";
+import { entry, HARNESS_RELEASES } from "../src/harness-releases.mjs";
 import { frameIssues, harnessStatus, job as jobSchema } from "../src/ui-protocol/index.mjs";
 
 const slow={timeout:60_000},ends=job=>[job.state,job.error?.code??null,job.result?.version??null];
@@ -72,7 +73,7 @@ test("HARNESS-UPDATE-01 c, P-293: where a program that runs cannot be replaced t
   const job=w.press("claude");await until(()=>w.job(job.id).state==="waiting","the wait");assert.deepEqual([w.job(job.id).step,w.job(job.id).canCancel,w.installed()],["Waiting for 2 turns to end",true,[]]);
   // A message sent meanwhile still starts the program that is there.
   (await w.manager.harnessStart("claude"))();w.working=1;await until(()=>w.job(job.id).step==="Waiting for 1 turn to end","the second wait");
-  let looked=0;const free=w.used.push.bind(w.used);w.used.push=entry=>{if(entry[0]==="release"&&looked++===0)w.working=1;return free(entry)};w.working=0;
+  let looked=0;const free=w.used.push.bind(w.used);w.used.push=entry=>{if(entry[0]==="close"&&looked++===0)w.working=1;return free(entry)};w.working=0;
   await until(()=>looked===1&&w.job(job.id).state==="waiting","a turn that began at the last moment");assert.deepEqual(w.installed(),[]);w.working=0;assert.deepEqual(ends(await w.end(job)),["done",null,"2.1.331"]);
   assert.deepEqual(w.used.filter(([what])=>what==="changed"),[["changed","claude-default"]]);w.newest.claude="2.1.332";await w.manager.checkAgain("claude-default");w.working=1;
   const other=w.press("claude");await until(()=>w.job(other.id).state==="waiting","the wait");w.jobs.cancel(other.id);assert.equal((await w.end(other)).state,"cancelled");assert.equal(await w.version("claude"),"2.1.331");
@@ -90,4 +91,43 @@ test("HARNESS-INSTALL-01: a harness that is not there by its name, one in anothe
   assert.throws(()=>w.harnesses.start({action:"install",runtime:"claude",environmentId:"wsl"}),/on this computer alone/);assert.throws(()=>w.harnesses.start({action:"dance"}),/installed, updated or removed/);
   w.npmFails=()=>gate.promise;const classic=w.manager.install("claude",{environmentId:null,id:"window-1"});await until(()=>w.installed().length,"npm");const job=w.press("claude");await until(()=>w.job(job.id).step==="Waiting for Claude Code","the wait");
   gate.resolve();await classic;assert.deepEqual(ends(await w.end(job)),["done",null,"2.1.331"]);assert.equal(w.installed().length,1,"the newest is there already");
+});
+
+test("HARNESS-VERSION-01 a and P-204: a Codex with a known fault reads so before anything of it is started, names the release to install, installs it with one press and reads Ready",slow,async t=>{
+  const releases={...HARNESS_RELEASES,codex:entry("Codex",[0,117,0],{older:"broken",faults:{"0.176.0":"0.176.1"}})},w=await harnessComputer(t,{here:{codex:"0.176.0"},newest:{codex:"0.176.0"},releases});await w.checked("codex");
+  const status=w.status("codex");assert.deepEqual([status.state,status.why,status.install,status.available],["wrong-version","fault","0.176.1",false]);assert.equal(harnessStatus.safeParse(status).success,true);
+  const job=await w.end(w.press("codex",{version:status.install}));assert.deepEqual(ends(job),["done",null,"0.176.1"]);assert.deepEqual(w.installed(),["@openai/codex@0.176.1"]);assert.deepEqual([w.status("codex").state,w.status("codex").install],["ready",undefined]);
+  await w.put("codex","0.110.0");await w.manager.checkAgain("codex-default");assert.deepEqual([w.status("codex").state,w.status("codex").why],["wrong-version","too-old"]);
+});
+
+test("HARNESS-UPDATE-01 d and P-259: an npm that waits seven days is asked for the newest release it takes, and Update installs that one",slow,async t=>{
+  const now=Date.now(),ago=days=>new Date(now-days*86_400_000).toISOString(),w=await harnessComputer(t,{here:{claude:"2.1.330"},newest:{claude:"2.1.333"}});w.npmSettings="before=null\nmin-release-age=7\nmin-release-age-exclude=";
+  w.releases={claude:{versions:["2.1.330","2.1.331","2.1.333"],time:{"2.1.330":ago(20),"2.1.331":ago(8),"2.1.333":ago(2)}}};await w.checked("claude");const {update}=w.status("claude");assert.deepEqual([update.latest,update.newer,update.held.version],["2.1.331",true,"2.1.333"]);assert.ok(Math.abs(update.held.fromMs-(now+5*86_400_000))<2000);
+  assert.deepEqual(ends(await w.end(w.press("claude"))),["done",null,"2.1.331"]);await until(()=>w.status("claude").update?.newer===false,"no Update for the one it holds back");assert.deepEqual([w.status("claude").update.latest,w.status("claude").update.held.version],["2.1.331","2.1.333"]);
+});
+
+test("HARNESS-UPDATE-01 j, P-203 and P-289: an OpenCode that bun put there is updated with bun to the newest of its line, one job at a time for bun, and a Grok Build of its own script in the home it lives in, whatever home the profile names",slow,async t=>{
+  const exe=process.platform==="win32"?".exe":"",w=await harnessComputer(t,{newest:{opencode:"1.18.40",grok:"1.0.42"},fetch:async url=>String(url).includes("opencode-ai")?Response.json({version:"1.18.40"}):String(url).includes("grok")?Response.json({version:"1.0.42"}):new Response("",{status:503})});
+  const opencode=await w.place("1.18.32","home",".bun","bin","opencode"+exe),grok=await w.place("1.0.41","home","own-grok","bin","grok"+exe);await w.place("1.0.41","home","own-grok","downloads","grok-1.0.41");await w.place("1","home",".bun","bin","bun"+exe);
+  w.settings.agentRuntimeInstances=[{id:"opencode-default",kind:"opencode",displayName:"OpenCode",enabled:true,binaryPath:opencode,environment:{}},{id:"grok-default",kind:"grok",displayName:"Grok Build",enabled:true,binaryPath:grok,environment:{GROK_HOME:join(w.root,"another-home")}}];w.env.PATH=join(w.root,"home",".bun","bin");
+  w.answers.bun=args=>{if(args[0]==="add")w.placed.set(opencode.toLowerCase(),args.at(-1).split("@").at(-1));return said("")};let home=null;w.answers.grok=(args,{env})=>{if(args[0]!=="update")return null;home=env.GROK_HOME;w.placed.set(grok.toLowerCase(),"1.0.42");return said("Updated\n")};
+  await w.checked("opencode","grok");const update=kind=>{const {by,tool,command,newer,canUpdate}=w.status(kind).update;return [by,tool,newer,canUpdate,command]};assert.deepEqual(update("opencode"),["bun","bun",true,true,"bun add -g opencode-ai@1.18.40"]);assert.deepEqual(update("grok").slice(0,4),["own","Grok Build",true,true]);
+  const job=w.press("opencode");assert.equal(job.step,"Updating with bun");assert.deepEqual(ends(await w.end(job)),["done",null,"1.18.40"]);assert.ok(w.ran.includes("bun add -g opencode-ai@1.18.40"));assert.equal(w.ran.some(line=>line.startsWith("npm install")),false);
+  assert.deepEqual(ends(await w.end(w.press("grok"))),["done",null,"1.0.42"]);assert.equal(home.toLowerCase(),join(w.root,"home","own-grok").toLowerCase());
+});
+
+test("HARNESS-UPDATE-01 a: a WinGet that has nothing newer yet ends the update with that, Update goes until the next release, and one whose program is in use says so",{...slow,skip:process.platform!=="win32"&&"WinGet is a tool of Windows"},async t=>{
+  let latest="1.0.42";const w=await harnessComputer(t,{newest:{grok:latest},fetch:async url=>String(url).includes("grok")?Response.json({version:latest}):new Response("",{status:503})}),grok=await w.place("1.0.41","AppData","Local","Microsoft","WinGet","Packages","xAI.GrokBuild_Microsoft.Winget.Source_8wekyb3d8bbwe","grok.exe");await w.place("1","AppData","Local","Microsoft","WindowsApps","winget.exe");
+  w.env.PATH=join(w.root,"AppData","Local","Microsoft","WindowsApps");w.settings.agentRuntimeInstances=[{id:"grok-default",kind:"grok",displayName:"Grok Build",enabled:true,binaryPath:grok,environment:{}}];let code=0x8A15002B;w.answers.winget=()=>({ok:false,code,error:null,stdout:"No available upgrade found.\r\n",stderr:""});
+  await w.checked("grok");assert.deepEqual([w.status("grok").update.by,w.status("grok").update.command],["winget","winget upgrade --id xAI.GrokBuild --exact"]);const job=await w.end(w.press("grok"));assert.deepEqual([job.state,job.error.code,job.error.facts],["failed","tool-behind",{tool:"WinGet"}]);
+  await until(()=>w.status("grok").update.toolBehind,"no Update until the next release");assert.deepEqual([w.status("grok").update.newer,w.status("grok").update.canUpdate],[true,false]);assert.deepEqual(w.harnesses.start({action:"update-all"}),{jobs:[]});
+  code=0x8A150101;const used=await w.end(w.press("grok"));assert.equal(used.error.code,"in-use");
+});
+
+test("HARNESS-UPDATE-01 g, h: a Muse Code that Meta's launcher does not run is the person's to update, and an OpenCode server of the person's own that still runs the old version is named with it",slow,async t=>{
+  const exe=process.platform==="win32"?".exe":"",answers={"http://127.0.0.1:4096/global/health":{healthy:true,version:"1.18.30"}},w=await harnessComputer(t,{here:{opencode:"1.18.32"},newest:{opencode:"1.18.32"},settings:{harnessesOff:[]},fetch:async url=>{const {href}=new URL(url);if(answers[href])return Response.json(answers[href]);return href.includes("muse")?Response.json({latest:"1.4.20-R9000",version:"1.4.20-R9000",channel:"muse-stable"}):new Response("",{status:503})}});
+  const muse=await w.place("1.4.14-R7309.1","tools","muse"+exe);w.answers.muse=args=>args[0]==="--version"?said("Muse Code 1.4.14 (1.4.14-R7309.1)\n"):missing("muse");
+  w.settings.agentRuntimeInstances=[{id:"muse-default",kind:"muse",displayName:"Muse Code",enabled:true,binaryPath:muse,environment:{}},{id:"opencode-default",kind:"opencode",displayName:"OpenCode",enabled:true,serverUrl:"http://127.0.0.1:4096",environment:{}}];await w.checked("opencode");await w.manager.checkAgain("muse-default");
+  await until(()=>w.status("muse").update,"what is known of Muse Code's releases");const {by,canUpdate,binary,message}=w.status("muse").update;assert.deepEqual([by,canUpdate,binary.toLowerCase(),message],[null,false,muse.toLowerCase(),undefined]);
+  await until(()=>w.status("opencode").update?.serverVersion,"the server's version");assert.deepEqual([w.status("opencode").update.serverVersion,w.status("opencode").update.serverAddress],["1.18.30","http://127.0.0.1:4096"]);
 });

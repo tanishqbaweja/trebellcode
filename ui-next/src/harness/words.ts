@@ -42,6 +42,9 @@ const WHY: Readonly<Record<NonNullable<HarnessStatus["why"]>, StringId>> = {
   "server-away": "harnesses.why.serverAway",
   "no-ipv6": "harnesses.why.noIpv6",
   "no-folder": "harnesses.why.noFolder",
+  "too-old": "harnesses.version.old",
+  "too-new": "harnesses.version.new",
+  fault: "harnesses.version.fault",
 };
 const NOTES: Readonly<Partial<Record<NonNullable<HarnessStatus["note"]>, StringId>>> = {
   "own-endpoint": "harnesses.note.ownEndpoint",
@@ -49,13 +52,17 @@ const NOTES: Readonly<Partial<Record<NonNullable<HarnessStatus["note"]>, StringI
   "sign-in-unchecked": "harnesses.note.signInUnchecked",
 };
 
+/** The number in what a program says its version is: "2.1.330 (Claude Code)" is 2.1.330. */
+export const versionNumber = (version: string | null | undefined): string | null => /\d+(?:\.\d+)+(?:-[\w.]+)?/.exec(version ?? "")?.[0] ?? null;
+
 export const stateWord = ({ state }: Pick<HarnessStatus, "state">): string => t(WORDS[state]);
 
 /** What a state means: the sentence, and under it what the program, its provider or the server said, which is no word of the window's own. */
 export function stateAbout(status: HarnessStatus, harness: string, provider: string | null): { readonly words: string | null; readonly said: string | null } {
   const { state, why, note, seconds, said = null, detail = null } = status;
+  const version = versionNumber(status.version);
   const id = why !== null ? WHY[why] : state === "ready" ? note !== null ? NOTES[note] : undefined : ABOUT[state];
   // The server's sentence stands in for one this window has no words for.
-  if (id === undefined || (why === "timed-out" && seconds === undefined)) return { words: null, said: state === "checking" || (state === "ready" && note === null) ? null : detail };
-  return { words: t(id, { harness, provider: provider ?? harness, count: seconds ?? 0 }), said };
+  if (id === undefined || (why === "timed-out" && seconds === undefined) || (state === "wrong-version" && version === null)) return { words: null, said: state === "checking" || (state === "ready" && note === null) ? null : detail };
+  return { words: t(id, { harness, provider: provider ?? harness, count: seconds ?? 0, version: version ?? "" }), said };
 }

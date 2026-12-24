@@ -36,7 +36,7 @@ export function harnessState(status,{off=false,work=null,keyRefused=null}={}){
   const found=status.found||{},said=found.said?{said:saidLine(found.said)}:{},timedOut={seconds:found.seconds};
   if(found.unfinished)return is("not-installed","unfinished");
   if(status.installed===false)return is("not-installed",status.companionInstalled?"companion":null);
-  if(BAD_RELEASES.has(status.compatibility?.status))return is("wrong-version");
+  if(BAD_RELEASES.has(status.compatibility?.status))return is("wrong-version",status.compatibility.why??null);
   if(status.keyMissing)return is("no-key");
   if(keyRefused)return is("key-refused",null,{said:saidLine(keyRefused)});
   if(status.serverStarting)return is("starting");

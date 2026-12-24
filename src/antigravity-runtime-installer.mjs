@@ -67,6 +67,15 @@ function validateDistribution(entry,target){
   return {...found,packing:"zip",binaryName:listedName,helperName:found.windows?"localharness_external.exe":"localharness_external",args:Array.isArray(distribution.args)?distribution.args.map(String):[]};
 }
 
+/** The version of Antigravity that the list has for this computer now, from where Google itself serves it, or null when that could not be read. */
+export async function antigravityListed({fetchImpl=globalThis.fetch,platform=process.platform,arch=process.arch,timeoutMs=15_000}={}){
+  const target=antigravityRegistryTarget(platform,arch);if(!target)return null;
+  try{
+    const response=await fetchImpl(ACP_REGISTRY_URL,{headers:{accept:"application/json"},signal:AbortSignal.timeout(timeoutMs)});if(!response?.ok)return null;
+    return validateDistribution((await response.json())?.agents?.find(item=>item?.id==="antigravity-acp"),target).version;
+  }catch{return null}
+}
+
 // The one program a .tar.gz holds, written to path. room(bytes) refuses a size the drive has no room for, before a byte is written. A tar is a
 // 512-byte header for each file, with its name, its size in octal digits and its type ("0" for a file), then its bytes, filled up to a
 // whole number of 512. Only the file of that name is read, so nothing in the archive can name a place of its own.

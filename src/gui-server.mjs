@@ -59,6 +59,7 @@ import { StorageCleanupService } from "./storage-cleanup-service.mjs";
 import { Jobs, answerJobs } from "./jobs.mjs";
 import { startStorageJob } from "./storage-jobs.mjs";
 import { createHarnessJobs } from "./harness-jobs.mjs";
+import { HARNESS_MODELS, modelsToCome } from "./harness-releases.mjs";
 import { ThreadDatabase } from "./thread-database.mjs";
 import { ensureDocumentText, extractedDocumentText } from "./document-text.mjs";
 import { sweepAutoPullProjects } from "./auto-pull-service.mjs";
@@ -1424,24 +1425,31 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     await Promise.all([...codexAppServers.keys()].filter(key=>!key.startsWith("git-text:")&&ids.has(String(codexAppServers.get(key)?.runtimeInstanceId||""))).map(key=>releaseCodexServerKey(key)));
     if(!appServer.idle&&codexAppServers.get(appServer.poolKey)!==appServer){appServer={logs:[],idle:true};appServerStart=null;if(agentRuntimes.activeRuntime()==="codex")await catalogUnlessHeld(catalogAppServer())}
   }
-  // What runs in harness profiles of this computer, for an install, update or removal of their program (harness-jobs.mjs). A Codex app-server
-  // that serves a thread stops with its last turn (codexHeldReleases); the catalog's goes only at the last, as it would start again at once.
+  // What runs in harness profiles of this computer, for an install, update or removal of their program (harness-jobs.mjs).
   const profileIds=instances=>new Set(instances.map(({id})=>String(id)));
-  const codexServersOf=ids=>[...codexAppServers].filter(([key,server])=>!key.startsWith("git-text:")&&ids.has(String(server?.runtimeInstanceId||""))).map(([key])=>key);
+  const codexServersOf=ids=>[...codexAppServers].filter(([key,server])=>!key.startsWith("git-text:")&&!server?.environment&&ids.has(String(server?.runtimeInstanceId||""))).map(([key])=>key);
   const harnessUse={
-    async rest(instances){
-      const ids=profileIds(instances);await agentRelay?.closeRuntimeSessions?.(null,{instanceIds:[...ids],working:"goes-on"});
-      await Promise.all(codexServersOf(ids).filter(key=>codexAppServers.get(key)!==appServer).map(key=>releaseCodexServerKey(key)));
-    },
-    async release(instances){await harnessUse.rest(instances);await renewCodexProfileServers([...profileIds(instances)])},
     working(instances){
       const ids=profileIds(instances),keys=new Set(codexServersOf(ids));
-      return (agentRelay?.atWorkIn?.([...ids]).length??0)+[...codexThreadServerKeys].filter(([threadId,key])=>keys.has(key)&&codexRunningTurns.has(threadId)).length;
+      return new Set([...agentRelay?.atWorkIn?.([...ids])??[],...[...codexThreadServerKeys].filter(([threadId,key])=>keys.has(key)&&(codexUnnamedTurns.has(threadId)||threadTurnRuns(threadId))).map(([threadId])=>threadId)]).size;
+    },
+    // A Codex app-server that a message is on its way to is left to it, and stops with its turn (codexHeldReleases), as one with a turn does.
+    async close(instances){
+      const ids=profileIds(instances),sent=agentRelay?.atWorkIn?.([...ids])??[],closes=[];
+      for(const key of codexServersOf(ids)){
+        const threads=[...codexThreadServerKeys].filter(([,threadKey])=>threadKey===key).map(([threadId])=>threadId);
+        if(threads.some(threadId=>sent.includes(threadId))||!threads.length&&sent.length&&codexAppServers.get(key)!==appServer)codexHeldReleases.add(key);
+        else closes.push(releaseCodexServerKey(key));
+      }
+      closes.push(agentRelay?.closeRuntimeSessions?.(null,{instanceIds:[...ids],working:"goes-on"}));
+      if(!appServer.idle&&codexAppServers.get(appServer.poolKey)!==appServer){appServer={logs:[],idle:true};appServerStart=null}
+      await Promise.all(closes);
     },
     async changed(instances){
       const [{kind}]=instances;for(const key of [...harnessCatalogs.keys()])if(JSON.parse(key)[0]===kind)harnessCatalogs.delete(key);
       agentRuntimes.forgetProbes(instances.map(({id})=>id));
-      if(kind==="codex")await renewCodexProfileServers([...profileIds(instances)]);
+      // With Codex the active harness its catalog starts again at once, as after any other change of it.
+      if(kind==="codex"&&appServer.idle&&agentRuntimes.activeRuntime()==="codex")await catalogUnlessHeld(catalogAppServer());
       for(const instance of instances){if(kind==="claude")agentRuntimes.dropClaudeCapabilities(instance,{environmentId:null});agentRuntimes.modelsChanged(instance)}
     },
   };
@@ -4083,13 +4091,19 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         if(!HARNESS_SENDERS.includes(harness))return json(res,400,{error:"This server lists no models for that harness."});
         const destination=harnessDestination({harness,profile:url.searchParams.get("profile"),provider:url.searchParams.get("provider")});
         const none=error=>({agentRuntime:harness,ready:false,models:[],defaultModel:null,error});
-        // Beside the list, or why there is none, stands what the read found of the harness itself (HARNESS-STATE-01).
-        const known=()=>{const status=harness==="native"?null:agentRuntimes.statusHere(destination.instance);return status?{status}:{}};
+        // Beside the list, or why there is none, stands what the read found of the harness itself (HARNESS-STATE-01), and the models its maker offers
+        // that this version of it does not know (HARNESS-VERSION-01). A list can name a model by a word of the harness's own.
+        const known=payload=>{
+          const status=harness==="native"?null:agentRuntimes.statusHere(destination.instance);if(!status)return {};
+          const needsUpdate=payload?modelsToCome(harness,version,[...payload.models??[],...(payload.metadata?.models??[]).map(({resolvedModel})=>resolvedModel)]):[];
+          return {status,...(needsUpdate.length?{needsUpdate}:{})};
+        };
         if(!destination)return json(res,200,none("This profile is turned off or gone. Choose another one in Settings."));
+        let version=null;
         try{
-          const payload=await selectedModelsPayload(destination);
+          const [payload,said]=await Promise.all([selectedModelsPayload(destination),Object.hasOwn(HARNESS_MODELS,harness)?agentRuntimes.versionHere(destination.instance):null]);version=said;
           harnessCatalog(destination).keep(destinationKey(destination),payload);
-          return json(res,200,{...payload,...known()});
+          return json(res,200,{...payload,...known(payload)});
         }catch(error){return json(res,503,{...none(error instanceof Error?error.message:String(error)),...known()})}
       }
       const runtime=selectedAgentRuntime,provider=selectedProvider,scope=submitScope(runtime,provider);

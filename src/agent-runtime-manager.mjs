@@ -17,13 +17,13 @@ import { buildRuntimeEnvironment, isHarnessCredentialName, normalizeApprovedEnvi
 import { HARNESS_API_KEY, HARNESS_KEY_VARIABLES, HARNESS_SIGN_IN, harnessApiKeyProfileRefusal, harnessAuthMethod, harnessKeyEnvironment, harnessKeyMissingMessage, harnessRemoteKeyMessage, harnessTakesApiKey, normalizeHarnessAuthMethod } from "./harness-auth.mjs";
 import { MODEL_PROVIDERS, ProviderManager } from "./provider-manager.mjs";
 import { antigravityArgs, installedAntigravity, isAntigravityServer } from "./antigravity-program.mjs";
-import { antigravityCopy, installAntigravityRuntime, readAntigravityInstall, removeAntigravityCopy } from "./antigravity-runtime-installer.mjs";
+import { ACP_REGISTRY_URL, antigravityCopy, antigravityListed, installAntigravityRuntime, readAntigravityInstall, removeAntigravityCopy } from "./antigravity-runtime-installer.mjs";
 import { InstallFailure, toolFailure } from "./harness-install-failure.mjs";
 import { afterAntigravitySignIn, ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_KEY_READY, ANTIGRAVITY_SIGN_IN_NEEDED, ANTIGRAVITY_SIGNED_IN, antigravityEnvironment, antigravityHome, antigravityIpv6Failure, antigravitySignInState, forgetAntigravitySignIn } from "./antigravity-auth.mjs";
 import { discoverOpenCode2ModelCatalog, discoverOpenCodeModelCatalog } from "./opencode-agent-session.mjs";
 import { resolveWindowsCommandShim, windowsCommandShimTarget } from "./windows-command-shim.mjs";
 import { commandOnPath } from "./command-on-path.mjs";
-import { CLAUDE_RELEASE_CHANNELS, claudeSettingsBaseUrl, claudeUpdateChannel, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmInstallArgs, npmRecordedVersion, registryRelease, shownCommand, updaterChannelRelease } from "./harness-install-plan.mjs";
+import { CLAUDE_RELEASE_CHANNELS, claudeSettingsBaseUrl, claudeUpdateChannel, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmInstallArgs, npmRecordedVersion, registryRelease, registryReleases, shownCommand, updaterChannelRelease } from "./harness-install-plan.mjs";
 import { CODEX_ACCOUNT_PROBE_TIMEOUT_MS, codexAccountStatus, readCodexAccount } from "./codex-account-probe.mjs";
 import { remoteCodexHomeSetup } from "./environment-app-server.mjs";
 import { CLAUDE_CAPABILITIES_TIMEOUT_MS, claudeCapabilities, claudeModelCatalog } from "./claude-capabilities.mjs";
@@ -37,7 +37,8 @@ import { readMuseModelCatalog } from "./muse-model-catalog.mjs";
 import { museUsageLimits } from "./muse-subscription-usage.mjs";
 import { latestMuseSubscriptionUsage } from "./muse-agent-session.mjs";
 import { isMuseLauncher, latestMuseRelease, museChannel, museChannelUrl, museUpdateEnvironment, museUpdateRefusal, museUpdateText, museVersionIn, museVersionOrder, PUBLISHED_MUSE_CHANNELS } from "./muse-maintenance.mjs";
-import { harnessReleaseSupport, supportedLineRange } from "./harness-releases.mjs";
+import { failsHere, HARNESS_RELEASES, harnessReleaseSupport, supportedLineRange } from "./harness-releases.mjs";
+import { createHarnessUpdates, homeNote, inOrder, toolNamed } from "./harness-updates.mjs";
 import { CLAUDE_OWN_ENDPOINT, museNotFound, openCodeReadiness, openCodeServerPassword, openCodeStillStarting, signInNeeded } from "./harness-status-words.mjs";
 
 const RUNTIMES=Object.freeze({
@@ -132,7 +133,6 @@ const START_WAIT_MS=2*60_000;
 const MUSE_UNFINISHED_INSTALL=/\binstalled binary is missing\b/i;
 // What Settings says after an updater's command of the home it runs with, when the update is for a home of its own: the Codex home
 // that keeps a standalone Codex, the Grok home its install script keeps a Grok Build in.
-const homeNote=env=>["CODEX_HOME","GROK_HOME"].filter(name=>env?.[name]).map(name=>` (with ${name} set to ${env[name]})`).join("");
 // Muse Code runs where Trebell runs; a WSL or SSH environment has no Muse Code of Trebell's.
 const MUSE_LOCAL_ONLY="Muse Code runs only on this machine in Trebell Code. Switch to the local environment to use it.";
 // What a harness's usage card says on its API key: which key it runs on, and that a key has no plan limits (its provider bills each
@@ -436,7 +436,8 @@ export function normalizeAgentRuntime(value){
 }
 
 export {run as runHarnessProgram};
-async function run(command,args=[],{env=process.env,cwd=process.cwd(),timeoutMs=5000}={}){
+// keep: how much of what it prints is kept, the last of it.
+async function run(command,args=[],{env=process.env,cwd=process.cwd(),timeoutMs=5000,keep=512_000}={}){
   return await new Promise(resolve=>{
     let stdout="",stderr="",settled=false,timedOut=false;
     let child;
@@ -445,8 +446,8 @@ async function run(command,args=[],{env=process.env,cwd=process.cwd(),timeoutMs=
     }catch(error){return resolve({ok:false,code:null,error:error.message,stdout:"",stderr:""})}
     // signal: what stopped a process that ended without an exit code (code is null then).
     const finish=(code,error=null,signal=null)=>{if(settled)return;settled=true;clearTimeout(timer);resolve({ok:code===0,code,signal,error:error?.message||null,stdout,stderr})};
-    child.stdout?.on("data",chunk=>{stdout+=String(chunk);if(stdout.length>512_000)stdout=stdout.slice(-512_000)});
-    child.stderr?.on("data",chunk=>{stderr+=String(chunk);if(stderr.length>512_000)stderr=stderr.slice(-512_000)});
+    child.stdout?.on("data",chunk=>{stdout+=String(chunk);if(stdout.length>keep)stdout=stdout.slice(-keep)});
+    child.stderr?.on("data",chunk=>{stderr+=String(chunk);if(stderr.length>keep)stderr=stderr.slice(-keep)});
     child.once("error",error=>{if(!timedOut)finish(null,error)});child.once("exit",(code,signal)=>{if(!timedOut)finish(code,null,signal)});
     const timer=setTimeout(()=>{timedOut=true;void endProcessTree(child).finally(()=>finish(null,new Error("probe timed out")))},timeoutMs);
   });
@@ -536,7 +537,7 @@ export class AgentRuntimeManager{
   // refreshEnvironmentPath), which Settings' own listing does; the desktop app's server gives it, and tests their own or none.
   // claudeManagedFolder: the folder of the settings an administrator manages for Claude Code on this machine (claude-managed-mcp.mjs),
   // which a test gives as a folder of its own.
-  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,now=Date.now,runFn=run,providers=null,refreshPath=null,claudeManagedFolder=null,nativeState=()=>({ready:true})}={}){this.state=state;this.nativeState=nativeState;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null;this.claudeManagedFolder=claudeManagedFolder||managedSettingsFolder(platform)}
+  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,now=Date.now,runFn=run,providers=null,refreshPath=null,claudeManagedFolder=null,releases=HARNESS_RELEASES,nativeState=()=>({ready:true})}={}){this.releases=releases;this.state=state;this.nativeState=nativeState;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null;this.claudeManagedFolder=claudeManagedFolder||managedSettingsFolder(platform)}
   #providers=null;
   // A provider's key for a harness on API key (ProviderManager.keyFor): the key saved in Settings, else Native's environment variable.
   providerKey(providerId){
@@ -901,13 +902,13 @@ export class AgentRuntimeManager{
   }
   // An install's own commands (npm, a harness's updater) where the profile runs: here with env (Trebell's own by default), through
   // the manager's runner as its CLI checks go.
-  async #runCommand(command,args,{timeoutMs=120000,cwd=null,environmentId=undefined,env=null}={}){
+  async #runCommand(command,args,{timeoutMs=120000,cwd=null,environmentId=undefined,env=null,keep=undefined}={}){
     const profile=this.activeEnvironment(environmentId);
     if(profile&&profile.type!=="local"&&this.environments){
       const result=await this.environments.executeArgv(profile.id,{command,args,cwd:cwd||profile.cwd||"",timeoutMs,maxOutput:4*1024*1024});
       return {ok:result.exitCode===0,code:result.exitCode,error:result.timedOut?"command timed out":null,stdout:result.stdout||"",stderr:result.stderr||""};
     }
-    return this.runFn(command,args,{env:env||installEnvironment(this.env),cwd:cwd||process.cwd(),timeoutMs});
+    return this.runFn(command,args,{env:env||installEnvironment(this.env),cwd:cwd||process.cwd(),timeoutMs,...(keep?{keep}:{})});
   }
   installable(kind){
     const runtime=normalizeAgentRuntime(kind);const packageName=INSTALLABLE_PACKAGES[runtime]||null;
@@ -1070,6 +1071,7 @@ export class AgentRuntimeManager{
     // Meta's installer puts its launcher in place, and that fetches Muse Code as it runs with its update on.
     if(ran.ok&&plan.method==="installer")ran=await this.#fetchMuse(plan.instance,minutes);
     if(!ran.ok){
+      if(plan.nothingNewer!==undefined&&ran.code>>>0===plan.nothingNewer)throw this.#nothingNewer(plan,def);
       // An updater stopped when its time ran out is said as such (Meta's launcher then leaves its staging file in its folder).
       if(ran.error==="probe timed out"||ran.error==="command timed out")throw new InstallFailure("too-long",`The ${plan.installedVersion?"update":"install"} did not finish within ${minutes} minutes, so Trebell Code stopped it.${target.runtime==="muse"&&plan.binary?` Meta's launcher may have left a partial download (a .muse-update file) in ${dirname(plan.binary)}, which can be deleted.`:""}`,{facts:{minutes}});
       throw toolFailure(tool,ran,(ran.stderr||ran.stdout||ran.error||(`Could not ${plan.installedVersion?"update":"install"} ${def.name}`)).trim().slice(-2000));
@@ -1084,8 +1086,14 @@ export class AgentRuntimeManager{
     if(!status.installed||!running){const said=String(status.message||"no answer").trim();throw new InstallFailure("did-not-start",`${named} was installed, but the ${def.name} this profile runs (${where}) did not start: ${/[.!?…]$/.test(said)?said:said+"."}`,{said:act&&this.knownStatus(plan.instance).said||said})}
     const moved={facts:{version:running,path:where}};
     if(plan.pinned&&plan.targetVersion&&running!==plan.targetVersion)throw new InstallFailure("unmoved",`${named} was installed, but the ${def.name} this profile runs (${where}) still reports ${running}.`,moved);
+    if(!plan.pinned&&plan.installedVersion&&running===plan.installedVersion&&plan.takesNewest)throw this.#nothingNewer(plan,def);
     if(!plan.pinned&&plan.installedVersion&&running===plan.installedVersion)throw new InstallFailure("unmoved",`\`${[String(plan.command).split(/[\\/]/).pop(),...plan.args].join(" ")}\` finished, but the ${def.name} this profile runs (${where}) still reports ${running}.`,moved);
     return {ok:true,...result,status,version:running,output:(ran.stdout||ran.stderr||"").trim().slice(-2000)};
+  }
+  // WinGet, Homebrew or mise had nothing newer than what is there while its maker has: Update comes back with the maker's next release.
+  #nothingNewer(plan,def){
+    this.#updates.hadNothing(plan.instance,plan.installedVersion,plan.targetVersion);
+    return new InstallFailure("tool-behind",`${plan.tool} has no newer version of ${def.name} yet.`,{facts:{tool:plan.tool}});
   }
   // The profile an install or update is for: the one asked for, else the harness's default profile.
   #installInstance(kind,instanceId=null){
@@ -1101,7 +1109,7 @@ export class AgentRuntimeManager{
   // The newest release npm installs where it runs (`npm view`), in range when one is given.
   async #npmRelease(packageName,{environmentId,range=null}){
     const viewed=await this.#runCommand("npm",["view",range?`${packageName}@${range}`:packageName,"version","--json"],{timeoutMs:20_000,environmentId});
-    if(!viewed.ok)throw new Error((viewed.stderr||viewed.stdout||"Could not determine the compatible runtime version").trim().slice(-1000));
+    if(!viewed.ok)throw toolFailure("npm",viewed,(viewed.stderr||viewed.stdout||"Could not determine the compatible runtime version").trim().slice(-1000));
     return newestListed(viewed.stdout);
   }
   // What installing or updating a harness runs, decided without changing anything. One that is not
@@ -1143,6 +1151,7 @@ export class AgentRuntimeManager{
       return {instance,method:"npm",binary:null,installedVersion:null,targetVersion,packageName,...(compatibility?{compatibility}:{}),pinned:Boolean(targetVersion),command:"npm",args,shown:shownCommand("npm",args,remote?"linux":this.platform)};
     }
     if(runtime==="muse")return this.#museUpdatePlan(instance,installed);
+    if(next)return await this.#nextPlan(instance,installed,version);
     const packageName=npmPackageFor(runtime,installed),line=parsedSemver(installed).major;
     if(remote&&runtime==="opencode"&&line===2)throw new Error(`This OpenCode is ${installed}. Trebell Code supports OpenCode 2.x but will not replace it with the separate OpenCode 1.x npm package. Update this 2.x install with opencode upgrade or the package manager that installed it.`);
     if(remote&&runtime==="grok")throw new Error("Trebell Code updates Grok Build only on this machine: update the one in the selected environment the way you installed it. Nothing was installed.");
@@ -1165,6 +1174,16 @@ export class AgentRuntimeManager{
     const step=owner.method==="npm"?{command:"npm",args:npmInstallArgs(packageName,targetVersion,owner.prefix),pinned:true}
       :{command:owner.binary,args:runtime==="opencode"?["upgrade",targetVersion]:owner.args,env:{...this.childEnv(instance,{key:false}),...(owner.env||{})},pinned:runtime==="opencode",tool:def.name};
     return {instance,method:owner.method,binary:owner.real,installedVersion:installed,targetVersion,packageName,...(compatibility?{compatibility}:{}),...step,shown:shownCommand(step.command,step.args,remote?"linux":this.platform)};
+  }
+  // A job's update of what npm, another tool or the harness's own updater keeps (harness-updates.mjs), read again now.
+  async #nextPlan(instance,installed,version){
+    const def=RUNTIMES[instance.kind];if(this.#installOwner(instance,installed).method==="npm")await this.#npmReady(null);
+    const {latest,by,binary,command,step}=await this.#updates.find(instance,installed,{fresh:true,version});
+    if(!latest)return {instance,method:by,binary,installedVersion:installed,targetVersion:installed,packageName:null,pinned:false};
+    if(!step)throw new Error(manualUpdateRefusal({name:def.name,binary:binary||def.command,command}));
+    if(step.here===false)throw new Error(`Trebell Code cannot find ${step.tool}, which installed this ${def.name}. Nothing was installed.`);
+    const own=by==="own"?{env:{...this.childEnv(instance,{key:false}),...(step.env||{})}}:{};
+    return {instance,method:by,binary,installedVersion:installed,targetVersion:latest,packageName:npmPackageFor(instance.kind,latest),...step,...own,tool:step.tool??this.toolName(instance.kind,by),shown:command};
   }
   // Muse Code's update, from installed, the version the profile's Muse Code answered: Meta's launcher, run with its
   // update on, synchronous and due, installs the newest release of its channel (read again now) before it answers --version, and the
@@ -1211,14 +1230,24 @@ export class AgentRuntimeManager{
     const env=this.childEnv(instance),configured=this.#namedBinary(instance);
     // The file the profile names, else the one Trebell starts (a known install folder, Codex's lookup), else the command on PATH.
     const found=commandOnPath(configured||this.executable(instance)||RUNTIMES[instance.kind]?.command,{env,platform:this.platform});
-    if(!found)return {method:"manual",by:null,command:null,binary:null,real:null};
+    if(!found)return {method:"manual",by:null,command:null,found:null,binary:null,real:null};
     // Windows' own reading of the real path also gives the file's name as it is spelled (PATH's lookup spells it as PATHEXT does).
     const binary=resolveWindowsCommandShim(found,{platform:this.platform,env:this.env});let real=binary;try{real=(this.platform==="win32"?realpathSync.native:realpathSync)(binary)}catch{}
     const user=String(this.env.USERPROFILE||this.env.HOME||"").trim()||homedir();
     const codexHome=instance.kind==="codex"?planCodexHomes({homePath:instance.homePath,shadowHomePath:instance.shadowHomePath,defaultHome:this.codexDefaultHome(instance)}).sharedHomePath:null;
     const grokHome=instance.kind==="grok"?String(env.GROK_HOME||"").trim()||join(user,".grok"):null;
-    return {...harnessInstallOwner(instance.kind,{paths:{found,binary,real},packageName:npmPackageFor(instance.kind,version),command:RUNTIMES[instance.kind].command,platform:this.platform,env:this.env,codexHome,grokHome}),binary,real};
+    return {...harnessInstallOwner(instance.kind,{paths:{found,binary,real},packageName:npmPackageFor(instance.kind,version),command:RUNTIMES[instance.kind].command,platform:this.platform,env:this.env,codexHome,grokHome}),found,binary,real};
   }
+  // What the new UI offers for a program that npm, another tool or the harness's own updater keeps (harness-updates.mjs), with this manager's reads.
+  get #updates(){
+    return this.#offers??=createHarnessUpdates({platform:this.platform,env:this.env,now:this.now,nameOf:kind=>this.nameOf(kind),releases:this.releases,
+      packageOf:npmPackageFor,ownerOf:(instance,version)=>this.#installOwner(instance,version),newest:(instance,version,owner)=>this.#releaseRead(instance,version,owner),
+      kept:(key,{fresh=false,waitMs=null,...limits})=>this.#latestRelease(key,{...limits,fresh,waitMs,wait:fresh||waitMs!==null}),
+      run:async(command,args,options)=>{const ran=await this.#runCommand(command,args,{timeoutMs:20_000,environmentId:null,...options});return ran.ok?ran:{...ran,failure:toolFailure(command,ran,(ran.stderr||ran.stdout||ran.error||`${command} did not answer`).trim().slice(-1000))}},
+      outOf:async packageName=>Object.fromEntries((await registryReleases(this.fetchImpl,packageName)??[]).map(version=>[version,null])),
+      present:command=>Boolean(commandOnPath(command,{env:this.env,platform:this.platform})),held:(kind,prefix,packageName)=>kind==="opencode"&&Boolean(prefix)&&openCodeCommandHolder(prefix,{platform:this.platform,packageName})!==null});
+  }
+  #offers=null;
   #releases=new Map();
   // The newest release kept under key: npm's registry's for a package, or the one read gives (npm's own answer, Muse Code's
   // channel, kept by its URL), kept two hours once read and two minutes when it could not be read (Trebell's own: an update notice
@@ -1252,7 +1281,7 @@ export class AgentRuntimeManager{
     if(method==="native")return this.#updaterRead(instance,packageName,parsedSemver(version)?.major);
     if(method!=="npm")return this.#registryRead(instance.kind,packageName,parsedSemver(version)?.major);
     const range=packageName==="@opencode/cli"?supportedLineRange("opencode",2):null;
-    return {key:`npm view ${range?packageName+"@"+range:packageName}`,read:()=>this.#npmRelease(packageName,{range})};
+    return {key:`npm view ${range?packageName+"@"+range:packageName}`,read:()=>this.#npmRelease(packageName,{range}),from:"npm"};
   }
   // npm's registry's read of a package's newest release, and its key: an OpenCode 2.x's within its line (registryRelease), as
   // @opencode/cli's latest can be a 3.x; any other's is npm's latest (opencode-ai's is a 1.x), which an update keeps only in line, so
@@ -1484,7 +1513,8 @@ export class AgentRuntimeManager{
     const work=this.#work.get(instance.id)??null,read=harnessState(value&&{...status,found:{...found,...(folder?{folder}:{})}},{off:this.harnessOff(instance),work:work&&"installing"});
     // What became of an older key stands alone, without what the server says before it.
     const detail=read.note==="old-key"?found.keyNote:message;
-    return {...status,...read,said:read.said??null,detail:detail&&redactSecretText(detail),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:entry.update}:{}),...(entry?.copy?{copy:entry.copy}:{}),...(read.state==="installing"?{work}:{})};
+    return {...status,...read,said:read.said??null,detail:detail&&redactSecretText(detail),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:entry.update}:{}),...(entry?.copy?{copy:entry.copy}:{}),...(read.state==="installing"?{work}:{}),
+      ...(read.state==="wrong-version"?{install:entry?.update?.latest??status.compatibility?.install??null}:{})};
   }
   // Checks a profile where its answer is due: a harness's own older than KNOWN_REUSE_MS, any on a refresh. One that is switched off is asked
   // only by name. The version is read again on a refresh alone, and its newest release where the last answer is gone (#updateAdvisory).
@@ -1509,11 +1539,42 @@ export class AgentRuntimeManager{
   // The newest release beside the version a check read: what is known of it now, then its answer once it comes.
   async #learnUpdate(instance,status){
     for(const waitMs of [0,60_000]){
-      const update=await this.#updateAdvisory(instance,status,{waitMs}).catch(()=>null),entry=this.#known.get(instance.id);
+      const found=await this.#newer(instance,status,{waitMs}).catch(()=>null),entry=this.#known.get(instance.id);
       if(!entry||entry.profile!==JSON.stringify(instance))return;
+      // What a job starts, and whether a person has to be there for it, is the server's own business.
+      const {step,asks,...shown}=found??{},update=found&&shown;
       if(JSON.stringify(entry.update)!==JSON.stringify(update)){entry.update=update;this.#tell({status:this.knownStatus(instance)})}
       if(!update||update.latest)return;
     }
+  }
+  // A newer release for the new UI: harness-updates.mjs's answer, or the same in shape for Muse Code, for an install that never finished and for
+  // Trebell Code's own copy of Antigravity. null for one that is not there and for Cursor, which keeps itself up to date.
+  async #newer(instance,status,options={}){
+    const {kind}=instance;if(!status?.installed)return null;
+    const plain=(found,by)=>{const {message,...update}=found;return {...update,by,tool:by&&this.toolName(kind,by),held:null}};
+    if(kind==="muse"){const found=await this.#museUpdateAdvisory(instance,status,options);return found&&plain({...found,newer:found.newer&&!failsHere(this.#judged(kind,found.latest)?.status)},found.canUpdate?"launcher":null)}
+    if(kind==="antigravity"){
+      if(instance.binaryPath?.trim()||!status.version)return null;
+      const {waitMs=null}=options,latest=await this.#latestRelease(ACP_REGISTRY_URL,{...options,wait:waitMs!==null,read:()=>antigravityListed({fetchImpl:this.fetchImpl,platform:this.platform,arch:this.arch})}),compared=[status.version,latest].map(version=>parsedSemver(version)?.raw);
+      return plain({current:status.version,latest,newer:Boolean(latest)&&(compared.every(Boolean)?inOrder(...compared)<0:latest!==status.version),canUpdate:true,command:null,binary:status.binary??null},"download");
+    }
+    if(!UPDATABLE.has(kind))return null;
+    const current=status.versionCheckFailed?null:parsedSemver(status.version)?.raw||null;
+    if(!current&&this.#unfinishedInstalls.get(instance.id)===true){const found=await this.#updateAdvisory(instance,status,{waitMs:0});if(found?.canUpdate)return plain(found,"npm")}
+    const found=await this.#updates.find(instance,current,options),server=kind==="opencode"&&current&&await this.#olderServer(instance,current);
+    return server?{...found,...server}:found;
+  }
+  // An OpenCode server of the person's own on this computer that still runs an older version than the program here, with its address, or null: it goes on
+  // with the program it was started from (HARNESS-UPDATE-01). OpenCode 1.x says its version under global/health and 2.x under api/info.
+  async #olderServer(instance,current){
+    let url;try{url=new URL(instance.serverUrl)}catch{return null}
+    if(!["localhost","127.0.0.1","[::1]"].includes(url.hostname))return null;
+    for(const path of ["global/health","api/info"])try{
+      const response=await this.fetchImpl(new URL(path,url.origin+"/"),{headers:{accept:"application/json"},signal:AbortSignal.timeout(3000)});
+      const version=response.ok?parsedSemver((await response.json())?.version)?.raw:null;
+      if(version)return inOrder(version,current)<0?{serverVersion:version,serverAddress:url.origin}:null;
+    }catch{}
+    return null;
   }
   /** What is known of a profile that runs on this computer now, or null for one that runs in another environment. */
   statusHere(instance,environmentId){return instance&&this.#here(environmentId)?this.knownStatus(instance):null}
@@ -1530,6 +1591,12 @@ export class AgentRuntimeManager{
     // One installed since Trebell started is on the PATH its installer wrote: those the checks did not find are looked for again there.
     if(refresh)void Promise.all([this.#readPathAgain(),...checks]).then(([added])=>{if(added?.length)for(const instance of instances)if(this.#known.get(instance.id)?.value?.installed===false)this.#check(instance,{refresh:true})}).catch(()=>{});
     return {definitions:this.definitions().map(def=>({...this.#definition(def),...this.installWay(def.id),off:(this.state?.settings?.()?.harnessesOff??[]).includes(def.id),settings:harnessRows(def.id)})),instances:instances.map(instance=>this.#shownInstance(instance)),statuses:instances.map(instance=>this.knownStatus(instance))};
+  }
+  /** The version a profile's program here says it is: as it was last checked or, where nobody has looked yet, as it says now. null for one that runs elsewhere. */
+  async versionHere(instance){
+    if(!this.#here(undefined))return null;
+    const known=this.#known.get(instance.id)?.value?.version;if(known)return known;
+    const {ok,stdout,stderr}=await this.#versionCheck(instance,{environmentId:null});return ok?(stdout||stderr).trim().split(/\r?\n/)[0]:null;
   }
   /** Whether a profile's program was there when it was last checked, or can be found where none has looked yet. One whose install never finished is not. */
   isHere(instance){const value=this.#known.get(instance.id)?.value;return value?harnessState(value).state!=="not-installed":Boolean(this.#program(instance).found)}
@@ -1645,12 +1712,19 @@ export class AgentRuntimeManager{
     // keyMissingHere: what the harness's own row says, whose key field is below it.
     return {...value,available:false,authenticated:false,account:null,...(refusal.keyMissing?{keyMissing:true,keyMissingHere:refusal.here}:{}),message:refusal.message};
   }
+  // What Trebell Code makes of a harness's release (harness-releases.mjs). Codex's and Claude Code's is said only where it does not work.
+  #judged(kind,version){const support=harnessReleaseSupport(kind,version,this.releases);return support&&(kind==="opencode"||kind==="muse"||failsHere(support.status))?support:null}
+  // The status of a Codex or Claude Code whose release is known not to work here, before anything of it is started (HARNESS-VERSION-01), or null.
+  #doesNotWork(instance,fields){
+    const compatibility=this.#judged(instance.kind,fields.version);if(!failsHere(compatibility?.status))return null;
+    return {id:instance.id,kind:instance.kind,name:RUNTIMES[instance.kind].name,available:false,installed:true,authenticated:null,account:null,...fields,message:compatibility.message,compatibility};
+  }
   // The status of an installed profile on an API key that cannot start now (keyRefusal), answered once its version check has: no
   // sign-in check, account read or model-list host of the harness starts for it, as each would run on the person's own login
   // (`claude auth status`, Codex's account read, OpenCode's catalog server, `muse serve`). #keyGate says why. null for any other.
   #refusedAfterVersion(instance,environmentId,fields={}){
     const refusal=this.keyRefusal(instance,environmentId);if(!refusal)return null;
-    const compatibility=harnessReleaseSupport(instance.kind,fields.version);
+    const compatibility=this.#judged(instance.kind,fields.version);
     return {id:instance.id,kind:instance.kind,name:RUNTIMES[instance.kind].name,available:false,installed:true,authenticated:false,managed:false,account:null,...fields,message:refusal.message,...(compatibility?{compatibility}:{})};
   }
   // Settings saved or removed a key these profiles run on: their kept statuses go (and the Codex account reads), so the next status
@@ -1678,6 +1752,7 @@ export class AgentRuntimeManager{
         return {id:instance.id,kind:"codex",name:def.name,available:false,installed:!host&&!missing,authenticated:false,protocol:"codex",version:null,binary:this.executable(instance,{environmentId}),message:missing?"Codex CLI was not found. Install it (npm install -g @openai/codex), then sign in with codex login.":(checked.stderr||checked.error||"Codex CLI is unavailable").trim().slice(0,500),found:this.#versionFound(instance,checked,failure)};
       }
       const version=failure?null:(checked.stdout||checked.stderr).trim().split(/\r?\n/)[0]||null;
+      const unfit=this.#doesNotWork(instance,{protocol:"codex",version,binary:this.executable(instance,{environmentId})});if(unfit)return unfit;
       const refused=this.#refusedAfterVersion(instance,environmentId,{protocol:"codex",version,binary:this.executable(instance,{environmentId})});if(refused)return refused;
       // Readiness is Codex's own account/read answer, so non-OpenAI model providers need no login.
       const probed=await this.#codexAccount(instance,environmentId);
@@ -1719,6 +1794,7 @@ export class AgentRuntimeManager{
       return {id:instance.id,kind:instance.kind,name:def.name,available:!versionless,installed:true,authenticated:null,protocol:def.protocol,managed:Boolean(def.managed),binary:command,version:null,account:null,versionCheckFailed:true,message:versionless?`${/[.!?…]$/.test(said)?said:said+"."} Trebell Code needs its version (1.x or 2.x) to start it.`:said,found:this.#versionFound(instance,versionResult,failure)};
     }
     if(failure)return {id:instance.id,kind:instance.kind,name:def.name,available:false,installed:!host&&failure!=="missing",authenticated:false,protocol:def.protocol,managed:Boolean(def.managed),binary:command,message:runtimeProbeFailure(def,versionResult),found:this.#versionFound(instance,versionResult,failure)};
+    const unfit=instance.kind==="claude"?this.#doesNotWork(instance,{protocol:def.protocol,managed:Boolean(def.managed),binary:command,version:(versionResult.stdout||versionResult.stderr).trim().split(/\r?\n/)[0]||null}):null;if(unfit)return unfit;
     const refused=this.#refusedAfterVersion(instance,environmentId,{protocol:def.protocol,managed:Boolean(def.managed),binary:command,version:(versionResult.stdout||versionResult.stderr).trim().split(/\r?\n/)[0]||null});if(refused)return refused;
     let authenticated=true,account=null,message="Ready",found=null;const slower=this.checkTime();
     if(instance.kind==="claude"){
@@ -1764,7 +1840,7 @@ export class AgentRuntimeManager{
         else if(authenticated==null)message="Grok Build is installed, but Trebell could not tell whether it is signed in.";
       }
     }else if(instance.kind==="opencode"&&!this.processSpawner(instance,environmentId)){
-      const versionLine=(versionResult.stdout||versionResult.stderr).trim().split(/\r?\n/)[0]||null,compatibility=harnessReleaseSupport("opencode",versionLine);
+      const versionLine=(versionResult.stdout||versionResult.stderr).trim().split(/\r?\n/)[0]||null,compatibility=this.#judged("opencode",versionLine);
       const unavailable=(message,fields={})=>({id:instance.id,kind:instance.kind,name:def.name,available:false,installed:true,authenticated:null,protocol:def.protocol,managed:false,binary:command,version:versionLine,account:null,message,...(compatibility?{compatibility}:{}),...fields});
       if(compatibility?.status==="unsupported")return unavailable(compatibility.message);
       // The status check: the upstream providers OpenCode's matching 1.x/2.x server adapter reports connected, ready once it lists
@@ -1794,7 +1870,7 @@ export class AgentRuntimeManager{
       }
     }
     const version=(versionResult.stdout||versionResult.stderr).trim().split(/\r?\n/)[0]||null;
-    const compatibility=harnessReleaseSupport(instance.kind,version);
+    const compatibility=this.#judged(instance.kind,version);
     return {id:instance.id,kind:instance.kind,name:def.name,available:authenticated!==false,installed:true,authenticated,protocol:def.protocol,managed:Boolean(def.managed),binary:command,version,account,message,...(compatibility?{compatibility}:{}),...(found?{found}:{})};
   }
   // Muse Code's status check: `muse --version`, then the models a short read-only host lists. The Muse
@@ -1816,7 +1892,7 @@ export class AgentRuntimeManager{
       // What Muse printed stays out of the answer, which Settings shows.
       return answer({available:false,installed:true,version:parseMuseVersion(said),message:checked.error==="probe timed out"?"Muse Code did not answer `muse --version` in time. Press Refresh to check it again.":`Muse Code is installed, but \`muse --version\` failed${Number.isInteger(checked.code)?` with exit code ${checked.code}`:""}. Check its executable path, or install Muse Code again.`,found:{...this.#versionFound(instance,checked,versionCheckFailure(checked)),said:null}});
     }
-    const version=parseMuseVersion(said),compatibility=harnessReleaseSupport("muse",version),known={installed:true,version,...(compatibility?{compatibility}:{})};
+    const version=parseMuseVersion(said),compatibility=this.#judged("muse",version),known={installed:true,version,...(compatibility?{compatibility}:{})};
     // On its API key with no key, `muse serve` would list the models of the person's own `muse login`: it does not start.
     const refusal=this.keyRefusal(instance,environmentId);if(refusal)return answer({...known,available:false,authenticated:false,message:refusal.message});
     let catalog;
@@ -2097,7 +2173,7 @@ export class AgentRuntimeManager{
   /** A harness's name. */
   nameOf(kind){return RUNTIMES[kind]?.name??String(kind)}
   /** What installs or updates a harness, by its name. by: the update's (S3-23), or how it is installed. */
-  toolName(kind,by){return {npm:"npm",installer:"Meta's installer",launcher:"Meta's launcher"}[by]??RUNTIMES[kind].name}
+  toolName(kind,by){return by==="installer"?"Meta's installer":toolNamed(by,RUNTIMES[kind].name)??RUNTIMES[kind].name}
   #definition(def){
     // What a new install runs; an update says its own command in its status's update.
     const installCommand=def.id==="muse"?museInstallCommand(this.platform):INSTALLABLE_PACKAGES[def.id]?shownCommand("npm",npmInstallArgs(INSTALLABLE_PACKAGES[def.id]),this.platform)+(def.id==="opencode"?" (OpenCode 1.x)":""):null;

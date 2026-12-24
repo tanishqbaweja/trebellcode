@@ -4615,14 +4615,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     await Promise.all(closes);return closes.length;
   }
-  // Whether a harness's session has a turn, waits for an answer of the person's, or still runs what a turn left in the background.
+  // Whether a harness's session has a turn or a message on its way, waits for an answer of the person's, or still runs what a turn left in the background.
   function atWork(threadId,session){
-    return Boolean(session.busy||session.activePrompt||threadMetadata(threadId)?.status?.type==="active"||waitsOn(threadId)||session.pendingBackgroundWork||liveWorkSession(threadId));
+    return Boolean(session.busy||session.activePrompt||threadMetadata(threadId)?.status?.type==="active"||submissions.underWay(threadId)||waitsOn(threadId)||session.pendingBackgroundWork||liveWorkSession(threadId));
   }
-  // The threads on this computer whose sessions in these harness profiles have such work: an update that needs the program waits for them.
+  // The threads on this computer that work in these harness profiles, and the messages on their way there, Codex's too: an update that needs the program
+  // waits for them.
   function atWorkIn(instanceIds){
     const ids=new Set(instanceIds.map(String));
-    return [...sessions].filter(([threadId,session])=>!session?.remoteIo&&ids.has(String(sessionHarnesses.get(session)?.instance?.id))&&atWork(threadId,session)).map(([threadId])=>String(threadId));
+    return [...new Set([...submissions.onWayTo(ids),...[...sessions].filter(([threadId,session])=>!session?.remoteIo&&ids.has(String(sessionHarnesses.get(session)?.instance?.id))&&atWork(threadId,session)).map(([threadId])=>String(threadId))])];
   }
   // The threads that work on a key now: Trebell Native's on the provider, and those of the harness profiles given (PROVIDER-KEY-01).
   function workingOn({provider=null,instanceIds=[]}={}){

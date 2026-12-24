@@ -27,6 +27,6 @@ export const SAMPLE_LIST = {
 /** Every state with nothing else to say of it, then each reason and each note. */
 export const SAMPLE_STATES: readonly HarnessStatus[] = [
   ...HARNESS_STATES.map(state => sample(state, { state })),
-  ...HARNESS_REASONS.map(why => sample(why, { state: "not-answering", why, seconds: 1, said: "Error: port in use" })),
+  ...HARNESS_REASONS.map(why => sample(why, { state: "not-answering", why, version: "1.18.32", seconds: 1, said: "Error: port in use" })),
   ...HARNESS_NOTES.map(note => sample(note, { note, detail: "Your key moved to Models." })),
 ];

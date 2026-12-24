@@ -1,5 +1,5 @@
 import type { HarnessStatus } from "../../harness/status";
-import { stateWord } from "../../harness/words";
+import { stateWord, versionNumber } from "../../harness/words";
 import { t, type StringId } from "../../strings/strings";
 
 // What a harness's row says in one line (HARNESS-LIST-01): its mark, its state, its version, what it runs on, and the one thing to do next.
@@ -33,9 +33,6 @@ const ACTIONS: Readonly<Partial<Record<HarnessStatus["state"], Action>>> = {
   "key-refused": { does: "replaceKey", words: "harnesses.replaceKey" },
   "wrong-version": REFRESH, starting: REFRESH, "no-models": REFRESH, "not-answering": REFRESH,
 };
-
-/** The number in what a program says its version is: "2.1.330 (Claude Code)" is 2.1.330. */
-export const versionNumber = (version: string | null | undefined): string | null => /\d+(?:\.\d+)+(?:-[\w.]+)?/.exec(version ?? "")?.[0] ?? null;
 
 function runsOnOf({ state, note, account, authenticated }: HarnessStatus): RunsOn | null {
   if (note === "own-endpoint") return { words: t("harnesses.account.endpoint") };

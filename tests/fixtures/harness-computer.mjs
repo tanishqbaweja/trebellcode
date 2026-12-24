@@ -18,7 +18,7 @@ export async function until(check,what,ms=15_000){for(const end=Date.now()+ms;;)
  * here: the harnesses npm put there, by their version. newest: what npm's registry names of each. npm: whether npm is on it. answers: what other
  * programs answer, by their name, as a function of their arguments and options that gives a result.
  */
-export async function harnessComputer(t,{here={},newest={},npm=true,answers={},instances=[],settings={},quiet=false,platform=process.platform,fetch=async()=>new Response("",{status:503})}={}){
+export async function harnessComputer(t,{here={},newest={},npm=true,answers={},instances=[],settings={},quiet=false,platform=process.platform,fetch=async()=>new Response("",{status:503}),releases}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-harness-computer-"));t.after(()=>rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100}));
   const prefix=windows?join(root,"AppData","Roaming","npm"):join(root,"npm-global"),modules=windows?join(prefix,"node_modules"):join(prefix,"lib","node_modules"),bin=windows?prefix:join(prefix,"bin");
   const file=async(path,text="",mode)=>{await mkdir(dirname(path),{recursive:true});await writeFile(path,text,mode?{mode}:{})};
@@ -33,12 +33,15 @@ export async function harnessComputer(t,{here={},newest={},npm=true,answers={},i
     const program=join(folder,"bin",kind);await file(program,`#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`,0o755);
     await mkdir(bin,{recursive:true});await rm(join(bin,kind),{force:true});await symlink(program,join(bin,kind));
   };
+  // One that something else than npm put at a place of the test's own, under root. It is never started: run answers for it.
+  world.placed=new Map();world.place=async(version,...path)=>{const at=join(root,...path);await file(at,"",0o755);world.placed.set(at.toLowerCase(),version);return at};
   world.version=async kind=>JSON.parse(await readFile(join(modules,...PACKAGES[kind].split("/"),"package.json"),"utf8").catch(()=>"{}")).version??null;
   await file(join(root,"scenario.json"),"{}");for(const [kind,version] of Object.entries(here))await world.put(kind,version);
   const runNpm=async args=>{
     if(!world.npm)return missing("npm");
     if(args[0]==="--version")return said("11.6.0\n");
-    if(args[0]==="config")return said("");
+    if(args[0]==="config")return said(world.npmSettings??"");
+    if(args[0]==="view"&&args.includes("time"))return said(JSON.stringify(world.releases[kindOf(args[1])]));
     if(args[0]==="view"){const kind=kindOf(args[1].replace(/(?!^)@.*$/,""));return kind&&world.newest[kind]?said(JSON.stringify(world.newest[kind])+"\n"):failed("npm error code E404\nnpm error 404 Not Found")}
     const [,name,version]=/^(@?[^@]+)(?:@(.+))?$/.exec(args.at(-1)),kind=kindOf(name),failure=await world.npmFails?.(kind);
     if(failure)return failure;
@@ -49,17 +52,17 @@ export async function harnessComputer(t,{here={},newest={},npm=true,answers={},i
     if(name==="npm")return await runNpm(args);
     const own=await world.answers[name]?.(args,options);if(own)return own;
     if(!PACKAGES[name])return missing(name);
-    const version=await world.version(name);if(args[0]==="--version")return version?said(`${version}\n`):missing(name);
+    const version=world.placed.get(String(command).toLowerCase())??await world.version(name);if(args[0]==="--version")return version?said(`${version}\n`):missing(name);
     return said(name==="grok"?"You are logged in to Grok Build.\n":JSON.stringify({loggedIn:true}));
   };
   const env={...process.env,PATH:bin,HOME:join(root,"home"),USERPROFILE:join(root,"home"),APPDATA:join(root,"AppData","Roaming"),LOCALAPPDATA:join(root,"AppData","Local"),ProgramFiles:join(root,"Program Files"),TREBELL_HOME:join(root,"trebell")};
   for(const name of Object.keys(env))if(/^(?:BUN_INSTALL|PNPM_HOME|VP_HOME|CODEX_HOME|GROK_HOME|CLAUDE_CONFIG_DIR|VOLTA_HOME|MISE_.*)$/i.test(name))delete env[name];
   world.settings={agentRuntime:"native",harnessesOff:["antigravity","cursor","muse"],agentRuntimeInstances:instances,...settings};world.env=env;
-  world.manager=new AgentRuntimeManager({state:{settings:()=>world.settings,updateSettings:patch=>Object.assign(world.settings,patch)},env,platform,runFn:run,fetchImpl:fetch,claudeCapabilitiesCache:{load:async()=>({models:[],commands:[]}),drop(){}},claudeManagedFolder:join(root,"managed"),refreshPath:async()=>({added:await world.path?.()??[]})});
+  world.manager=new AgentRuntimeManager({state:{settings:()=>world.settings,updateSettings:patch=>Object.assign(world.settings,patch)},env,platform,runFn:run,fetchImpl:fetch,claudeCapabilitiesCache:{load:async()=>({models:[],commands:[]}),drop(){}},claudeManagedFolder:join(root,"managed"),...(releases?{releases}:{}),refreshPath:async()=>({added:await world.path?.()??[]})});
   // OpenCode's list would start its program.
   world.manager.openCodeCatalogReader=async()=>({models:["anthropic/claude"],metadata:[],preferred:"anthropic/claude",connectedProviders:["anthropic"],inventory:{commands:[],skills:[],agents:[]}});
   world.told=[];world.used=[];world.jobs=new Jobs({changed:job=>world.told.push(job),env});t.after(()=>world.jobs.close());
-  const use=Object.fromEntries(["rest","release","changed"].map(name=>[name,async list=>{world.used.push([name,...list.map(({id})=>id)])}]));
+  const use=Object.fromEntries(["close","changed"].map(name=>[name,async list=>{world.used.push([name,...list.map(({id})=>id)])}]));
   world.harnesses=createHarnessJobs({jobs:world.jobs,runtimes:world.manager,use:{...use,working:()=>world.working},platform:quiet?"win32":"linux"});
   world.profile=kind=>world.manager.instances().find(item=>item.id===kind+"-default");
   world.status=kind=>world.manager.knownStatus(world.profile(kind));

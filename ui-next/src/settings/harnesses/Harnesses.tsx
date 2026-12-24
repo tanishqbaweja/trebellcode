@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from "react";
 import { useStore } from "zustand";
 import { useTimes } from "../../format/times";
 import { useKnown, type HarnessStatus } from "../../harness/status";
-import { stateAbout } from "../../harness/words";
+import { stateAbout, versionNumber } from "../../harness/words";
 import { pressOnce } from "../../press/press-once";
 import { useMayPulse } from "../../shell/motion";
 import { harnessWords } from "../../sidebar/rows";
@@ -18,7 +18,7 @@ import { settled } from "../settled";
 import { rowName, SETTINGS } from "../table";
 import { settingsValues, useSettings } from "../values";
 import { checkHarness, harnessList, readHarnesses, type HarnessDefinition, type HarnessProfile } from "./list";
-import { rowOf, rowOfAll, speaksFor, versionNumber, type Action, type Mark, type RowShown } from "./row";
+import { rowOf, rowOfAll, speaksFor, type Action, type Mark, type RowShown } from "./row";
 import body from "../SettingsBody.module.css";
 import styles from "./Harnesses.module.css";
 
