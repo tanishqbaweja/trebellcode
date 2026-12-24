@@ -252,9 +252,10 @@ test("CONV-STOP-01 a and c, WIRE-SUBMIT-03 a: Stop while the send's checkpoint r
     await expect(workingLine(page,turnId)).toHaveAttribute("data-tb-state","ended",{timeout:20_000});
     expect(bridge.sent("turn/interrupt").map(message=>message.params)).toEqual([{threadId:thread.id,turnId}]);
     await expect(workingLine(page,turnId)).toHaveAttribute("data-tb-outcome","stopped");
-    // Text a Stop cut off stays where it was, and the composer is ready to send again.
+    // Text a Stop cut off stays where it was, and the composer is ready again: to carry the turn on, or to send what is typed.
     expect(await lastText(page,turnId)).toBe(said(ANSWER[0]));
-    await expect(sendButton(page)).toBeVisible();
+    await expect(page.locator('[data-tb="turn.continue"]')).toHaveText("Continue");await page.locator('[data-tb="composer.input"]').fill("Another way, please");
+    await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");await expect(page.locator('[data-tb="turn.continue"]')).toHaveCount(0);
   }finally{await harness.close()}
 });
 

@@ -2,7 +2,7 @@
 // with a stand-in Codex (fixtures/codex-world.mjs): the person's levels, Trebell's own tools, documents, accounts, and a Codex that refuses.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { copyFile, readFile } from "node:fs/promises";
+import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { clean, codexWorld, texts, until } from "./fixtures/codex-world.mjs";
@@ -76,4 +76,11 @@ test("WIRE-CODEX-03, LEDGER-THREAD-46: a Codex that cannot list its sections say
   const w=await world(t,{sectionsFail:"the section store is locked",modesFail:"modes are unavailable"}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project,{collaborationMode:"plan"})),{threadId}=sent;assert.equal(sent.state,"done",JSON.stringify(sent));await w.ended(window,sent.turnId);
   assert.equal((await w.requests("turn/start"))[0].params.collaborationMode.mode,"plan");
   const pin=()=>window.request("thread/section/move",{threadId,sectionId:"Pinned",beforeThreadId:null});await assert.rejects(pin(),/section store is locked/);assert.equal((await window.request("trebell/thread/view",{threadId})).thread.section,null);
+});
+
+test("CONV-TEXT-03, LEDGER-CONV-262: a chart a Codex thread names by its file is found in the home of the profile that made it, whichever harness the app has active, and only for its own thread",slow,async t=>{
+  const w=await world(t,{}),work=join(w.root,"codex-work"),made=join(work,"visualizations","2026","12","thread-7");await mkdir(made,{recursive:true});await writeFile(join(made,"sales.html"),"<p>Sales</p>");
+  await w.api("/api/settings",{agentRuntimeInstances:[{id:"codex-default",kind:"codex",displayName:"Codex",enabled:true},{id:"codex-work",kind:"codex",displayName:"Work",enabled:true,homePath:join(w.root,"codex-home"),shadowHomePath:work}]});
+  const chart=threadId=>fetch(`${w.url()}/api/visualization?${new URLSearchParams({root:w.cwd,file:"sales.html",threadId})}`);
+  const found=await chart("thread-7");assert.equal(found.status,200,await found.clone().text());assert.match(await found.text(),/<p>Sales<\/p>/);assert.equal((await chart("thread-8")).status,404);
 });

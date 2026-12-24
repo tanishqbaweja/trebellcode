@@ -24,8 +24,9 @@ test("REQUEST-APPROVAL-01, CONV-STEP-02, LEDGER-REQ-29: where Muse Code cannot u
     await open(thread());await say("Please ask approval to touch trebell-approved.txt");await expect(card.view).toContainText(MUSE_SANDBOX_UNAVAILABLE_CARD);
     await expect(hook(card.view,"request.command")).toHaveText(COMMAND);await expect(card.options).toHaveText(TOUCH);
     await card.press("Allow once");await ended("finished");await expect(rows.answer).toHaveText("COULD NOT RUN IT");expect(await decided(frames)).toEqual(["allow_once"]);
-    await unfold();const step=rows.step(COMMAND);await expect(step).toHaveAttribute("data-tb-state","failed");await expect(rows.line).toHaveAttribute("data-tb-failed","1");
-    await hook(step,"step.toggle").click();const body=hook(step,"step.body");await expect(body).toContainText(MUSE_SANDBOX_REFUSED_COMMAND);await expect(body).not.toContainText(/windows_elevated|environment failure/);
+    // The step goes by what Muse says the command is for, and opens to its line.
+    await unfold();const step=rows.step("Run the command");await expect(step).toHaveAttribute("data-tb-state","failed");await expect(rows.line).toHaveAttribute("data-tb-failed","1");
+    await hook(step,"step.toggle").click();const body=hook(step,"step.body");await expect(hook(step,"step.command")).toHaveText(COMMAND);await expect(body).toContainText(MUSE_SANDBOX_REFUSED_COMMAND);await expect(body).not.toContainText(/windows_elevated|environment failure/);
   });
 });
 

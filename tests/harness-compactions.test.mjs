@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { harnessWorld } from "./fixtures/harness-world.mjs";
 import { claudeResult } from "./fixtures/scripted-claude-sdk.mjs";
+import { NativeAgentSession } from "../src/native-agent-session.mjs";
 import { knownTimelineItem } from "../src/ui-protocol/index.mjs";
 
 const FULL=164_000,LEFT=21_000,WINDOW=200_000;
@@ -68,4 +69,13 @@ test("WIRE-COMPACT-01 b: the person's Compact between two turns is kept with its
   assert.deepEqual(window.frames.filter(frame=>frame.method==="thread/compacted").map(frame=>frame.params),[{threadId,compaction:{id:lastCompaction.id,context:{before:FULL,after:LEFT}}}]);
   assert.equal(w.store.get(threadId).turns.length,1,"it is no turn");
   await window.request("thread/revert",{threadId,beforeTurnId:turn.id});assert.equal(w.store.get(threadId).providerMeta.lastCompaction,undefined);
+});
+
+test("WIRE-COMPACT-01 a: a Trebell Native turn whose provider shortened the conversation within a request says so once, where it happened",async()=>{
+  const told=[];let calls=0;
+  const session=new NativeAgentSession({provider:"openai",model:"gpt-6-luna",contextWindow:272_000,tools:[{type:"namespace",name:"trebell_workspace",tools:[{name:"read_file"}]}],executeTool:async()=>({success:true,content:"x"}),
+    onUpdate:({update})=>{if(["tool_call","context_compaction"].includes(update.sessionUpdate))told.push([update.sessionUpdate,update.status])},
+    providerTurn:async()=>(++calls)<3?{id:"r"+calls,text:"",toolCalls:[{id:"c"+calls,namespace:"trebell_workspace",name:"read_file",arguments:`{"path":"${calls}.txt"}`}],usage:{inputTokens:200_000},...(calls===2?{serverCompaction:true}:{})}:{id:"r3",text:"Done.",toolCalls:[],usage:{inputTokens:20_000}}});
+  await session.start({providerSessionId:"native-server-compaction",model:"gpt-6-luna"});await session.prompt([{type:"text",text:"Read them"}],{maxModelTurns:4,maxToolCalls:4});
+  assert.deepEqual(told,[["tool_call","in_progress"],["context_compaction","completed"],["tool_call","in_progress"]]);
 });
