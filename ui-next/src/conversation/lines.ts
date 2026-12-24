@@ -5,6 +5,7 @@ import type { ItemRecord, ItemTimes, SendRecord, TurnRecord } from "../store/rec
 import { itemAt, itemTimesAt, threadOwner, turnItems, turnKey, type TrebellState } from "../store/store";
 import { harnessName } from "../sidebar/rows";
 import { t, type StringId } from "../strings/strings";
+import { runningRetry } from "./rows";
 import { stepOpen, stepStatus, stepWords, TOOL_KINDS, wordsText, type StepStatus, type ToolItem } from "./steps";
 
 // What a turn's two live lines say, worked out from the store alone (PRIN-THIN-01): the working line under the person's message, which
@@ -43,7 +44,7 @@ export interface LiveLine {
   readonly more: number;
   /** Who a wait waits on: the provider of the turn's last call, by Trebell's name for it (providerName); null for a line that is no wait. */
   readonly provider: string | null;
-  /** A wait's reason, its try, its last try and when it tries again (CONV-RETRY-01). */
+  /** A wait's reason, its try, its last try and when it tries again (CONV-RETRY-01). A harness that sends a request again by itself says why in its own row, so its wait has no reason here, and a time only where the harness gave one. */
   readonly reason: RetryWait["reason"] | null;
   readonly attempt: number | null;
   readonly maxAttempts: number | null;
@@ -314,6 +315,8 @@ export function liveLine(state: TrebellState, threadId: string, turn: TurnRecord
     const provider = providerName(turn.callPhase?.kind === "model-call" ? turn.callPhase.provider : null);
     return { ...EMPTY_LIVE, state: "retry", words: "", provider, reason: work.reason, attempt: work.attempt, maxAttempts: work.maxAttempts, retryAtMs: work.retryAtMs, pulsing };
   }
+  const retry = runningRetry(turn);
+  if (retry) return { ...EMPTY_LIVE, state: "retry", words: t("conv.live.retry"), retryAtMs: retry.retryAtMs, pulsing };
   const { times } = turnItems(state, turnKey(threadId, turn.id));
   const owner = threadOwner(state, threadId);
   if (work?.kind === "working" || (!work && owner !== null && owner !== "native")) {

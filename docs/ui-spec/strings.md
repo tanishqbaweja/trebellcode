@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry.
 - 2026-12-24 (S2-plans): CONV-PLAN-01's words.
 - 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
 - 2026-12-22 (S2-1): CONV-LIVE-01 names the startup operation reported by the harness, without repeating process output or a sign-in address.
@@ -260,6 +261,11 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.code.copy` | Copy code | A closed code block's Copy button |
 | `conv.code.copied` | Copied | The same, for 1.5 s after a copy |
 | `conv.code.copyFailed` | Copy failed | The same, when the clipboard refuses, until the next copy |
+| `conv.retry` | Retrying. | Before what a harness says of a request it sends again by itself (CONV-RETRY-01) |
+| `conv.retry.recovered` | Recovered after a retry | The same once the turn went on |
+| `conv.retry.stopped` | Stopped while retrying | The same in a turn that ended first |
+| `conv.retry.show` | Show why it was sent again | The name of its button while closed |
+| `conv.retry.hide` | Hide why it was sent again | The same while open |
 | `conv.plan` | Plan | The turn's plan or to-do list (CONV-PLAN-01) |
 | `conv.plan.done` | {done} of {count} done | How far it is, in its row and over the composer |
 | `conv.plan.show` | Show the plan's steps | The name of its button while closed |
@@ -402,6 +408,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.working.stopping` | Stopping | The working line after a Stop, beside the Stop's clock |
 | `conv.live.call` | Calling {model} | The live tool line while Native waits on its model (CONV-LIVE-02) |
 | `conv.live.answering` | {model} is answering | The same once the call's text or reasoning starts to come |
+| `conv.live.retry` | Waiting to send the request again | The live tool line while a harness waits to send its own request again (CONV-RETRY-01) |
 | `conv.live.steps` | one: {step} and 1 more; other: {step} and {count} more | The same while several steps are open, `{step}` the words of the one that started last (CONV-STEP-01) |
 | `conv.turn.meta` | {harness}, {model}, {access} | The right side of the working and fold lines |
 | `conv.turn.metaNoModel` | {harness}, {access} | A turn with a known access level and no model name |

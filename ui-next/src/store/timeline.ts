@@ -1,4 +1,4 @@
-import { isSegmentItem, isUserMessageItem, type TurnPlan, type LiveTurn, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
+import { isSegmentItem, isUserMessageItem, type TurnPlan, type TurnRetry, type LiveTurn, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
 import type { CompactionRecord, HistoryRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
 import { CACHE_THREADS, itemKey, turnKey, type CacheState, type ItemsState, type TimelineSlices, type TurnItems } from "./store";
 
@@ -249,6 +249,7 @@ export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTu
     ...phases,
     itemsWhole: ended && whole,
     plan: laterPlan(held?.plan, turn.plan),
+    retries: laterRetries(held?.retries, turn.retries ?? []),
   });
 }
 
@@ -260,6 +261,23 @@ export function withPlan(state: Slices, threadId: string, turnId: string, plan: 
   const key = turnKey(threadId, turnId);
   const held = turns.byKey[key];
   return held ? { turns: { ...turns, byKey: { ...turns.byKey, [key]: { ...held, plan: laterPlan(held.plan, plan) } } } } : {};
+}
+
+// Each retry by its id, the one written last, so no read that left before a retry ended starts it again. One that ended in the millisecond
+// it was written in is the later of the two. The same list when nothing is newer.
+const NO_RETRIES: readonly TurnRetry[] = Object.freeze([]);
+const laterRetry = (old: TurnRetry, next: TurnRetry): boolean => old.updatedAtMs < next.updatedAtMs || (old.updatedAtMs === next.updatedAtMs && old.state === "running" && next.state !== "running");
+function laterRetries(held: readonly TurnRetry[] = NO_RETRIES, next: readonly TurnRetry[]): readonly TurnRetry[] {
+  const fresh = next.filter(retry => { const old = held.find(entry => entry.id === retry.id); return !old || laterRetry(old, retry); });
+  if (fresh.length === 0) return held;
+  return [...held.filter(entry => !fresh.some(retry => retry.id === entry.id)), ...fresh].sort((a, b) => a.startedAtMs - b.startedAtMs);
+}
+
+export function withRetry(state: Slices, threadId: string, turnId: string, retry: TurnRetry): Change {
+  const turns = withTurnKnown(state, threadId, turnId).turns ?? state.turns;
+  const key = turnKey(threadId, turnId);
+  const held = turns.byKey[key];
+  return held ? { turns: { ...turns, byKey: { ...turns.byKey, [key]: { ...held, retries: laterRetries(held.retries, [retry]) } } } } : {};
 }
 
 export function withPhase(state: Slices, threadId: string, turnId: string, phase: TurnPhaseValue | null): Change {

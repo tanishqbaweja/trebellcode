@@ -1187,7 +1187,7 @@ export class OpenCodeAgentSession{
     const turn=this.activePrompt;if(!turn||turn.done||turn.cancelled||turn.stopError)return;
     const own=sessionID===this.sessionId,reason=openCodeRetryStop(status,{model:own?turn.model:null});
     // OpenCode 1.x counts its retries from 1; next is when it sends the request again.
-    if(!reason){this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",willRetry:true,message:openCodeRetryNotice({message:status?.message,model:own?turn.model:null,retry:status?.attempt,waitMs:Number(status?.next)-Date.now(),subagent:!own})}});return}
+    if(!reason){this.onUpdate?.({sessionId:this.sessionId,retryAtMs:Number(status?.next)||null,update:{sessionUpdate:"runtime_error",willRetry:true,message:openCodeRetryNotice({message:status?.message,model:own?turn.model:null,retry:status?.attempt,waitMs:Number(status?.next)-Date.now(),subagent:!own})}});return}
     this.#stopPrompt(turn,{error:new Error(own?reason:`A subagent's model request failed: ${reason}`)});
     for(const id of own?[this.sessionId]:[sessionID,this.sessionId])void Promise.resolve(this.client?.session?.abort?.({path:{id},query:{directory:this.cwd}})).catch(()=>{});
   }

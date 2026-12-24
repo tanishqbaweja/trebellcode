@@ -1,4 +1,4 @@
-import type { ItemKind } from "../protocol/wire";
+import type { ItemKind, TurnRetry } from "../protocol/wire";
 import { insertRequests, requestsByTurn, type RequestRow } from "../requests/rows";
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
 import { itemKey, selectChoices, threadOwner, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
@@ -111,7 +111,16 @@ export interface PlanRow {
   readonly turnId: string;
 }
 
-/** A notice the turn keeps as an item: the repository context the message went with, or the thread moving to a new session. */
+/** A request of the turn's that its harness sends again by itself (CONV-RETRY-01), in the place where it came. */
+export interface RetryRow {
+  readonly kind: "retry";
+  readonly key: string;
+  readonly turnKey: string;
+  readonly turnId: string;
+  readonly retryId: string;
+}
+
+/** A notice the turn keeps as an item: the repository context the message went with, the thread moving to a new session, or what the harness itself says to the person. */
 export interface NoticeRow {
   readonly kind: "notice";
   readonly key: string;
@@ -130,13 +139,13 @@ export interface SendNoticeRow {
   readonly notice: string;
 }
 
-/** How a turn that has no answer ended: its error, or that it finished without a reply (CONV-ERROR-01). */
+/** How a turn that has no answer ended: its error, a usage limit of its harness's (CONV-LIMIT-01), or that it finished without a reply (CONV-ERROR-01). */
 export interface EndRow {
   readonly kind: "end";
   readonly key: string;
   readonly turnKey: string;
   readonly turnId: string;
-  readonly state: "failed" | "noReply";
+  readonly state: "failed" | "limit" | "noReply";
 }
 
 /** The live tool line at the end of a running turn: what the turn does now (CONV-LIVE-02). */
@@ -173,6 +182,7 @@ export type ConversationRow =
   | StepRow
   | GroupRow
   | PlanRow
+  | RetryRow
   | NoticeRow
   | SendNoticeRow
   | RequestRow
@@ -204,6 +214,7 @@ const KNOWN_KINDS: Readonly<Record<ItemKind, true>> = {
   subAgentActivity: true,
   enteredReviewMode: true,
   exitedReviewMode: true,
+  notice: true,
 };
 const isKnownKind = (kind: string): boolean => Object.hasOwn(KNOWN_KINDS, kind);
 
@@ -248,7 +259,7 @@ const isImported = (turn: TurnRecord): boolean => turn.id.startsWith("import-");
  * it whole; one whose end came with its items keeps its end through a drop and the reads after it (CONV-SYNC-02).
  */
 export function turnEnd(turn: TurnRecord, items: readonly ItemRecord[]): EndRow["state"] | null {
-  if (turn.status === "failed") return "failed";
+  if (turn.status === "failed") return turn.error?.usageLimit === true ? "limit" : "failed";
   if (turn.status !== "completed" || isImported(turn) || !turn.itemsWhole) return null;
   return items.some(isAnswer) ? null : "noReply";
 }
@@ -320,6 +331,27 @@ function groupedRows(threadId: string, turnId: string, work: readonly Conversati
   return rows;
 }
 
+/** The request a harness is sending again now, if any: the turn's last, while it runs. */
+export function runningRetry(turn: Pick<TurnRecord, "retries" | "status">): TurnRetry | undefined {
+  const last = turn.status === "inProgress" ? turn.retries?.at(-1) : undefined;
+  return last?.state === "running" ? last : undefined;
+}
+
+/** The rows of what a turn keeps beside its items, by the item each stands after (null: before them all), or null when it keeps nothing. */
+function besideItems(threadId: string, turn: TurnRecord, tKey: string, items: readonly ItemRecord[]): Map<string | null, ConversationRow[]> | null {
+  const kept: { readonly after: string | null; readonly atMs: number; readonly row: ConversationRow }[] = [];
+  if (turn.plan?.steps.length) kept.push({ after: turn.plan.afterItemId, atMs: turn.plan.startedAtMs, row: { kind: "plan", key: rowKey("plan", threadId, turn.id), turnKey: tKey, turnId: turn.id } });
+  for (const { id, afterItemId, startedAtMs } of turn.retries ?? []) kept.push({ after: afterItemId, atMs: startedAtMs, row: { kind: "retry", key: rowKey("retry", threadId, turn.id, id), turnKey: tKey, turnId: turn.id, retryId: id } });
+  if (kept.length === 0) return null;
+  const held = new Set(items.map(item => item.id));
+  const placed = new Map<string | null, ConversationRow[]>();
+  for (const { after, row } of kept.sort((a, b) => a.atMs - b.atMs)) {
+    const place = after !== null && held.has(after) ? after : null;
+    placed.set(place, [...(placed.get(place) ?? []), row]);
+  }
+  return placed;
+}
+
 /** The rows of one turn: its message, its line, its send's notices, its items as its fold shows them, its end and its live tool line. */
 function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord[], place: TurnPlace): ConversationRow[] {
   const tKey = turnKey(threadId, turn.id);
@@ -333,17 +365,12 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   let clientId: string | null = place.sentAs;
   let steps = 0;
   let failed = 0;
-  // The plan stands after the item that had started last when it first came, or first in the turn's work where nothing had.
-  const after = turn.plan?.steps.length ? turn.plan.afterItemId : undefined;
-  let planned = after !== undefined && !items.some(item => item.id === after);
-  const plan: PlanRow = { kind: "plan", key: rowKey("plan", threadId, turn.id), turnKey: tKey, turnId: turn.id };
-  if (planned) work.push(plan);
+  // What the turn keeps beside its items, its plan and its retries, stands after the item that had started last as it came, or first in the
+  // turn's work where nothing had.
+  const beside = besideItems(threadId, turn, tKey, items);
   let previous: string | null = null;
   for (const item of items) {
-    if (after !== undefined && !planned && previous === after) {
-      work.push(plan);
-      planned = true;
-    }
+    if (beside) work.push(...(beside.get(previous) ?? []));
     previous = item.id;
     const key = itemKey(threadId, turn.id, item.id);
     const own = rowKey("item", threadId, turn.id, item.id);
@@ -367,7 +394,7 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
       if (isAnswer(item)) stays.add(own);
       continue;
     }
-    if (item.type === "context" || item.type === "sessionHandoff") {
+    if (item.type === "context" || item.type === "sessionHandoff" || item.type === "notice") {
       work.push({ kind: "notice", key: own, itemKey: key, turnKey: tKey, turnId: turn.id });
       stays.add(own);
       continue;
@@ -391,7 +418,7 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
     }
     if (!isKnownKind(item.type)) work.push({ kind: "unknown", key: own, itemKey: key, turnKey: tKey, turnId: turn.id, itemKind: item.type });
   }
-  if (after !== undefined && !planned) work.push(plan);
+  if (beside) work.push(...(beside.get(previous) ?? []));
   if (place.requests.length) insertRequests(work, place.requests, stays);
   const lineKey = turnLineKey(threadId, turn.id, clientId);
   const choice = place.choices[lineKey];
@@ -408,7 +435,7 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   const end = turnEnd(turn, items);
   if (end) rows.push({ kind: "end", key: rowKey("end", threadId, turn.id), turnKey: tKey, turnId: turn.id, state: end });
   // A relay may send a real step without a model-call phase. It needs the live line even with the work folded.
-  if (!ended && (turn.phase !== null || place.liveShown || (place.relay && steps > 0))) rows.push({ kind: "live", key: rowKey("live", threadId, turn.id), turnKey: tKey, turnId: turn.id });
+  if (!ended && (turn.phase !== null || place.liveShown || (place.relay && (steps > 0 || runningRetry(turn) !== undefined)))) rows.push({ kind: "live", key: rowKey("live", threadId, turn.id), turnKey: tKey, turnId: turn.id });
   return rows;
 }
 

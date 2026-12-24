@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-rows): WIRE-RETRY-01: a turn keeps the requests its harness sends again by itself, sent as `trebell/turn/retry` and read as the turn's `retries`. WIRE-SHAPE-02: the `notice` item, what a harness itself tells the person, which other windows get as the finished call it was; a to-do list an earlier build stored as a file change is no item; and `runsPastTurn`, work that goes on past its turn. WIRE-SHAPE-01: a usage limit's mark on a turn's error. WIRE-SUBMIT-01: a harness's thread takes a message after a failed turn.
 - 2026-12-24 (S2-plans): WIRE-PLAN-01: a turn keeps the plan or to-do list its harness gives, sent as `trebell/turn/plan` and read as the turn's `plan`. It replaces the `turnPlan` item planned for version 2: beside the items rather than among them, it changes nothing a classic window, the search or a model reads, so it needs no new version.
 - 2026-12-24 (S2-sends): WIRE-HELLO-01, WIRE-SUBMIT-01, WIRE-SUBMIT-02, WIRE-SUBMIT-05 and WIRE-COEXIST-02 let a window send to every harness it names: new threads, replies, queued messages and steering. Each thread runs in its own harness and profile, whichever harness the app has active. One grant, `harnessSends`, replaces the earlier Cursor, Grok Build and Antigravity ones, which no release had.
 - 2026-12-22 (U2-4): WIRE-SHAPE-02 carries the server's delivery note on a steered message, including a report after Force stop or on a later read.
@@ -84,7 +85,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   |---|---|---|---|
   | `timeline` | Reads in the timeline shape | WIRE-SHAPE-01 | S1-6, S1-5 |
   | `streamIdentity` | Item ids and offsets on Trebell Native's reply deltas (a relay harness's reply text from M2, S2-2) and on every relay harness's reasoning and command output deltas (Native's reasoning comes with `segments`, with its offsets) | WIRE-STREAM-01, WIRE-STREAM-02 | S1-8 |
-  | `segments` | `textSegment` items, each with its `item/started` before its first delta, and superseded marks, in place of the classic's draft and reset frames; Trebell Native's reasoning as `reasoning` items of its turn | WIRE-SEGMENT-01 to WIRE-SEGMENT-03, WIRE-STREAM-02 | S1-7a, S1-7b, S1-9 |
+  | `segments` | `textSegment` items, each with its `item/started` before its first delta, and superseded marks, in place of the classic's draft and reset frames; Trebell Native's reasoning as `reasoning` items of its turn; a harness's notices as `notice` items, and its turn's plan and retries (`trebell/turn/plan`, `trebell/turn/retry`) | WIRE-SEGMENT-01 to WIRE-SEGMENT-03, WIRE-STREAM-02, WIRE-SHAPE-02, WIRE-PLAN-01, WIRE-RETRY-01 | S1-7a, S1-7b, S1-9, S2-6 |
   | `phases` | `trebell/turn/phase`, the waits as phases, usage after each model call | WIRE-PHASE-01, WIRE-PHASE-02, WIRE-USAGE-01 | S1-7b |
   | `submit` | `trebell/turn/submit` and the submission events | WIRE-SUBMIT-01 to WIRE-SUBMIT-05 | S1-10a |
   | `threadFeed` | `trebell/threads/list`, `trebell/threads/changed`, `trebell/thread/seen` | WIRE-FEED-01 to WIRE-FEED-04 | S1-11 |
@@ -167,7 +168,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Milestone:** M1.
 - **What is sent, and when:** with `timeline` on, `thread/read`, `thread/resume`, `thread/turns/list` and `thread/items/list` answer in the timeline shape:
   - a thread as the relay stores it: `{id, runtime, providerSessionId, cwd, model, agent, name, preview, providerMeta, createdAt, updatedAt, status:{type, activeFlags}, turns, archived, section}`, with `status.type` one of `idle`, `active`, `systemError` and times in seconds;
-  - a turn: `{id, status, startedAt, startedAtMs, completedAt, durationMs, error, model, modelLabel, permissionProfile, items}`, with `status` one of `inProgress`, `completed`, `failed`, `cancelled` (a stopped turn, and a turn a restart cut off, which the store keeps as `interrupted` and a timeline read gives as `cancelled`, with its `error`);
+  - a turn: `{id, status, startedAt, startedAtMs, completedAt, durationMs, error, model, modelLabel, permissionProfile, items}`, with `status` one of `inProgress`, `completed`, `failed`, `cancelled` (a stopped turn, and a turn a restart cut off, which the store keeps as `interrupted` and a timeline read gives as `cancelled`, with its `error`). `error` is null or `{message}`, with `usageLimit` true for a turn a usage limit of its harness's ended. Where its harness gave them it also has `plan` (WIRE-PLAN-01) and `retries` (WIRE-RETRY-01);
   - its items in the order they started, each `{type, id, ...}`. A window whose hello switched `segments` on as well, as the new UI's does, reads the model's text as `textSegment` items (WIRE-SEGMENT-01) in their places between the tool items; any other reads the items a classic window reads, the turn's reply item among them and no segment (WIRE-SEGMENT-03).
 - **States:** a stored turn / the running turn (its open items with their text so far, WIRE-RESUME-01).
 - **Data:** the stored thread (`src/agent-thread-store.mjs:263-268`), turn (`:299-304`, ended at `:341-347`) and items (`:333-339`, bounded and redacted at `:80-92`); the reads (`src/agent-relay.mjs:2305-2398`); today's item ids: the person's message `user-<turnId>` (`src/agent-thread-store.mjs:302`), a steered message `steer-<id>` (`src/agent-relay.mjs:2849`, `:2860`), the turn's reply `assistant-<turnId>` (`:1781`), a reply a restart cut off `assistant-<turnId>-restart<n>` (`src/agent-thread-store.mjs:24-28`), a run of reasoning `reasoning-<uuid>` (`src/agent-relay.mjs:1139-1143`), a tool item the harness's own call id; a text segment `segment-<turnId>-<n>`, numbered from 1 in its turn (S1-5); a run of Trebell Native's thinking `reasoning-<turnId>-<n>`, numbered from 1 in its turn, which only a window with `segments` reads (S1-7b; as of `86814b1f`, `nativeReasoningId`, `src/text-segments.mjs:36`; WIRE-STREAM-02). As of `86814b1f`, a read's items are chosen by `segments`, not by the timeline: a window with `segments` reads the turn's segments in their places without the reply item a final segment holds, and every other window the classic's items (`windowRead`, `src/agent-relay.mjs:2624-2628`).
@@ -219,6 +220,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `context` | The repository context the message went with (the submit's `context` step) | `title`, `files`, `tokens`, `status` |
   | `contextCompaction` | A compaction of the thread's context | its status |
   | `sessionHandoff` | The thread moved to another session or harness | `harness`, `title` |
+  | `notice` | What a harness itself tells the person (a hook's reason, a usage limit the turn waits for), which only a window with `segments` reads: another gets the finished `dynamicToolCall` it is stored as | `title`, `tone` (`info` or `warning`) |
   | `collabAgentToolCall`, `subAgentActivity` | Work given to other agents (M4) | `tool`, `kind`, `status` |
   | `enteredReviewMode`, `exitedReviewMode` | A review's start and end (M4) | none |
 
@@ -227,6 +229,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Data:** the kinds the classic maps to rows (`ui/src/activity-item.js:7-60`), `plan` among them (`:27`, its `text` read by `src/thread-history-handoff.mjs:40`); the stored context item (`trebellContextItem`, `src/agent-relay.mjs:436-442`, added at `:2781-2782`); their statuses (`ui/src/components/TurnActivityCard.jsx:77-85`); `textSegment` (S1-5); Trebell's own stored plans and task lists, `turnPlan` (S2-6, version 2).
 - **Rules:**
   - A kind the window does not know shows as one step line naming its kind; it is never dropped in silence and never stops the conversation from drawing.
+  - A step of work its harness goes on with past its turn says `runsPastTurn`, live and in a read, for as long as the harness follows it. Its frames keep coming under the turn that started it, after that turn's end too. A read of an ended turn leaves the mark out once nothing follows the work.
+  - A Claude Code to-do list an earlier build stored as a file change with no file is left out for a window with `segments`; one that failed comes as the call it was.
   - The text of a `userMessage` is the person's own words as stored, with secrets redacted by the server (`src/agent-thread-store.mjs:302`).
   - `item/notSent {threadId, turnId, itemId, notSent}` names a steered message and gives the server's sentence. It can arrive after the item's completion or the turn's own end. A later read can also supply the missing sentence. An older completion cannot erase it, or change another turn's message that has the same item id (`itemNotSent` in `src/ui-protocol/stream.mjs`).
 - **Example:**
@@ -607,6 +611,30 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Test hooks:** schemas `turnPlan`, `turnPlanUpdated`.
 - **Sources:** `tests/relay-turn-plan.test.mjs`; CONV-PLAN-01; LEDGER-CONV-48, LEDGER-CONV-55, LEDGER-CONV-56, LEDGER-CONV-80, LEDGER-CONV-83, LEDGER-CONV-160.
 
+### WIRE-RETRY-01 A request a harness sends again
+
+- **Milestone:** M2.
+- **What is sent, and when:** when a harness says that it sends a request of its turn's again by itself, a window whose hello switched `segments` on gets `trebell/turn/retry` with `{threadId, turnId, retry}`, and again when that retry ends. The turn keeps them, and every read and frame that carries the turn carries them as `retries`, in the order they came: `{id, message, state, afterItemId, startedAtMs, updatedAtMs, retryAtMs}`, `state` one of `running`, `recovered`, `stopped`.
+- **States:** none / running / recovered (the harness went on with the turn) / stopped (the turn ended first).
+- **Data:** the harness's own notice (`runtime_error` with `willRetry`, `keepRetry` in `src/agent-relay.mjs`); its first work on the turn after it, which the retry watch hears too (`heardFrom`); the turn's end (`finishTurn`).
+- **Rules:**
+  - `message` is what the harness says, without secrets. `retryAtMs` is when it sends the request again, or null where it does not say.
+  - A second notice of the same wait changes the retry that runs. One that comes after the turn went on is a retry of its own, after the item that had started last by then (`afterItemId`).
+  - A turn keeps the latest 50. A window keeps, of each, the copy with the later `updatedAtMs`.
+  - A classic window gets its `error` frame with `willRetry` as before, and no read or frame of it carries `retries`. Trebell Native's waits stay phases (WIRE-PHASE-01).
+- **Example:**
+
+  ```
+  ← {"method":"trebell/turn/retry","params":{"threadId":"th-41","turnId":"tu-8","retry":{"id":"retry-1","message":"429 Too Many Requests. OpenCode sends the request again in 30 s, as retry 1.","state":"running","afterItemId":"user-tu-8","startedAtMs":1765350301000,"updatedAtMs":1765350301000,"retryAtMs":1765350331000}}}
+  ```
+
+- **Checks:**
+  - a. Given a harness that retries twice before it answers and once more after a tool call, then the window gets one retry that changes and ends recovered, and a second one after that call; a window that opens the thread meanwhile reads the same.
+  - b. Given a turn stopped while a retry runs, then the retry reads stopped in the turn's end and in every later read.
+  - c. Given a classic window on the same turn, then its frames and reads are what they were.
+- **Test hooks:** schemas `turnRetry`, `turnRetryUpdated`.
+- **Sources:** `tests/relay-turn-retry.test.mjs`; CONV-RETRY-01; LEDGER-CONV-79, LEDGER-CONV-86.
+
 ### WIRE-USAGE-01 Usage after each model call
 
 - **Milestone:** M1.
@@ -663,6 +691,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A harness that cannot take a message into its running turn refuses a steer (`cannot-steer`): Cursor, Grok Build and Antigravity. Plan mode is taken for Claude Code and Cursor. An agent must be one the harness lists (`agent-not-offered`).
   - A follow-up queued for another harness keeps the composer's picks (model, Thinking, Speed, model options, access, mode and agent). The server starts it by itself once the running turn completes, as a send of its own with a checkpoint and the repository context, and tells no window of a submission for it. A start that fails leaves the message in the queue and says why.
   - Grok Build takes the thread model and its own supported effort. Antigravity uses the chosen model and its access level's mode. Neither takes Cursor's collaboration mode or model switches. A resumed session keeps the existing id. A submission belongs to one harness even when its draft and model id also match another.
+  - A thread whose last turn failed, or was cut off by a restart of Trebell that does not continue it, takes the next message as any other thread does.
   - When a send is due a compaction, the harness compacts its own conversation first, for as long as that takes. Grok Build does so in a turn of its own: the message waits for that turn to end and is then sent once. Stop meanwhile stops the compaction and returns the draft.
   - Use the thread's own folder and exact stored profile. Refuse a missing, disabled or inconsistent profile and a running session that belongs to another one. Both a thread and a new thread's project must be on this computer, with no named environment, until a later item adds environments: an environment id and folder can stay the same when the host changes. Recheck after waits through session and prompt setup. Before saving, return the draft; after saving, fail the turn without sending its prompt. A retry of a saved message acknowledges its turn without preparing another send.
   - The access level of a message applies to that message's own turn from its start, also when it is stricter than the thread's stored level.

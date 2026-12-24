@@ -25,6 +25,7 @@ import type {
   TurnCompletedParams,
   TurnPhaseParams,
   TurnPlanParams,
+  TurnRetryParams,
   TurnStartedParams,
 } from "../protocol/wire";
 import type { ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
@@ -51,6 +52,7 @@ import {
   withPhase,
   withPlan,
   withRequest,
+  withRetry,
   withSendAnswered,
   withSendCompaction,
   withSendStarted,
@@ -218,6 +220,7 @@ const TIMELINE_FRAMES: ReadonlySet<string> = new Set([
   "turn/completed",
   "trebell/turn/phase",
   "trebell/turn/plan",
+  "trebell/turn/retry",
   "thread/tokenUsage/updated",
   "thread/compacted",
 ]);
@@ -247,17 +250,24 @@ const threadOf = (message: HeldFrame): string | null => {
 };
 /** Whether the store holds a turn as ended: completed, failed or stopped. */
 const ended = (turn: TurnRecord | undefined): boolean => turn !== undefined && turn.status !== "inProgress";
+// Whether a step is of work that its harness follows past the turn's end, and that has not ended itself (WIRE-SHAPE-02's runsPastTurn).
+const runsOn = (item: ItemRecord | undefined): boolean => {
+  const step = asRecord(item);
+  return step?.["runsPastTurn"] === true && (step["status"] === "inProgress" || step["status"] === "pending");
+};
 /** Whether the store holds a turn as ended with every item it has. */
 const endedWhole = (turn: TurnRecord | undefined): boolean => ended(turn) && turn?.itemsWhole === true;
 
 // Force stop and the retry watch can both finish a turn before the harness reports a missed steer.
-// Only reopen a whole turn for a delivery note missing from this window's copy.
+// Only reopen a whole turn for a delivery note missing from this window's copy, or for work that ran on past it: that may have ended, or
+// lost the harness that ran it, while the window was away.
 function needsEnd(state: TimelineSlices, threadId: string, turn: TimelineTurn): boolean {
   if (turn.status === "inProgress") return false;
   const key = turnKey(threadId, turn.id);
   if (!endedWhole(state.turns.byKey[key])) return true;
-  if ((turn.status !== "cancelled" && turn.status !== "failed") || !Array.isArray(turn.items)) return false;
   const held = state.items.byThread[threadId]?.[key];
+  if (Object.values(held?.byKey ?? {}).some(runsOn)) return true;
+  if ((turn.status !== "cancelled" && turn.status !== "failed") || !Array.isArray(turn.items)) return false;
   return turn.items.some(item => {
     if (item.type !== "userMessage" || !isId(item["notSent"])) return false;
     const previous = held?.byKey[itemKey(threadId, turn.id, item.id)];
@@ -1361,6 +1371,11 @@ export class TimelineAdapter {
         if (isId(planned?.threadId) && isId(planned.turnId) && Array.isArray(planned.plan?.steps)) this.#write(state => withPlan(state, planned.threadId, planned.turnId, planned.plan));
         return;
       }
+      case "trebell/turn/retry": {
+        const sentAgain = params as TurnRetryParams | null;
+        if (isId(sentAgain?.threadId) && isId(sentAgain.turnId) && isId(sentAgain.retry?.id)) this.#write(state => withRetry(state, sentAgain.threadId, sentAgain.turnId, sentAgain.retry));
+        return;
+      }
       case "thread/tokenUsage/updated": {
         const usage = params as TokenUsageParams | null;
         if (isId(usage?.threadId) && usage.tokenUsage) this.#write(state => withUsage(state, usage.threadId, usage.turnId ?? null, usage.tokenUsage));
@@ -1489,7 +1504,8 @@ export class TimelineAdapter {
   #closeStreams(threadId: string, turnId: string): void {
     for (const key of this.#store.getState().items.byThread[threadId]?.[turnKey(threadId, turnId)]?.keys ?? []) {
       const stream = this.#streams.get(key);
-      if (!stream) continue;
+      // Work that runs on past its turn goes on changing its step, and only its own end closes it (CONV-STEP-03).
+      if (!stream || runsOn(this.#item(threadId, turnId, key))) continue;
       stream.completed = true;
       stream.held = [];
       stream.channels.clear();
@@ -1503,9 +1519,10 @@ export class TimelineAdapter {
     const kept = this.#streams.get(key);
     if (kept) return kept;
     const state = this.#store.getState();
-    if (!this.#item(threadId, turnId, key)) return null;
+    const item = this.#item(threadId, turnId, key);
+    if (!item) return null;
     const stream = this.#newStream(key, threadId, turnId, itemId);
-    stream.completed = ended(state.turns.byKey[turnKey(threadId, turnId)]);
+    stream.completed = ended(state.turns.byKey[turnKey(threadId, turnId)]) && !runsOn(item);
     return stream;
   }
 

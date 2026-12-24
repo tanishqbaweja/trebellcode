@@ -127,6 +127,19 @@ for(const kind of HARNESSES){
     assert.equal(world.store.get(threadId).turns.length,1);
   });
 
+  test(`WIRE-SUBMIT-01: a ${kind} thread whose last turn failed, or was cut off by a restart of Trebell, takes the next message`,{timeout:90_000},async t=>{
+    const world=await harnessWorld(t,kind),window=await world.open(),{draft,send,ended,store,model,profile,cwd}=world;
+    const threads=["failed","cut off"].map(name=>{
+      const {id}=store.create({runtime:kind,cwd,model,name,providerMeta:{runtimeInstanceId:profile,environmentId:null,permissionProfile:"supervised",projectless:false}});
+      store.update(id,{runtimeInstanceId:profile});store.addTurn(id,{inputText:"Check the lexer."});return id;
+    });
+    store.finishTurn(threads[0],store.get(threads[0]).turns[0].id,{status:"failed",error:{message:"The provider gave up."}});store.reconcileRestart({continueAfterRestart:false});
+    for(const [index,threadId] of threads.entries()){
+      const end=await send(window,draft("again-"+index,{threadId}));assert.equal(end.state,"done",JSON.stringify(end));assert.equal((await ended(window,end.turnId)).status,"completed");
+      assert.deepEqual(store.get(threadId).turns.map(turn=>turn.status),["failed","completed"]);
+    }
+  });
+
   test(`CONV-STOP-01: Stop ends the running ${kind} turn from a granted window and leaves the queue for the person`,{timeout:90_000},async t=>{
     const world=await harnessWorld(t,kind,{hold:true}),window=await world.open(),{draft,send,ended}=world;
     const {threadId,turnId}=await send(window,draft("first",world.project,{text:world.held}));

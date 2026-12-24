@@ -13,11 +13,11 @@ const threadStatusType=z.enum(["idle","active","systemError"]);
 export const THREAD_STATUS_TYPES=Object.freeze(threadStatusType.options);
 export const threadStatus=z.object({type:threadStatusType,activeFlags:z.array(z.string()).optional()});
 
-// A turn stopped with Stop is cancelled. Its error is null, or the failure's {message} with what the relay keeps beside it (a usage
-// limit's details, src/agent-relay.mjs).
+// A turn stopped with Stop is cancelled. Its error is null, or the failure's {message}, with usageLimit when a usage limit of its harness's
+// ended it (src/agent-relay.mjs).
 export const turnStatus=z.enum(["inProgress","completed","failed","cancelled"]);
 export const TURN_STATUSES=Object.freeze(turnStatus.options);
-export const turnError=z.object({message:z.string()}).nullable();
+export const turnError=z.object({message:z.string(),usageLimit:z.boolean().optional()}).nullable();
 
 // What the turn is doing, which each phase frame replaces and the turn's end ends.
 const retryReason=z.enum(["rate-limit","network","server","provider"]);
@@ -35,6 +35,11 @@ export const planStep=z.object({text:z.string().min(1),status:z.enum(["pending",
 export const turnPlan=z.object({id:nullableString,steps:z.array(planStep),afterItemId:nullableString,startedAtMs:z.number(),updatedAtMs:z.number()});
 export const turnPlanUpdated=z.object({threadId:id,turnId:id,plan:turnPlan});
 
+// A request of the turn's that its harness sends again by itself (WIRE-RETRY-01): what the harness says of it, where it came among the
+// turn's items, when it goes again where the harness says so, and how it ended.
+export const turnRetry=z.object({id,message:z.string().min(1),state:z.enum(["running","recovered","stopped"]),afterItemId:nullableString,startedAtMs:z.number(),updatedAtMs:z.number(),retryAtMs:z.number().nullable()});
+export const turnRetryUpdated=z.object({threadId:id,turnId:id,retry:turnRetry});
+
 // A turn as stored and as its frames carry it; a frame or a page may leave out what the turn does not have yet (a running turn has no
 // end), so only its id, status and items are always there.
 export const timelineTurn=z.object({
@@ -48,6 +53,7 @@ export const timelineTurn=z.object({
   modelLabel:nullableString.optional(),
   permissionProfile:nullableString.optional(),
   plan:turnPlan.nullable().optional(),
+  retries:z.array(turnRetry).optional(),
   items:z.array(timelineItem),
 });
 // The running turn a timeline resume answers with: every item so far in order, open items with their text so far, and its phase.

@@ -10,9 +10,11 @@ import * as agentRelay from "../../src/agent-relay.mjs";
 import { ClaudeAgentSession } from "../../src/claude-agent-session.mjs";
 import { MuseAgentSession } from "../../src/muse-agent-session.mjs";
 import { OpenCodeAgentSession } from "../../src/opencode-agent-session.mjs";
+import { OpenCode2AgentSession } from "../../src/opencode2-agent-session.mjs";
 import { HARNESS_SENDERS } from "../../src/relay-thread-view.mjs";
 import { TrebellStateStore } from "../../src/trebell-state.mjs";
 import { startFakeOpenCode1, FAKE_OPENCODE1_MODEL } from "./fake-opencode1-server.mjs";
+import { startFakeOpenCode2, writeFakeOpenCode2Serve } from "./fake-opencode2-server.mjs";
 import { museRelay } from "./muse/relay-harness.mjs";
 import { nextHello, openWindow, submissionEnd, submitOf } from "./next-window.mjs";
 import { acpRelay, onCleanup, scriptedAcp, select } from "./scripted-acp.mjs";
@@ -26,11 +28,16 @@ const say=text=>({update:{sessionUpdate:"agent_message_chunk",content:{type:"tex
 const textOf=parts=>(Array.isArray(parts)?parts:[{type:"text",text:String(parts??"")}]).filter(part=>part?.type==="text").map(part=>part.text).join("\n");
 
 // Each stand-in: model, what the relay needs to run it, the texts it was sent in order, and release(), which lets a held turn end.
+// Its own options let a test play the turns itself: Claude Code's turn, control and init (scripted-claude-sdk.mjs), OpenCode's onPrompt
+// with version 2 for an OpenCode 2 server and its server options (fake-opencode2-server.mjs), and an ACP harness's scenario (acp) or
+// what is started in the scripted agent's place (launch, asked at each start for its args and env). modeArgs: the harness takes its access
+// level as it is launched, as Cursor does, so another level starts it again.
 const STANDS={
-  async claude(t,{hold}){
+  async claude(t,{hold,turn=null,control={},init=null}){
     const gate=Promise.withResolvers(),got=[];
-    const {sdk,calls}=scriptedClaudeSdk({turn:async({message,emit})=>{
-      const at=got.push(textOf(message.message.content));
+    const {sdk,calls}=scriptedClaudeSdk({control,init,turn:async frame=>{
+      const {message,emit}=frame,at=got.push(textOf(message.message.content));
+      if(turn)return turn(frame);
       // A message sent into the running turn joins it: it has no turn or answer of its own.
       if(message.priority==="now")return;
       if(hold&&at===1)await gate.promise;
@@ -39,11 +46,18 @@ const STANDS={
     }});
     return {model:"claude-test",sent:async()=>got,release:()=>gate.resolve(),relay:{claudeSdk:sdk},manager:{executable:()=>"claude"},session:ClaudeAgentSession,calls};
   },
-  async opencode(t,{hold}){
+  async opencode(t,{hold,onPrompt=null,version=1,server={},cwd}){
     const gate=Promise.withResolvers(),got=[];
-    const fake=await startFakeOpenCode1({onPrompt:async({body})=>{const at=got.push(textOf(body.parts));if(hold&&at<=2)await (at===1||got.length>1?gate.promise:null);return "Checked."}});
+    if(version===2){
+      // The thread's folder holds the `serve` stand-in, so the session runs OpenCode as a server of its own.
+      await writeFakeOpenCode2Serve(cwd);
+      const fake=await startFakeOpenCode2({...server,onPrompt:turn=>{got.push(String(turn.body?.text??""));return onPrompt?.({...turn,fake})}});
+      onCleanup(t,()=>fake.close());
+      return {model:FAKE_OPENCODE1_MODEL,sent:async()=>got,release(){},fake,session:OpenCode2AgentSession,calls:fake.calls,version:"2.0.24",manager:{childEnv:()=>({...process.env,FAKE_OPENCODE2_URL:fake.url})}};
+    }
+    const fake=await startFakeOpenCode1({onPrompt:async turn=>{const {body}=turn,at=got.push(textOf(body.parts));if(onPrompt)return onPrompt({...turn,fake});if(hold&&at<=2)await (at===1||got.length>1?gate.promise:null);return "Checked."}});
     onCleanup(t,()=>fake.close());
-    return {model:FAKE_OPENCODE1_MODEL,sent:async()=>got,release:()=>gate.resolve(),profile:{serverUrl:fake.url},session:OpenCodeAgentSession,agents:[{name:"build"},{name:"plan"}],calls:fake.calls};
+    return {model:FAKE_OPENCODE1_MODEL,sent:async()=>got,release:()=>gate.resolve(),fake,profile:{serverUrl:fake.url},session:OpenCodeAgentSession,agents:[{name:"build"},{name:"plan"}],calls:fake.calls};
   },
   async muse(t,{environment={}}){
     const muse=await museRelay("trebell-muse-sends-",{environment});
@@ -53,7 +67,7 @@ const STANDS={
     return {model:"muse-wonder-1.0",sent:read,muse,session:MuseAgentSession};
   },
 };
-for(const kind of ["cursor","grok","antigravity"])STANDS[kind]=async(t,{hold,prompts})=>{
+for(const kind of ["cursor","grok","antigravity"])STANDS[kind]=async(t,{hold,prompts,acp={},launch=null,modeArgs=false})=>{
   const model={cursor:"parser-fast",grok:"grok-4.7",antigravity:"gemini-3.8-flash-high"}[kind];
   const models={currentModelId:model,availableModels:[{modelId:model,name:"Review model",...(kind==="grok"?{_meta:{reasoningEffort:"high",reasoningEfforts:[{value:"low"},{value:"high",default:true}]}}:{})}]};
   const configOptions={
@@ -63,21 +77,24 @@ for(const kind of ["cursor","grok","antigravity"])STANDS[kind]=async(t,{hold,pro
   const setup={...(kind==="cursor"?{}:{models}),configOptions};
   const fx=await scriptedAcp(t,{
     initialize:{protocolVersion:1,agentCapabilities:{loadSession:true,...(kind==="cursor"?{}:{sessionCapabilities:{resume:{}}})}},sessionNew:setup,sessionLoad:setup,sessionResume:setup,cancels:true,
-    prompts:prompts||[{steps:[say("Checked."),...(hold?[{waitForRelease:true}]:[])]},{steps:[say("Checked again.")]},{steps:[say("Checked once more.")]}],
+    prompts:prompts||[{steps:[say("Checked."),...(hold?[{waitForRelease:true}]:[])]},{steps:[say("Checked again.")]},{steps:[say("Checked once more.")]}],...acp,
   });
   const sent=async()=>(await fx.log()).filter(entry=>entry.method==="session/prompt").map(entry=>textOf(entry.params.prompt));
-  return {model,sent,release:()=>writeFile(join(fx.root,"scenario.json.released"),""),fx,manager:{executable:()=>process.execPath,acpArgs:()=>[...fx.args],childEnv:()=>({...fx.env})},session:AcpAgentSession};
+  // release(name) lets go of a step that waits for the release of that name.
+  return {model,sent,release:name=>writeFile(join(fx.root,"scenario.json.released"+(name?"-"+name:"")),""),fx,manager:{executable:()=>process.execPath,acpArgs:(_instance,mode)=>launch?.().args??[...fx.args,...(modeArgs?[String(mode)]:[])],childEnv:()=>({...fx.env,...launch?.().env})},session:AcpAgentSession};
 };
 
 /**
  * The relay with one harness's stand-in behind it and Trebell Native active.
  * hold: the first turn stays open until release(threadId). services: more of the submit's services. settings: more settings.
+ * relayOptions: more of the relay's options. serverEnv: more of the server's own environment. What else is given goes to the stand-in
+ * (STANDS).
  */
-export async function harnessWorld(t,kind,{hold=false,services={},settings={},prompts=null,environment={},harnessSends=HARNESS_SENDERS}={}){
+export async function harnessWorld(t,kind,{hold=false,services={},settings={},prompts=null,environment={},harnessSends=HARNESS_SENDERS,relayOptions={},serverEnv={},...script}={}){
   const root=await mkdtemp(join(tmpdir(),`trebell-sends-${kind}-`));
   onCleanup(t,()=>rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100}));
   const cwd=join(root,"parser project");await mkdir(cwd);await writeFile(join(cwd,"parser.js"),"export const offset=1;\n");
-  const stand=await STANDS[kind](t,{hold,prompts,environment}),profile=kind+"-default";
+  const stand=await STANDS[kind](t,{hold,prompts,environment,cwd,...script}),profile=kind+"-default";
   // Two profiles, so a send that fell back to another one of its harness would be seen.
   const profiles=stand.muse?null:[{id:profile,kind,displayName:kind,enabled:true,...stand.profile},{id:kind+"-other",kind,displayName:"Other",enabled:true,...stand.profile},{id:"native-default",kind:"native",enabled:true}];
   let state=stand.muse?.state;
@@ -86,8 +103,8 @@ export async function harnessWorld(t,kind,{hold=false,services={},settings={},pr
   const launched=[],seen=[];
   const manager=stand.muse?.manager||{
     instances:()=>profiles.map(item=>({...item})),activeInstance:()=>({...profiles.at(-1)}),activeRuntime:()=>state.settings().agentRuntime,compatibleInstanceIds:()=>[profile],
-    probe:async instance=>{launched.push(instance.id);return {id:instance.id,name:kind,available:true,authenticated:true,version:"fixture"}},
-    runtimeCwd:folder=>folder,processSpawner:()=>null,remoteIo:()=>null,childEnv:()=>({}),executable:()=>process.execPath,authMethod:()=>"sign-in",env:{TREBELL_HOME:join(root,"home")},...stand.manager,
+    probe:async instance=>{launched.push(instance.id);return {id:instance.id,name:kind,available:true,authenticated:true,version:stand.version||"fixture"}},
+    runtimeCwd:folder=>folder,processSpawner:()=>null,remoteIo:()=>null,childEnv:()=>({}),executable:()=>process.execPath,authMethod:()=>"sign-in",env:{TREBELL_HOME:join(root,"home"),...serverEnv},...stand.manager,
   };
   // The access level each message ran with, as its own session held it when the message went.
   const prompt=stand.session.prototype.prompt,levels=stand.session.prototype.setPermissionMode;let lastLevel=null;
@@ -99,7 +116,7 @@ export async function harnessWorld(t,kind,{hold=false,services={},settings={},pr
     contextPacket:()=>({skipped:true}),generalWorkspace:async()=>({path:cwd,environmentId:null}),environmentAvailable:()=>true,...services};
   const submitServices=Object.fromEntries(Object.entries(operations).map(([name,run])=>[name,(...args)=>{asked.push([name,...args]);return run(...args)}]));
   const journal={record(){},recordProtocol(entry){if(entry.direction==="client")requests.push(entry)}};
-  const relay=await acpRelay(t,kind,{root},{runtimeManager:manager,state,journal,submitServices,harnessTextSegments:agentRelay.GUI_RELAY_TEXT_SEGMENTS,harnessSends,...stand.relay});
+  const relay=await acpRelay(t,kind,{root},{runtimeManager:manager,state,journal,submitServices,harnessTextSegments:agentRelay.GUI_RELAY_TEXT_SEGMENTS,harnessSends,...stand.relay,...relayOptions});
   onCleanup(t,()=>relay.threadStore.close());
   const store=relay.threadStore;
   const open=async(hello=asking([kind]),options)=>{const window=await openWindow(relay.url,hello,options);onCleanup(t,()=>window.close());return window};
