@@ -16,6 +16,7 @@ import { retryNotice } from "./retry-notice.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { NATIVE_PROMPT_PROVENANCE } from "./native-request-metrics.mjs";
 import { normalizePermissionKind, normalizePermissionMode, permissionDisposition, permissionRefusalWords } from "./permission-policy.mjs";
+import { isOpenCodeEdit, openCodeChanges } from "./opencode-edits.mjs";
 import { providerStatusFailure } from "./provider-failure-words.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
@@ -751,7 +752,7 @@ export function openCodeToolTitle(tool,{title:stateTitle="",input=null,cwd=""}={
   if(id==="read"){const path=folderPath(input?.filePath??input?.path,cwd);return path?`Read ${path}`:"Read file"}
   if(id==="question"){const asked=Array.isArray(input?.questions)?input.questions.length:0;return asked?`Asked ${asked} question${asked===1?"":"s"}`:"Ask a question"}
   if(id==="write")return "Write file";
-  if(id==="edit"||id==="patch")return "Edit files";
+  if(isOpenCodeEdit(id))return "Edit files";
   if(id==="bash"||id==="shell")return stateTitle&&stateTitle.length<120?stateTitle:"Run command";
   if(id==="grep"||id==="search")return "Search workspace";
   if(id==="glob")return "Find files";
@@ -782,7 +783,7 @@ export function openCodeExitCode(tool,metadata){
 function toolKind(tool){
   const id=String(tool||"").toLowerCase();
   if(id==="bash"||id==="shell")return "execute";
-  if(id==="edit"||id==="write")return "edit";
+  if(isOpenCodeEdit(id))return "edit";
   if(id==="read"||id==="list")return "read";
   if(id==="grep"||id==="glob"||id==="search"||id==="codesearch")return "search";
   if(id==="webfetch"||id==="fetch"||id==="websearch")return "fetch";
@@ -1315,7 +1316,8 @@ export class OpenCodeAgentSession{
         const answers=Array.isArray(state.metadata?.answers)?state.metadata.answers:null;
         const output=read?unwrapOpenCodeRead(state.output):question?openCodeQuestionText(input.questions,answers,state.status==="error"?state.error:answers?"":state.output):state.output;
         const notAllowed=status==="failed"?this.refusedCalls.get(String(part.callID||"")):undefined,exitCode=openCodeExitCode(part.tool,state.metadata);
-        const update={sessionUpdate:state.status==="pending"?"tool_call":"tool_call_update",toolCallId:part.callID||part.id,title:openCodeToolTitle(part.tool,{title:state.title,input,cwd:this.cwd}),kind:toolKind(part.tool),status,rawInput:input,rawOutput:output||state.error||null,...(read||question?{textOutput:true}:{}),...(notAllowed?{notAllowed}:{}),...(exitCode===null?{}:{exitCode})};
+        const changes=openCodeChanges(part.tool,input,status==="completed"?state.metadata:null);
+        const update={sessionUpdate:state.status==="pending"?"tool_call":"tool_call_update",toolCallId:part.callID||part.id,title:openCodeToolTitle(part.tool,{title:state.title,input,cwd:this.cwd}),kind:toolKind(part.tool),status,rawInput:input,rawOutput:output||state.error||null,...(read||question?{textOutput:true}:{}),...(notAllowed?{notAllowed}:{}),...(exitCode===null?{}:{exitCode}),...(changes?{changes}:{})};
         this.onUpdate?.({sessionId:this.sessionId,update});
         // The task tool names the subagent's session once it has created it.
         if(part.tool==="task"&&part.state?.metadata?.sessionId)await this.#applyChildRules(part.state.metadata.sessionId);

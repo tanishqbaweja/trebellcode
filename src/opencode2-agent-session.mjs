@@ -4,6 +4,7 @@ import { basename, extname } from "node:path";
 import { fileUri, fileUriPath } from "./file-uri.mjs";
 import { OpenCodeAgentSession, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePermissionDisposition, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
+import { isOpenCodeEdit, openCodeChanges } from "./opencode-edits.mjs";
 import { normalizePermissionKind, normalizePermissionMode } from "./permission-policy.mjs";
 import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
@@ -737,7 +738,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     if(event.type==="session.tool.input.started"){const id=String(data.id),call={name:String(data.name||"tool"),input:{}};this.toolCalls.set(id,call);this.#toolRow("tool_call",id,call,{status:"pending"});return}
     if(event.type==="session.tool.called"){const id=String(data.id),call=this.#toolCall(id);call.input=data.input&&typeof data.input==="object"?data.input:{};this.#toolRow("tool_call_update",id,call,call.name==="question"?{status:"in_progress",rawOutput:questionRow(call,null,"")}:{status:"in_progress"});return}
     // A command's row carries the exit code OpenCode kept for it (openCodeExitCode): one that exited non-zero reads as failed.
-    if(event.type==="session.tool.success"){const id=String(data.id),call=this.#toolCall(id),output=outputText(data.content);this.toolCalls.delete(id);this.#toolRow("tool_call_update",id,call,{status:"completed",rawOutput:call.name==="read"?unwrapOpenCodeRead(output):questionRow(call,data.metadata?.answers,output),...exitCodeOf(call,data.metadata)});return}
+    if(event.type==="session.tool.success"){const id=String(data.id),call=this.#toolCall(id),output=outputText(data.content);this.toolCalls.delete(id);this.#toolRow("tool_call_update",id,call,{status:"completed",metadata:data.metadata,rawOutput:call.name==="read"?unwrapOpenCodeRead(output):questionRow(call,data.metadata?.answers,output),...exitCodeOf(call,data.metadata)});return}
     // A question whose answer OpenCode refused fails with the message the session cancelled it with, and its row says it in the person's words.
     if(event.type==="session.tool.failed"){const id=String(data.id),call=this.#toolCall(id),failure=errorText(data.error),refused=this.refusedAnswers.get(failure);this.toolCalls.delete(id);this.refusedAnswers.delete(failure);this.#toolRow("tool_call_update",id,call,{status:"failed",rawOutput:refused||questionRow(call,null,failure),...exitCodeOf(call,data.metadata)});return}
     if(event.type==="session.execution.succeeded"&&turn&&sessionID===this.sessionId){turn.settle?.();return}
@@ -754,13 +755,14 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
   // so it keeps its name, as OpenCode 1.x shows an MCP tool.
   // Its to-do list is the input of its own todowrite call: the turn's plan, as OpenCode 1.x's todo.updated is, and no step of the turn. A
   // call OpenCode could not run changed no list, so that one reads as the step that failed.
-  #toolRow(sessionUpdate,id,{name,input},fields){
+  // An edit or a patch names its files from the start, by what it asks for, and once it went through by what OpenCode says it did (metadata).
+  #toolRow(sessionUpdate,id,{name,input},{metadata=null,...fields}){
     if(name==="todowrite"&&fields.status!=="failed"){
       if(fields.status==="completed"&&Array.isArray(input?.todos))this.onUpdate?.({sessionId:this.sessionId,update:openCodePlan(input.todos)});
       return;
     }
-    const title=DESCRIBED_TOOLS.has(name)?input.description:"";
-    this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate,toolCallId:id,title:openCodeToolTitle(name,{title,input,cwd:this.cwd}),kind:normalizePermissionKind(name),rawInput:input,...textRow(name),...fields}});
+    const title=DESCRIBED_TOOLS.has(name)?input.description:"",changes=openCodeChanges(name,input,metadata);
+    this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate,toolCallId:id,title:openCodeToolTitle(name,{title,input,cwd:this.cwd}),kind:isOpenCodeEdit(name)?"edit":normalizePermissionKind(name),rawInput:input,...textRow(name),...(changes?{changes}:{}),...fields}});
   }
   // A retry OpenCode schedules for this turn's request, or a subagent's, shows while Trebell waits for it (openCodeRetryNotice); one that
   // is hours away, or past OPENCODE_RETRY_LIMITS, ends the turn with the provider's reason (openCodeRetryStop), as OpenCode 1.x's does.

@@ -111,3 +111,37 @@ test("CONV-STEP-01 i, CONV-STEP-02 f: a Cursor step goes by what its tool does o
     await toggle(rows.step("Web search: slugs"));await expect(hook(rows.step("Web search: slugs"),"step.link")).toHaveAttribute("href","https://example.com/slugs");await toggle(rows.step("Search the repo"));await expect(hook(rows.step("Search the repo"),"step.output")).toHaveText("src/a.js");
   });
 });
+
+const NFD="@@ -1,2 +1,3 @@\n export const a = 1;\n-export const b = 2;\n+export const b = 3;\n+export const c = 4;\n",PATCH="*** Begin Patch\n*** Update File: src/a.js\n@@\n-export const b = 2;\n+export const b = 3;\n*** Add File: notes.md\n+One\n*** End Patch";
+const opened=async(rows,label)=>{const step=rows.step(label);await toggle(step);return step};
+test("CONV-STEP-01 f and g, CONV-STEP-02, WIRE-SHAPE-02: an OpenCode 1.x edit names its file and its lines and opens to the change, a patch every file it touched, and a patch that failed the files it was for",async({page})=>{
+  let at;
+  await onHarness(page,"opencode",{onPrompt:async({part})=>{
+    const tool=(callID,name,state)=>part({type:"tool",tool:name,callID,state:{time:{start:1,end:2},title:"",metadata:{},output:"Edit applied successfully.",status:"completed",...state}});
+    tool("e","edit",{input:{filePath:at("src/a.js"),oldString:"export const b = 2;",newString:"export const b = 3;\nexport const c = 4;"},metadata:{diff:NFD,filediff:{file:at("src/a.js"),patch:NFD,additions:2,deletions:1}}});
+    tool("p","apply_patch",{input:{patchText:PATCH},metadata:{files:[{filePath:at("src/a.js"),type:"update",patch:NFD,additions:2,deletions:1},{filePath:at("notes.md"),type:"add",patch:"@@ -0,0 +1 @@\n+One\n",additions:1,deletions:0}]}});
+    tool("f","apply_patch",{status:"error",output:undefined,error:"apply_patch verification failed: src/a.js does not hold these lines",input:{patchText:PATCH}});
+    return "Done.";
+  }},async({cwd,thread,open,say:type,rows,ended,unfold,reload})=>{
+    at=path=>join(cwd,...path.split("/"));await open(thread());await type("Fix the constants");await ended("finished");
+    for(const again of [false,true]){
+      if(again)await reload();
+      await unfold();await expect(hook(page,"step.label")).toHaveText(["Edited src/a.js","Edited 2 files","Edit 2 files"]);await expect(lines(rows.step("Edited src/a.js"))).toHaveText("+2−1");await expect(lines(rows.step("Edited 2 files"))).toHaveText("+3−1");await expect(lines(rows.step("Edit 2 files"))).toHaveCount(0);
+    }
+    await expect(hook(await opened(rows,"Edited src/a.js"),"step.diff")).toContainText("+export const c = 4;");await expect(hook(await opened(rows,"Edited 2 files"),"step.change")).toContainText(["src/a.js","notes.md"]);
+    const failed=await opened(rows,"Edit 2 files");await expect(failed).toHaveAttribute("data-tb-state","failed");await expect(hook(failed,"step.output")).toContainText("src/a.js does not hold these lines");
+  });
+});
+
+test("CONV-STEP-01 f and g, WIRE-SHAPE-02: an OpenCode 2 patch names its files while it runs and once it is done, with the lines of each, and is no plain tool call",async({page})=>{
+  const ran=Promise.withResolvers();
+  await onHarness(page,"opencode",{version:2,onPrompt:async({sessionID,emit})=>{
+    const tool=(type,id,data)=>emit({type:`session.tool.${type}`,data:{sessionID,assistantMessageID:"msg_a1",id,...data}});
+    tool("input.started","p",{name:"patch"});tool("called","p",{input:{patchText:PATCH},executed:false});await ran.promise;
+    tool("success","p",{content:[{type:"text",text:"Patched 2 files."}],metadata:{files:[{file:"src/a.js",patch:NFD,additions:2,deletions:1,status:"modified"},{file:"notes.md",patch:"@@ -0,0 +1 @@\n+One\n",additions:1,deletions:0,status:"added"}]},executed:true});
+    emit({type:"session.text.started",data:{sessionID,assistantMessageID:"msg_a1",ordinal:0}});emit({type:"session.text.delta",data:{sessionID,assistantMessageID:"msg_a1",ordinal:0,delta:"Done."}});emit({type:"session.execution.succeeded",data:{sessionID}});
+  }},async({thread,open,say:type,rows,ended,unfold})=>{
+    await open(thread());await type("Patch it");await expect(rows.step("Edit 2 files")).toHaveAttribute("data-tb-state","running");await expect(rows.step("Edit 2 files")).toHaveAttribute("data-tb-kind","fileChange");
+    ran.resolve();await ended("finished");await unfold();await expect(lines(rows.step("Edited 2 files"))).toHaveText("+3−1");await expect(hook(await opened(rows,"Edited 2 files"),"step.change")).toContainText(["src/a.jsChanged+2−1","notes.mdAdded+1"]);
+  });
+});
