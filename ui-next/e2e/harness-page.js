@@ -97,7 +97,8 @@ async function windowOn(page,world,{kind,saved,route}){
  * Runs a test in the page with harness kind behind the relay. options are harnessWorld's, with settings (the app's saved settings, the
  * server's and the page's alike), route (more of the app's API, given a page before it loads) and timers, the waits of exactly so many ms
  * that this test makes shorter ({45000: 3000}), so that a rule about a long wait is checked without waiting that long. run gets the world,
- * the page's bridge to the relay, what a person does in the page, and another, which opens one more window of the same person.
+ * the page's bridge to the relay, what a person does in the page, another, which opens one more window of the same person, and classic,
+ * which joins as a window of the classic app does.
  */
 export async function onHarness(page,kind,{settings={},route=null,timers=null,...options},run){
   const cleanups=[],scope={after:step=>cleanups.push(step),mock},setTimer=globalThis.setTimeout;
@@ -107,7 +108,7 @@ export async function onHarness(page,kind,{settings={},route=null,timers=null,..
     const at=async window=>windowOn(window,world,{kind,saved,route});
     // The world's own classic window goes: open, it would take a request the page's window waits on when that page loads again.
     world.relay.ws.close();
-    await run({...world,...await at(page),saved,another:async()=>at(await page.context().newPage())});
+    await run({...world,...await at(page),saved,another:async()=>at(await page.context().newPage()),classic:()=>world.open(null)});
   }finally{
     try{for(const close of cleanups.reverse())await close()}finally{mock.restoreAll();globalThis.setTimeout=setTimer}
   }

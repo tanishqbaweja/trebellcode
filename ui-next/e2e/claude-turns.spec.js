@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { claudeMessagesToTurns } from "../../src/agent-history-import.mjs";
+import { claudeMessagesToTurns, importClaudeHistory } from "../../src/agent-history-import.mjs";
 import { claudeResult } from "../../tests/fixtures/scripted-claude-sdk.mjs";
 import { onHarness } from "./harness-page.js";
 import { hook } from "./helpers.js";
@@ -202,6 +202,29 @@ test("CONV-ERROR-01, LEDGER-CONV-93: a conversation imported from Claude Code cl
     await expect(rows.messages).toHaveText(["Refactor the parser","[Request interrupted by user]","Just rename parse to parseInput"]);
     await expect(rows.answer).toHaveText(["Renamed parse to parseInput everywhere."]);
     await expect(rows.line).toHaveText([/^Finished/,/^Finished/,/^Finished/]);await expect(hook(page,"turn.end")).toHaveCount(0);await expect(rows.error).toHaveCount(0);
+  });
+});
+
+test("CONV-COMPACT-01, CONV-HISTORY-01, LEDGER-THREAD-38: a conversation imported from Claude Code opens on its latest request and answer, and one compacted in the middle of its last turn on the compaction and the replies after it",async({page})=>{
+  const message=(type,uuid,content,extra={})=>({type,uuid,session_id:"imported",parent_tool_use_id:null,message:{role:type,content},...extra}),said=text=>[{type:"text",text}];
+  const checks=id=>({type:"tool_use",id,name:"Bash",input:{command:"npm test"}}),passes=id=>[{type:"tool_result",tool_use_id:id,content:"ok"}];
+  await onHarness(page,"claude",{},async({cwd,store,open,rows})=>{
+    // The server's own copy of a session, read as Claude Code's SDK gives it: from an offset, up to a limit.
+    const bring=async(title,messages)=>{
+      const now=Date.now(),getSessionMessagesFn=async(_id,{offset=0,limit=0}={})=>limit>0?messages.slice(offset,offset+limit):messages.slice(offset);
+      const {status,thread}=await importClaudeHistory(store,{id:title,source:"claude",providerSessionId:randomUUID(),cwd,title,preview:title,createdAt:now-3_600_000,updatedAt:now-60_000},{getSessionMessagesFn});
+      expect(status).toBe("imported");return thread.id;
+    };
+    const long=Array.from({length:250},(_,index)=>String(index+1)).flatMap(n=>[message("user","u"+n,`Request ${n}: tidy the parser module`),message("assistant","t"+n,[...said(`Looking into request ${n}.`),checks("tool-"+n)]),message("user","r"+n,passes("tool-"+n)),message("assistant","a"+n,said(`Answer ${n}: the parser module is tidy.`))]);
+    await open(await bring("Parser module cleanup",long));
+    await expect(rows.messages.last()).toContainText("Request 250: tidy the parser module");await expect(rows.messages.last()).toBeInViewport();await expect(rows.answer.last()).toHaveText("Answer 250: the parser module is tidy.");await expect(rows.answer.last()).toBeInViewport();
+    // Claude Code's session starts at the compaction's summary, which is nothing the person sent.
+    await open(await bring("Parser rewrite",[
+      message("user","summary","This session is being continued from a previous conversation that ran out of context. The conversation is summarized below: the parser rewrite, half done.",{isCompactSummary:true,is_meta:true}),
+      message("assistant","after-1",[...said("Picking the parser rewrite up where it stopped."),checks("tool-after")]),message("user","result-1",passes("tool-after")),message("assistant","after-2",said("The parser rewrite is done and all 212 parser tests pass.")),
+    ]));
+    await expect(rows.compaction).toHaveAttribute("data-tb-state","done");await expect(rows.compaction).toHaveCount(1);await expect(rows.answer.last()).toHaveText("The parser rewrite is done and all 212 parser tests pass.");
+    await expect(rows.messages).toHaveCount(0);await expect(page.getByText(/This session is being continued/)).toHaveCount(0);
   });
 });
 

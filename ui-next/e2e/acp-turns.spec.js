@@ -227,6 +227,17 @@ for(const kind of ["cursor","grok"])test(`CONV-SYNC-03, CONV-STREAM-01, CONV-REA
     });
 });
 
+test("CONV-COMPACT-01, COMPOSER-CONTEXT-01: Grok Build compacts in a turn of its own, which says how that went where it happened, and the window's own divider gives way to it",async({page})=>{
+  await onHarness(page,"grok",{prompts:[reply(say("First answer.")),reply({waitForRelease:true}),reply(say("Second answer."))]},async({thread,open,say:type,rows,release,ended,reload,turns})=>{
+    const id=thread(),compact=hook(page,"composer.context");await open(id);await type("First question");await ended("finished");
+    await compact.click();await expect.poll(()=>turns(id).length).toBe(2);await expect(rows.messages.last()).toHaveText("/compact");
+    await expect(rows.line.last()).toHaveAttribute("data-tb-turn-id",turns(id)[1].id);await expect(rows.compaction,"nothing says compacted before it is").toHaveCount(0);await expect(rows.stop).toBeVisible();
+    await release();await expect(rows.compaction).toHaveText("Compacted the thread's context");await expect(rows.line.last()).toHaveAttribute("data-tb-outcome","finished");await expect(hook(page,"turn.end")).toHaveCount(0);
+    await reload();await expect(rows.compaction).toHaveCount(1);await expect(rows.compaction).toHaveAttribute("data-tb-state","done");
+    await type("Second question");await ended("finished");await expect(rows.answer.last()).toHaveText("Second answer.");
+  });
+});
+
 test("CONV-SYNC-02, LEDGER-CONV-99: an MCP step that ends while the connection is down reads done under its own name once the window is back, not with the progress it had",async({page})=>{
   const browse=(status,rawOutput)=>({title:"browser: navigate",kind:"other",status,rawInput:{url:"https://example.com/docs"},...(rawOutput?{rawOutput}:{})});
   await onHarness(page,"grok",{prompts:[reply(call("browse",browse("in_progress","Browser progress 2/4")),{waitForRelease:"end"},moved("browse",browse("completed","The page has loaded.")),{waitForRelease:true},say("Read the docs."))]},

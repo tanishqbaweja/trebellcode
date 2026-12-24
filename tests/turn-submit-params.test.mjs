@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join, sep } from "node:path";
 import { startRelayHarness } from "../ui/e2e/relay-history-harness.js";
+import { harnessWorld } from "./fixtures/harness-world.mjs";
 import { nextHello, openWindow, submissionEnd, submitOf } from "./fixtures/next-window.mjs";
 
 const THREAD_GOLDENS=new URL("./goldens/thread-start/",import.meta.url),TURN_GOLDENS=new URL("./goldens/turn-start/",import.meta.url);
@@ -89,5 +90,25 @@ for(const name of ["native-hosted","native-desktop"]){
     assert.ok(sent.length>0);assert.deepEqual(rows.filter(row=>row.recipe).map(row=>row.name),name==="native-hosted"?["native project auto recipe"]:[],"only the recipe's row, M4's, is not sent");
     let previous=null;
     for(const row of sent){const {threadId,turnStart}=await relay.submitRow(row,previous);previous=threadId;sameParams(turnStart,row.params,row.name)}
+  });
+}
+
+// Claude Code's rows, submitted by a window granted its sends while Trebell Native is the app's harness. A new thread also names the
+// profile and the environment it starts in, which the classic window leaves to the harness it has active.
+for(const [ledger,goldens,start] of [["LEDGER-COMP-185",THREAD_GOLDENS,"thread/start"],["LEDGER-COMP-187",TURN_GOLDENS,"turn/start"]]){
+  test(`WIRE-SUBMIT-01, ${ledger}: each Claude Code row of the ${start} golden submitted makes the relay send what the classic window sent`,{timeout:180_000},async t=>{
+    const {rows}=await golden(goldens,"claude-code"),{window:had}=await golden(TURN_GOLDENS,"claude-code");
+    const world=await harnessWorld(t,"claude",{services:{contextPacket:()=>had.contextPacket,models:()=>({agentRuntime:"claude",ready:true,models:had.catalog.map(row=>row.id),metadata:{agentRuntime:"claude",provider:"claude",models:had.catalog}})}});
+    const window=await world.open(),attachments=join(world.root,"home","attachments"),places=[[attachments+sep,"<attachments>/"],[world.cwd,"<repo>"]];await mkdir(attachments,{recursive:true});
+    let previous=null;assert.ok(rows.length>0);
+    for(const row of rows){
+      const from=world.requests.length,files=await Promise.all((row.files??[]).map(async name=>{const path=join(attachments,`${Date.now()}-${randomUUID().slice(0,8)}-${name}`);await writeFile(path,FILES[name].bytes);return {path,name,mime:FILES[name].mime,size:FILES[name].bytes.length}}));
+      const end=await world.send(window,submitOf({clientMessageId:"c-"+randomUUID(),target:row.followUp?{threadId:previous}:world.project,harness:"claude",provider:null,model:row.model,text:row.taskText,attachments:files,permissionMode:row.permissionMode,thinking:row.picks?.effort??null,speed:row.picks?.tier??null,collaborationMode:"default",desktopTools:row.desktop}));
+      assert.equal(end.state,"done",`${row.name}: ${JSON.stringify(end)}`);await world.ended(window,end.turnId);previous=end.threadId;
+      const asked=world.requests.slice(from).filter(entry=>entry.method===start).map(entry=>entry.params);assert.equal(asked.length,1,row.name);
+      const {runtimeInstanceId,environmentId,...params}=asked[0];
+      if(start==="thread/start")assert.deepEqual([runtimeInstanceId,environmentId],[world.profile,null],row.name);
+      sameParams(placeholders({...params,...(params.threadId?{threadId:"<thread>"}:{})},places),row.params,row.name);
+    }
   });
 }
