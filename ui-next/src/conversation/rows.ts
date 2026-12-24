@@ -153,13 +153,13 @@ const compactsOnly = (items: readonly ItemRecord[]): boolean => {
     items.every(item => item.type !== "userMessage" || (isUserMessageItem(item) && item.content.map(part => ("text" in part ? part.text : "")).join("").trim() === "/compact"));
 };
 
-/** How a turn that has no answer ended: its error, a usage limit of its harness's (CONV-LIMIT-01), or that it finished without a reply (CONV-ERROR-01). */
+/** How a turn that has no answer ended: its error, a usage limit of its harness's (CONV-LIMIT-01), what stopped it when the person did not, or that it finished without a reply (CONV-ERROR-01). */
 export interface EndRow {
   readonly kind: "end";
   readonly key: string;
   readonly turnKey: string;
   readonly turnId: string;
-  readonly state: "failed" | "limit" | "noReply";
+  readonly state: "failed" | "limit" | "stopped" | "noReply";
 }
 
 /** The live tool line at the end of a running turn: what the turn does now (CONV-LIVE-02). */
@@ -271,12 +271,13 @@ export function isAnswer(item: ItemRecord): boolean {
 const isImported = (turn: TurnRecord): boolean => turn.id.startsWith("import-");
 
 /**
- * How a turn ended without an answer, or null: a stopped turn says so on its fold line alone, and a running one has not ended. A turn
+ * How a turn ended without an answer, or null: a turn the person stopped says so on its fold line alone, and a running one has not ended. A turn
  * whose items the window does not all hold may have an answer it lacks, so it never reads as finished without a reply until a read gives
  * it whole; one whose end came with its items keeps its end through a drop and the reads after it (CONV-SYNC-02).
  */
 export function turnEnd(turn: TurnRecord, items: readonly ItemRecord[]): EndRow["state"] | null {
   if (turn.status === "failed") return turn.error?.usageLimit === true ? "limit" : "failed";
+  if (turn.status === "cancelled" && turn.error?.message) return "stopped";
   if (turn.status !== "completed" || isImported(turn) || !turn.itemsWhole) return null;
   return items.some(isAnswer) || compactsOnly(items) ? null : "noReply";
 }

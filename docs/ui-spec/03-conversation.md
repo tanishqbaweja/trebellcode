@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (S2-codex): CONV-SCROLL-03: rows above a message just sent can be scrolled back to in a short conversation too (check d). CONV-ERROR-01: a turn something other than the person stopped says what stopped it (check e).
 - 2026-12-24 (S2-codex): CONV-TEXT-01: a plan that a harness proposes in Plan mode is the turn's answer. CONV-LIVE-03: a connected tool's own words on how far it is show under its running step.
 - 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn. CONV-NOTICE-01: what a harness says between two turns. CONV-MSG-01 and CONV-COMPACT-01: a message on its way, and the compaction it waits for, show in every window that opens the thread; a document shows under the name it was attached with; and a queued message sent now comes back as a steer does. CONV-STOP-01 and CONV-COMPACT-01: Stop ends a compaction in a harness that can end one.
 - 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
@@ -311,11 +312,12 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-ERROR-01 How a turn ends without an answer
 
 - **Milestone:** M1.
-- **What the person sees:** a turn that failed ends with an error line after its last row, saying what happened in plain words, as the server words it (a provider's refusal with its reason, never a raw JSON body), and it stays in view after the fold. A turn that finished with no reply ends with "The turn finished without a reply." A stopped turn needs no line of its own: its fold line says it stopped (CONV-FOLD-01). These lines show live, after a reload and when the thread is opened again.
-- **States:** failed (its error) / finished without a reply / stopped (the fold line only).
+- **What the person sees:** a turn that failed ends with an error line after its last row, saying what happened in plain words, as the server words it (a provider's refusal with its reason, never a raw JSON body), and it stays in view after the fold. A turn that finished with no reply ends with "The turn finished without a reply." A turn the person stopped needs no line of its own: its fold line says it stopped (CONV-FOLD-01). One that something else stopped, such as one of the person's hooks in Codex, ends with a warning line that says what and why. These lines show live, after a reload and when the thread is opened again.
+- **States:** failed (its error) / finished without a reply / stopped by the person (the fold line only) / stopped by something else (what stopped it).
 - **Data:** the turn's end, `turn/completed` with `status` `failed` and `error.message`, and the `error` notification before it (`src/agent-relay.mjs:1975-1978`, `:1937`); a provider's refusal in plain words (`plainProviderFailure`, `src/provider-failure-words.mjs:46`); a turn stopped at a provider's limit or refusal says so (`earlyStopFailure`, `src/agent-relay.mjs:870-875`); a turn run again after a restart ends with its last run's error (`restartTurn`, `src/agent-thread-store.mjs:311-317`); a reply kept as the turn ends (WIRE-SEGMENT-03).
 - **Rules:**
   - The error line shows the turn's own `error.message`. A turn that failed with no message reads "The turn failed without saying why."
+  - A stopped turn whose end carries an `error.message` shows it as the line of what stopped it.
   - The error shows once per turn, even when the `error` notification and the turn's end both carry it.
   - A turn imported from history, or whose items the window does not all hold, never reads as finished without a reply.
   - A turn that ends with no items of its own besides the message (a send that failed at once) still ends with its line.
@@ -324,7 +326,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - b. Given a turn that failed before any item, then its fold line and error line show, live and after a reload.
   - c. Given a turn that completed with no final segment and no reply, then it ends with "The turn finished without a reply."
   - d. Given a turn the server ran again after a restart that failed twice with different errors, then the line shows the last error.
-- **Test hooks:** `data-tb="turn.error"`; `data-tb="turn.end"` with `data-tb-state="noReply"`.
+  - e. Given a Codex turn a hook of the project's stopped, then its fold line reads stopped and the line under it names the hook and its reason, live and after a reload.
+- **Test hooks:** `data-tb="turn.error"`; `data-tb="turn.end"` with `data-tb-state="noReply|stopped"`.
 - **Sources:** `src/agent-relay.mjs:870-875`, `:1937`, `:1975-1978`; `src/provider-failure-words.mjs:46`; `ui/src/turn-outcome.js:37-47`, `:191-245`; LEDGER-CONV-13, LEDGER-CONV-36, LEDGER-CONV-37, LEDGER-CONV-38, LEDGER-CONV-246, LEDGER-CONV-247, LEDGER-CONV-249, LEDGER-CONV-253, LEDGER-CONV-264.
 
 ### CONV-RETRY-01 Waits and retries
@@ -743,11 +746,12 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Rules:**
   - The room below the message is only as tall as it takes for the message to sit at the top; it shrinks as rows fill it and is gone once they pass the view's bottom.
   - A send while the person reads earlier rows does not move the view; the new-content button counts the message.
-  - Any move of the person's own ends the anchoring, as it stops following.
+  - Any move of the person's own ends the anchoring, as it stops following. Rows that went above the message can always be scrolled back to, also in a conversation shorter than the view, which the room below holds down.
 - **Checks:**
   - a. Given a thread at its end, when the person sends, then within a frame the message's top sits 16 px below the lane's top, and the working line shows under it.
   - b. Given the turn's rows growing past the view's bottom, then the view follows the end from then on.
   - c. Given the person reading mid-thread, when they send, then the view does not move, and the new-content button counts 1 new.
+  - d. Given a thread shorter than the view whose message was just sent, when the person turns the wheel up or presses Page Up in the conversation, then the earlier messages show and stay in view while the answer comes.
 - **Test hooks:** `data-tb="conv.scroller"` with `data-tb-follow="anchored"`.
 - **Sources:** LAYOUT-START-01; LEDGER-CONV-225.
 

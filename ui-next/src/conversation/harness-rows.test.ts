@@ -83,6 +83,12 @@ test("CONV-LIMIT-01: a turn a usage limit ended ends with its limit line, any ot
   assert.deepEqual(ends({ message: "Insufficient balance." }), ["failed"]);
 });
 
+test("CONV-ERROR-01, LEDGER-CONV-62: a turn something other than the person stopped ends with what stopped it, and one the person stopped with no line of its own", () => {
+  const store = (error: TimelineTurn["error"]) => threadWith({ status: "cancelled", items: [ask, said("begun", "On it.", "commentary")], error });
+  assert.deepEqual(rowsOf(store({ message: "The project's Stop hook stopped this turn." })).flatMap(row => (row.kind === "end" ? [row.state] : [])), ["stopped"]);
+  assert.ok(!rowsOf(store(null)).some(row => row.kind === "end"));
+});
+
 // ---- Work that goes on past its turn, as frames come and as a read gives it.
 function adapted() {
   const store = createTrebellStore();

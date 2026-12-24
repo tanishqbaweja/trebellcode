@@ -110,6 +110,25 @@ test("WIRE-CODEX-01, LEDGER-CONV-104: a retry reads retrying with its count, the
   assert.deepEqual([turn.status,turn.error,turn.retries.map(entry=>entry.state)],["failed",{message:"usage limit · See Usage for your Codex limits.",usageLimit:true},["recovered","stopped"]]);
 });
 
+test("WIRE-CODEX-01, LEDGER-CONV-96, LEDGER-CONV-103: a turn Codex starts by itself is one of its own: the one before keeps its failure and its steps, and what Codex said between the two stands in the new one",()=>{
+  const {timeline,say,begin,end,completed}=followed();begin();completed0(say);completed({type:"commandExecution",id:"c1",command:"npm test",status:"failed",aggregatedOutput:"1 failed",exitCode:1});
+  const failed=end({status:"failed",error:{message:"The model went away",codexErrorInfo:null}}).at(-1).params.turn;
+  assert.deepEqual(say("warning",{message:"Codex goes on with the goal."}),[],"no turn runs to hold it");
+  begin({id:"u2"});const live=timeline.live();
+  assert.deepEqual([live.id,live.status,live.error,live.items.map(item=>[item.type,item.title])],["u2","inProgress",null,[["notice","Codex goes on with the goal."]]]);
+  assert.deepEqual([failed.id,failed.status,failed.error.message,failed.items.map(item=>item.id)],["u1","failed","The model went away",["m1","c1"]]);
+  // A late word on the turn that ended changes neither.
+  assert.deepEqual(say("item/commandExecution/outputDelta",{turnId:"u1",itemId:"c1",delta:"more"}),[]);assert.equal(timeline.live().items.length,1);
+});
+
+test("WIRE-CODEX-01, LEDGER-CONV-102: each compaction Codex makes in a turn is a step of its own where it happened, for however long it takes, and holds nothing that came meanwhile",()=>{
+  const {timeline,say,begin,end,started,completed}=followed();begin();completed0(say);
+  started({type:"contextCompaction",id:"k1"});say("item/completed",{item:{type:"agentMessage",id:"a1",text:"Still here.",phase:"commentary"},completedAtMs:T0},60_000);
+  assert.deepEqual(timeline.live().items.map(item=>[item.id,item.status??null]),[["m1",null],["k1","inProgress"],["a1",null]]);
+  completed({type:"contextCompaction",id:"k1"});started({type:"contextCompaction",id:"k2"});completed({type:"contextCompaction",id:"k2"});
+  const {turn}=end().at(-1).params;assert.deepEqual(turn.items.map(item=>[item.type,item.status??null]),[["userMessage",null],["contextCompaction","completed"],["textSegment",null],["contextCompaction","completed"]]);
+});
+
 test("WIRE-CODEX-01: a Stop ends the turn stopped, what still ran reads stopped, half an answer stays in view, and words on an ended turn change nothing",()=>{
   const {timeline,keep,say,begin,end,started,completed}=followed();begin();
   started({type:"commandExecution",id:"c1",command:"sleep 60",commandActions:[],cwd:"H:/work",status:"inProgress"});started({type:"sleep",id:"s1",durationMs:30_000});

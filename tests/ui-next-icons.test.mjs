@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { fileURLToPath } from "node:url";
+import React from "react";
 import { parseAst } from "vite";
 import { DRAWN_WEIGHTS, drawnIconWeights } from "../scripts/drawn-icon-weights.mjs";
 
@@ -21,12 +22,12 @@ async function sources(folder){
 
 test("PERF-BUDGET-01: the build keeps the weights the new UI draws of each icon it imports, each as the library has it, and no other",async()=>{
   const texts=await sources(join(root,"ui-next/src")),icons=new Set(texts.flatMap(text=>[...text.matchAll(/@phosphor-icons\/react\/dist\/csr\/(\w+)/g)].map(match=>match[1])));
-  assert.ok(icons.size>10);const {transform}=drawnIconWeights(),react=pathToFileURL(join(root,"node_modules/react/index.js")).href;
-  // A definition is a module of its own. It is read as one, with React named by its file.
-  const weights=async text=>(await import("data:text/javascript,"+encodeURIComponent(text.replace(/from\s*"react"/,`from "${react}"`)))).default;
+  assert.ok(icons.size>10);const {transform}=drawnIconWeights();
+  // A definition is a module that takes React and gives its Map: it is run as a function that does the same.
+  const weights=text=>new Function("React",text.replace(/import \* as (\w+) from\s*"react";/,"const $1=React;").replace(/export\s*\{\s*(\w+) as default\s*\};?/,"return $1;"))(React);
   for(const icon of icons){
     const id=join(definitions,icon+".es.js"),code=await readFile(id,"utf8"),{code:kept}=transform.call(context,code,id);
-    const [all,drawn]=await Promise.all([weights(code),weights(kept)]);assert.deepEqual([...drawn.keys()].sort(),[...DRAWN_WEIGHTS].sort(),icon);
+    const all=weights(code),drawn=weights(kept);assert.deepEqual([...drawn.keys()].sort(),[...DRAWN_WEIGHTS].sort(),icon);
     for(const weight of DRAWN_WEIGHTS)assert.deepEqual(JSON.stringify(drawn.get(weight)),JSON.stringify(all.get(weight)),`${icon} ${weight}`);
     assert.ok(kept.length<code.length*0.6,`${icon} went from ${code.length} to ${kept.length}`);
   }

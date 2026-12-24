@@ -1139,13 +1139,13 @@ function EndRowView({ row }: { readonly row: EndRow }) {
     );
   }
   // A usage limit is no failure of the work: its line reads as a warning, in the harness's words, which say when it resets where the
-  // harness told (CONV-LIMIT-01).
-  const limit = row.state === "limit";
-  const Mark = limit ? WarningIcon : WarningCircleIcon;
+  // harness told (CONV-LIMIT-01). Neither is a stop by one of the person's hooks.
+  const limit = row.state === "limit", warns = limit || row.state === "stopped";
+  const Mark = warns ? WarningIcon : WarningCircleIcon;
   return (
-    <div className={styles.row} data-tb-row-id={row.key} data-tb={limit ? "turn.limit" : "turn.error"} data-tb-state={limit ? "reset-unknown" : undefined} data-tb-turn-id={row.turnId}>
+    <div className={styles.row} data-tb-row-id={row.key} data-tb={limit ? "turn.limit" : warns ? "turn.end" : "turn.error"} data-tb-state={limit ? "reset-unknown" : warns ? "stopped" : undefined} data-tb-turn-id={row.turnId}>
       <div className={`${styles.lane} ${styles.error}`}>
-        <Mark className={`${styles.mark} ${limit ? styles.warningMark : styles.errorMark}`} aria-hidden="true" focusable="false" />
+        <Mark className={`${styles.mark} ${warns ? styles.warningMark : styles.errorMark}`} aria-hidden="true" focusable="false" />
         {message ? (
           <p className={styles.errorText} dir="auto" data-tb-data="">
             {message}

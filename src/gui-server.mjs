@@ -2126,6 +2126,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const codexTurnUsage=createCodexTurnUsage();
   // The threads a read or resume found running a turn it did not name, whose start no window saw (noteCodexTurnResumed).
   const codexUnnamedTurns=new Set();
+  // The turns that ended, newest last. One that fails at once can end before Codex answers the request that started it: that answer must
+  // not have the thread working again, for a turn whose end has come and gone.
+  const codexEndedTurns=new Set();
   // What the thread feed knows of each Codex thread (docs/ui-spec/15-wire.md WIRE-FEED-03): whether a turn of it runs and what of it waits
   // on the person, from the records above, and how its last turn went, from Codex's own messages; the agent relay's feed reads it.
   const codexFeed=createCodexFeedStatus({
@@ -4277,13 +4280,14 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }
       if(message?.method==="turn/completed"){
         clearCodexRecovery(params.threadId,"completed");noteCodexTurnEnded(params.threadId,params.turn?.id||params.turnId||null);
+        codexEndedTurns.add(codexTurnKey(params.threadId,params.turn?.id||params.turnId));if(codexEndedTurns.size>500)codexEndedTurns.delete(codexEndedTurns.values().next().value);
         // How the turn went, for the thread feed's unseen mark, last error and attention.
         codexFeed.ended(params.threadId,params.turn?.id?params.turn:{id:params.turnId||null,status:"completed"});
       }
       // A turn-start's answer names a turn that runs; a read of the thread says whether one still does (one whose end the relay never
       // saw, its window having closed, no longer counts), and finds one whose start it never saw.
       const answeredThreadId=String(route?.requestParams?.threadId||"");
-      if(answeredThreadId&&CODEX_TURN_START_METHODS.has(route?.requestMethod)&&!message?.error){const turn=message?.result?.turn;if(turn?.id&&(!turn.status||turn.status==="inProgress"))noteCodexTurnStarted(answeredThreadId,turn.id)}
+      if(answeredThreadId&&CODEX_TURN_START_METHODS.has(route?.requestMethod)&&!message?.error){const turn=message?.result?.turn;if(turn?.id&&(!turn.status||turn.status==="inProgress")&&!codexEndedTurns.has(codexTurnKey(answeredThreadId,turn.id)))noteCodexTurnStarted(answeredThreadId,turn.id)}
       if(answeredThreadId&&(route?.requestMethod==="thread/read"||route?.requestMethod==="thread/resume")&&message?.result?.thread){
         if(message.result.thread.status?.type!=="active")noteCodexTurnEnded(answeredThreadId);else noteCodexTurnResumed(answeredThreadId,message.result.thread);
       }
@@ -4342,6 +4346,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       runs:threadId=>(codexRunningTurns.has(threadId)||codexUnnamedTurns.has(threadId))&&codexThreadServerKeys.has(threadId),
       ended:threadId=>codexAppServerExits.get(threadId)?.message||null,loaded:threadId=>codexAppServers.has(codexThreadServerKeys.get(threadId)),
       switchProfile:setCodexThreadProfile,deleted:codexThreadDeleted,project:cwd=>hookProjectFor(cwd,null),profile:()=>codexInstance()?.id||null,atHand:()=>!appServer.idle&&!appServer.error,version:TREBELL_VERSION,env,
+      documentTexts:async paths=>(await validateAttachmentsFor({paths},{checkReadable:true})).files,
       // As long as any other harness's idle session (src/agent-relay.mjs SESSION_IDLE_MS).
       idleMs:Number(env.TREBELL_AGENT_SESSION_IDLE_MS)>0?Number(env.TREBELL_AGENT_SESSION_IDLE_MS):undefined,sweepMs:Number(env.TREBELL_AGENT_SESSION_SWEEP_MS)>0?Number(env.TREBELL_AGENT_SESSION_SWEEP_MS):undefined,
       log:message=>{relayLog.push({at:Date.now(),stream:"Codex threads",text:safeLogText(String(message)+"\n")});if(relayLog.length>250)relayLog.splice(0,relayLog.length-250)},

@@ -33,13 +33,14 @@ const plainly=error=>text(error?.message||error).replace(/\s+/g," ");
  * runs(threadId): whether the server saw a turn of the thread start on an app-server that still lives; ended(threadId): why its app-server
  * went, in words, or null; loaded(threadId): whether it has one now; switchProfile(threadId, instanceId): the thread goes on in another
  * profile of the same Codex home; deleted(threadId): Trebell's own records of a deleted thread go; project(cwd): Trebell's project of a
- * folder; profile(): the profile Codex's threads are listed for; atHand(): whether Codex runs already. state: the threads' records; notes: what Codex does not keep of a turn
- * (src/codex-turn-notes.mjs).
+ * folder; profile(): the profile Codex's threads are listed for; atHand(): whether Codex runs already; documentTexts(paths): of files the
+ * person attached, {path, textPath} for each whose text was put in a file. state: the threads' records; notes: what Codex does not keep of a
+ * turn (src/codex-turn-notes.mjs).
  * send(method, params): a frame for every window that reads Codex threads; ask({threadId, turnId, method, params, permissionMode}):
  * {answer, cancel}, one request of the person, which waits for a window that can take it. touch(threadId): what the thread feed shows of it
  * changed; turnEnded(threadId, turn): its queue may go on.
  */
-export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,loaded=()=>false,switchProfile=null,deleted=()=>{},project=()=>null,profile=()=>null,atHand=()=>false,state,notes,send,ask,touch=()=>{},turnEnded=()=>{},version="0.0.0",now=()=>Date.now(),log=()=>{},env=process.env,newId=randomUUID,idleMs=IDLE_MS,sweepMs=SWEEP_MS}){
+export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,loaded=()=>false,switchProfile=null,deleted=()=>{},project=()=>null,profile=()=>null,atHand=()=>false,documentTexts=null,state,notes,send,ask,touch=()=>{},turnEnded=()=>{},version="0.0.0",now=()=>Date.now(),log=()=>{},env=process.env,newId=randomUUID,idleMs=IDLE_MS,sweepMs=SWEEP_MS}){
   const follows=new Map(),starting=new Map(),taken=new Map(),initialize={
     clientInfo:{name:"trebell-code",title:"Trebell Code",version},
     capabilities:{experimentalApi:true,mcpServerOpenaiFormElicitation:true,extensions:{"openai/form":{},"openai/elicitation":{form:{}}}},
@@ -152,7 +153,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       else if(method==="thread/tokenUsage/updated")follow.usage=params.tokenUsage;
       else if(method==="item/completed"&&params.item.type==="notice")notes.keep(threadId,turnId,{notices:[...(notes.get(threadId,turnId)?.notices||[]).filter(notice=>notice.id!==params.item.id),params.item].slice(-20)});
       else if(method==="item/completed"&&params.item.type==="userMessage"&&params.item.clientId)keepTaken(params.item.clientId,threadId,turnId);
-      else if(method==="turn/completed"){notes.keep(threadId,turnId,{model:params.turn.model,modelLabel:params.turn.modelLabel??null,...(params.turn.retries?{retries:params.turn.retries}:{}),...(follow.usage?{usage:follow.usage}:{})});snapshot(threadId,{updatedAt:seconds(now())})}
+      else if(method==="turn/completed"){notes.keep(threadId,turnId,{model:params.turn.model,modelLabel:params.turn.modelLabel??null,...(params.turn.retries?{retries:params.turn.retries}:{}),...(params.turn.status==="cancelled"&&params.turn.error?{stoppedBy:params.turn.error}:{}),...(follow.usage?{usage:follow.usage}:{})});snapshot(threadId,{updatedAt:seconds(now())})}
       send(method,params);
       if(method==="turn/started"||method==="turn/completed"||method==="trebell/turn/phase")touch(threadId);
       if(method==="turn/completed"){follow.usedAt=now();turnEnded(threadId,params.turn)}
@@ -222,6 +223,8 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     const note=notes.get(threadId,turn?.id)||{},wire=codexTurn(turn,{typed:()=>metaOf(threadId).goal?.objective||null,extra:{model:note.model??null,...(note.modelLabel?{modelLabel:note.modelLabel}:{}),permissionProfile:note.permissionProfile??null,...(note.plan?{plan:note.plan}:{}),...(note.retries?{retries:note.retries}:{})}});
     // Codex left a turn open that nothing runs any more (its app-server went, or another program ran it): it reads stopped.
     if(wire.status==="inProgress"&&!runs(threadId))wire.status="cancelled";
+    // Nor does it keep what stopped a turn when the person did not: a hook, or its app-server's end.
+    if(wire.status==="cancelled"&&!wire.error&&note.stoppedBy)wire.error=note.stoppedBy;
     const known=new Set(wire.items.map(item=>item.id));return {...wire,items:[...wire.items,...(note.notices||[]).filter(notice=>!known.has(notice.id))]};
   }
   const via=(threadId,method,params)=>{const live=follows.get(threadId);return live&&!live.closed?live.ready.then(()=>call(live,method,params)):read(threadId,method,params)};
@@ -336,16 +339,17 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     }finally{starting.delete(threadId);touch(threadId)}
   }
   // A message from the queue comes as the queue keeps every harness's: its files apart from its text. Codex opens a file its text names.
-  function queuedInput(input){
+  async function queuedInput(input){
     const parts=Array.isArray(input)?input:[],files=parts.filter(part=>part?.path),words=parts.filter(part=>part?.type==="text").map(part=>String(part.text??"")).join("\n");
     if(!files.length||files.every(part=>words.includes(String(part.path))))return parts;
-    const names=new Map(files.map(part=>[String(part.path),part.name]));
-    return turnInput("codex",words,files.map(part=>part.path),{displayName:path=>attachmentName(names.get(path)||path)});
+    // A document's line names the file its text was put in, as it does in a message that starts a turn.
+    const names=new Map(files.map(part=>[String(part.path),part.name])),texts=new Map(((await documentTexts?.(files.map(part=>String(part.path))).catch(()=>null))||[]).filter(file=>file?.textPath).map(file=>[String(file.path),String(file.textPath)]));
+    return turnInput("codex",words,files.map(part=>part.path),{displayName:path=>attachmentName(names.get(path)||path),textPath:path=>texts.get(String(path))??null});
   }
   async function steer(threadId,{input,expectedTurnId},{clientId=null}={}){
     const made=await follow(threadId),turnId=text(expectedTurnId)||made.timeline.running();
     if(!turnId||made.timeline.running()!==turnId)throw fault("Codex has no such turn running.",-32602);
-    const steered=await using(made,()=>call(made,"turn/steer",{threadId,expectedTurnId:turnId,input:queuedInput(input),...(clientId?{clientUserMessageId:clientId}:{})}));
+    const given=await queuedInput(input),steered=await using(made,()=>call(made,"turn/steer",{threadId,expectedTurnId:turnId,input:given,...(clientId?{clientUserMessageId:clientId}:{})}));
     if(clientId)keepTaken(clientId,threadId,turnId);
     return {turnId:text(steered?.turnId)||turnId};
   }

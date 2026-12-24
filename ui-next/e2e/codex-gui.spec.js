@@ -78,16 +78,39 @@ test("WIRE-CODEX-02, REQUEST-APPROVAL-01, REQUEST-QUESTION-01: Codex's command, 
   });
 });
 
-test("COMPOSER-FOLLOW-01, COMPOSER-QUEUE-01, CONV-STOP-01: behind a Codex turn a message waits its turn, Send now takes one into it, and Stop ends a turn with what it wrote",async({page})=>{
+test("COMPOSER-FOLLOW-01, COMPOSER-QUEUE-01, CONV-STOP-01, LEDGER-COMP-69: behind a Codex turn a message waits its turn, Send now takes one into it, Stop ends a turn with what it wrote, and the keyboard is back in the composer after each send",async({page})=>{
   await app(page,{scripts:{"Then the docs":[{say:"The docs match."}],"Never ends":[{say:"Half of an answer",phase:"commentary"},{wait:"never"}]},steps:[{say:"Working on it.",phase:"commentary"},{wait:"first"},{say:"The parser is fixed."}]},async w=>{
     await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Working on it.");
-    for(const text of ["Keep the tests small","Then the docs"]){await input(page).fill(text);await expect(send(page)).toHaveAttribute("data-tb-mode","queue");await input(page).press("Enter");await expect(input(page)).toHaveValue("");await expect(hook(page,"queue.item").last()).toContainText(text)}
+    for(const text of ["Keep the tests small","Then the docs"]){await input(page).fill(text);await expect(send(page)).toHaveAttribute("data-tb-mode","queue");await input(page).press("Enter");await expect(input(page)).toHaveValue("");await expect(input(page)).toBeFocused();await expect(hook(page,"queue.item").last()).toContainText(text)}
     await hook(page,"queue.item").first().locator('[data-tb="queue.sendNow"]').click();await expect(hook(page,"queue.item")).toHaveCount(1);await expect(item(page,"userMessage")).toContainText(["Fix the parser","Keep the tests small"]);
     expect((await w.requests("turn/steer")).length).toBe(1);await w.release("first");
     await expect(final(page)).toHaveText(["The parser is fixed.","The docs match."]);await expect(hook(page,"queue.item")).toHaveCount(0);
-    await input(page).fill("Never ends");await input(page).press("Enter");await expect(item(page,"textSegment","commentary").last()).toHaveText("Half of an answer");
+    await input(page).fill("Never ends");await send(page).click();await expect(input(page)).toBeFocused();await expect(item(page,"textSegment","commentary").last()).toHaveText("Half of an answer");
     await hook(page,"turn.stop").click();await expect(ended(page)).toHaveAttribute("data-tb-state","ended");await expect(ended(page)).toContainText("Stopped");await expect(item(page,"textSegment","commentary").last()).toHaveText("Half of an answer");
     expect((await w.requests("turn/interrupt")).length).toBe(1);await page.reload();await expect(ended(page)).toContainText("Stopped");
+  });
+});
+
+test("COMPOSER-QUEUE-01, LEDGER-COMP-131, LEDGER-COMP-130: a message queued behind a Codex turn is edited as the draft it was with its file, goes to Codex by the line it opens a file from, and shows without that line",async({page})=>{
+  await app(page,{steps:[{say:"Working on it.",phase:"commentary"},{wait:"first"},{say:"Done."}],scripts:{"Read these":[{say:"Read."}]}},async w=>{
+    await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Working on it.");
+    await input(page).fill("Read this");await page.locator('[data-tb="composer"] input[type="file"]').setInputFiles([{name:"notes.txt",mimeType:"text/plain",buffer:Buffer.from("remember")}]);
+    await expect(hook(page,"composer.chip")).toHaveCount(1);await expect(send(page)).toHaveAttribute("data-tb-mode","queue");await expect(send(page)).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");await expect(hook(page,"queue.item")).toContainText("Read this");
+    await hook(page,"queue.edit").click();await expect(input(page)).toHaveValue("Read this");await expect(hook(page,"composer.chip")).toContainText("notes.txt");
+    await input(page).fill("Read these");await input(page).press("Enter");await expect(hook(page,"queue.item")).toContainText("Read these");await expect(input(page)).toHaveValue("");await w.release("first");
+    await expect(final(page)).toHaveText(["Done.","Read."]);expect((await w.requests("turn/start")).at(-1).params.input[0].text).toMatch(/^Read these\n\n\[File attachment "notes\.txt" at .+\]$/);
+    const message=item(page,"userMessage").last();await expect(message).toContainText("Read these");await expect(message).toContainText("notes.txt");await expect(message).not.toContainText("File attachment");
+  });
+});
+
+test("COMPOSER-SENT-01, COMPOSER-DRAFT-01, LEDGER-COMP-89: a message Codex refuses once the person has gone to a new chat comes back to the thread it was for, with why, and leaves the new chat's draft alone",async({page})=>{
+  await app(page,{steps:[{say:"Ready."}],refuses:{words:"Refuse this",hold:"refusal",message:"This model is not available right now"}},async w=>{
+    await draftInCodex(page,w,"First thread");await input(page).press("Enter");await expect(final(page)).toHaveText("Ready.");await expect(send(page)).toHaveAttribute("data-tb-mode","send");
+    await input(page).fill("Refuse this");await input(page).press("Enter");await expect(input(page)).toHaveValue("");await expect.poll(async()=>(await w.requests("turn/start")).length).toBe(2);
+    await hook(page,"sidebar.newThread").click();await input(page).fill("Another draft");await w.release("refusal");
+    const row=page.locator('[data-tb="sidebar.row"]').filter({hasText:"First thread"});await row.click();
+    await expect(input(page)).toHaveValue("Refuse this");await expect(hook(page,"composer.note")).toContainText("This model is not available right now");
+    await hook(page,"sidebar.newThread").click();await expect(input(page)).toHaveValue("Another draft");
   });
 });
 
@@ -144,6 +167,21 @@ test("COMPOSER-SLASH-01, LEDGER-COMP-179: /feedback sends Codex's maker the thre
     await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(final(page)).toHaveText("Checked.");await input(page).fill("/feedback Again");await input(page).press("Enter");
     await expect(hook(page,"composer.note")).toContainText("Uploads are turned off.");await expect(input(page)).toHaveValue("/feedback Again");
     await page.goto(w.url()+"/next/");await input(page).fill("/fee");await expect(hook(page,"composer.menu.item")).toHaveCount(0);
+  });
+});
+
+test("CONV-ERROR-01 e, CONV-LIMIT-01, CONV-NOTICE-01, LEDGER-CONV-62, LEDGER-CONV-63, LEDGER-CONV-92, LEDGER-CONV-105: how each Codex turn ended without an answer stays said under it, live, behind the next turn and after a reload",async({page})=>{
+  const hooked={run:{id:"hook-1",eventName:"userPromptSubmit",source:"project",status:"stopped",entries:[{kind:"stop",text:"Commit messages must name a ticket."}]}},out=status=>({fail:`exceeded retry limit, last status: ${status}`,info:{responseTooManyFailedAttempts:{httpStatusCode:status}}});
+  await app(page,{mcpFailure:"linear",scripts:{Hooked:[{say:"On it.",phase:"commentary"},{tell:"hook/completed",params:hooked},{stopped:true}],Limit:[out(429)],Server:[out(500)],Quiet:[{think:["Nothing to do"]}]}},async w=>{
+    await draftInCodex(page,w,"Hooked");await send(page).click();const lines=()=>page.locator('[data-tb="turn.end"],[data-tb="turn.limit"],[data-tb="turn.error"]');
+    const said=[["turn.end","stopped","The project's UserPromptSubmit hook stopped this turn: Commit messages must name a ticket."],["turn.limit","reset-unknown",/Usage/],["turn.error",null,/500/],["turn.end","noReply","The turn finished without a reply."]];
+    // The list draws the rows about the view: the newest line is read as it comes, and the older ones again from the top.
+    const check=async(row,[line,state,words])=>{await expect(row).toContainText(words);await expect(row).toHaveAttribute("data-tb",line);if(state)await expect(row).toHaveAttribute("data-tb-state",state)},linear=()=>expect(hook(page,"turn.notice")).toContainText('The MCP server "linear" did not start');
+    const fromTheTop=async()=>{await page.locator("[data-tb-follow]").hover();await page.mouse.wheel(0,-5000);await linear();for(const [index,line] of said.slice(0,2).entries())await check(lines().nth(index),line)};
+    await check(lines().last(),said[0]);await linear();
+    for(const [index,text] of ["Limit","Server","Quiet"].entries()){await input(page).fill(text);await expect(send(page)).toHaveAttribute("data-tb-state","ready");await send(page).click();await check(lines().last(),said[index+1])}
+    await check(lines().nth(-2),said[2]);await fromTheTop();
+    await page.reload();await check(lines().last(),said[3]);await check(lines().nth(-2),said[2]);await fromTheTop();
   });
 });
 
