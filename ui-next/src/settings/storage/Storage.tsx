@@ -10,7 +10,7 @@ import { JobButton, JobLine } from "../job/JobAction";
 import { jobKey, jobs } from "../job/jobs";
 import { openClassic, showSection } from "../open";
 import type { Asked, OwnControl, Parts } from "../parts";
-import { ReadLine } from "../ReadLine";
+import { ReadFailed, ReadState, useSlow } from "../read";
 import { useReads } from "../reads";
 import { settled } from "../settled";
 import { settingsValues } from "../values";
@@ -23,20 +23,20 @@ import styles from "./Storage.module.css";
 // steps (SETTINGS-STORAGE-01).
 
 const CLEAN = "storage.clean", SHRINK = "storage.shrink";
-const WORDS = { reading: "settings.storage.reading", failed: "settings.storage.failed", again: "settings.storage.failed.again" } as const;
 const useHeld = <Value,>(select: (kept: Kept) => Value): Value | null => useStore(held.store, ({ answer }) => (answer === null ? null : select(answer)));
 
 export function Held() {
   // Both jobs change what is held, and it is read again as each ends.
   const ends = useStore(jobs, ({ known }) => [CLEAN, SHRINK].map(kind => known[jobKey(kind)]?.endedAtMs ?? "").join());
-  const { answer, reading, reason } = useReads(held, ends);
+  const read = useReads(held, ends);
+  const { answer, reading, failed } = read;
   const times = useTimes();
-  const state = reason !== null ? "failed" : reading ? "reading" : "read";
+  const state = failed !== null ? "failed" : reading ? "reading" : "read";
   const line = (what: string, words: string, more?: ReactNode) => <li data-tb="storage.held" data-tb-what={what} data-tb-state={state}><span>{words}</span>{more}</li>;
   const way = (name: StringId, to: () => void) => <button type="button" className={body.link} onClick={pressOnce(to)}>{t(name)}</button>;
   return (
     <div className={styles.held}>
-      <ReadLine reads={held} words={WORDS} />
+      <ReadState read={read} words={{ reading: t("settings.storage.reading"), failed: t("settings.storage.failed") }} onRead={() => void held.read()} />
       {answer && (
         <ul>
           {line("database", t("settings.storage.held.threads", { count: answer.database.threads, size: formatSize(answer.database.bytes) }), <span>{t("settings.storage.held.threads.empty", { size: formatSize(answer.database.emptyBytes) })}</span>)}
@@ -79,29 +79,24 @@ function Waits() {
   const bytes = useHeld(({ stepsWait, database }) => (stepsWait ? database.bytes : null));
   return bytes === null ? null : <p data-tb="storage.stepsWait">{t("settings.storage.steps.waits", { size: formatSize(bytes) })}</p>;
 }
-const QUIET_MS = 200;
 /** A time that takes steps at once asks first, and how many threads it takes them from is read before. Without that number the rule is not set. */
 function AskSteps({ value, onAnswer }: Asked) {
   const days = String(value);
   const [threads, setThreads] = useState<number | null>(null);
   const [reason, setReason] = useState<string | null>(null);
-  const [slow, setSlow] = useState(false);
+  const slow = useSlow(threads === null && reason === null);
   const answer = useRef(onAnswer);
   useEffect(() => { answer.current = onAnswer; });
   const [tries, setTries] = useState(0);
   useEffect(() => {
     if (days === NEVER) return answer.current(true);
     let gone = false;
-    const timer = setTimeout(() => setSlow(true), QUIET_MS);
     stepsDue(days).then(due => {
       if (gone) return;
       if (due === 0) answer.current(true);
       else setThreads(due);
     }, (error: unknown) => { if (!gone) setReason(error instanceof Error ? error.message : String(error)); });
-    return () => {
-      gone = true;
-      clearTimeout(timer);
-    };
+    return () => { gone = true; };
   }, [days, tries]);
   if (threads !== null) {
     return (
@@ -116,16 +111,13 @@ function AskSteps({ value, onAnswer }: Asked) {
   }
   if (reason !== null) {
     return (
-      <p className={body.failure} role="alert" data-tb="settings.error">
-        {t("settings.storage.failed")} <span data-tb-data="">{reason}</span>{" "}
-        <button type="button" data-tb="settings.retry" onClick={pressOnce(() => {
-          setReason(null);
-          setTries(tries + 1);
-        })}>{t("action.retry")}</button>
-      </p>
+      <ReadFailed words={t(tries === 0 ? "settings.storage.failed" : "settings.readFailed.again")} reason={reason} reading={false} onRetry={() => {
+        setReason(null);
+        setTries(tries + 1);
+      }} />
     );
   }
-  return slow ? <p className={styles.reading} role="status">{t("settings.storage.reading")}</p> : null;
+  return slow ? <p className={body.quiet} role="status">{t("settings.storage.reading")}</p> : null;
 }
 
 export const STORAGE_PARTS: Readonly<Record<string, Parts>> = {

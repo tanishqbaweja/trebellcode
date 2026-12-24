@@ -74,10 +74,10 @@ function Held({ directory, themes, unusable, limits }: ThemesFolder) {
 }
 
 export function Folder(_: OwnControl) {
-  const { answer, reading, reason } = useStore(themesFolder.store);
+  const { answer, reading, failed } = useStore(themesFolder.store);
   return (
     <div className={styles.folder}>
-      {reason !== null && <ReadFailed words={t("settings.look.folder.failed")} reason={reason} reading={reading} onRetry={() => void themesFolder.read()} />}
+      {failed !== null && <ReadFailed words={t("settings.look.folder.failed")} reason={failed} reading={reading} onRetry={() => void themesFolder.read()} />}
       {answer && <Held {...answer} />}
       {answer && <button type="button" className={body.back} data-tb="settings.refresh" aria-disabled={reading || undefined} onClick={pressOnce(() => { if (!reading) void themesFolder.read(); })}>{t(reading ? "action.refresh.doing" : "action.refresh")}</button>}
     </div>

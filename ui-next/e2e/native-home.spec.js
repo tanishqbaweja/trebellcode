@@ -79,7 +79,7 @@ test("PRIN-NATIVE-01 c: Trebell Native without a usable key keeps Send off, whic
   const { selections, socket } = await workspace(page, { bootstrap: () => active });
   await hook(page, "composer.input").fill("Not yet");
   await expect(hook(page, "composer.send")).toHaveAttribute("data-tb-state", "off");
-  await expect(page.locator('[data-tb="composer.note"][data-tb-kind="models"]')).toContainText("Trebell Native has no models to offer.");
+  await expect(page.locator('[data-tb="composer.note"][data-tb-kind="models"]')).toContainText("OpenAI has no API key.");
   // With no model there is nothing to think with, and the next step is the provider's settings.
   await expect(hook(page, "composer.thinking")).toHaveCount(0);
   await expect(hook(page, "composer.speed")).toHaveCount(0);
@@ -87,7 +87,8 @@ test("PRIN-NATIVE-01 c: Trebell Native without a usable key keeps Send off, whic
   await expect(hook(page, "modal.settings").getByRole("heading", { name: "Models" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(hook(page, "modal.settings")).toHaveCount(0);
-  await expect(page.locator('[data-tb-kind="native-key"]'), "the app runs another harness").toHaveCount(0);
+  // The notice is for whoever writes to Trebell Native, whichever harness is the app's (LAYOUT-NOTICES-01).
+  await expect(page.locator('[data-tb-kind="native-key"]')).toHaveCount(1);
   active = { ...native, agentRuntimeReady: false, agentRuntimeStatus: { message: "Provider unavailable" }, providerReady: false };
   await focusWindow(page);
   await expect(page.locator('[data-tb-kind="native-key"]')).toContainText("Trebell Native has no API key");

@@ -5,8 +5,8 @@ import { useShownHarness } from "../app/shown-harness";
 import { HarnessAbout } from "../harness/about";
 import { notReady, useStatus } from "../harness/status";
 import { pressOnce } from "../press/press-once";
-import { JOB_KINDS, jobs } from "../settings/job/jobs";
-import { openSettings } from "../settings/open";
+import { jobs, kindOf } from "../settings/job/jobs";
+import { openProvider, openSettings } from "../settings/open";
 import { unsaid } from "../settings/values";
 import { harnessWords } from "../sidebar/rows";
 import { readBootstrap, setup } from "../socket/bootstrap";
@@ -32,7 +32,10 @@ export function Notices() {
   const reading = useTrebell(state => state.threadList.reading);
   const { harness, profile, status: detail, ready, needsKey, refresh } = useStore(setup);
   // Words about the app's harness only trouble a person who writes to another one, or whose composer has said them.
-  const concerned = useShownHarness(state => state.harness === null || (state.harness === harness && !state.told));
+  const shown = useShownHarness();
+  const concerned = shown.harness === null || (shown.harness === harness && !shown.told);
+  // The key Trebell Native lacks is that of the provider the shown draft or thread runs on, else of the one picked in Settings.
+  const lacksKey = shown.harness === "native" ? shown.needsKey : shown.harness === null && harness === "native" && needsKey;
   const known = useStatus(harness === "native" ? null : profile), says = notReady(known) ? known : null;
   // A harness that is switched off is no trouble. One whose state is not known yet is told of as the app's start told of it.
   const troubled = says !== null || (!ready && known?.state !== "ready" && known?.state !== "off");
@@ -69,7 +72,7 @@ export function Notices() {
   }
   if (online && refresh === "failed") lines.push({ kind: "setup-unconfirmed", words: t("notice.setupUnconfirmed"),
     actions: <button type="button" data-tb="notice.setupRetry" onClick={pressOnce(() => void readBootstrap())}>{t("action.retry")}</button> });
-  if (concerned && needsKey && harness === "native") lines.push({ kind: "native-key", words: t("notice.nativeKey"), actions: <button type="button" onClick={pressOnce(() => openSettings("models.key"))}>{t("notice.nativeKey.action")}</button> });
+  if (lacksKey) lines.push({ kind: "native-key", words: t("notice.nativeKey"), actions: <button type="button" onClick={pressOnce(() => openProvider(shown.provider))}>{t("notice.nativeKey.action")}</button> });
   if (concerned && harness && troubled) lines.push({ kind: "harness-not-ready", words: t("notice.harnessNotReady", { harness: harnessWords(harness) }),
     ...(says ? { about: <HarnessAbout status={says} harness={harnessWords(harness)} /> } : { detail }),
     actions: <button type="button" onClick={pressOnce(() => openSettings(`harnesses.${harness}`))}>{t("sidebar.settings")}</button> });
@@ -78,7 +81,7 @@ export function Notices() {
       actions: <button type="button" onClick={pressOnce(() => openSettings(id, place, provider))}>{t("action.open")}</button> });
   }
   for (const [key, { kind, target, error }] of Object.entries(failedJobs)) {
-    const job = JOB_KINDS[kind];
+    const job = kindOf(kind);
     if (!job) continue;
     const name = job.name(target), setting = job.setting(target);
     lines.push({ kind: "job-failed", setting, key, words: t("notice.jobFailed", { job: t(name.id, name.values) }), detail: error?.message,

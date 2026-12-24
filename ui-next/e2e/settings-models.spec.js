@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { codexWorld } from "../../tests/fixtures/codex-world.mjs";
 import { providerStandIn, providerWorld } from "../../tests/fixtures/provider-stand-in.mjs";
 import { hook } from "./helpers.js";
 
@@ -34,18 +35,8 @@ test("PROVIDER-CHOOSE-01 a and b, LEDGER-NATIVE-13, LEDGER-PERF-29: the nine pro
     await expect(row(page,"models.key")).toContainText("Anthropic API key");await expect(row(page,"models.key")).toContainText("It goes to Anthropic and nowhere else.");await state(key(page,"anthropic"),"saved");
     await expect(list(page,"anthropic")).toHaveText("2 models with this key");await expect(hook(page,"sidebar.harness")).toContainText("Anthropic API");expect(saves()).toEqual([{provider:"anthropic",answer:"native"}]);
     await page.keyboard.press("Escape");await hook(page,"composer.model").click();await expect(hook(page,"composer.model.option")).toHaveText(["Claude Opus 5.5","Claude Haiku 5.5"]);
-    expect(asked.filter(({url})=>/^\/api\/(models|bootstrap|settings|providers)/.test(url)).map(({method,url})=>method+" "+url)).toEqual(["POST /api/providers"]);expect((await settings()).modelProvider).toBe("anthropic");
+    expect(asked.filter(({url})=>/^\/api\/(models|bootstrap|settings)/.test(url)).map(({method,url})=>method+" "+url)).toEqual([]);expect((await settings()).modelProvider).toBe("anthropic");
   },{env:{GOOGLE_API_KEY:"gemini-good"},secrets:{openai:"openai-good",anthropic:"anthropic-good"}});
-});
-
-test("PROVIDER-CHOOSE-01 f: a provider picked in the classic UI takes the other harnesses' saved picks along, and what that window saves next keeps them",async({page})=>{
-  const kept={"claude:openai:claude-opus-5-5":"medium","native:openai:gpt-6-luna":"low"};
-  await app(page,async({url,settings})=>{
-    await page.goto(url+"/");await expect(page.getByTestId("composer")).toBeVisible();await page.getByRole("button",{name:"Settings",exact:true}).click();await page.getByRole("navigation",{name:"Settings categories"}).getByRole("button",{name:/Agents & models/}).click();
-    await page.getByTestId("provider-selector").selectOption("anthropic");await expect.poll(async()=>(await settings()).modelReasoningEfforts).toEqual({"claude:anthropic:claude-opus-5-5":"medium","native:openai:gpt-6-luna":"low"});
-    await page.getByRole("button",{name:"New task",exact:true}).first().click();await page.getByTestId("reasoning-effort-picker").selectOption("high");
-    await expect.poll(async()=>(await settings()).modelReasoningEfforts).toEqual({"claude:anthropic:claude-opus-5-5":"medium","native:openai:gpt-6-luna":"low","native:anthropic:claude-opus-5-5":"high"});
-  },{settings:{modelReasoningEfforts:kept},secrets:{openai:"openai-good",anthropic:"anthropic-good"},standIn:providerStandIn({lists:{anthropic:[{id:"claude-opus-5-5",display_name:"Claude Opus 5.5"}]}})});
 });
 
 test("PROVIDER-CHOOSE-01 d, LEDGER-NATIVE-11: a pick that fails brings the provider before back and says why in the row, and nothing else is asked",async({page})=>{
@@ -139,11 +130,11 @@ test("PROVIDER-MODELS-01 a, b and e, LEDGER-NATIVE-7, LEDGER-NATIVE-14: the mode
   const day=86_400,now=Math.floor(Date.now()/1000);
   await app(page,async({start,standIn})=>{
     await start();await openModels(page);await expect(list(page,"openai")).toHaveText("1 model with this key");await list(page,"openai").getByRole("button").click();await expect(items(page,"openai")).toHaveText([/gpt-6-luna.*Default/]);
-    await pick(page).click();await page.getByRole("menuitemradio",{name:/^xAI API/}).click();await expect(list(page,"xai")).toHaveText("2 models with this key");await list(page,"xai").getByRole("button").click();
-    await expect(items(page,"xai")).toHaveText([/^grok-4\.7.*Low to Extra high/,/^grok-4\.5.*Low to High/]);await expect(hook(page,"settings.readAt")).toHaveText(/^Read at \d/);
-    standIn.answers.xai=()=>standIn.json({error:"Overloaded."},503);await hook(page,"settings.refresh").click();const failed=hook(list(page,"xai"),"settings.readFailed");await expect(failed).toContainText("Could not read the models of xAI.");await expect(failed).toContainText("Overloaded.");await expect(items(page,"xai")).toHaveCount(2);await expect(hook(page,"settings.refresh")).toBeFocused();
-    delete standIn.answers.xai;await hook(failed,"settings.retry").click();await expect(failed).toHaveCount(0);await expect(items(page,"xai")).toHaveCount(2);
-  },{secrets:{openai:"openai-good",xai:"xai-good"},standIn:providerStandIn({lists:{openai:[{id:"gpt-6-luna",created:now-30*day},{id:"text-embedding-4",created:now-day},{id:"gpt-6-old",created:now-90*day,shutdown_date:new Date((now-day)*1000).toISOString().slice(0,10)}]}})});
+    await pick(page).click();await page.getByRole("menuitemradio",{name:/^xAI API/}).click();await expect(list(page,"xai")).toHaveText("3 models with this key");await list(page,"xai").getByRole("button").click();
+    await expect(items(page,"xai")).toHaveText([/^grok-4\.7\s*256k context\s*Low to Extra high$/,/^grok-4\.5\s*Low to High$/,/^My Grok\s*Yours\s*grok-mine/]);await expect(hook(page,"settings.readAt")).toHaveText(/^Read at \d/);
+    standIn.answers.xai=()=>standIn.json({error:"Overloaded."},503);await hook(page,"settings.refresh").click();const failed=hook(list(page,"xai"),"settings.readFailed");await expect(failed).toContainText("Could not read the models of xAI.");await expect(failed).toContainText("Overloaded.");await expect(items(page,"xai")).toHaveCount(3);await expect(hook(page,"settings.refresh")).toBeFocused();
+    delete standIn.answers.xai;await hook(failed,"settings.retry").click();await expect(failed).toHaveCount(0);await expect(items(page,"xai")).toHaveCount(3);
+  },{secrets:{openai:"openai-good",xai:"xai-good"},settings:{customModels:[{id:"grok-mine",name:"My Grok",runtime:"native",provider:"xai"}]},standIn:providerStandIn({lists:{xai:[{id:"grok-4.5",created:1780000000,capabilities:{reasoning_effort:["low","medium","high"]}},{id:"grok-4.7",created:1789000000,context_length:256_000,capabilities:{reasoning_effort:["low","medium","high","xhigh"]}}],openai:[{id:"gpt-6-luna",created:now-30*day},{id:"text-embedding-4",created:now-day},{id:"gpt-6-old",created:now-90*day,shutdown_date:new Date((now-day)*1000).toISOString().slice(0,10)}]}})});
 });
 
 test("PROVIDER-KEY-01, WIRE-HARNESS-01: a provider picked and a key saved in another window show here with no reload, and what this window asks for itself it reads from the answer alone",async({page})=>{
@@ -153,8 +144,32 @@ test("PROVIDER-KEY-01, WIRE-HARNESS-01: a provider picked and a key saved in ano
     await provider({provider:"anthropic"});await expect(pick(page)).toHaveText("Anthropic API");await expect(row(page,"models.key")).toContainText("Anthropic API key");await state(key(page,"anthropic"),"saved");await expect(hook(page,"sidebar.harness")).toContainText("Anthropic API");
     await expect(list(page,"anthropic")).toHaveText("2 models with this key");await page.waitForTimeout(300);asked.length=0;
     await hook(key(page,"anthropic"),"settings.keyRemove").click();await hook(page,"dialog.removeKey").locator('[data-tb="dialog.confirm"]').click();await state(key(page,"anthropic"),"none");await page.waitForTimeout(400);
-    expect(asked.map(({method,url})=>method+" "+url)).toEqual(["POST /api/providers"]);
+    // The question reads how many threads work on the key now. The answer to its removal says everything else.
+    expect(asked.map(({method,url})=>method+" "+url)).toEqual(["GET /api/providers","POST /api/providers"]);
   },{secrets:{anthropic:"anthropic-good"}});
+});
+
+test("PROVIDER-KEY-01 g: a key says who stands on it beside Trebell Native, the question before it goes names them and the threads that work on it now, Cancel changes nothing and Remove stops them",async({page})=>{
+  const closes=[],standIn=providerStandIn(),profile=(kind,more={})=>({id:kind+"-default",kind,displayName:kind,enabled:true,...more});
+  try{
+    const w=await codexWorld(close=>closes.push(close),{steps:[{say:"Reading it."},{wait:"never"}]},{settings:{agentRuntimeInstances:[profile("native"),profile("codex"),profile("codex",{id:"codex-work",displayName:"Work",auth:"api-key"})]},options:{fetchFn:standIn.fetchFn}});
+    await w.api("/api/providers",{provider:"openai",apiKey:"openai-good",select:false,answer:"native"});await page.goto(w.url()+"/next/");await expect(input(page)).toBeVisible();await openModels(page);
+    await expect(hook(row(page,"models.key"),"models.keyUsedBy")).toHaveText("Also used by Codex, Work.");const window=await w.open(),sent=await w.send(window,w.draft("one",w.project,{profile:"codex-work"}));expect(sent.error).toBeUndefined();
+    const ask=hook(page,"dialog.removeKey"),remove=hook(key(page,"openai"),"settings.keyRemove");await remove.click();
+    await expect(ask.locator("p")).toHaveText(["Threads of Trebell Native on OpenAI take no message until there is a key again.","No message goes to Codex, Work until there is a key again.","1 thread is working on this key and is stopped."]);
+    await hook(ask,"dialog.cancel").click();await expect(ask).toHaveCount(0);await state(key(page,"openai"),"saved");await page.waitForTimeout(200);expect(window.frames.some(frame=>frame.method==="turn/completed")).toBe(false);
+    await remove.click();await hook(ask,"dialog.confirm").click();await state(key(page,"openai"),"none");expect((await w.ended(window,sent.turnId)).status).not.toBe("completed");
+  }finally{for(const close of closes.reverse())await close()}
+});
+
+test("PROVIDER-CHOOSE-01 g, LEDGER-NATIVE-10: among the harnesses Trebell Native is part of Trebell Code, names the provider it calls and how that one's key stands, and leads to it",async({page})=>{
+  await app(page,async({start,provider,standIn})=>{
+    await start();await page.keyboard.press("Control+,");await page.locator('[data-tb="settings.section"][data-tb-section="harnesses"]').click();const native=page.locator('[data-tb-setting="harnesses.native"]');
+    await expect(hook(page,"harness.row").first()).toHaveAttribute("data-tb-harness","native");await expect(hook(native,"harness.row")).toHaveAttribute("data-tb-state","ready");await expect(native).toContainText("Anthropic API");await hook(native,"harness.row").click();
+    await expect(native).toContainText("Trebell Native is part of Trebell Code. It calls Anthropic API.");await expect(hook(native,"harness.profile")).toHaveCount(0);await expect(native).not.toContainText("Sign in");
+    standIn.answers.anthropic=()=>standIn.json({error:{message:"This key was revoked."}},401);await provider({provider:"anthropic",test:true});await expect(hook(native,"harness.row")).toHaveAttribute("data-tb-state","key-refused");await expect(native).toContainText("This key was revoked.");
+    await hook(native,"harness.main").click();await expect(row(page,"models.provider")).toHaveAttribute("data-tb-marked","true");await expect(pick(page)).toBeFocused();await state(key(page,"anthropic"),"refused");await expect(key(page,"anthropic")).toContainText("Anthropic refused this key. This key was revoked.");
+  },{settings:{modelProvider:"anthropic"},secrets:{anthropic:"anthropic-good"}});
 });
 
 test("SETTINGS-ERROR-01: until the providers were read nothing says so but one line after a moment, and a read that fails says why with Retry",async({page})=>{
@@ -162,8 +177,8 @@ test("SETTINGS-ERROR-01: until the providers were read nothing says so but one l
     let fail=true;await page.route("**/api/providers",async route=>{if(!fail)return route.continue();await new Promise(resolve=>setTimeout(resolve,400));return route.fulfill({status:500,json:{error:"Out of memory."}})});
     await start();await page.keyboard.press("Control+,");await page.locator('[data-tb="settings.section"][data-tb-section="models"]').click();await expect(hook(page,"settings.reading")).toHaveText("Reading your providers and models");await expect(page.locator('[data-tb="settings.key"]')).toHaveCount(0);
     const failed=hook(page,"settings.readFailed"),retry=hook(failed,"settings.retry");await expect(failed).toContainText("Could not read the providers. Out of memory.");
-    // Retry keeps the keyboard while it reads, a second failure is said as one, and once the read worked the keyboard is in the section.
+    // Retry keeps the keyboard while it reads, a second failure is said as one, and once the read worked the keyboard is on Refresh.
     await retry.focus();await page.keyboard.press("Enter");await page.waitForTimeout(100);await expect(retry).toBeFocused();await expect(failed).toContainText("Still could not read this. Out of memory.");await expect(retry).toBeFocused();
-    fail=false;await page.keyboard.press("Enter");await expect(failed).toHaveCount(0);await expect(key(page,"openai")).toBeVisible();await expect(pick(page)).toBeFocused();
+    fail=false;await page.keyboard.press("Enter");await expect(failed).toHaveCount(0);await expect(key(page,"openai")).toBeVisible();await expect(hook(page,"settings.refresh")).toBeFocused();
   });
 });

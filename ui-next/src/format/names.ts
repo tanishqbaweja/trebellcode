@@ -1,4 +1,4 @@
-import type { StringId } from "../strings/strings";
+import { t, type StringId } from "../strings/strings";
 
 // Trebell's names for the access levels and the model providers, by the ids the server gives them. A turn's meta and the composer's access
 // picker name an access level by the permission profile a turn was sent with (CONV-LIVE-01, COMPOSER-ACCESS-01); a wait and the model
@@ -38,3 +38,8 @@ export const LEVEL_NAMES: Readonly<Record<string, StringId>> = Object.freeze({
 
 /** The string of an id's name among names, or null for an id Trebell has no name for, or none. */
 export const nameOf = (names: Readonly<Record<string, StringId>>, id: string | null | undefined): StringId | null => (id && Object.hasOwn(names, id) ? (names[id] ?? null) : null);
+/** A provider's name in a sentence, or its id where Trebell has none for it. */
+export function providerWords(id: string): string {
+  const name = nameOf(PROVIDER_NAMES, id);
+  return name === null ? id : t(name);
+}

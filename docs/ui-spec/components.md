@@ -8,7 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
-- 2026-12-25 (S3-4): A key's row has Cancel (`settings.keyCancel`).
+- 2026-12-25 (S3-4): A key's row has Cancel (`settings.keyCancel`). The model picker's list has the lines of the other providers, with Retry (`composer.model.provider`, `composer.model.retry`).
 - 2026-12-24 (M3-spec): The catalogue of M3: the parts every section of Settings shares, those of 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers, and what they add to parts of M1. The dialog of LAYOUT-MODAL-01 (`dialog.classicSettings`) goes when they are built. Reason: the spec of step 3.
 - 2026-12-24 (S2-flow): The conversation's table names a proposed plan.
 - 2026-12-24 (S2-steps): The conversation's table names a picture from the web.

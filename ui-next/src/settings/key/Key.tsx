@@ -41,19 +41,21 @@ export interface KeyProps extends OwnControl {
   readonly onSave: (key: string) => Promise<void>;
   /** Tests the key in use and tells how it did, or null where the row says it already. */
   readonly onTest: () => Promise<Tested | null>;
+  /** The question before the key goes is about to show: what it says of the threads that work may have changed. */
+  readonly onAsk?: () => void;
   readonly onRemove: () => Promise<void>;
   /** The question before the key goes, with what stops with it. */
   readonly question: { readonly heading: string; readonly children: ReactNode };
 }
 
-export function Key({ id, service, held, way, name, data, labelledBy, describedBy, onSave, onTest, onRemove, question }: KeyProps) {
+export function Key({ id, service, held, way, name, data, labelledBy, describedBy, off: waits, onSave, onTest, onAsk, onRemove, question }: KeyProps) {
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Its way and its name are asked when they are needed.
   const entry = useMemo(() => keyEntry(id, way, name), [id]);
   const { typed, replacing, doing, said } = useStore(entry.store);
   const [asking, setAsking] = useState(false);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => entry.show(), [entry]);
-  const off = held.unreadable != null;
+  const off = waits || held.unreadable != null;
   const writes = held.from === null || replacing || typed !== "";
 
   // The field and the buttons take each other's place. The keyboard that was in them goes on in what stands there now.
@@ -91,7 +93,7 @@ export function Key({ id, service, held, way, name, data, labelledBy, describedB
   // A refusal stands until another key is sent: the one that was typed, else the server's of the key in use or of the last one sent.
   const refused = said?.kind === "refused" ? said : doing === null && said === null && held.refused != null ? { reason: held.refused, kept: false } : null;
   const untested = said?.kind === "untested" ? said : null;
-  const state = off ? "unreadable" : doing === "save" || doing === "test" ? "testing" : refused ? "refused" : untested || (held.from !== null && held.untestable && typed === "") ? "untested"
+  const state = held.unreadable != null ? "unreadable" : doing === "save" || doing === "test" ? "testing" : refused ? "refused" : untested || (held.from !== null && held.untestable && typed === "") ? "untested"
     : typed !== "" ? "typed" : held.from === null ? "none" : held.from === "here" ? "saved" : "variable";
   const again = (words: string, reason: string, onRetry: () => void) => (
     <p className={body.failure} role="alert">
@@ -102,12 +104,12 @@ export function Key({ id, service, held, way, name, data, labelledBy, describedB
   return (
     <div ref={root} className={styles.key} data-tb="settings.key" data-tb-state={state} {...data} onFocus={() => { had.current = true; }} onBlur={event => { if (event.relatedTarget) had.current = false; }}>
       <div className={styles.line}>
-        {(held.from !== null || !off) && <span>{held.from === null ? t("settings.key.none") : held.from === "here" ? t("settings.key.saved") : t("settings.key.variable", { name: held.variable ?? "" })}</span>}
+        {(held.from !== null || held.unreadable == null) && <span>{held.from === null ? t("settings.key.none") : held.from === "here" ? t("settings.key.saved") : t("settings.key.variable", { name: held.variable ?? "" })}</span>}
         {!writes && (
           <>
             <button type="button" className={body.back} data-tb="settings.keyTest" aria-describedby={labelledBy} onClick={pressOnce(() => entry.test(onTest))}>{t("action.test")}</button>
             <button type="button" className={body.back} data-tb="settings.keyReplace" aria-describedby={labelledBy} aria-disabled={off || undefined} onClick={pressOnce(() => { if (!off) entry.replace(); })}>{t("action.replace")}</button>
-            {held.from === "here" && <button type="button" className={body.back} data-tb="settings.keyRemove" aria-describedby={labelledBy} aria-disabled={off || undefined} onClick={pressOnce(() => { if (!off) setAsking(true); })}>{t("action.remove")}</button>}
+            {held.from === "here" && <button type="button" className={body.back} data-tb="settings.keyRemove" aria-describedby={labelledBy} aria-disabled={off || undefined} onClick={pressOnce(() => { if (off) return; onAsk?.(); setAsking(true); })}>{t("action.remove")}</button>}
           </>
         )}
       </div>
@@ -129,7 +131,7 @@ export function Key({ id, service, held, way, name, data, labelledBy, describedB
       {untested && again(t(untested.sent ? "settings.key.notTested" : "settings.key.cannotTell"), untested.reason, untested.sent ? send : () => entry.test(onTest))}
       {said?.kind === "failed" && <SaveFailed failure={said} onRetry={said.doing === "remove" ? () => entry.remove(onRemove) : send} />}
       {doing === null && said === null && held.from !== null && held.untestable && <p className={body.quiet}>{t("settings.key.firstUse")}</p>}
-      {off && <p className={body.failure}><span data-tb-data="">{held.unreadable}</span></p>}
+      {held.unreadable != null && <p className={body.failure}><span data-tb-data="">{held.unreadable}</span></p>}
       {asking && (
         <Question hook="dialog.removeKey" data={data ?? {}} heading={question.heading} confirm={t("action.remove")} onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); entry.remove(onRemove); }}>
           {question.children}

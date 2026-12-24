@@ -101,6 +101,12 @@ async function startNativeHarness(page,{provider,mode="dark",hasKey=false,models
   await page.route(/\/api\/providers$/,async route=>{
     if(route.request().method()==="GET")return json(route,providers());
     const body=route.request().postDataJSON()||{},key=String(body.apiKey||"").trim();server.posts.push({provider:body.provider,apiKey:Boolean(key)});
+    // Another provider picked: the other harnesses' saved levels go along under its name, and the answer says so.
+    if(!("apiKey" in body)){
+      const from=server.provider;server.provider=body.provider;
+      server.reasoningEfforts=Object.fromEntries(Object.entries(server.reasoningEfforts).map(([name,level])=>{const [harness,on,...model]=name.split(":");return [harness!=="native"&&on===from?[harness,server.provider,...model].join(":"):name,level]}));
+      return json(route,{...providers(),agentRuntime:"native",...catalog(),settings:{modelProvider:server.provider,modelReasoningEfforts:server.reasoningEfforts}});
+    }
     if(!key&&server.envKey)return json(route,{error:`The ${PROVIDER_NAMES[server.provider]} key comes from the ${server.envKey} environment variable, so Trebell Code cannot remove it. Unset ${server.envKey} and restart Trebell Code to stop using it.`},400);
     const check={key,sentAt:Date.now(),answeredAt:null};server.checks.push(check);
     if(keyCheckMs)await new Promise(resolve=>setTimeout(resolve,keyCheckMs));
@@ -439,6 +445,18 @@ for(const mode of MODES)test(`a Thinking level the model does not offer reads an
     expect(relay.turnStarts[1]).toMatchObject({model:"gpt-5",reasoningEffort:"high"});
     await expect(picker).toBeEnabled();await expect(picker).toHaveValue("high");
     await settle(page);await page.screenshot({animations:"disabled",path:auditDir+`native-provider-thinking-level-picked-${mode}.png`});
+  }finally{await close()}
+});
+
+test("a provider picked for Trebell Native takes the other harnesses' saved Thinking levels along, and the next level the window saves keeps them",async({page})=>{
+  test.setTimeout(60_000);
+  const {server,relay,close}=await startNativeHarness(page,{provider:"openai",hasKey:true,models:["claude-opus-5-5"],defaultModel:"claude-opus-5-5",reasoningEfforts:{"claude:openai:claude-opus-5-5":"medium","native:openai:gpt-6.1-sol":"low"}});
+  try{
+    await openGeneralChat(page,relay);
+    await page.getByRole("button",{name:"Settings",exact:true}).click();await page.getByRole("navigation",{name:"Settings categories"}).getByRole("button",{name:/Agents & models/}).click();
+    await page.getByTestId("provider-selector").selectOption("anthropic");await expect.poll(()=>server.provider).toBe("anthropic");await expect(page.getByTestId("provider-selector")).toBeEnabled();
+    await page.getByRole("button",{name:"New task",exact:true}).first().click();await expect(page.getByTestId("model-picker")).toContainText(/claude-opus-5-5/i);await page.getByTestId("reasoning-effort-picker").selectOption({label:"Thinking · High"});
+    await expect.poll(()=>server.reasoningEfforts).toEqual({"claude:anthropic:claude-opus-5-5":"medium","native:openai:gpt-6.1-sol":"low","native:anthropic:claude-opus-5-5":"high"});
   }finally{await close()}
 });
 

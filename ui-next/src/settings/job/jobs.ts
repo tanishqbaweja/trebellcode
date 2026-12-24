@@ -13,10 +13,13 @@ interface JobKind {
   readonly setting: (target: Job["target"]) => string;
 }
 /** The jobs this window can show. A chapter adds its own. */
-export const JOB_KINDS: Readonly<Record<string, JobKind>> = {
+const JOB_KINDS = {
   "storage.clean": { name: () => ({ id: "settings.job.name.clean" }), setting: () => "storage.now" },
   "storage.shrink": { name: () => ({ id: "settings.job.name.shrink" }), setting: () => "storage.shrink" },
-};
+} as const satisfies Readonly<Record<string, JobKind>>;
+export type ShownKind = keyof typeof JOB_KINDS;
+/** What this window knows of a kind of job, or nothing of one it does not show. */
+export const kindOf: { (kind: ShownKind): JobKind; (kind: string): JobKind | undefined } = (kind: string) => (JOB_KINDS as Readonly<Record<string, JobKind>>)[kind]!;
 
 export interface Jobs {
   /** The newest job of each kind and target, by jobKey. */

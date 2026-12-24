@@ -4,38 +4,35 @@ import { createStore, type StoreApi } from "zustand/vanilla";
 import { useTrebell } from "../store/store";
 
 // What a section reads for itself, a list or figures (SETTINGS-ERROR-01). Until it was read once nothing stands for it, neither a nought nor an
-// empty list. What was read stays through the next read and through one that fails, which says why beside what it was about, with a way to try
-// again (ReadLine.tsx).
+// empty list. What was read stays through the next read and through one that fails. What a section says of all that is read.tsx's.
 
-export interface ReadState<Answer> {
-  readonly answer: Answer | null;
-  /** When the answer that shows was read. */
-  readonly readAt: number | null;
+/** How a section's own read stands. */
+export interface SectionRead {
   readonly reading: boolean;
-  /** Why the last read failed, or null, and how many failed one after the other. */
-  readonly reason: string | null;
-  readonly failures: number;
+  /** When what shows was read; null before the first answer. */
+  readonly readAtMs: number | null;
+  /** Why the last read failed, or null. */
+  readonly failed: string | null;
+}
+export interface ReadOf<Answer> extends SectionRead {
+  readonly answer: Answer | null;
 }
 export interface Reads<Answer> {
-  readonly store: StoreApi<ReadState<Answer>>;
+  readonly store: StoreApi<ReadOf<Answer>>;
   /** Reads it again, once more when a read is on its way already: what changed meanwhile may not be in that one's answer. */
   read(): Promise<void>;
 }
 export function createReads<Answer>(ask: () => Promise<Answer>, now: () => number = Date.now): Reads<Answer> {
-  const store = createStore<ReadState<Answer>>(() => ({ answer: null, readAt: null, reading: false, reason: null, failures: 0 }));
+  const store = createStore<ReadOf<Answer>>(() => ({ answer: null, reading: false, readAtMs: null, failed: null }));
   let flight: Promise<void> | null = null, again = false;
   const run = async (): Promise<void> => {
     store.setState({ reading: true });
     do {
       again = false;
-      try {
-        store.setState({ answer: await ask(), readAt: now(), reason: null, failures: 0 });
-      } catch (error) {
-        store.setState(({ failures }) => ({ reason: error instanceof Error ? error.message : String(error), failures: failures + 1 }));
-      }
+      const read = await ask().then(answer => ({ answer, readAtMs: now(), failed: null }), (error: unknown) => ({ failed: error instanceof Error ? error.message : String(error) }));
+      if (!again) flight = null;
+      store.setState({ ...read, reading: again });
     } while (again);
-    flight = null;
-    store.setState({ reading: false });
   };
   return {
     store,
@@ -49,11 +46,11 @@ export function createReads<Answer>(ask: () => Promise<Answer>, now: () => numbe
 /** How old an answer may be as the person comes back to the window. */
 const STALE_MS = 60_000;
 /** What was read, for the section that shows it. It is read as the section opens, once the connection is back after a drop, as the window gets the focus with an old answer, and each time after changes: a job of its kind has ended, for example. */
-export function useReads<Answer>(reads: Reads<Answer>, after = ""): ReadState<Answer> {
+export function useReads<Answer>(reads: Reads<Answer>, after = ""): ReadOf<Answer> {
   const connected = useTrebell(({ connection }) => connection.status === "ready");
   useEffect(() => { if (connected || reads.store.getState().answer === null) void reads.read(); }, [reads, connected, after]);
   useEffect(() => {
-    const back = (): void => { if (Date.now() - (reads.store.getState().readAt ?? 0) > STALE_MS) void reads.read(); };
+    const back = (): void => { if (Date.now() - (reads.store.getState().readAtMs ?? 0) > STALE_MS) void reads.read(); };
     window.addEventListener("focus", back);
     return () => window.removeEventListener("focus", back);
   }, [reads]);

@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (S3-4): COMPOSER-MODEL-01: the thread's own provider and the lines of the others are built. A picker whose own provider has no model to offer still opens where another one has a key, and says why under the name of its own. A provider's line that failed has Retry under it (`composer.model.retry`), and a model of another provider names that one for the tests.
 - 2026-12-25 (S2-claude): COMPOSER-FOLLOW-01: a message sent into an OpenCode 2 turn no longer waits for its command either (check g). COMPOSER-SLASH-01: OpenCode 2's commands run, and so do commands kept in folders (check h). COMPOSER-ATTACH-01: a picture goes as what it is, whatever its name ends with (check f).
 - 2026-12-24 (S2-claude): COMPOSER-EFFORT-01: Claude Code's levels over a limit are off with whose limit it is (check e), None turns its thinking off (check f), and Ultracode is a switch (check g). COMPOSER-ACCESS-01: Auto says when the model has none (check f).
 - 2026-12-24 (S2-claude): COMPOSER-HARNESS-03: a switch that would end Claude Code's background work asks first (check c).
@@ -276,6 +277,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A pick is the composer's: it changes the next message's model, for this thread or draft.
   - An open thread keeps its own model (COMPOSER-PICKS-01).
   - A model of another provider takes the draft, or the thread with its next message, to that provider, which the submit names, with the Thinking level and speed saved for that model (M3).
+  - Where the provider in use has no key or its list could not be read, the picker opens all the same while another provider has a key: it says why under that provider's name, and has the others' lines (M3).
   - A model shows by the name the person gave it (PROVIDER-OWN-01, M3).
   - A model that needs a newer version is never picked by itself and never sent (HARNESS-VERSION-01, M3).
   - When a project's own models could not be read, the harness's common list stands with the reason (HARNESS-MODELS-01, M3).
@@ -285,7 +287,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given a provider with no default model and nothing picked, when the person sends "Hi", then the list opens with the newest model highlighted, nothing is sent, and once the person picks one the message goes with it.
   - d. Given the list open, when the person presses Escape, then it closes and the keyboard is on the picker.
   - e. Given Antigravity describing one of its models, then the open list shows that text under the model's name.
-- **Test hooks:** `data-tb="composer.model"` with `data-tb-model` and `aria-expanded`; `data-tb="composer.model.option"` with `data-tb-model` and `aria-checked`; `data-tb="composer.model.about"`; `data-tb="composer.model.needs"` with `data-tb-model`; `data-tb="composer.model.provider"` with `data-tb-provider`, `data-tb-state="closed|reading|open|failed"` and `aria-expanded`.
+- **Test hooks:** `data-tb="composer.model"` with `data-tb-model` and `aria-expanded`; `data-tb="composer.model.option"` with `data-tb-model` and `aria-checked`, and `data-tb-provider` on one of another provider; `data-tb="composer.model.about"`; `data-tb="composer.model.needs"` with `data-tb-model`; `data-tb="composer.model.provider"` with `data-tb-provider`, `data-tb-state="closed|reading|open|failed"` and `aria-expanded`; `data-tb="composer.model.retry"`.
 - **Sources:** `src/gui-server.mjs:3762-3769`; `ui/src/model-choice.js:7-35`; `ui/src/keybindings.js:43`; PRIN-NATIVE-01; LEDGER-COMP-24, LEDGER-COMP-25, LEDGER-COMP-28, LEDGER-COMP-31, LEDGER-COMP-34, LEDGER-COMP-152, LEDGER-COMP-156, LEDGER-COMP-157, LEDGER-COMP-158, LEDGER-THREAD-70.
 
 ### COMPOSER-EFFORT-01 Thinking and Speed

@@ -53,9 +53,10 @@ export function useHarnessChoices(place: Place = null): readonly HarnessChoice[]
   const others = useChoices(state => state[""]);
   return useMemo(() => known ?? EVERY.map(choice => others?.find(({ harness }) => harness === choice.harness) ?? choice), [known, others]);
 }
-/** Every profile there is, once the server has said. */
-export function useKnownProfiles(): readonly Profile[] {
-  useHarnessChoices();
+/** Every profile there is, once the server has said. wanted: there is one to name. */
+export function useKnownProfiles(wanted: boolean): readonly Profile[] {
+  const lists = useKnown(state => state.lists);
+  useEffect(() => { if (wanted) void readHarnessChoices(); }, [wanted, lists]);
   return useProfiles(state => state.known);
 }
 /** Whether the server has said which harnesses and profiles there are for it. */

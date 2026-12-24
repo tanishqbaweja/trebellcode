@@ -81,7 +81,8 @@
   border-top: var(--border-w) solid var(--border);
 }
 
-/* A table scrolls sideways inside itself when it is wider than the lane, so the lane never does. */
+/* A table scrolls sideways inside itself when it is wider than the lane, so the lane never does. Its cells keep their words whole: a word that
+   may break anywhere would let every column shrink to the width of a letter first. */
 .block table {
   display: block;
   max-width: 100%;
@@ -92,6 +93,7 @@
 .block :where(th, td) {
   padding: var(--space-1) var(--space-2);
   border: var(--border-w) solid var(--border);
+  overflow-wrap: break-word;
   text-align: start;
   vertical-align: top;
 }

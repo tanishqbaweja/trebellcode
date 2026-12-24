@@ -10,7 +10,7 @@ import { useSendsTo } from "../app/shown-harness";
 import { useAccessLimits, useEffortLimits } from "../app/access-limits";
 import { useHarnessModels } from "../app/harness-models";
 import { lazyPart } from "../app/lazy-part";
-import { useNativeModels } from "../app/native-models";
+import { useNativeComposer } from "../app/native-composer";
 import { recordFolder, selectDraftTarget, type DraftRequest } from "../app/new-draft";
 import { useProjectPicks } from "../app/project-picks";
 import { isFolder, readProjects, useProjects, type Folder } from "../app/projects";
@@ -22,7 +22,7 @@ import { withDraftBack } from "../composer/sent-drafts";
 import { composerSendId } from "../composer/turn-state";
 import { pressOnce } from "../press/press-once";
 import { currentRoute } from "../router/router";
-import { openSettings } from "../settings/open";
+import { openProvider, openSettings } from "../settings/open";
 import { useLaneWidth } from "../shell/lane";
 import { harnessWords } from "../sidebar/rows";
 import { canSendNative, defaultStart, nativeSendBlock, setup } from "../socket/bootstrap";
@@ -77,9 +77,9 @@ export default function StartScreen({ request }: { readonly request: DraftReques
   const active = useStore(setup, defaultStart);
   const runsIn = startOf(choices, picked, session.picks.lastStart, active, useChoicesRead(place));
   const native = runsIn.harness === "native";
-  const nativeModels = useNativeModels(NEW_DRAFT_KEY, native);
+  const { models: nativeModels, native: side } = useNativeComposer(session, NEW_DRAFT_KEY, null, native);
   const harnessModels = useHarnessModels(runsIn.harness, runsIn.profile);
-  useSendsTo(runsIn.harness, !native && (harnessModels.state.state === "failed" || harnessModels.state.state === "empty"));
+  useSendsTo(native ? null : runsIn.harness, !native && (harnessModels.state.state === "failed" || harnessModels.state.state === "empty"));
   const setupBlock = useStore(setup, nativeSendBlock);
   const sendId = useTrebell(state => composerSendId(state, null));
   // Trebell Native makes its thread at once. Another harness can take seconds: then the message and what the harness does show here
@@ -189,12 +189,13 @@ export default function StartScreen({ request }: { readonly request: DraftReques
           limits={limits}
           effortLimits={effortLimits}
           models={native ? nativeModels : harnessModels}
+          native={native ? side : undefined}
           saved={scope.saved}
           setupBlock={native ? setupBlock : null}
           followUpMode="queue"
           onSend={send}
           onStop={stop}
-          onConfigure={() => openSettings(runsIn.harness === "native" ? "models.provider" : `harnesses.${runsIn.harness}`)}
+          onConfigure={() => { if (native) openProvider(side.provider); else openSettings(`harnesses.${runsIn.harness}`); }}
         />
       </div>
     </section>

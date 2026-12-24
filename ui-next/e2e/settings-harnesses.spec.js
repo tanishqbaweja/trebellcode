@@ -67,7 +67,8 @@ test("HARNESS-LIST-01 e and f: a harness with two profiles counts the ready ones
     await openHarnesses(page);await expect(row(page,"claude")).toContainText("1 of 2 profiles ready");await expect(row(page,"claude")).toHaveAttribute("data-tb-state","ready");await expect(main(page,"claude")).toHaveCount(0);
     await row(page,"claude").click();const profiles=hook(page,"harness.profile");await expect(profiles).toHaveCount(2);await expect(profiles.nth(1)).toContainText("Work");await expect(profiles.nth(1)).toHaveAttribute("data-tb-state","no-key");await expect(hook(profiles.nth(1),"harness.main")).toHaveText("Add a key");
     await expect(hook(profiles.nth(1),"harness.about")).toHaveText("Claude Code is set to run on an API key, and none is saved.");await expect(hook(profiles.nth(0),"harness.main")).toHaveCount(0);
-    await row(page,"native").click();await expect(entry(page,"native")).toContainText("Trebell Native is part of Trebell Code. It calls OpenAI API.");await expect(uses(page,"native")).toHaveCount(0);await main(page,"native").click();await expect(hook(page,"dialog.classicSettings")).toBeVisible();
+    await row(page,"native").click();await expect(entry(page,"native")).toContainText("Trebell Native is part of Trebell Code. It calls OpenAI API.");await expect(uses(page,"native")).toHaveCount(0);await main(page,"native").click();
+    await expect(section(page,"models")).toHaveAttribute("aria-current","true");const provider=page.locator('[data-tb="settings.row"][data-tb-setting="models.provider"]');await expect(provider).toHaveAttribute("data-tb-marked","true");await expect(hook(provider,"settings.control")).toBeFocused();
   },{programs:{"claude --version":said("2.1.330 (Claude Code)"),"claude auth":said('{"loggedIn":true}')},before:w=>w.api("/api/settings",{agentRuntimeInstances:[{id:"claude-work",kind:"claude",displayName:"Work",enabled:true,auth:"api-key"}]})});
 });
 
