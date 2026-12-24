@@ -98,6 +98,8 @@ export interface Times {
   readonly clock: (atMs: number) => string;
   /** 24 Dec 2026, 17:46, for a tooltip. */
   readonly full: (atMs: number) => string;
+  /** 24 Dec, 17:46:09, for a line of a log: only there a time has seconds. */
+  readonly log: (atMs: number) => string;
   /** Thu, 24 Dec. */
   readonly day: (atMs: number) => string;
   /** A date as a list shows it: the day and the month, and the year when it is not this year's. */
@@ -111,6 +113,7 @@ export interface Times {
 export const timesIn = (given?: string): Times => ({
   clock: atMs => written(new Date(atMs), { timeStyle: "short" }, given),
   full: atMs => written(new Date(atMs), { dateStyle: "medium", timeStyle: "short" }, given),
+  log: atMs => written(new Date(atMs), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }, given),
   day: atMs => written(new Date(atMs), { weekday: "short", day: "numeric", month: "short" }, given),
   date: (atMs, nowMs) => {
     const at = new Date(atMs);

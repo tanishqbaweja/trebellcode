@@ -1627,6 +1627,7 @@ The lines on what leaves this computer wait for the owner's yes (P-272).
 | `settings.about.classic.about` | Your threads are the same in both. | Its sentence |
 | `settings.about.health` | Health and log | The row's name |
 | `settings.about.health.reading` | Reading how your harnesses are | Until the first answer |
+| `settings.about.health.failed` | Could not read how your harnesses are. | A read that failed, followed by the reason and Retry |
 | `settings.about.health.trebell` | Trebell Code's own messages | Its last entry |
 | `settings.about.health.process` | Process {number} | An entry whose program stays running |
 | `settings.about.health.good` | Nothing went wrong here. | An entry with no lines |

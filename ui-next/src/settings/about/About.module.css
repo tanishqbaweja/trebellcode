@@ -81,6 +81,41 @@
   overflow-wrap: anywhere;
 }
 
+/* What was copied for a report, and the lines of a log. */
+.report summary {
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.report pre,
+.log {
+  width: 100%;
+  max-height: 20rem;
+  margin: var(--space-1) 0 0;
+  padding: var(--space-2);
+  overflow: auto;
+  border-radius: var(--radius-ctl);
+  background: var(--code-bg);
+  font-family: var(--font-mono);
+  font-size: var(--fs-code);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log {
+  list-style: none;
+}
+
+.log li {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--space-2);
+}
+
+.log time {
+  color: var(--text-3);
+}
+
 /* What is new, one line of thought each. */
 .items {
   display: grid;

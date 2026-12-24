@@ -67,3 +67,41 @@ test("SETTINGS-ABOUT-01: the version is copied alone, and what was new in it is 
     expect(asked).toEqual([]);const fold=page.getByRole("button",{name:`What is new in ${version}`});await fold.click();await expect(row(page,"about.version")).toContainText("Speed, Standard or Fast.");expect(asked).toEqual([""]);await fold.press("Enter");await expect(row(page,"about.version")).not.toContainText("Speed, Standard or Fast.");
   });
 });
+
+const more=async page=>{await openAbout(page);await hook(page,"settings.more").click()};
+const FACTS={version:"2.1.6",os:{name:"Windows 11 Home",version:"10.0.26300",arch:"x64"},harnesses:[{harness:"native",version:"2.1.6",state:"ready"},{harness:"claude",version:"2.1.330",state:"signed-out"},{harness:"cursor",version:null,state:"not-answering"}],provider:"openai",errors:[{atMs:Date.parse("2026-12-24T09:30:00Z"),from:"claude",text:"API Error: 529 Overloaded"}]};
+
+test("SETTINGS-REPORT-01 b: the facts for a report are copied as one line each and can be read before they are pasted, and a clipboard that refuses leaves them there to select",async({page,context})=>{
+  await context.grantPermissions(["clipboard-read","clipboard-write"]);
+  await app(page,async()=>{
+    await page.route(/\/api\/about\/facts$/,route=>route.fulfill({json:FACTS}));await openAbout(page);const copy=hook(page,"about.report"),text=hook(page,"about.reportText");await expect(text).toHaveCount(0);await copy.click();await expect(copy).toHaveText("Copied");
+    const copied=await page.evaluate(()=>navigator.clipboard.readText());expect(copied.split("\n")).toEqual([expect.stringMatching(/^Trebell Code 2\.1\.6, Desktop app, build \S+$/),"System: Windows 11 Home 10.0.26300, x64","Harness: Trebell Native 2.1.6, Ready","Harness: Claude Code 2.1.330, Signed out","Harness: Cursor, Not answering","Provider: OpenAI","Last errors:","Error at 2026-12-24 09:30 UTC from Claude Code: API Error: 529 Overloaded"]);
+    await expect(copy).toHaveText("Copy");await expect(text).toBeHidden();await row(page,"about.report").getByText("What was copied").click();await expect(text).toHaveText(copied);
+    await page.evaluate(()=>{navigator.clipboard.writeText=()=>Promise.reject(new Error("no"));document.execCommand=()=>false});await row(page,"about.report").getByText("What was copied").click();await copy.click();await expect(copy).toHaveText("Copy failed");await expect(text).toBeVisible();
+  });
+});
+
+test("SETTINGS-REPORT-01 c, d and e, LEDGER-SET-11, LEDGER-SET-29: how each harness is reads as nothing until it was read, opens to its last lines with what the log holds, and Refresh asks each again",async({page})=>{
+  const held=Promise.withResolvers(),asked=[],at=Date.parse("2026-12-24T09:30:00Z"),entry=(harness,name,state,more={})=>({harness,profile:harness+"-default",name,version:"1.0",state,why:null,note:null,detail:null,pid:null,checkedAtMs:at,lines:[],record:null,...more});
+  const HEALTH={harnesses:[entry("native","Trebell Native","ready"),entry("codex","Codex","ready",{pid:4321,lines:[{atMs:at,from:"program",text:"listening"}]}),entry("claude","Claude Code","not-answering",{why:"ended",detail:"It stopped.",lines:[{atMs:at,from:"turn",text:"API Error: 529 Overloaded"}],record:"~/.claude/projects"})],provider:{id:"openai",key:"saved",state:"key-refused",detail:"invalid key",checkedAtMs:at},trebell:[{atMs:at,from:"auto-pull",text:"Skipped a project: fetch_failed"}]};
+  await app(page,async()=>{
+    await page.route(/\/api\/about\/health/,async route=>{asked.push(new URL(route.request().url()).search);await held.promise;return route.fulfill({json:HEALTH})});await more(page);await expect(row(page,"about.health")).toContainText("Reading how your harnesses are");await expect(hook(page,"about.healthItem")).toHaveCount(0);held.resolve();
+    const items=hook(page,"about.healthItem"),item=harness=>page.locator(`[data-tb="about.healthItem"][data-tb-harness="${harness}"]`);await expect(items).toHaveCount(5);await expect(item("codex")).toContainText("Process 4321");await expect(item("claude")).toHaveAttribute("data-tb-state","not-answering");
+    await item("claude").getByRole("button").click();await expect(hook(item("claude"),"about.logLine")).toContainText("API Error: 529 Overloaded");await expect(item("claude")).toContainText("Claude Code keeps its own record in ~/.claude/projects.");await item("codex").getByRole("button").click();await expect(item("codex")).toContainText("What Codex printed goes when Trebell Code ends.");await item("native").getByRole("button").click();await expect(item("native")).toContainText("Nothing went wrong here.");
+    await page.locator('[data-tb="about.healthItem"][data-tb-provider="openai"]').getByRole("button").click();await expect(page.locator('[data-tb="about.healthItem"][data-tb-provider="openai"]')).toContainText("invalid key");await item("trebell").getByRole("button").click();await expect(item("trebell")).toContainText("Skipped a project: fetch_failed");
+    expect(asked).toEqual([""]);await hook(page,"about.healthRefresh").click();await expect.poll(()=>asked).toEqual(["","?fresh=1"]);await expect(hook(item("claude"),"about.logLine")).toHaveCount(1);
+  });
+});
+
+test("SETTINGS-LICENCES-01, LEDGER-SET-1, LEDGER-SET-2, LEDGER-SET-3, LEDGER-SET-4: the licences are read once their list opens, are found by name, version, licence and use while they are read again, and the text of the package opened last is the one that shows",async({page})=>{
+  const pack=(name,license="MIT",component="Runtime dependency")=>({id:`${name}@1.0.0`,name,version:"1.0.0",license,component,homepage:`https://example.com/${name}`}),items=[pack("@types/react","MIT","Development dependency"),pack("react"),pack("shiki","Apache-2.0")];
+  let list=()=>({status:500,json:{error:"The folder could not be read."}});const texts={"react@1.0.0":Promise.withResolvers()};
+  await app(page,async()=>{
+    await page.route(/\/api\/licenses$/,async route=>route.fulfill(await list()));await page.route(/\/api\/licenses\/detail/,async route=>{const id=new URL(route.request().url()).searchParams.get("id");await texts[id]?.promise;return route.fulfill(id.startsWith("@types")?{status:404,json:{error:"License entry was not found"}}:{json:{text:`The text of ${id}`}})});
+    await more(page);await hook(page,"about.licences").click();const field=hook(page,"licences.search"),item=hook(page,"licences.item");await expect(field).toBeFocused();await expect(hook(page,"settings.readFailed")).toContainText("Could not read the licences. The folder could not be read.");await expect(hook(page,"settings.empty")).toHaveCount(0);
+    const slow=Promise.withResolvers();list=async()=>{await slow.promise;return {json:{items}}};await hook(page,"settings.retry").click();await field.pressSequentially("react");await expect(field).toBeFocused();await expect(hook(page,"licences.count")).toHaveCount(0);slow.resolve();await expect(field).toHaveValue("react");await expect(field).toBeFocused();await expect(item).toHaveCount(2);await expect(hook(page,"licences.count")).toHaveText("2 of 3");
+    await item.nth(1).getByRole("button").click();await expect(item.nth(1)).toContainText("Reading the text");await page.keyboard.press("Escape");await field.fill("apache");await item.first().getByRole("button").click();await expect(hook(page,"licences.text")).toHaveText("The text of shiki@1.0.0");texts["react@1.0.0"].resolve();await page.waitForTimeout(100);await expect(hook(page,"licences.text")).toHaveText("The text of shiki@1.0.0");
+    await field.fill("development");await item.first().getByRole("button").click();await expect(item.first()).toHaveAttribute("data-tb-state","failed");await expect(item.first()).toContainText("Could not read this text. License entry was not found");await field.fill("zzz");await expect(hook(page,"settings.empty")).toHaveText("No package matches “zzz”.");await field.press("Escape");await expect(field).toHaveValue("");await expect(item).toHaveCount(3);
+    await hook(page,"licences.back").click();await expect(hook(page,"about.licences")).toBeFocused();
+  });
+});

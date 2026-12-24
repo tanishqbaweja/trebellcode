@@ -3,6 +3,7 @@ import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { useStore } from "zustand";
 import { backgroundPace } from "../../../../src/background-checks.mjs";
+import { backToClassic } from "../../app/desktop-ui";
 import { appUpdate, updateStep, type UpdateState } from "../../app/update";
 import { UpdateQuestion } from "../../app/UpdateQuestion";
 import { formatPercent } from "../../format/percent";
@@ -12,12 +13,14 @@ import { pressOnce } from "../../press/press-once";
 import { inDesktop } from "../../shell/desktop";
 import { useTrebell } from "../../store/store";
 import { t } from "../../strings/strings";
-import type { Parts } from "../parts";
+import type { OwnControl, Parts } from "../parts";
 import { createReads } from "../reads";
 import { askSettings, settingsValues } from "../values";
 import styles from "../SettingsBody.module.css";
 import own from "./About.module.css";
+import { HealthList, RefreshHealth } from "./Health";
 import { OpenLicences } from "./Licences";
+import { CopyReport, ReportText } from "./Report";
 
 // The version and its updates (SETTINGS-ABOUT-01). The desktop app updates itself, and says how that stands. In a browser tab the server says
 // whether there is a newer version, and the computer Trebell Code runs on has to put it in.
@@ -180,4 +183,11 @@ function Since() {
   return out && <News which="newer" name={t("settings.about.update.since")} open>{({ newer }) => (newer.length > 0 ? <Newer newer={newer} /> : <p className={styles.quiet}>{t("settings.about.update.noNotes")}</p>)}</News>;
 }
 
-export const ABOUT_PARTS: Readonly<Record<string, Parts>> = { "about.version": { Own: Version, Below: Yours }, "about.update": { Line: Stands, Own: Update, Below: Since }, "about.licences": { Own: OpenLicences } };
+const ToClassic = ({ labelledBy, describedBy }: OwnControl) => (
+  <a href="/" className={styles.link} data-tb="about.classic" data-tb-action="backToClassic" aria-labelledby={labelledBy} aria-describedby={describedBy} onClick={pressOnce(event => backToClassic(event))}>{t("action.open")}</a>
+);
+
+export const ABOUT_PARTS: Readonly<Record<string, Parts>> = {
+  "about.version": { Own: Version, Below: Yours }, "about.update": { Line: Stands, Own: Update, Below: Since }, "about.report": { Own: CopyReport, Below: ReportText }, "about.classic": { Own: ToClassic },
+  "about.health": { Own: RefreshHealth, Below: HealthList }, "about.licences": { Own: OpenLicences },
+};
