@@ -4181,9 +4181,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(!threadStore.get(thread.id)?.turns?.length)throw new Error(`There is no ${label} conversation to compact yet.`);
         threadCompactions.begin(thread.id);
         try{
-          if(live){sessions.delete(thread.id);await releaseSession(live)}
+          // The thread leaves its session before that one has ended, so a message sent meanwhile starts the fresh one too.
           const {historyHandoff:_handedOver,...providerMeta}=threadMetadata(thread.id)?.providerMeta||{};
           threadStore.update(thread.id,{providerSessionId:"",providerMeta:{...providerMeta,historyHandoff:{status:"pending",runtime:thread.runtime,compact:true,previousSessionId:thread.providerSessionId||null,sessionId:null,reason:"compacted",at:now()}}});
+          if(live){sessions.delete(thread.id);await releaseSession(live)}
           threadCompactions.done(thread.id);
         }catch(error){threadCompactions.failed(thread.id);throw error}
         return {ok:true};
@@ -4246,10 +4247,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const live=sessions.get(thread.id),label=runtimeHarnessLabel(thread.runtime);
         if(thread.status?.type==="active"||live?.busy)throw new Error(`Stop the running ${label} turn before reverting this thread.`);
         const index=(thread.turns||[]).findIndex(item=>item.id===params.beforeTurnId);if(index<0)throw new Error(`${label} revert target turn was not found.`);
-        if(live){sessions.delete(thread.id);await releaseSession(live)}
+        // Cut before its session has ended, so a message sent meanwhile follows what the thread kept, in the fresh one.
         const {historyHandoff:_handedOver,...providerMeta}=threadMetadata(thread.id)?.providerMeta||thread.providerMeta||{};
         if(index>0)providerMeta.historyHandoff={status:"pending",runtime:thread.runtime,revert:true,previousSessionId:thread.providerSessionId||null,sessionId:null,reason:"reverted",at:now()};
         const updated=threadStore.update(thread.id,{turns:thread.turns.slice(0,index),providerSessionId:"",status:{type:"idle"},providerMeta:compactionsOfTurns(providerMeta,thread.turns.slice(0,index))});
+        if(live){sessions.delete(thread.id);await releaseSession(live)}
         emit("thread/reverted",{threadId:thread.id,thread:updated});return {thread:updated};
       }
       const session=sessions.get(thread.id)||await ensureSession(thread,context,{});

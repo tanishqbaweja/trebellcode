@@ -2,6 +2,7 @@
 // handed what the thread holds (CONV-COMPACT-01, WIRE-ACP-01).
 import test from "node:test";
 import assert from "node:assert/strict";
+import { AcpAgentSession } from "../src/acp-agent-session.mjs";
 import { requestThreadCompaction } from "../ui/src/turn-support.js";
 import { AGY_PROGRAM, harnessWorld } from "./fixtures/harness-world.mjs";
 
@@ -31,6 +32,14 @@ for(const [kind,script] of [["cursor",{}],["antigravity",{}]])test(`CONV-COMPACT
   assert.equal(window.frames.filter(frame=>frame.method==="thread/compacted").length,1);
   const next=await ask("Name a tree.");assert.match((await handed())[0],/this thread was compacted and continues in a new .+ session[\s\S]*Name a colour\./);
   assert.deepEqual(world.store.get(threadId()).turns.map(words),["Name a colour.","Name a tree."]);assert.match(next.items.find(item=>item.type==="sessionHandoff").title,/^This conversation was compacted, so it continues in a new .+ session/);
+});
+
+test("CONV-COMPACT-01: a message sent while the harness still ends the session a compaction leaves goes to the fresh one, with the conversation",{timeout:90_000},async t=>{
+  const {window,world,ask,threadId,handed}=await threadOf(t,"cursor",["Name a colour."]),close=AcpAgentSession.prototype.close;
+  t.mock.method(AcpAgentSession.prototype,"close",async function(...args){await new Promise(resolve=>{setTimeout(resolve,1500)});return close.apply(this,args)});
+  const compacted=window.request("thread/compact/start",{threadId:threadId()}),next=await ask("Name a tree.");assert.deepEqual(await compacted,{ok:true});
+  assert.match(next.items.find(item=>item.type==="sessionHandoff")?.title??"",/^This conversation was compacted, so it continues in a new Cursor session/);assert.equal((await handed()).length,1);
+  assert.equal((await world.stand.fx.log()).filter(entry=>entry.method==="session/new").length,2,"nothing goes to the conversation it leaves");
 });
 
 test("CONV-COMPACT-01: a send behind a nearly full context starts no fresh session by itself where Antigravity has no compaction of its own",{timeout:90_000},async t=>{
