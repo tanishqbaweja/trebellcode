@@ -16,6 +16,9 @@ const NAME=/^[a-z][A-Za-z0-9]{0,63}$/;
 /** Harnesses by their ids, each once: Trebell Native, which is always there, and names Trebell Code does not know are left out. */
 export const harnessList=posted=>Array.isArray(posted)?[...new Set(posted.map(String))].filter(id=>id!=="native"&&HARNESS_SENDERS.includes(id)):[];
 
+/** The times usage records can be kept for, in days, beside always. */
+export const USAGE_KEPT_DAYS=Object.freeze([365,90]);
+
 export const NEW_SETTINGS=Object.freeze({
   // What the new UI's windows alone act on. A patch is merged one key deep: a key it names takes the place of the one held, null takes a key
   // away, and every other key stays, so two windows that change two values lose neither.
@@ -36,6 +39,11 @@ export const NEW_SETTINGS=Object.freeze({
   harnessCheckTime:{
     came:1,
     keep(posted){if(![1,2,4].includes(posted))throw new SettingRefused("harnessCheckTime","1, 2 or 4");return posted},
+  },
+  // How many days what each turn used and cost is kept (USAGE-HISTORY-01), or null for always.
+  usageKeepDays:{
+    came:null,
+    keep(posted){if(posted!==null&&!USAGE_KEPT_DAYS.includes(posted))throw new SettingRefused("usageKeepDays","null, 365 or 90");return posted},
   },
 });
 

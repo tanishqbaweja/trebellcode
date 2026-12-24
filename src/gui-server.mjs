@@ -2651,6 +2651,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             delete patch.agentRuntime;delete patch.agentRuntimeInstanceId;
           }
           const next=state.updateSettings(patch);
+          // Records that are too old by the time just set go now, as a job every window sees (USAGE-HISTORY-01).
+          if("usageKeepDays" in patch&&state.usageOlderThan(next.usageKeepDays)>0)startStorageJob("clean",{jobs,cleanup:storageCleanup,database:threadDatabase});
           if("harnessesOff" in patch||"agentRuntimeInstances" in patch)agentRuntimes.harnessesChanged();
           if("modelProvider" in patch && patch.modelProvider!==previous){
             selectedProvider=patch.modelProvider;tellNative();
@@ -3044,6 +3046,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }
       if(req.method==="DELETE")return json(res,200,{ok:true,cleared:state.clearUsage()});
     }
+    // How many records a time of so many days would delete, for the question before it is set.
+    if(url.pathname==="/api/usage/keep"&&req.method==="GET")return json(res,200,{records:state.usageOlderThan(url.searchParams.get("days"))});
     if(url.pathname==="/api/traces"&&req.method==="GET"){
       return json(res,200,{items:eventJournal.list({
         threadId:url.searchParams.get("threadId")||null,
@@ -3188,7 +3192,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(req.method==="POST"){
         try{
           const body=await readJsonBody(req);if(body.job===true)return json(res,202,{job:startStorageJob(body.do,{jobs,cleanup:storageCleanup,database:threadDatabase})});
-          const {steps:_steps,...swept}=await storageCleanup.sweep({reason:"manual"});return json(res,200,swept);
+          const {steps:_steps,usage:_usage,...swept}=await storageCleanup.sweep({reason:"manual"});return json(res,200,swept);
         }catch(error){return json(res,400,{error:error.message});}
       }
     }

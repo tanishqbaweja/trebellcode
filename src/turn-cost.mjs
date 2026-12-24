@@ -18,6 +18,14 @@ export function tokensByKind(usage,runtime){
   return {newInput:INPUT_ALONE.has(runtime)?input:Math.max(0,input-stored-storing),storing,stored,output,thinking:Math.min(output,thought)};
 }
 
+// The harnesses that can give one number for all the tokens of a turn, which an older record holds as input alone.
+const ONE_NUMBER=new Set(["cursor","grok","antigravity"]);
+/** Whether a record tells its tokens apart by kind. One from before that was kept says it by what it holds. */
+export function isSplit({split,runtime,usage}={}){
+  if(typeof split==="boolean")return split;
+  return !(ONE_NUMBER.has(runtime)&&count(usage?.totalTokens)>0&&count(usage?.inputTokens)===count(usage?.totalTokens)&&!count(usage?.outputTokens)&&!count(usage?.cachedInputTokens));
+}
+
 const COUNTS=Object.freeze(["inputTokens","cachedInputTokens","cacheWriteInputTokens","outputTokens"]);
 /** The largest of the lengths a prompt was longer than, or 0. */
 export const promptLength=tokens=>PROMPT_LENGTHS.findLast(length=>count(tokens)>length)??0;
@@ -65,7 +73,8 @@ function priceFor(record,own,countAs,listedAt){
 function rates(price,{speed,over}){const at=speed==="fast"&&price.fast?price.fast:price;return at.long&&over>=at.long.over?at.long:at}
 
 /**
- * What a turn's record cost: {amount, about, by, kinds, saved}.
+ * What a turn's record cost: {amount, about, by, kinds, saved}. A part of it holds its tokens as its harness counts them (usage), or by kind
+ * already (tokens), as the sums do.
  * - amount: dollars, or null when nobody can know. about: whether it was worked out from prices.
  * - by: harness, whose own word goes first; yours, the person's price; public, the maker's; or null.
  * - kinds: the amount for each kind of tokens, or null where the harness named one sum.
@@ -77,11 +86,11 @@ function rates(price,{speed,over}){const at=speed==="fast"&&price.fast?price.fas
 export function turnCost(record,{own=[],countAs=[],listed=publicPriceOf}={}){
   const named=record?.cost?.currency==="USD"&&Number.isFinite(Number(record.cost.amount))?Number(record.cost.amount):null;
   // One number for all of a turn's tokens does not say what was new and what was stored, so no price can tell what they cost.
-  const price=record?.split===false?null:priceFor(record??{},own,countAs,listed);
+  const price=isSplit(record??{})?priceFor(record??{},own,countAs,listed):null;
   if(!price)return {amount:named,about:false,by:named===null?null:"harness",kinds:null,saved:null};
   const kinds=Object.fromEntries(PRICED_KINDS.map(kind=>[kind,0]));let saved=0;
   for(const part of record.parts?.length?record.parts:[{speed:null,over:0,usage:record.usage}]){
-    const tokens=tokensByKind(part.usage,record.runtime),at=price.of(part),newInput=at.newInput??0,storing=at.storing??newInput,stored=at.stored??newInput;
+    const tokens=part.tokens??tokensByKind(part.usage,record.runtime),at=price.of(part),newInput=at.newInput??0,storing=at.storing??newInput,stored=at.stored??newInput;
     kinds.newInput+=tokens.newInput*newInput/1e6;kinds.storing+=tokens.storing*storing/1e6;kinds.stored+=tokens.stored*stored/1e6;kinds.output+=tokens.output*(at.output??0)/1e6;
     if(at.stored===null)saved=null;
     else if(saved!==null)saved+=(tokens.stored*(newInput-stored)+tokens.storing*(newInput-storing))/1e6;

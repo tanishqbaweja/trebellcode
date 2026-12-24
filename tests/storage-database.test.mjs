@@ -81,9 +81,9 @@ test("SETTINGS-STORAGE-01 d, e, g: the rule for old steps takes them from unused
   state.updateSettings({storageCleanup:{stepsAfterDays:28}});assert.deepEqual(state.settings().storageCleanup,{attachmentsAfterDays:null,terminalHistoryAfterDays:null,stepsAfterDays:28});
   assert.deepEqual(await service.stepsDue(28,NOW),{threads:0});assert.equal((await service.clean()).steps,0);assert.deepEqual(types(store,first),[["userMessage","commandExecution","agentMessage"]]);
   bytes=1.2*1024**3;assert.deepEqual([await service.stepsDue(28,NOW),await service.stepsDue(56,NOW),await service.stepsDue(null,NOW)],[{threads:1},{threads:0},{threads:0}]);
-  assert.deepEqual(await service.clean(),{files:0,bytes:0,terminals:0,worktrees:0,steps:1,failed:[]});assert.deepEqual([types(store,first),types(store,pinned),types(store,chat)],[[["userMessage","agentMessage"]],[["userMessage","commandExecution","agentMessage"]],[["userMessage","agentMessage"]]]);
+  assert.deepEqual(await service.clean(),{files:0,bytes:0,terminals:0,worktrees:0,steps:1,usage:0,failed:[]});assert.deepEqual([types(store,first),types(store,pinned),types(store,chat)],[[["userMessage","agentMessage"]],[["userMessage","commandExecution","agentMessage"]],[["userMessage","agentMessage"]]]);
   assert.deepEqual([await service.stepsDue(28,NOW),(await service.clean()).steps],[{threads:0},0]);state.updateSettings({storageCleanup:{stepsAfterDays:null}});assert.equal("stepsAfterDays" in state.settings().storageCleanup,false);
   const held=await service.snapshot();assert.deepEqual([held.database.threads,held.usage],[3,{records:0,firstAtMs:null}]);void path;
   // What could not be cleaned is said with why, and the rest is cleaned all the same.
-  const failing=new StorageCleanupService({state,env,worktreeCleanup:{sweep:async()=>({removed:1,results:[{path:"a",error:"The folder is in use."}]})}});assert.deepEqual(await failing.clean(),{files:0,bytes:0,terminals:0,worktrees:1,steps:0,failed:[{what:"worktrees",reason:"The folder is in use."}]});
+  const failing=new StorageCleanupService({state,env,worktreeCleanup:{sweep:async()=>({removed:1,results:[{path:"a",error:"The folder is in use."}]})}});assert.deepEqual(await failing.clean(),{files:0,bytes:0,terminals:0,worktrees:1,steps:0,usage:0,failed:[{what:"worktrees",reason:"The folder is in use."}]});
 });
