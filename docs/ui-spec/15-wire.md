@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-plans): WIRE-PLAN-01: a turn keeps the plan or to-do list its harness gives, sent as `trebell/turn/plan` and read as the turn's `plan`. It replaces the `turnPlan` item planned for version 2: beside the items rather than among them, it changes nothing a classic window, the search or a model reads, so it needs no new version.
 - 2026-12-24 (S2-sends): WIRE-HELLO-01, WIRE-SUBMIT-01, WIRE-SUBMIT-02, WIRE-SUBMIT-05 and WIRE-COEXIST-02 let a window send to every harness it names: new threads, replies, queued messages and steering. Each thread runs in its own harness and profile, whichever harness the app has active. One grant, `harnessSends`, replaces the earlier Cursor, Grok Build and Antigravity ones, which no release had.
 - 2026-12-22 (U2-4): WIRE-SHAPE-02 carries the server's delivery note on a steered message, including a report after Force stop or on a later read.
 - 2026-12-22 (U2-consent): WIRE-REQUEST-01 gives the existing Claude Code permission question and the only answer that requests a session grant.
@@ -580,6 +581,31 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - c. Given a double press on Stop, then one `turn/interrupt` is sent.
 - **Test hooks:** schema `turnPhase`; `data-tb="turn.stop"`, `data-tb="turn.forceStop"` (CONV-STOP-01).
 - **Sources:** `src/agent-relay.mjs:877-881`, `:2798-2829`; LEDGER-CONV-32, LEDGER-CONV-35.
+
+### WIRE-PLAN-01 A turn's plan
+
+- **Milestone:** M2.
+- **What is sent, and when:** when a harness gives or revises the plan or to-do list of a turn, a window whose hello switched `segments` on gets `trebell/turn/plan` with `{threadId, turnId, plan}`. The turn keeps that plan, and every read and frame that carries the turn carries it as `plan`: `{id, steps, afterItemId, startedAtMs, updatedAtMs}`, each step `{text, status, priority?, format?}` with `status` one of `pending`, `inProgress`, `completed`, `cancelled`, `failed`.
+- **States:** none / given / revised / emptied (`steps` empty).
+- **Data:** the harness's own events, as the relay reads them (`acpPlanEvent`, `src/agent-relay.mjs`); the turn's record in the thread store (`updateTurn`, `src/agent-thread-store.mjs`).
+- **Rules:**
+  - A revision replaces the whole plan. Its place is that of the turn's first one: `afterItemId` is the item that had started last by then, or null where none had, and `startedAtMs` stays the first one's.
+  - The plan belongs to the turn that keeps it. Work a harness goes on with past its turn revises that turn's plan, not the newest one's.
+  - Steps are in the harness's words and order, at most 200 of 4,000 characters, without secrets. A plan file is named, never read.
+  - A classic window gets `turn/plan/updated` as before, and no read or frame of it carries `plan`. The turn's items are the same with a plan and without.
+  - A window keeps the plan with the later `updatedAtMs`, so a read that left before a revision brings no older one back.
+- **Example:**
+
+  ```
+  ← {"method":"trebell/turn/plan","params":{"threadId":"th-41","turnId":"tu-8","plan":{"id":null,"steps":[{"text":"Fix the offsets","status":"completed"},{"text":"Run the tests","status":"inProgress"}],"afterItemId":"segment-tu-8-1","startedAtMs":1765350000456,"updatedAtMs":1765350031200}}}
+  ```
+
+- **Checks:**
+  - a. Given a Cursor, Grok Build or Antigravity turn that writes text, gives a plan, runs a command and revises the plan, then the window gets both, the second with the first's place and start; a window that opens the thread during the command reads the first in `liveTurn`, and one that opens it later the second.
+  - b. Given a classic window on the same turn, then its frames and reads are what they were before plans were kept.
+  - c. Given Trebell started again, then the turn still has its plan.
+- **Test hooks:** schemas `turnPlan`, `turnPlanUpdated`.
+- **Sources:** `tests/relay-turn-plan.test.mjs`; CONV-PLAN-01; LEDGER-CONV-48, LEDGER-CONV-55, LEDGER-CONV-56, LEDGER-CONV-80, LEDGER-CONV-83, LEDGER-CONV-160.
 
 ### WIRE-USAGE-01 Usage after each model call
 
@@ -1156,7 +1182,6 @@ In the examples, `→` marks a message from the window to the server and `←` o
 ## Not in version 1
 
 - Progress notes of Native's loop (`trebell/turn/progress`): version 1 sends none; model calls and retries are phases (WIRE-PHASE-01). Which other loop events, if any, become notes is still open.
-- Plans and task lists as stored `turnPlan` items: version 2 (S2-6).
 - Follow-ups while a turn runs for harnesses other than Trebell Native, queued or steered, through the submit: version 2 (S2-5).
 - A queued follow-up's turn started with the submit's steps (a checkpoint, the context packet): with the one server queue of version 2 (S2-5), which takes over the classic's own queue, whose follow-ups get those steps today (WW-QUEUE-8).
 - Codex's frames in the timeline shape and the submit on the Codex socket: version 2 (S2-3).

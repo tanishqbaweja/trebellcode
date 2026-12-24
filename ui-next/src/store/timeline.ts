@@ -1,4 +1,4 @@
-import { isSegmentItem, isUserMessageItem, type LiveTurn, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
+import { isSegmentItem, isUserMessageItem, type TurnPlan, type LiveTurn, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
 import type { CompactionRecord, HistoryRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
 import { CACHE_THREADS, itemKey, turnKey, type CacheState, type ItemsState, type TimelineSlices, type TurnItems } from "./store";
 
@@ -248,7 +248,18 @@ export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTu
     permissionProfile: turn.permissionProfile ?? held?.permissionProfile ?? null,
     ...phases,
     itemsWhole: ended && whole,
+    plan: laterPlan(held?.plan, turn.plan),
   });
+}
+
+/** A read that left before a plan frame came can answer after it. The plan revised last stays. */
+const laterPlan = (held: TurnPlan | null | undefined, next: TurnPlan | null | undefined): TurnPlan | null => (held && (!next || next.updatedAtMs < held.updatedAtMs) ? held : (next ?? null));
+
+export function withPlan(state: Slices, threadId: string, turnId: string, plan: TurnPlan): Change {
+  const turns = withTurnKnown(state, threadId, turnId).turns ?? state.turns;
+  const key = turnKey(threadId, turnId);
+  const held = turns.byKey[key];
+  return held ? { turns: { ...turns, byKey: { ...turns.byKey, [key]: { ...held, plan: laterPlan(held.plan, plan) } } } } : {};
 }
 
 export function withPhase(state: Slices, threadId: string, turnId: string, phase: TurnPhaseValue | null): Change {

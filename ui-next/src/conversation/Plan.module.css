@@ -1,0 +1,102 @@
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+
+.steps li {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.steps li[data-tb-state="inProgress"] {
+  color: var(--text);
+}
+
+.steps li[data-tb-state="cancelled"] .words {
+  text-decoration: line-through;
+}
+
+.mark {
+  flex: none;
+  width: var(--ic);
+  height: calc(var(--fs-ui) * var(--lh-ui));
+}
+
+/* A step not done yet: a ring, filled with the colour of live work while the harness is on it. */
+.dot {
+  flex: none;
+  box-sizing: border-box;
+  width: 8px;
+  height: 8px;
+  margin: calc((var(--fs-ui) * var(--lh-ui) - 8px) / 2) calc((var(--ic) - 8px) / 2);
+  border: 1.5px solid var(--text-3);
+  border-radius: 50%;
+}
+
+li[data-tb-state="inProgress"] > .dot {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.words {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.strip {
+  flex: none;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: calc(var(--lane-w) + 2 * var(--space-4));
+  max-height: 40%;
+  margin: 0 auto;
+  padding: 0 var(--space-4);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.strip > button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--row-h);
+  padding: 0;
+  border: 0;
+  border-top: var(--border-w) solid var(--border);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  text-align: start;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.now {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text);
+  text-overflow: ellipsis;
+}
+
+.strip > button > .mark {
+  margin-inline-start: auto;
+}

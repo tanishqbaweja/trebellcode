@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
 - 2026-12-24 (S2-sends): CONV-LIVE-01: every harness's start names its real steps, also while a new thread is made.
 - 2026-12-22 (U2-4): CONV-MSG-01 keeps a reported delivery failure visible after Stop, Force stop and reload. Only the sender can get its draft back.
 - 2026-12-22 (U2-consent): CONV-REQ-01 keeps a permission-only question with the forms and names the scope of an Allow.
@@ -230,6 +231,27 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - d. Given a turn that ends while a step still reads running, then the step reads done.
 - **Test hooks:** `data-tb-state="running|done|failed|declined|notAllowed|notRun|awaitingApproval|stopped|pending"` on the step's row; `data-tb="step.status"`; `data-tb="step.why"`.
 - **Sources:** `ui/src/components/TurnActivityCard.jsx:66-85`; `ui/src/activity-item.js:65-76`; `ui/src/activity-details.js:41-44`; `src/agent-relay.mjs:366-377`, `:2134-2145`; LEDGER-CONV-6, LEDGER-CONV-25, LEDGER-CONV-40, LEDGER-CONV-140, LEDGER-CONV-152, LEDGER-CONV-153, LEDGER-CONV-155, LEDGER-CONV-158, LEDGER-CONV-175, LEDGER-CONV-180, LEDGER-CONV-234.
+
+### CONV-PLAN-01 The turn's plan
+
+- **Milestone:** M2 (Claude Code, Cursor, Grok Build, OpenCode, Muse Code; Codex with its own item).
+- **What the person sees:** when a harness writes a plan or a to-do list for its work, the turn shows it where it came: "Plan", how far it is ("2 of 5 done") and its steps, each with a mark for done, being worked on, still to do, stopped or failed. The steps tick off in place as the harness works. While the turn runs, one line over the composer says the same with the step being worked on, so it stays in view however long the turn grows; pressed, it shows every step. When the turn ends the line over the composer goes, and the plan folds with the turn's work: opened again, it is one line that opens to its steps.
+- **States:** none / shown with its steps / closed to its line / emptied (nothing shows) / folded with its turn.
+- **Data:** the turn's `plan` and `trebell/turn/plan` (WIRE-PLAN-01).
+- **Rules:**
+  - The plan is one row for the whole turn: revisions change its steps, never its place, its key or the rows around it (PRIN-CALM-01).
+  - Changing the plan is no step: it adds none to the turn's count, and never reads as files edited.
+  - A step the harness gave up counts neither as done nor as left.
+  - The person's own press holds: a plan they closed stays closed as it changes.
+  - The steps are the harness's words, shown as they are. Every state has a word as well as a mark for a screen reader.
+- **Checks:**
+  - a. Given a turn that writes text, gives a plan of four steps with the first done, then runs a command, then the plan stands between the two and reads "1 of 4 done"; after a revision it reads "2 of 4 done" in the same row.
+  - b. Given forty more steps, when the plan has scrolled out of view, then the line over the composer still names the step being worked on.
+  - c. Given an emptied plan, then its row and the line go. Given one step stopped of four, then the count is out of three.
+  - d. Given the turn ends, then the line over the composer goes and the plan folds with the turn; after a reload the opened turn shows the same plan.
+  - e. Given Claude Code changing its to-do list, then no step of the turn says a file was edited.
+- **Test hooks:** `data-tb="turn.plan"` with `data-tb="plan.toggle"`; `data-tb="plan.step"` with `data-tb-state="pending|inProgress|completed|cancelled|failed"`; `data-tb="plan.strip"`.
+- **Sources:** `ui/src/App.jsx:3437`; WIRE-PLAN-01; LEDGER-CONV-48, LEDGER-CONV-55, LEDGER-CONV-56, LEDGER-CONV-80, LEDGER-CONV-83, LEDGER-CONV-160.
 
 ### CONV-GROUP-01 Steps grouped in an opened fold
 

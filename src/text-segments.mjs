@@ -86,6 +86,8 @@ export function withoutTextSegments(items){
 // A turn as every reader before segments reads it: without its segments and without Native's reasoning items. The same turn when it
 // has neither.
 export function turnWithoutTextSegments(turn){
+  // Nor does it hold the plan the turn keeps beside its items (WIRE-PLAN-01), which such a reader gets as its frames alone.
+  if(turn&&typeof turn==="object"&&Object.hasOwn(turn,"plan")){const {plan:_plan,...rest}=turn;turn=rest}
   const items=turn?.items,id=turnIdOf(turn);
   if(!Array.isArray(items)||!items.some(item=>segmentsWindowOnly(item,id)))return turn;
   return {...turn,items:items.filter(item=>!segmentsWindowOnly(item,id))};

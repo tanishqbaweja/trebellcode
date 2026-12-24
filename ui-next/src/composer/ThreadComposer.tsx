@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { pressOnce } from "../press/press-once";
 import { appTimeline } from "../socket/connection";
+import { PlanStrip } from "../conversation/Plan";
 import { useTrebell } from "../store/store";
 import { t } from "../strings/strings";
 import { Composer, type ComposerProps } from "./Composer";
@@ -51,6 +52,7 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
   const changed = queue.changed();
   return (
     <>
+      <PlanStrip threadId={threadId} />
       {(items.length > 0 || note || changed || readError) && (
         <div className={styles.queue} data-tb="queue" data-tb-state={waiting ? "waiting" : "following"}>
           {waiting && items.length > 0 && <p>{t("queue.waiting")}</p>}

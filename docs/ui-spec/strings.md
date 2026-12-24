@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-24 (S2-plans): CONV-PLAN-01's words.
 - 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
 - 2026-12-22 (S2-1): CONV-LIVE-01 names the startup operation reported by the harness, without repeating process output or a sign-in address.
 - 2026-12-22 (U2-3): Record the deliberate relay reply, mode picker and reason a second turn cannot start.
@@ -259,6 +260,10 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.code.copy` | Copy code | A closed code block's Copy button |
 | `conv.code.copied` | Copied | The same, for 1.5 s after a copy |
 | `conv.code.copyFailed` | Copy failed | The same, when the clipboard refuses, until the next copy |
+| `conv.plan` | Plan | The turn's plan or to-do list (CONV-PLAN-01) |
+| `conv.plan.done` | {done} of {count} done | How far it is, in its row and over the composer |
+| `conv.plan.show` | Show the plan's steps | The name of its button while closed |
+| `conv.plan.hide` | Hide the plan's steps | The same while open |
 | `conv.reasoning` | Reasoning | The reasoning line's label (CONV-REASON-01) |
 | `conv.reasoning.show` | Show the reasoning | The reasoning line's name while closed |
 | `conv.reasoning.hide` | Hide the reasoning | The same while open |

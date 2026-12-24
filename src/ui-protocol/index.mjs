@@ -4,7 +4,7 @@ import { approvalParams, elicitationParams, elicitationResult, serverRequestReso
 import { initializedParams, initializeParams, initializeResult, notFoundError, rpcAnswer, rpcErrorBody, rpcNotification, rpcRequest } from "./rpc.mjs";
 import { agentMessageDelta, commandOutputDelta, forceStopParams, forceStopResult, itemCompleted, itemNotSent, itemReadParams, itemReadResult, itemStarted, reasoningTextDelta, threadStatusChanged, tokenUsageUpdated, toolProgress, turnCompleted, turnInterruptParams, turnInterruptResult, turnPhase, turnStarted } from "./stream.mjs";
 import { cancelParams, cancelResult, queueChanged, submissionFailed, submissionPhase, submissionReadParams, submissionReadResult, submitParams, submitResult } from "./submit.mjs";
-import { itemsListParams, itemsListResult, resumeParams, resumeResult, threadReadParams, threadReadResult, threadViewParams, turnsListParams, turnsListResult } from "./timeline.mjs";
+import { itemsListParams, itemsListResult, resumeParams, resumeResult, threadReadParams, threadReadResult, threadViewParams, turnPlanUpdated, turnsListParams, turnsListResult } from "./timeline.mjs";
 import { threadNameSetParams, threadNameSetResult, threadNameUpdated, threadSeenParams, threadSeenResult, threadsChanged, threadsListParams, threadsListResult } from "./feed.mjs";
 
 // The new UI's wire contract, version 1 (docs/ui-spec/15-wire.md): every schema, and each method with the schemas of the messages it
@@ -57,6 +57,7 @@ export const SERVER_NOTIFICATIONS=Object.freeze({
   "thread/name/updated":threadNameUpdated,
   "thread/queue/changed":queueChanged,
   "trebell/turn/phase":turnPhase,
+  "trebell/turn/plan":turnPlanUpdated,
   "trebell/submission/phase":submissionPhase,
   "trebell/submission/failed":submissionFailed,
   "trebell/threads/changed":threadsChanged,

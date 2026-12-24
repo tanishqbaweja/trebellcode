@@ -30,6 +30,11 @@ export const turnPhaseValue=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("stop-unanswered"),startedAtMs:z.number()}),
 ]);
 
+// The plan or to-do list a harness keeps for a turn (WIRE-PLAN-01), its last revision whole, in the place where its first one came.
+export const planStep=z.object({text:z.string().min(1),status:z.enum(["pending","inProgress","completed","cancelled","failed"]),priority:z.enum(["high","medium","low"]).optional(),format:z.string().optional()});
+export const turnPlan=z.object({id:nullableString,steps:z.array(planStep),afterItemId:nullableString,startedAtMs:z.number(),updatedAtMs:z.number()});
+export const turnPlanUpdated=z.object({threadId:id,turnId:id,plan:turnPlan});
+
 // A turn as stored and as its frames carry it; a frame or a page may leave out what the turn does not have yet (a running turn has no
 // end), so only its id, status and items are always there.
 export const timelineTurn=z.object({
@@ -42,6 +47,7 @@ export const timelineTurn=z.object({
   model:nullableString.optional(),
   modelLabel:nullableString.optional(),
   permissionProfile:nullableString.optional(),
+  plan:turnPlan.nullable().optional(),
   items:z.array(timelineItem),
 });
 // The running turn a timeline resume answers with: every item so far in order, open items with their text so far, and its phase.

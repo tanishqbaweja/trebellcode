@@ -555,6 +555,11 @@ export function openCodePermissionDisposition(mode,type){
 // A tool whose last "*" rule denies it is left out of the model's request, and OpenCode Zen's free tier refuses a request without
 // the shell or read tool ("OpenCode's free tier can only be used from within OpenCode"), so no mode denies those two in the session.
 //
+// OpenCode's to-do list as the turn's plan. A cancelled todo is no work left to do, and a plan step has no cancelled status: it is left
+// out of the plan rather than shown as pending.
+export function openCodePlan(todos){
+  return {sessionUpdate:"plan",entries:(Array.isArray(todos)?todos:[]).filter(todo=>todo&&todo.status!=="cancelled").map(todo=>({content:todo.content,status:todo.status,priority:todo.priority}))};
+}
 // OpenCode's permission keys, from its permissions page and the v2 PermissionConfig its SDK declares, each list sorted by key. A
 // mode decides the guarded ones: shell commands, file changes, the network (a URL fetch, web and code search), paths outside the
 // project, and one call repeated three times over. OpenCode answers rules for distinct keys independently, so their order in a run
@@ -1317,9 +1322,7 @@ export class OpenCodeAgentSession{
       }else if(part.type==="subtask")this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"tool_call",toolCallId:part.id,title:part.description||`Subtask · ${part.agent}`,kind:"other",status:"in_progress",rawInput:{prompt:part.prompt,agent:part.agent}}});
       else if(part.type==="step-finish")this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"usage_update",used:Number(part.tokens?.input||0)+Number(part.tokens?.output||0)+Number(part.tokens?.reasoning||0),size:this.contextByModel.get(this.model)||0,cost:{amount:Number(part.cost||0),currency:"USD"},usage:{input_tokens:Number(part.tokens?.input||0),output_tokens:Number(part.tokens?.output||0),reasoning_tokens:Number(part.tokens?.reasoning||0),cache_read_input_tokens:Number(part.tokens?.cache?.read||0),cache_write_input_tokens:Number(part.tokens?.cache?.write||0)}}});
     }
-    // A cancelled todo is no work left to do, and a plan step has no cancelled status: it is left out of the plan rather than shown as
-    // pending.
-    else if(event.type==="todo.updated")this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"plan",entries:(p.todos||[]).filter(todo=>todo?.status!=="cancelled").map(todo=>({content:todo.content,status:todo.status,priority:todo.priority}))}});
+    else if(event.type==="todo.updated")this.onUpdate?.({sessionId:this.sessionId,update:openCodePlan(p.todos)});
     else if((event.type==="permission.asked"||event.type==="permission.updated")&&p.sessionID===this.sessionId)await this.#permission(event.type,p);
     else if(event.type==="question.asked"&&p.sessionID===this.sessionId)await this.#question(p);
     else if(event.type==="session.error"&&(!p.sessionID||p.sessionID===this.sessionId)){

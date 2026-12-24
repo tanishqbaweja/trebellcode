@@ -109,6 +109,8 @@ function textOfInput(input=[]){return input.filter(item=>item?.type==="text").ma
 // input: a thread opened again names them under the message, as its bubble did when it was sent. Only text reaches the model from
 // a stored message (native-agent-session itemText), so what the model reads of a thread is as before.
 const FILE_INPUTS=new Set(["localImage","localAudio","mention"]);
+// The view a turn's plan takes its place from: that of a window that reads segments, the only one that shows it (WIRE-PLAN-01).
+const PLAN_READER=Object.freeze({hello:{features:new Set(["timeline","segments"])}});
 // The updates of a harness at work on a turn (its reply, its thinking, its tool calls, its plan), unlike those about its session.
 const TURN_WORK_UPDATES=new Set(["agent_message_chunk","agent_thought_chunk","tool_call","tool_call_update","plan"]);
 // A Native session's text segments (NativeAgentSession streamSegments): only windows whose hello switched segments on get them.
@@ -451,6 +453,16 @@ export function acpPlanEvent(update={}){
     return {planId:content.planId||update.planId||null,plan:planSteps(content)};
   }
   return null;
+}
+
+// The plan a turn keeps (WIRE-PLAN-01): the last one its harness gave, in its own words, bounded and without secrets.
+const PLAN_STEPS=200,PLAN_STEP_CHARS=4000;
+const PLAN_STATUSES=new Set(["pending","inProgress","completed","cancelled","failed"]);
+export function keptPlanSteps(plan=[],env=process.env){
+  return plan.slice(0,PLAN_STEPS).map(({step,status,priority,format})=>({
+    text:redactSecretText(String(step??""),{environment:env}).slice(0,PLAN_STEP_CHARS),status:PLAN_STATUSES.has(status)?status:"pending",
+    ...(["high","medium","low"].includes(priority)?{priority}:{}),...(format?{format:String(format)}:{}),
+  })).filter(step=>step.text.trim());
 }
 
 function usageFromPromptResult(result,fallback=null,now=()=>Date.now()){
@@ -2732,6 +2744,18 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const live={...turn,status:"inProgress",items:ordered,...(context?.hello?.features.has("phases")?{phase:phaseOf(threadId,turnId)}:{})};
     return readsSegments(context)?turnWithSegments(live):turnWithoutTextSegments(live);
   }
+  /**
+   * Keeps the plan a harness gave with its turn (WIRE-PLAN-01): each one replaces the turn's last, in the place where the turn's first
+   * came, after the item that had started last by then. It is kept beside the turn's items, never among them, so what a classic window,
+   * the search or a model reads of the turn stays as it was.
+   */
+  function keepPlan(threadId,turnId,{planId,plan}){
+    const turn=peekThread(threadId)?.turns?.find(entry=>entry?.id===turnId);if(!turn)return null;
+    const at=now(),before=turn.plan,steps=keptPlanSteps(plan,threadStore.env||process.env);
+    if(!before&&!steps.length)return null;
+    const kept={id:planId?String(planId):null,steps,afterItemId:before?before.afterItemId:liveTurnFor(PLAN_READER,threadId,turnId)?.items.at(-1)?.id??null,startedAtMs:before?.startedAtMs??at,updatedAtMs:at};
+    threadStore.updateTurn(threadId,turnId,{plan:kept});return kept;
+  }
   // Whether a stored item can still change: a call that has not settled, in a turn that runs or as work its harness follows past its
   // turn (stillRunning).
   const storedItemOpen=(item,running)=>typeof item?.status==="string"&&!SETTLED_ITEM_STATUSES.has(item.status)&&(running||item.stillRunning===true);
@@ -2851,7 +2875,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       else{if(lifecycle.output)liveToolOutput.set(key,lifecycle.output);emit("item/tool/progress",{threadId,turnId:callTurnId,item})}
     }else if(type==="plan"||type==="plan_update"||type==="plan_removed"){
       const planEvent=acpPlanEvent(update);
-      if(turnId&&planEvent)emit("turn/plan/updated",{threadId,turnId,...planEvent});
+      if(turnId&&planEvent){
+        emit("turn/plan/updated",{threadId,turnId,...planEvent});
+        // A window that reads segments also gets the plan as its turn keeps it. A plan of work a harness goes on with past its turn (Muse
+        // Code's agents) is that turn's, not the newest one's.
+        const owner=keyedTurn||turnId,kept=keepPlan(threadId,owner,planEvent);
+        if(kept)emitSegment("trebell/turn/plan",{threadId,turnId:owner,plan:kept});
+      }
     }else if(type==="usage_update"){
       const tokenUsage=tokenUsageOf(update),snapshot=tokenUsage.total;
       // Tokens carried from an earlier turn (Claude Code's meter before this turn's first request) show, but are not this turn's

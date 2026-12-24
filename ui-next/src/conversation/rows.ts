@@ -103,6 +103,14 @@ export interface GroupRow {
   readonly other: number;
 }
 
+/** The plan or to-do list a harness keeps for its turn (CONV-PLAN-01), in the place where its first one came. */
+export interface PlanRow {
+  readonly kind: "plan";
+  readonly key: string;
+  readonly turnKey: string;
+  readonly turnId: string;
+}
+
 /** A notice the turn keeps as an item: the repository context the message went with, or the thread moving to a new session. */
 export interface NoticeRow {
   readonly kind: "notice";
@@ -164,6 +172,7 @@ export type ConversationRow =
   | ReasoningRow
   | StepRow
   | GroupRow
+  | PlanRow
   | NoticeRow
   | SendNoticeRow
   | RequestRow
@@ -324,7 +333,18 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   let clientId: string | null = place.sentAs;
   let steps = 0;
   let failed = 0;
+  // The plan stands after the item that had started last when it first came, or first in the turn's work where nothing had.
+  const after = turn.plan?.steps.length ? turn.plan.afterItemId : undefined;
+  let planned = after !== undefined && !items.some(item => item.id === after);
+  const plan: PlanRow = { kind: "plan", key: rowKey("plan", threadId, turn.id), turnKey: tKey, turnId: turn.id };
+  if (planned) work.push(plan);
+  let previous: string | null = null;
   for (const item of items) {
+    if (after !== undefined && !planned && previous === after) {
+      work.push(plan);
+      planned = true;
+    }
+    previous = item.id;
     const key = itemKey(threadId, turn.id, item.id);
     const own = rowKey("item", threadId, turn.id, item.id);
     if (item.type === "userMessage") {
@@ -371,6 +391,7 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
     }
     if (!isKnownKind(item.type)) work.push({ kind: "unknown", key: own, itemKey: key, turnKey: tKey, turnId: turn.id, itemKind: item.type });
   }
+  if (after !== undefined && !planned) work.push(plan);
   if (place.requests.length) insertRequests(work, place.requests, stays);
   const lineKey = turnLineKey(threadId, turn.id, clientId);
   const choice = place.choices[lineKey];

@@ -105,7 +105,7 @@ A data line that names a work item points at behaviour that does not exist yet. 
 | S2-2 | Segmentation and streaming identity for every relay harness. |
 | S2-3 | The submit for every harness, Codex through the GUI server's hook. |
 | S2-5 | One server queue for every harness, which takes over the classic window's saved follow-ups. |
-| S2-6 | Stored plans and task lists (`turnPlan` items). |
+| S2-6 | Plans and task lists kept with their turn (WIRE-PLAN-01). |
 | S2-7 | Verification planning, auto-settle, the snooze wake and restart continuation run by the server, announced so the classic window stops running them. |
 | S3-2 | Usage limit windows with their length and reset time, sent as fields rather than inside a harness's own message (M3). |
 | S4-1 | The agent's calls of the app's browser and computer tools answered by the desktop app's main process, so they work with the window hidden (12-desktop: DESKTOP-TOOLS-01). |

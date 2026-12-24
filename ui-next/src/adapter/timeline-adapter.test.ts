@@ -27,7 +27,7 @@ import {
   TU_7,
 } from "../player/sequences";
 import { createTrebellStore, itemAt, itemKey, itemTimesAt, selectItem, selectItemKeys, selectThreadOrder, selectTurn, selectTurnKeys, turnKey, type TrebellState, type TrebellStore } from "../store/store";
-import { withSendStarted } from "../store/timeline";
+import { withSendStarted, withTurnRecord } from "../store/timeline";
 import type { SubmitParams } from "../protocol/wire";
 import { RpcAnswerError, RpcUnansweredError } from "../socket/agent-socket";
 import { placeDelta } from "./offset-rule";
@@ -1812,4 +1812,23 @@ test("SIDEBAR-ARCHIVE-01: a page from before Archive cannot answer a fresh reque
   fresh.answer({ data: [{ ...TU_7, id: "tu-6" }], nextCursor: null });
   await settle();
   assert.deepEqual(store.getState().turns.byThread[THREAD], [turnKey(THREAD, "tu-6"), turnKey(THREAD, TU_7.id)]);
+});
+
+test("CONV-PLAN-01, WIRE-RESYNC-02: a turn's plan is replaced whole as it is revised, and a read or an end that left before the last revision never brings back an older one", () => {
+  const { store, adapter } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  const plan = (status: string, updatedAtMs: number) => ({ id: null, steps: [{ text: "Run the tests", status }], afterItemId: null, startedAtMs: 1, updatedAtMs });
+  const turn = { id: "tu-plan", status: "inProgress", items: [] };
+  const held = () => store.getState().turns.byKey[turnKey(THREAD, "tu-plan")]?.plan?.steps[0]?.status;
+  adapter.receive({ method: "turn/started", params: { threadId: THREAD, turn: { ...turn, plan: plan("pending", 1) } } });
+  assert.equal(held(), "pending");
+  adapter.receive({ method: "trebell/turn/plan", params: { threadId: THREAD, turnId: "tu-plan", plan: plan("inProgress", 3) } });
+  adapter.receive({ method: "trebell/turn/plan", params: { threadId: THREAD, turnId: "tu-plan", plan: null } });
+  assert.equal(held(), "inProgress");
+  store.setState(withTurnRecord(store.getState(), THREAD, { ...turn, status: "inProgress", plan: plan("pending", 2) } as never));
+  assert.equal(held(), "inProgress", "a page that left earlier");
+  adapter.receive({ method: "turn/completed", params: { threadId: THREAD, turn: { ...turn, status: "completed", plan: plan("completed", 4) } } });
+  assert.equal(held(), "completed");
+  store.setState(withTurnRecord(store.getState(), THREAD, { ...turn, status: "completed" } as never, { ended: true }));
+  assert.equal(held(), "completed", "a copy without one keeps it");
 });

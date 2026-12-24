@@ -6,6 +6,7 @@ import type {
   TokenUsage,
   TurnError,
   TurnPhaseValue,
+  TurnPlan,
   TurnStatus,
 } from "../protocol/wire";
 
@@ -44,6 +45,8 @@ export interface TurnRecord {
    * of whole turns. A turn that runs, or whose end came without them all, may lack items (CONV-ERROR-01).
    */
   readonly itemsWhole: boolean;
+  /** The plan or to-do list its harness keeps for the turn (WIRE-PLAN-01), its last revision whole; null while it gave none. */
+  readonly plan?: TurnPlan | null;
 }
 
 /** An item of a turn: its kind (type), its id, unique within its turn, the fields of its kind (WIRE-SHAPE-02), and where it is. */

@@ -280,6 +280,13 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
       const tail = running ? lastLines(commandOutput(item), TAIL_LINES) : "";
       return ROW_PAD_PX + 8 + UI_LINE_PX + (tail ? 4 + tail.split("\n").length * CODE_LINE_PX : 0);
     }
+    case "plan": {
+      // Its line, and while it is open one line for each step.
+      const turn = state.turns.byKey[row.turnKey];
+      const open = (turn && state.view.byThread[turn.threadId]?.choices[row.key]) ?? turn?.status === "inProgress";
+      const steps = open ? (turn?.plan?.steps ?? []) : [];
+      return ROW_PAD_PX + 8 + UI_LINE_PX + steps.reduce((sum, step) => sum + 4 + wrappedLines(step.text, lanePx - 2 * MARK_PX, UI_TEXT_PX) * UI_LINE_PX, 0);
+    }
     case "request":
       return ROW_PAD_PX + (row.card.state === "waiting" ? (row.card.kind === "approval" ? 7 : 11) * UI_LINE_PX : 8 + UI_LINE_PX);
     case "turnLine":

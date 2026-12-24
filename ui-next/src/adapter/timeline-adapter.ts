@@ -24,6 +24,7 @@ import type {
   ToolProgressParams,
   TurnCompletedParams,
   TurnPhaseParams,
+  TurnPlanParams,
   TurnStartedParams,
 } from "../protocol/wire";
 import type { ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
@@ -48,6 +49,7 @@ import {
   withoutRequest,
   withoutThreads,
   withPhase,
+  withPlan,
   withRequest,
   withSendAnswered,
   withSendCompaction,
@@ -215,6 +217,7 @@ const TIMELINE_FRAMES: ReadonlySet<string> = new Set([
   "turn/started",
   "turn/completed",
   "trebell/turn/phase",
+  "trebell/turn/plan",
   "thread/tokenUsage/updated",
   "thread/compacted",
 ]);
@@ -1351,6 +1354,11 @@ export class TimelineAdapter {
       case "trebell/turn/phase": {
         const phase = params as TurnPhaseParams | null;
         if (isId(phase?.threadId) && isId(phase.turnId) && phase.phase) this.#write(state => withPhase(state, phase.threadId, phase.turnId, phase.phase));
+        return;
+      }
+      case "trebell/turn/plan": {
+        const planned = params as TurnPlanParams | null;
+        if (isId(planned?.threadId) && isId(planned.turnId) && Array.isArray(planned.plan?.steps)) this.#write(state => withPlan(state, planned.threadId, planned.turnId, planned.plan));
         return;
       }
       case "thread/tokenUsage/updated": {

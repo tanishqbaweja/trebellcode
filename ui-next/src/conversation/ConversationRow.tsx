@@ -35,8 +35,9 @@ import { itemAt, itemTimesAt, selectChoices, turnItemList, turnItems, turnKey, u
 import { t, type StringId } from "../strings/strings";
 import { TAIL_LINES } from "./estimate";
 import { liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
+import { planProgress, PlanSteps } from "./Plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
-import type { CompactionRow, ConversationRow, EndRow, GroupRow, LiveRow, MessageRow, NoticeRow, ReasoningRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
+import type { CompactionRow, ConversationRow, EndRow, GroupRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer } from "./rows";
 import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, lastLines, nativeEditChanges, readableText, refusalText, toolText, type ChangeKind, type DiffLine } from "./step-details";
 import { STEP_ACTIONS, stepAction, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
@@ -140,6 +141,8 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
       return <StepRowView row={row} />;
     case "group":
       return <GroupRowView row={row} />;
+    case "plan":
+      return <PlanRowView row={row} />;
     case "notice":
       return <NoticeRowView row={row} />;
     case "sendNotice":
@@ -155,6 +158,33 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
     case "unknown":
       return <UnknownRowView row={row} />;
   }
+}
+
+/**
+ * The turn's plan (CONV-PLAN-01): how far it is on one line, its steps under it while the turn runs, and once the turn has ended only
+ * when the person opens it. The person's own press holds either way.
+ */
+function PlanRowView({ row }: { readonly row: PlanRow }) {
+  useDraw(row.key);
+  const { store, threadId } = useScope();
+  const running = useTurnRunning(row.turnId);
+  const plan = useTrebellStore(store, state => state.turns.byKey[row.turnKey]?.plan ?? null);
+  const open = useTrebellStore(store, state => selectChoices(threadId)(state)[row.key]) ?? running;
+  if (!plan) return null;
+  const Caret = open ? CaretDownIcon : CaretRightIcon;
+  return (
+    <div className={styles.row} data-tb-row-id={row.key} data-tb="turn.plan" data-tb-turn-id={row.turnId}>
+      <div className={workLane(running, styles.stepRow)}>
+        <button type="button" className={`${styles.toggle} ${styles.stepLine}`} data-tb="plan.toggle" aria-expanded={open} aria-label={t(open ? "conv.plan.hide" : "conv.plan.show")}
+          onClick={() => store.getState().choose(threadId, row.key, !open)}>
+          <Caret className={styles.mark} aria-hidden="true" focusable="false" />
+          <span>{t("conv.plan")}</span>
+          <span className={styles.status}>{planProgress(plan).words}</span>
+        </button>
+        {open && <div className={styles.planBody}><PlanSteps plan={plan} /></div>}
+      </div>
+    </div>
+  );
 }
 
 /** RequestView also draws standalone cards outside the conversation. Only the row in the list counts here. */

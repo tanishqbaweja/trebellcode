@@ -61,6 +61,9 @@ export type SubmissionReadResult = z.infer<typeof submit.submissionReadResult>;
 export type SubmitDraft = z.infer<typeof submit.submitDraft>;
 export type SubmitParams = z.infer<typeof submit.submitParams>;
 
+export type TurnPlan = z.infer<typeof timeline.turnPlan>;
+export type TurnPlanParams = z.infer<typeof timeline.turnPlanUpdated>;
+
 export type ToolCallParams = z.infer<typeof requests.toolCallParams>;
 export type ServerRequestResolvedParams = z.infer<typeof requests.serverRequestResolved>;
 

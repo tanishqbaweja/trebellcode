@@ -4,7 +4,7 @@ import { CONVERSATION_SEQUENCES, ROW_SAMPLE, type ConversationSequenceName } fro
 import { FramePlayer, type FrameSequence } from "../player/frame-player";
 import { answer, NEWEST_TURNS, newestTurns, segment, thread, THREAD, TIMELINE_FEATURES, TU_7 } from "../player/sequences";
 import { createTrebellStore, itemKey, type TrebellStore } from "../store/store";
-import { withSendUnanswered } from "../store/timeline";
+import { withPlan, withSendUnanswered } from "../store/timeline";
 import { rowKey, threadRowsSelector, turnLineKey, type ConversationRow } from "./rows";
 
 // The conversation's rows (rows.ts) from the conversation's sequences (src/player/conversation-sequences.ts), played by the frame player
@@ -52,6 +52,8 @@ function brief(row: ConversationRow): string {
       return `step ${row.itemId}`;
     case "group":
       return `group ${String(row.steps)}${row.failed ? ` (${String(row.failed)} failed)` : ""}${row.open ? " open" : ""}`;
+    case "plan":
+      return `plan ${row.turnId}`;
     case "notice":
       return `notice ${id(row.itemKey)}`;
     case "sendNotice":
@@ -680,4 +682,31 @@ test("the gallery's page of rows holds one row of every kind, each state of a co
   assert.ok(rows.some(row => row.kind === "message" && row.steered));
   assert.ok(rows.some(row => row.kind === "text" && row.restartCut));
   assert.ok(rows.some(row => row.kind === "notice" && row.itemKey === itemKey(THREAD, "tu-3", "session-handoff-tu-3")));
+});
+
+test("CONV-PLAN-01: a turn's plan stands where its first one came, keeps its place and its key as it is revised, folds with the turn's work and shows no row once it is empty", async () => {
+  const store = await play(upTo("liveTurn", 4100));
+  const steps = [{ text: "Read the parser", status: "inProgress" as const }];
+  const give = (afterItemId: string | null, updatedAtMs: number, next: { text: string; status: "inProgress" | "completed" }[] = steps): void =>
+    store.setState(withPlan(store.getState(), THREAD, "tu-8", { id: null, steps: next, afterItemId, startedAtMs: 1, updatedAtMs }));
+  const with_ = (after: string): string[] => LIVE_RUNNING.flatMap(row => (row === after ? [row, "plan tu-8"] : [row]));
+  give("segment-tu-8-1", 1);
+  assert.deepEqual(briefs(store), with_("text segment-tu-8-1"));
+  const select = threadRowsSelector(THREAD);
+  const rows = select(store.getState());
+  give("segment-tu-8-1", 2, [{ text: "Read the parser", status: "completed" }]);
+  assert.equal(select(store.getState()), rows, "a tick changes no row, so only the plan's own draws again");
+  give("user-tu-8", 3);
+  assert.deepEqual(briefs(store), LIVE_RUNNING.flatMap(entry => (entry === "notice context-pk-8" ? ["plan tu-8", entry] : [entry])), "before anything else of the turn's work");
+  give("steer-4e1a", 4);
+  assert.deepEqual(briefs(store), with_("steered steer-4e1a"));
+  give("gone", 5);
+  assert.equal(briefs(store).filter(entry => entry.startsWith("plan")).length, 1, "after an item the window does not hold it still shows once");
+  give("segment-tu-8-3", 6);
+  assert.deepEqual(briefs(store), with_("text segment-tu-8-3"));
+  press(store, "tu-8");
+  assert.equal(briefs(store).some(entry => entry.startsWith("plan")), false);
+  press(store, "tu-8");
+  give("segment-tu-8-3", 7, []);
+  assert.deepEqual(briefs(store), LIVE_RUNNING);
 });

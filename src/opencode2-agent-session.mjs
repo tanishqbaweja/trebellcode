@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { fileUri, fileUriPath } from "./file-uri.mjs";
-import { OpenCodeAgentSession, openCodeExitCode, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePermissionDisposition, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
+import { OpenCodeAgentSession, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePermissionDisposition, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { normalizePermissionKind, normalizePermissionMode } from "./permission-policy.mjs";
 import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
@@ -752,7 +752,13 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
   // OpenCode 1.x titles the call (openCodeToolTitle), from the input the call was called with, and carries it. OpenCode titles a command
   // and a task by their description; another tool's arguments may hold a description of their own (an MCP tool's), which is no title,
   // so it keeps its name, as OpenCode 1.x shows an MCP tool.
+  // Its to-do list is the input of its own todowrite call: the turn's plan, as OpenCode 1.x's todo.updated is, and no step of the turn. A
+  // call OpenCode could not run changed no list, so that one reads as the step that failed.
   #toolRow(sessionUpdate,id,{name,input},fields){
+    if(name==="todowrite"&&fields.status!=="failed"){
+      if(fields.status==="completed"&&Array.isArray(input?.todos))this.onUpdate?.({sessionId:this.sessionId,update:openCodePlan(input.todos)});
+      return;
+    }
     const title=DESCRIBED_TOOLS.has(name)?input.description:"";
     this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate,toolCallId:id,title:openCodeToolTitle(name,{title,input,cwd:this.cwd}),kind:normalizePermissionKind(name),rawInput:input,...textRow(name),...fields}});
   }

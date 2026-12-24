@@ -249,6 +249,10 @@ const STRINGS = {
   "conv.compaction.failed": "Could not compact the thread's context",
   "conv.compaction.stopped": "The compaction stopped before it finished",
 
+  "conv.plan": "Plan",
+  "conv.plan.done": "{done} of {count} done",
+  "conv.plan.show": "Show the plan's steps",
+  "conv.plan.hide": "Hide the plan's steps",
   "conv.reasoning": "Reasoning",
   "conv.reasoning.show": "Show the reasoning",
   "conv.reasoning.hide": "Hide the reasoning",

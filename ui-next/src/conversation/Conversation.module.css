@@ -364,6 +364,10 @@
   font-size: var(--fs-ui);
 }
 
+.planBody {
+  padding-inline-start: calc(var(--ic) + var(--space-2));
+}
+
 .status {
   display: inline-flex;
   flex: none;
