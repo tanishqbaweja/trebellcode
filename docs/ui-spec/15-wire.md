@@ -71,6 +71,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Example:**
 
   ```
+  ← GET /api/bootstrap {"agentRuntime":"codex","providerReady":true,"onboardingComplete":false,"version":"2.1.7"}
   → {"id":1,"method":"initialize","params":{"clientInfo":{"name":"trebell-code","title":"Trebell Code","version":"2.1.6"},"capabilities":{"experimentalApi":true,"mcpServerOpenaiFormElicitation":true,"extensions":{"openai/form":{},"openai/elicitation":{"form":{}}}}}}
   ← {"id":1,"result":{"userAgent":"trebell-agent-relay","capabilities":{"experimentalApi":true}}}
   → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]}}
@@ -1397,7 +1398,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Example:** a thread that woke by itself reaches the windows as any other change of the feed does:
 
   ```
-  ← {"method":"trebell/threads/changed","params":{"changed":[{"id":"019a","section":{"kind":"active","name":null},"snoozedUntil":null}]}}
+  ← {"method":"trebell/threads/changed","params":{"seq":4420,"threads":[{"id":"th-41","harness":"native","runtimeInstanceId":"native-default","title":"Fix offsets","project":{"path":"H:/work/parser","environmentId":null},"section":{"kind":"active","name":null},"snoozedUntil":null,"archived":false,"parentThreadId":null,"run":"idle","pending":null,"lastError":null,"unseen":null,"attention":null,"activityAtMs":1765350410000,"pullRequests":[],"seq":4420}],"removed":[]}}
   ```
 
 - **Checks:**
