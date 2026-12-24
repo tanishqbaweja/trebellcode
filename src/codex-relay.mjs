@@ -247,32 +247,39 @@ export function attachCodexRelay(httpServer, {
         try{onServerMessage(message,{targetKey:record.key,targetUrl:record.url,requestMethod:requestMeta?.method||null,requestParams:requestMeta?.params||null})}catch{}
         if(Object.prototype.hasOwnProperty.call(message,"id")&&message.method){
           if(message.method==="item/tool/call"&&!runsToolCall(context,record,message))return;
+          // Codex can settle a request while the server still looks at it, so its place is kept from the start (settled: Codex's word that
+          // came first).
+          const relayId=`trebell-server-${context.nextServerRequestId++}`,place={record,originalId:message.id,method:message.method,params:message.params,asked:false,settled:null};
+          context.serverRequestRoutes.set(relayId,place);
           if(handleServerRequest){
             try{
               const handled=await handleServerRequest(message,{request,targetKey:record.key,targetUrl:record.url});
               if(handled?.handled){
-                record.autoHandledRequests.add(message.id);
+                if(!place.settled)record.autoHandledRequests.add(message.id);
                 while(record.autoHandledRequests.size>500)record.autoHandledRequests.delete(record.autoHandledRequests.values().next().value);
-                const reply={id:message.id};
+                context.serverRequestRoutes.delete(relayId);const reply={id:message.id};
                 if(handled.error)reply.error=handled.error;else reply.result=handled.result??null;
                 record.socket.send(JSON.stringify(reply));
                 return;
               }
             }catch(error){log("Codex server-request hook failed; using renderer confirmation: "+error.message)}
           }
-          const relayId=`trebell-server-${context.nextServerRequestId++}`;
-          context.serverRequestRoutes.set(relayId,{record,originalId:message.id,method:message.method,params:message.params});
+          // One that is over never shows a card, which nothing would take down again. A question that did not hold its turn is still asked.
+          if(place.settled&&message.params?.isBlocking!==false){context.serverRequestRoutes.delete(relayId);return}
           let asked=message;
           if(transformServerRequest)try{asked=transformServerRequest(message,{targetKey:record.key})||message}catch(error){log("Codex request hook failed: "+error.message)}
           try{onServerRequestAsked(message,{targetKey:record.key,targetUrl:record.url})}catch(error){log("Codex request hook failed: "+error.message)}
-          sendBrowser({...asked,id:relayId});return;
+          sendBrowser({...asked,id:relayId});place.asked=true;
+          if(place.settled){context.serverRequestRoutes.delete(relayId);sendBrowser(place.settled)}
+          return;
         }
         if(message?.method==="serverRequest/resolved"&&message.params&&Object.prototype.hasOwnProperty.call(message.params,"requestId")){
           if(record.autoHandledRequests.has(message.params.requestId)){record.autoHandledRequests.delete(message.params.requestId);return}
           const route=[...context.serverRequestRoutes.entries()].find(([,value])=>value.record===record&&value.originalId===message.params.requestId);
           if(route){
-            const [relayId]=route;context.serverRequestRoutes.delete(relayId);
-            sendBrowser({...message,params:{...message.params,requestId:relayId}});return;
+            const [relayId,place]=route,settled={...message,params:{...message.params,requestId:relayId}};
+            if(!place.asked){place.settled=settled;return}
+            context.serverRequestRoutes.delete(relayId);sendBrowser(settled);return;
           }
         }
         if(transformServerMessage&&message?.method&&!Object.prototype.hasOwnProperty.call(message,"id")){

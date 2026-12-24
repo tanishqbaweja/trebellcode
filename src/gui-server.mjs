@@ -6,7 +6,7 @@ import { createReadStream, statfsSync } from "node:fs";
 import { cpus, freemem, totalmem, tmpdir, loadavg, homedir } from "node:os";
 import { basename, extname, isAbsolute, join, normalize, posix, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { randomUUID, randomBytes } from "node:crypto";
+import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { attachCodexRelay, probeCodexReady, waitForCodexReady } from "./codex-relay.mjs";
 import {
   environmentWorkspaceDiff,
@@ -1516,6 +1516,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // approval, a question or a form (codexAsksPerson) waits on the person from here, and is an event that calls them (the thread feed).
   function noteCodexPersonAsked(message,targetKey){
     const params=message?.params||{},threadId=approvalThreadId(params);
+    // Codex goes on beside a question that does not hold its turn, so nothing waits.
+    if(params.isBlocking===false)return;
     if(threadId&&codexAsksPerson(message?.method))noteCodexTurnWait(threadId,`request\0${targetKey}\0${message.id}`,true,{method:message.method,turnId:params.turnId??null});
   }
   async function stopStalledCodexRetry(threadId,watch){
@@ -2082,8 +2084,17 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     eventJournal.record({...base,name:"permission.resolved",status:resolved.policy.decision==="ALLOW"?"accept":"decline",data:{method:message.method,policyDecision:resolved.policy.decision}});
     return {handled:true,result:resolved.result};
   }
-  async function resolveCodexServerRequest(message){
-    return await resolveCodexRepositoryTool(message)||resolveCodexFullAccessToolCall(message)||resolveCodexServerApproval(message);
+  // Codex asks every connection that follows a thread, each under the same id. What Trebell answered on one stands for all of them: another
+  // one's can be read only once the step is over and its files are let go, and would put a card for a step that is done. Only a request that
+  // names its turn and its item is known again, by the whole of it: ids start again with a new app-server, and one that names no step could
+  // be a new one, which is judged anew at the level of now.
+  const codexAnswered=new Map();
+  async function resolveCodexServerRequest(message,{targetUrl=""}={}){
+    const {turnId,itemId}=message?.params||{},key=turnId&&itemId?createHash("sha256").update(JSON.stringify([targetUrl,message.id,message.method,message.params])).digest("base64"):null;
+    if(key&&codexAnswered.has(key))return codexAnswered.get(key);
+    const answer=await resolveCodexRepositoryTool(message)||resolveCodexFullAccessToolCall(message)||resolveCodexServerApproval(message);
+    if(key&&answer?.handled){codexAnswered.set(key,answer);if(codexAnswered.size>200)codexAnswered.delete(codexAnswered.keys().next().value)}
+    return answer;
   }
   // In Full access Codex asks nothing but the prompts it lets through (codex-policy-adapter.mjs), and among them whether to run a call
   // of an app's or MCP server's tool that wants approval: Full access allows that call once, as the policy "never" ran it without asking.
@@ -4079,7 +4090,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     retireTarget:route=>retireCodexAppServer(route),
     transformClientMessage:message=>transformCodexClientMessage(message),
     transformForTarget:codexForms.forTarget,requestAgain:codexForms.again,
-    handleServerRequest:async message=>resolveCodexServerRequest(message),
+    handleServerRequest:async(message,route)=>resolveCodexServerRequest(message,route),
     // A card whose "Allow session" allows its kind for the rest of the thread's session says which (trebellSessionScope, command or
     // fileChange; codex-session-approvals.mjs). A file change's card names the files it touches (trebellFileChanges), which Codex's
     // request leaves out, each from the thread's workspace when it is inside it: the first 200, and how many more there are

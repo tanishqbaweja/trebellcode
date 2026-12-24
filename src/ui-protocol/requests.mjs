@@ -20,15 +20,21 @@ export const approvalParams=z.object({
   trebellFileChangesMore:z.int().positive().optional(),
   trebellAccess:z.array(z.string().min(1)).optional(),
   trebellRefusal:z.array(z.enum(["note","stop"])).min(1).optional(),
+  // The person may leave it: nothing waits for the answer.
+  trebellOptional:z.literal(true).optional(),
   toolCall:z.object({toolCallId:id,title:z.string().optional()}).optional(),
 });
 // The person's answer. A refusal can say why (note) and end the turn (stop), where the request offers it (trebellRefusal).
 export const approvalResult=z.object({decision:z.string().min(1),note:z.string().min(1).max(4000).optional(),stop:z.literal(true).optional()});
+// A question's card, with the turn's item that keeps it (itemId, askedQuestions in src/asked-questions.mjs) and the line that names the
+// subagent it comes from. An option answers with its value where it has one, and preview is a sketch of what it would be.
 export const userInputParams=z.object({
-  threadId:id,
+  threadId:id,turnId:id.nullable().optional(),itemId:id.optional(),
+  trebellAsker:z.string().min(1).optional(),trebellOptional:z.literal(true).optional(),
   questions:z.array(z.object({
     id,header:z.string().optional(),question:z.string().min(1),required:z.boolean().optional(),allowMultiple:z.boolean().optional(),
-    options:z.array(z.object({label:z.string().min(1),description:z.string().optional()})).optional(),
+    allowCustomAnswer:z.boolean().optional(),secret:z.boolean().optional(),minChoices:z.int().min(2).optional(),maxChoices:z.int().positive().optional(),
+    options:z.array(z.object({label:z.string().min(1),description:z.string().optional(),value:z.string().min(1).optional(),preview:z.string().min(1).optional()})).optional(),
   })).min(1),
 });
 export const userInputResult=z.object({answers:z.record(z.string(),z.object({answers:z.array(z.string())}))});

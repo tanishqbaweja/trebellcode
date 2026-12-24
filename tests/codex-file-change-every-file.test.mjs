@@ -12,18 +12,21 @@ const changesOf=(home,count,{at=null,path=null}={})=>Array.from({length:count},(
 test("a Codex file change is decided from every file it touches, and its card lists 200 and says how many more",async()=>{
   const fixture=await startCodexGui("trebell-file-change-every-"),{upstream,home}=fixture,threadId="codemod-thread",askedId="codemod-asked";
   try{
-    // Auto: Trebell allows edits inside the workspace, so only the files outside it or under a denied path stop a change.
-    await fixture.thread(threadId,{permissionProfile:"auto"});await fixture.thread(askedId,{permissionProfile:"supervised"});
+    // Auto-accept edits: Trebell allows edits inside the workspace, so only the files outside it or under a denied path stop a change. In
+    // Auto Codex's own reviewer judges, and what Codex still asks is the person's, but for what Trebell refuses in every case.
+    const autoId="codemod-auto";await fixture.thread(threadId,{permissionProfile:"workspace-write"});await fixture.thread(autoId,{permissionProfile:"auto"});await fixture.thread(askedId,{permissionProfile:"supervised"});
     await fetch(fixture.gui.url+"/api/settings",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({policyRules:[{runtime:"codex",kind:"edit",pathPrefix:join(home,"vendor"),effect:"deny",reason:"Vendored code is updated by its own tool."}]})});
     const window=await fixture.window();await window.request("initialize",{clientInfo:{name:"file-change-every"}});
     const started=(thread,id,changes)=>{const from=window.notifications("item/started").length;upstream.notify("item/started",{threadId:thread,turnId:"turn-1",item:{type:"fileChange",id,status:"inProgress",changes}});return until(()=>window.notifications("item/started").length>from)};
     const decide=async(thread,id,changes)=>{assert.ok(await started(thread,id,changes));const asked=upstream.ask("item/fileChange/requestApproval",{threadId:thread,turnId:"turn-1",itemId:id,startedAtMs:Date.now()});return asked};
-    const outside=await decide(threadId,"codemod-1",changesOf(home,250,{at:229,path:join(home,"..","elsewhere.js")}));
-    assert.ok(await until(()=>outside.answers().length===1,5000));
-    assert.deepEqual(outside.answers()[0].result,{decision:"decline"},"the 230th file is outside the workspace");
-    const denied=await decide(threadId,"codemod-2",changesOf(home,250,{at:240,path:join(home,"vendor","lib.js")}));
-    assert.ok(await until(()=>denied.answers().length===1,5000));
-    assert.deepEqual(denied.answers()[0].result,{decision:"decline"},"the 241st file is under a denied path");
+    for(const thread of [threadId,autoId]){
+      const outside=await decide(thread,"codemod-1",changesOf(home,250,{at:229,path:join(home,"..","elsewhere.js")}));
+      assert.ok(await until(()=>outside.answers().length===1,5000));
+      assert.deepEqual(outside.answers()[0].result,{decision:"decline"},"the 230th file is outside the workspace");
+      const denied=await decide(thread,"codemod-2",changesOf(home,250,{at:240,path:join(home,"vendor","lib.js")}));
+      assert.ok(await until(()=>denied.answers().length===1,5000));
+      assert.deepEqual(denied.answers()[0].result,{decision:"decline"},"the 241st file is under a denied path");
+    }
     const inside=await decide(threadId,"codemod-3",changesOf(home,250));
     assert.ok(await until(()=>inside.answers().length===1,5000));assert.deepEqual(inside.answers()[0].result,{decision:"accept"},"every file inside is allowed");
     // In Supervised the change asks: its card lists the first 200 files and how many more it touches.
@@ -32,5 +35,6 @@ test("a Codex file change is decided from every file it touches, and its card li
     assert.ok(await until(()=>asks().length===1,5000));
     assert.equal(asks()[0].params.trebellFileChanges.length,200);assert.equal(asks()[0].params.trebellFileChangesMore,50);
     assert.equal(asks()[0].params.trebellFileChanges[199].path,join("src","file-199.js"));
+    await decide(autoId,"codemod-3",changesOf(home,250));assert.ok(await until(()=>asks().length===2,5000));assert.equal(asks()[1].params.threadId,autoId);
   }finally{await fixture.close()}
 });

@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): WIRE-CODEX-02: what Trebell answered once stands on every connection of the thread, and a request that is over before a window has it shows no card. WIRE-REQUEST-01: what a question can say beside its words.
 - 2026-12-24 (S2-asks): WIRE-CODEX-03: a message to a chat that another Codex writes to fails in plain words, which say where to close it.
 - 2026-12-24 (S2-asks): WIRE-CODEX-02: Auto names Codex's own reviewer, and a request that a Codex refuses for its `untrusted` goes again in the form OpenAI names in its place.
 - 2026-12-24 (S2-asks): WIRE-CODEX-02: the questions Codex asks without stopping come as requests that hold nothing up.
@@ -726,7 +727,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Data:** Trebell's own answers (`resolveCodexServerRequest`, `src/gui-server.mjs`): its policy, "Allow session", Full access's tool calls and Trebell's repository tools.
 - **Rules:**
   - A request waits for a window that can take it, however long, and outlives the window that showed it. The window that sent the thread's turn is asked first. Only windows with `codex` in their `relayThreads` are asked.
-  - Every connection that follows the thread is asked, a classic window too, and the first answer settles it. When Codex says it is settled, or the turn ends, the card goes.
+  - Every connection that follows the thread is asked, a classic window too, and the first answer settles it. When Codex says it is settled, or the turn ends, the card goes. What Trebell answered itself on one connection it answers the same on the others, also on one that hears of it late.
+  - A request that Codex settles before a window has it never shows, since nothing would take its card down. A question that holds nothing up still does: its answer goes as the person's message (REQUEST-OPEN-01).
   - A call of a window's tool goes to one window only: the one that sent the turn, else the first it reaches.
   - A device check without its proof is answered as cancelled, never as a yes.
   - A step that Codex's own reviewer refused comes as a card too, "Let Codex do it anyway?", with the step, Leave it refused and Allow anyway. Codex does not wait for it (`trebellOptional`): the turn goes on, and the card goes once the next turn begins. The `notice` above it says what was refused and why, so the card says neither again. A yes goes to Codex as `thread/approveGuardianDeniedAction`.
@@ -1046,6 +1048,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A window gets no requests until `initialized`, even after the server answers its hello. With no ready window that answers the method, the request waits.
   - The ready window that sent the turn gets first choice if it answers the method. This is the sender of the submit, `turn/start` or queued message, not the window that opened the session or started the queue.
   - Otherwise the request goes to the newest ready window that answers the method. If a newer window is still in its handshake and has not declined the method, give it up to 250 ms to finish. More connections cannot extend that wait. A reconnect gets its waiting requests before its first read answer (WIRE-RESYNC-02).
+  - A question names the item of the turn that keeps it (`itemId`, WIRE-SHAPE-02), and can say who asks (`trebellAsker`, REQUEST-ASKER-01), that nothing waits for it (`trebellOptional`, REQUEST-OPEN-01) and how many choices it wants (`minChoices`, `maxChoices`). An option answers with its `value` where it has one, else with its label, and can carry a `preview`.
   - If the holder closes, approvals, questions and forms are offered again under the same id. An app tool call already given to the window fails instead, since it may have run.
   - The server records one browser receipt from a hello window's answer, even without `toolAccess`. The classic window sends its own receipt before answering (WW-TOOL-6).
   - `trebell_source_control/link_pull_request` and `trebell_delegate` are answered by the server for the calling thread and never reach a window (S1-13).

@@ -409,6 +409,13 @@ test("REQUEST-KEPT-01: an answered question stays where it was asked with the an
   await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-outcome","finished");await expect(hook(page,"step.label")).toHaveCount(0);await expect(kept).toHaveCount(3);await expect(kept.first()).toBeVisible();
 });
 
+test("REQUEST-ASKER-01: a card names the subagent that asks, an approval over its own words and a question under its title",async({page})=>{
+  const {send}=await openScript(page),line="Asked by the subagent Explore (Find where offsets are read).";
+  send(asCard("step",{reason:"Check the offsets",command:"npm test"},{asker:line}));const step=hook(card(page,"step"),"request.approval");expect((await step.innerText()).split("\n").filter(Boolean).slice(0,3)).toEqual(["Command needs approval",line,"Check the offsets"]);
+  await option(page,"step","decline").click();send(ask("which",question,{trebellAsker:line,questions:[runner]}));await expect(hook(card(page,"which"),"request.asker")).toHaveText(line);
+  await hook(page,"question.cancel").click();send(ask("own",question,{questions:[runner]}));await expect(hook(page,"request.question")).toBeVisible();await expect(hook(page,"request.asker")).toHaveCount(0);
+});
+
 test("REQUEST-OPEN-01: a question the agent goes on working beside stands in its place with the turn still working, and hides no question that does hold the turn",async({page})=>{
   const turn=liveTurn(step("c1","git status"),keptItem("ask-1","waiting",{question:"Which folder?",others:["src","lib"]}),step("c2","npm run build","inProgress")),{send,replies}=await openScript(page,{resume:resumed(turn)});
   const asks=(id,words,extra)=>ask(id,question,{turnId:"t1",...extra,questions:[{id:"q1",question:words,options:[{label:"src"},{label:"lib"}]}]});

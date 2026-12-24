@@ -52,7 +52,8 @@ async function fakeCodex(port){
     // Every request of the method is answered with result from now on.
     answerWith(method,result){fixed.set(method,result)},
     // A server request as Codex sends it; answers() gives what came back for it.
-    ask(method,params){const id=nextId++;send({id,method,params});return {id,answers:()=>answers.get(String(id))||[]}},
+    // again: the same request once more, as another connection of its thread gets it.
+    ask(method,params){const id=nextId++;send({id,method,params});return {id,again:()=>send({id,method,params}),answers:()=>answers.get(String(id))||[]}},
     async close(){for(const ws of sockets)try{ws.terminate()}catch{}wss.close();await new Promise(resolve=>http.close(resolve))},
   };
 }
