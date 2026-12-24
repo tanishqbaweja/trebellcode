@@ -376,6 +376,21 @@ test("CONV-SCROLL-03 c: a send while the person reads earlier rows does not move
   expect(after.follow).toBe("false");
 });
 
+test("CONV-SCROLL-03 d: in a thread shorter than the view, a sent message goes to the top, and the wheel or Page Up brings the earlier messages back and leaves them in view as the answer comes",async({page})=>{
+  await openPage(page);
+  for(const [threadId,up] of [["th-001",async()=>{await pointAtConversation(page);await page.mouse.wheel(0,-2000)}],["th-002",async()=>{await scrollerOf(page).focus();await page.keyboard.press("PageUp")}]]){
+    await openThread(page,threadId);
+    const first=page.locator('[data-tb="conv.scroller"] [data-tb-row-id]').first(),earliest=await first.getAttribute("data-tb-row-id");
+    await page.evaluate(id=>window.__tbThreads.send(id,"Explain the columns"),threadId);await settle(page);
+    expect((await reading(page)).follow).toBe("anchored");
+    const top=()=>page.locator(`[data-tb="conv.scroller"] [data-tb-row-id="${earliest.replace(/"/g,'\\"')}"]`);
+    await expect(top()).not.toBeInViewport({ratio:1});
+    await up();await expect(top()).toBeInViewport({ratio:1});
+    // The answer goes on below: the row the person came for stays.
+    await page.waitForTimeout(600);await expect(top()).toBeInViewport({ratio:1});await settle(page);await expect(top()).toBeInViewport({ratio:1});
+  }
+});
+
 test("CONV-SCROLL-03: a message held near the top whose send the server refuses, or whose submission fails before its turn, leaves the rows, and the view follows the end again with no room below them",async({page})=>{
   await openPage(page);
   await openThread(page,"th-forty");
