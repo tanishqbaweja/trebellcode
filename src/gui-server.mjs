@@ -88,6 +88,7 @@ import { delegationContextValue, delegationGoalPatch, delegationPolicies } from 
 import { executeDelegation } from "./delegation-executor.mjs";
 import { cleanupDelegationWorktree, createDelegationWorktree } from "./delegation-worktree.mjs";
 import { CODEX_TOOL_CALL_ALLOWED_ONCE, codexApprovalPolicyName, codexFileChanges, createCodexRequestForms, isCodexToolCallApproval, POLICY_ALLOW, resolveCodexApprovalByPolicy, withCodexAuto, withCodexFullAccessPolicy, withCodexReviewer, withCodexSupervision, workspaceFilePath } from "./codex-policy-adapter.mjs";
+import { codexErrorAnswer } from "./codex-errors.mjs";
 import { allowsSession, approvalThreadId, createCodexSessionApprovals, sessionApprovalKind, sessionApprovalResult } from "./codex-session-approvals.mjs";
 import { CODEX_GOAL_CONTINUATION_GRACE_MS, createCodexGoalContinuations } from "./codex-goal-continuation.mjs";
 import { codexMessageAsTyped } from "./codex-goal-start.mjs";
@@ -4179,6 +4180,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     // A thread whose own app-server died: its resumes name the death until its next turn (noteCodexAppServerExit).
     // A thread a Codex goal's first message began is listed by its objective, as the person typed it (codex-goal-start.mjs).
     transformServerResponse:(message,{requestMethod,requestParams})=>{
+      if(message?.error)return codexErrorAnswer(message);
       const result=message?.result,listed=codexListedThread(result?.thread),page=Array.isArray(result?.data)?result.data.map(codexListedThread):null;
       if(listed!==result?.thread)message={...message,result:{...result,thread:listed}};
       if(page&&page.some((thread,index)=>thread!==result.data[index]))message={...message,result:{...message.result,data:page}};

@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): WIRE-CODEX-03: a message to a chat that another Codex writes to fails in plain words, which say where to close it.
 - 2026-12-24 (S2-asks): WIRE-CODEX-02: Auto names Codex's own reviewer, and a request that a Codex refuses for its `untrusted` goes again in the form OpenAI names in its place.
 - 2026-12-24 (S2-asks): WIRE-CODEX-02: the questions Codex asks without stopping come as requests that hold nothing up.
 - 2026-12-24 (S2-asks): WIRE-SHAPE-02: the `question` item, what an agent asked the person and what they answered. WIRE-REQUEST-01: a question names that item and its turn, and a choice can carry a `preview`.
@@ -753,6 +754,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - `trebell/thread/feedback` with `{threadId, reason}` has Codex send OpenAI the thread and its logs. Only the person's `/feedback` asks for it.
   - Compact runs as a turn of Codex's own.
   - A message whose answer was lost is never sent to Codex twice: the server keeps which turn took it.
+  - Codex lets one program at a time write to a chat. A message to one that is open in another Codex fails with "This chat is open in another Codex: its app, a terminal or an editor. Only one of them can write to a chat at a time. Close it there, then send again.", in both windows, with Codex's own words beside it (`data.codexMessage`). The draft comes back to the composer as after any send that failed (`src/codex-errors.mjs`).
   - An app-server serves its thread for as long as any window follows the thread. One window that lets the thread go, or picks another harness, profile or environment for itself, ends nobody else's turn. One that nobody follows stops after ten minutes at rest, as every harness's session does.
 - **Example:** High picked in an open thread:
 
