@@ -121,6 +121,14 @@ export function cutStart(value: string, limit = TEXT_LINE_LIMIT): CutText {
   return all.length <= limit ? { text: all.join("\n"), left: 0 } : { text: all.slice(0, limit).join("\n"), left: all.length - limit };
 }
 
+/** The lines of a long file around one of its own (null: from its start), the number of the first, and how many lines are left out in all. */
+export function cutAround(value: string, line: number | null, limit = TEXT_LINE_LIMIT): CutText & { readonly from: number } {
+  const all = lines(value);
+  const start = all.length <= limit || line === null ? 0 : Math.max(0, Math.min(all.length - limit, line - 1 - Math.floor(limit / 4)));
+  const shown = all.slice(start, start + limit);
+  return { text: shown.join("\n"), left: all.length - shown.length, from: start + 1 };
+}
+
 function diffTone(line: string): DiffLine["tone"] {
   if (/^(diff --git |index |new file mode |deleted file mode |similarity index |rename (from|to) |--- |\+\+\+ )/.test(line)) return "meta";
   if (line.startsWith("@@")) return "hunk";

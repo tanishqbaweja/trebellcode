@@ -39,6 +39,8 @@ export interface ConversationProps {
   readonly onParse?: ((length: number) => void) | null;
   /** Force stop of a turn whose Stop went unanswered (CONV-STOP-01), where whoever shows the conversation offers it. */
   readonly onForceStop?: ((turnId: string) => void) | null;
+  /** Puts what a reply offers to go on with into the thread's message box (CONV-MARK-01), where there is one. */
+  readonly onCompose?: ((words: string) => void) | null;
   /** Both the lane and composer retry through the same read of the requested thread. */
   readonly onRetryOpen?: (threadId: string) => void;
   /** Loads the next page of the thread's earlier turns (CONV-HISTORY-01), where whoever shows the conversation reads them. */
@@ -79,11 +81,11 @@ interface Opening {
   readonly lists: number;
 }
 
-function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = countRow, onParse = countParse, onForceStop = null, onRetryOpen, onReadEarlier = null }: ConversationProps) {
+function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = countRow, onParse = countParse, onForceStop = null, onCompose = null, onRetryOpen, onReadEarlier = null }: ConversationProps) {
   // The selector keeps what it worked out last, so each conversation has its own, made once for its thread.
   const select = useMemo(() => threadRowsSelector(threadId), [threadId]);
   const rows = useTrebellStore(store, select);
-  const scope = useMemo<ConversationScope>(() => ({ store, threadId, breaks, onDraw, onParse, onForceStop }), [store, threadId, breaks, onDraw, onParse, onForceStop]);
+  const scope = useMemo<ConversationScope>(() => ({ store, threadId, breaks, onDraw, onParse, onForceStop, onCompose }), [store, threadId, breaks, onDraw, onParse, onForceStop, onCompose]);
   // The lane's width: the reading width until the list is laid out, then as wide as the list allows. A new width is a new estimate
   // function, with which the list estimates again the rows it has not measured.
   const [lane, setLane] = useState(() => laneWidth(0));

@@ -70,6 +70,7 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
   const session = appComposerSession();
   const draftKey = threadDraftKey(threadId);
   const { send, stop, compact } = threadActions(threadId, session, harness);
+  const compose = useCallback((words: string) => threadActions(threadId, session, harness).compose(words), [threadId, session, harness]);
   const codex = harness === "codex";
   const commands = useMemo(() => codex
     ? { ...appComposerCommands, feedback: async (reason: string) => { await appTimeline()?.sendFeedback(threadId, reason); } }
@@ -89,6 +90,7 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
           threadId={threadId}
           onRetryOpen={id => { appTimeline()?.showThread(id); }}
           onForceStop={turnId => { appTimeline()?.forceStop(threadId, turnId); }}
+          onCompose={compose}
           onReadEarlier={() => { appTimeline()?.readEarlier(threadId); }}
         />
       )}

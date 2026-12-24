@@ -1,4 +1,4 @@
-import { Component, createContext, memo, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, createContext, lazy, memo, Suspense, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { ArrowsInLineVerticalIcon } from "@phosphor-icons/react/dist/csr/ArrowsInLineVertical";
 import { ArrowsLeftRightIcon } from "@phosphor-icons/react/dist/csr/ArrowsLeftRight";
 import { BrainIcon } from "@phosphor-icons/react/dist/csr/Brain";
@@ -23,10 +23,13 @@ import { clockText, durationText } from "../format/durations";
 import { LEVEL_NAMES, nameOf } from "../format/names";
 import { formatTokens } from "../format/tokens";
 import { recordFolder } from "../app/new-draft";
+import { FileLinks, type FileReference } from "../markdown/file-links";
 import { useMarkdown } from "../markdown/load";
 import { ChangedFiles } from "./ChangedFiles";
 import { ChartCard } from "./ChartCard";
-import { chartName, replyParts } from "./charts";
+import { chartName } from "./charts";
+import { readReply } from "./marks";
+import { ReplyOffers } from "./ReplyOffers";
 import { CopyButton } from "./CopyButton";
 import { pressOnce } from "../press/press-once";
 import { isContextItem, isNoticeItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
@@ -35,7 +38,7 @@ import { RequestView } from "../requests/RequestView";
 import type { RequestRow } from "../requests/rows";
 import { fullDateTime } from "../sidebar/rows";
 import type { ItemRecord, SendRecord } from "../store/records";
-import { itemAt, itemKey, itemTimesAt, selectChoices, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
+import { itemAt, itemKey, itemTimesAt, selectChoices, threadOwner, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
 import { TAIL_LINES } from "./estimate";
 import { liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
@@ -70,9 +73,13 @@ export interface ConversationScope {
   /** Force stop of a turn whose Stop went unanswered (CONV-STOP-01), where whoever shows the conversation offers it. */
   readonly onForceStop: ((turnId: string) => void) | null;
 }
+  /** Puts words into the message box, where whoever shows the conversation has one (CONV-MARK-01). */
+  readonly onCompose?: ((words: string) => void) | null;
 
 export const ConversationScopeContext = createContext<ConversationScope | null>(null);
 
+// A file a reply names is read and shown by code of its own, which the first one opened loads (PERF-BUDGET-02).
+const ReplyFile = lazy(() => import("./ReplyFile").then(part => ({ default: part.ReplyFile })));
 function useScope(): ConversationScope {
   const scope = use(ConversationScopeContext);
   if (!scope) throw new Error("A conversation row draws inside its conversation");
@@ -642,13 +649,16 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
-  const { store, threadId } = useScope();
+  const { store, threadId, onCompose = null } = useScope();
   const running = useTurnRunning(row.turnId);
   const done = useTrebellStore(store, state => textDone(state, row.turnKey, row.itemKey));
   const said = item && isTextItem(item) ? item.text : "";
-  const { text, charts } = useMemo(() => replyParts(said, done), [said, done]);
-  const folder = useTrebellStore(store, state => (charts.length ? state.threads.byId[threadId]?.cwd ?? null : null));
-  const environmentId = useTrebellStore(store, state => (charts.length ? recordFolder(state.threads.byId[threadId])?.environmentId ?? null : null));
+  const marked = useTrebellStore(store, state => threadOwner(state, threadId) === "codex");
+  const { text, charts, offers } = useMemo(() => readReply(said, done, marked), [said, done, marked]);
+  const folder = useTrebellStore(store, state => state.threads.byId[threadId]?.cwd ?? null);
+  const environmentId = useTrebellStore(store, state => recordFolder(state.threads.byId[threadId])?.environmentId ?? null);
+  const [file, setFile] = useState<FileReference | null>(null);
+  const openFile = useCallback((next: FileReference) => setFile(held => (held?.path === next.path && held.line === next.line ? null : next)), []);
   // Only the turn's answer reads at full strength; commentary, a reply a restart cut off and a replaced attempt read a step lighter.
   const answer = item !== null && isAnswer(item);
   const actions = answer && !running;
@@ -668,7 +678,15 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   }, [replaced]);
   const body = (
     <div ref={trackText} className={styles.text} dir="auto" data-tb-data="">
-      <Prose text={text} done={done} />
+      <FileLinks value={folder === null ? null : openFile}>
+        <Prose text={text} done={done} />
+      </FileLinks>
+      {file && (
+        <Suspense fallback={null}>
+          <ReplyFile file={file} folder={folder} environmentId={environmentId} onClose={() => setFile(null)} />
+        </Suspense>
+      )}
+      {offers.length > 0 && done && onCompose && <ReplyOffers offers={offers} onPick={onCompose} />}
       {charts.map((chart, index) => <ChartCard key={`${chartName(chart)}\n${String(index)}`} chart={chart} threadId={threadId} folder={folder} environmentId={environmentId} />)}
     </div>
   );

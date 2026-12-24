@@ -6,13 +6,14 @@ import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
 import { CopyIcon } from "@phosphor-icons/react/dist/csr/Copy";
 import { ImageIcon } from "@phosphor-icons/react/dist/csr/Image";
 import { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning";
-import Markdown, { type Components, type ExtraProps } from "react-markdown";
+import Markdown, { defaultUrlTransform, type Components, type ExtraProps } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { pressOnce } from "../press/press-once";
 import { t } from "../strings/strings";
 import { markdownStream, type RecordStep } from "./blocks";
 import { remarkSoftBreaks } from "./breaks";
 import { writeClipboardText } from "./clipboard";
+import { FileLinks, fileReference } from "./file-links";
 import { externalHref } from "./links";
 import { mayLoad, onPictures, showPicture, trustSite, webPicture, type WebPicture } from "./pictures";
 
@@ -41,6 +42,8 @@ export interface MarkdownLook {
   readonly copy?: string | undefined;
   readonly refused?: string | undefined;
   readonly pre?: string | undefined;
+  /** A link to a file, which opens it in place (md.file). */
+  readonly file?: string | undefined;
   /** The place of a picture from the web (md.picture): its mark, its address and the person's choices, or the picture itself. */
   readonly picture?: string | undefined;
   readonly pictureAddress?: string | undefined;
@@ -277,6 +280,7 @@ function MarkdownPicture({ src, alt, title }: ComponentProps<"img"> & ExtraProps
 /** A link: one that opens, in a new tab that cannot reach back to the app, only when it is an absolute web or mail link (CONV-TEXT-01). */
 function MarkdownLink({ href, children }: ComponentProps<"a"> & ExtraProps): ReactNode {
   const external = externalHref(href);
+  const openFile = use(FileLinks), look = use(LookContext);
   // A picture that is a link's face stands beside the link, which keeps its name: a button in a link would be two targets in one.
   const parts = Children.toArray(children);
   const pictures = parts.filter(part => isValidElement<{ alt?: string }>(part) && part.type === MarkdownPicture);
@@ -284,6 +288,15 @@ function MarkdownLink({ href, children }: ComponentProps<"a"> & ExtraProps): Rea
     const words = parts.filter(part => !pictures.includes(part));
     const names = pictures.map(part => (isValidElement<{ alt?: string }>(part) ? part.props.alt : "")).filter(Boolean).join(" ");
     return <>{createElement(MarkdownLink, { href }, words.length ? words : names || external)} {pictures}</>;
+  }
+  // A file of the project's opens where the reply names it (CONV-FILE-01).
+  const file = !external && openFile ? fileReference(href) : null;
+  if (file && openFile) {
+    return (
+      <button type="button" className={look.file} data-tb="md.file" title={href} onClick={() => openFile(file)}>
+        {children}
+      </button>
+    );
   }
   if (!external) {
     return (
@@ -318,6 +331,8 @@ const COMPONENTS: Components = {
   hr: BlockElement,
 };
 const REHYPE_PLUGINS = [noteTopLevel];
+// The renderer drops the target of a link whose scheme it does not know, and takes a drive's letter for one.
+const keptTarget = (target: string): string => (fileReference(target) ? target : defaultUrlTransform(target));
 
 /** A remark step that tells the length of each text parsed: a test build's parse count (PERF-P2). */
 const counted = (onParse: (length: number) => void) => () => (_tree: unknown, file: { readonly value: unknown }) => {
@@ -339,7 +354,7 @@ export interface MarkdownTextProps {
 export const MarkdownText = memo(function MarkdownText({ text, record = null, onParse = null }: MarkdownTextProps) {
   const plugins = [remarkGfm, ...(onParse ? [counted(onParse)] : []), ...(record ? [record] : []), remarkSoftBreaks];
   return (
-    <Markdown remarkPlugins={plugins} rehypePlugins={REHYPE_PLUGINS} components={COMPONENTS}>
+    <Markdown remarkPlugins={plugins} rehypePlugins={REHYPE_PLUGINS} components={COMPONENTS} urlTransform={keptTarget}>
       {text}
     </Markdown>
   );

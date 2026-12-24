@@ -4,6 +4,7 @@ import { threadSubmit } from "../app/thread-send";
 import { newClientMessageId } from "../composer/client-ids";
 import type { ComposerProps, ComposerSend, ComposerStop } from "../composer/Composer";
 import type { ComposerRuntime } from "../composer/saved-picks";
+import { threadDraftKey } from "../composer/drafts";
 import { withDraftBack } from "../composer/sent-drafts";
 import type { ComposerSession } from "../composer/session";
 import { composerSendId, composerTurnId } from "../composer/turn-state";
@@ -41,6 +42,11 @@ export function threadActions(threadId: string, session: ComposerSession, harnes
       if (!(sendId ? adapter?.cancelSend(sendId, release) : adapter?.stopCompaction(threadId, release))) release();
     },
     compact: (): boolean => appTimeline()?.compact(threadId) === true,
+    // What a reply offers goes after the words the message box holds, for the person to change and send (CONV-MARK-01).
+    compose(words: string): void {
+      session.drafts.update(threadDraftKey(threadId), held => ({ ...held, text: held.text.trim() ? `${held.text.trimEnd()}\n\n${words}` : words }));
+      document.querySelector<HTMLTextAreaElement>('[data-tb="composer.input"]')?.focus({ preventScroll: true });
+    },
   };
 }
 

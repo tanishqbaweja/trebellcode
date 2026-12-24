@@ -421,6 +421,10 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.picture.show` | Show picture | Loads one picture of the web in the model's text (CONV-TEXT-04) |
 | `conv.picture.always` | Always show pictures from {site} | The same, for every picture of its site from then on |
 | `conv.picture.loading` | Loading the picture | The same, until it has come |
+| `conv.file.reading` | Reading the file | Under a reply while a file it names is read (CONV-FILE-01) |
+| `conv.file.failed` | The file could not be read. | The same when it could not, followed by the server's reason |
+| `conv.file.close` | Close the file | The name of the button that closes it |
+| `conv.file.cut` | {count} line not shown / {count} lines not shown | Under the part of a long file that shows |
 | `conv.picture.failed` | The picture could not be loaded. | The same, when its site did not give it |
 | `conv.chart.loading` | Loading the chart {file} | A reply's chart until its page has loaded (CONV-TEXT-03) |
 | `conv.chart.missing` | Chart not found: {file} | The same, whose file is gone |

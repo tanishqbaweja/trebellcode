@@ -151,6 +151,10 @@ Each part, what it is, the items that describe it and its hooks. A hook with a s
 | Plan | The plan or to-do list a harness keeps, in its turn and over the composer | CONV-PLAN-01 | `turn.plan`, `plan.toggle`, `plan.step`, `plan.strip` |
 | Notices, errors, waits, limits | Lines in the turn | CONV-NOTICE-01, CONV-ERROR-01, CONV-RETRY-01, CONV-LIMIT-01 | `turn.notice`, `turn.error`, `turn.retry`, `retry.toggle`, `retry.message`, `turn.limit`, `turn.end` |
 | Compaction divider, replaced attempt | Between turns; replaced text | CONV-COMPACT-01, CONV-REPLACED-01 | `conv.compaction`, `turn.replaced` |
+| Opened file | A file a reply names, under the reply | CONV-FILE-01 | `md.file`, `reply.file` |
+| Next steps and templates | What a Codex reply offers, under it | CONV-MARK-01 | `reply.offers`, `reply.offer` |
+| Choice line | Before the message that went to another model or Thinking level | CONV-CHOICE-01 | `conv.choice` |
+| Step pictures | Under a step's line, small, and large in place once pressed | CONV-PICTURE-01 | `step.pictures`, `step.picture` |
 | Working line and fold line | The turn's line | CONV-LIVE-01, CONV-FOLD-01 | `turn.working`, `turn.meta` |
 | Live tool line and rail | What runs now; one tick a step | CONV-LIVE-02, CONV-LIVE-03 | `turn.live`, `turn.rail`, `rail.tick` |
 | Stop | The composer's Stop and Force stop | CONV-STOP-01 | `turn.stop`, `turn.forceStop`, `turn.stopNote` |
