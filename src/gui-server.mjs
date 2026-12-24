@@ -53,6 +53,7 @@ import { extendConnectAttemptTimeout } from "./connect-attempt-timeout.mjs";
 import { listLicenses, licenseDetail } from "./license-service.mjs";
 import { WorktreeCleanupService } from "./worktree-cleanup.mjs";
 import { StorageCleanupService } from "./storage-cleanup-service.mjs";
+import { Jobs, answerJobs } from "./jobs.mjs";
 import { ensureDocumentText, extractedDocumentText } from "./document-text.mjs";
 import { sweepAutoPullProjects } from "./auto-pull-service.mjs";
 import { CloneJobService } from "./clone-job-service.mjs";
@@ -1257,6 +1258,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     for(const session of terminals?.list?.()||[])if(session?.cwd&&session.running)activePaths.push(session.cwd);
     return {activePaths,referencedPaths};
   }
+  // The slow actions the server runs, which each window that asked for jobs is told of (SETTINGS-JOB-01, WIRE-JOB-01).
+  const jobs=new Jobs({env,changed:job=>agentRelay?.tell("jobs","trebell/job/changed",{job})});
   const cleanupLogs=[];
   const worktreeCleanup=new WorktreeCleanupService({state,environments,getUsage:worktreeUsage,log:message=>{cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
   const storageCleanup=new StorageCleanupService({state,env,terminals,worktreeCleanup,log:message=>{cleanupLogs.push({at:Date.now(),stream:"storage-cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
@@ -3109,6 +3112,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       try{const body=await readJsonBody(req);return json(res,200,await worktreeCleanup.sweep({reason:body.reason||null,path:body.path||null}))}
       catch(error){return json(res,400,{error:error.message});}
     }
+    if(url.pathname==="/api/jobs"&&(req.method==="GET"||req.method==="POST")){const {status,value}=await answerJobs(jobs,req.method,()=>readJsonBody(req));return json(res,status,value)}
     if(url.pathname==="/api/storage-cleanup"){
       if(req.method==="GET"){
         try{return json(res,200,await storageCleanup.snapshot())}
@@ -4531,6 +4535,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       terminalWs?.close();
       await Promise.allSettled([
         cloneJobs.shutdown(),
+        jobs.close(),
         terminals?.shutdown(),
         // A file capture still hashing in the background ends with every git process it started.
         checkpoints.close(),

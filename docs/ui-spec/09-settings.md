@@ -369,7 +369,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - The page is not scrolled or moved to a job's end once the person has gone on (a scroll, a press or a key since they started it).
   - A clock counts from `startedAtMs` through the server's clock (PRIN-THIN-01).
   - After a reconnect the window reads `GET /api/jobs` once, so an end it missed is said then.
-  - `POST /api/jobs` answers with the job. An id the server does not know is refused with 404 and `"code":"no-job"`; an answer for a job that waits for none, with 409 and `"code":"not-waiting"`.
+  - `POST /api/jobs` answers with the job. An id the server does not know is refused with 404 and `"code":"no-job"`; an answer for a job that waits for none, with 409 and `"code":"not-waiting"`; a cancel of one that cannot be stopped, with 409 and `"code":"cannot-cancel"`. A cancel of one that has ended changes nothing.
 - **Example:**
 
   ```

@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (S3-3): WIRE-JOB-01: built, with its schemas (`src/ui-protocol/jobs.mjs`).
 - 2026-12-25 (S2-claude): WIRE-RETRY-01: `connection`, a wait for the harness's connection.
 - 2026-12-25 (S2-claude): New: WIRE-OPENCODE-01, what OpenCode does by itself is a turn of its own, its work in the background goes on as a running step, its commands run, and a turn outlasts a lost connection.
 - 2026-12-25 (S2-claude): New: WIRE-CLAUDE-02, a Claude Code conversation the person goes on with in a terminal: its name and its new messages.
@@ -910,16 +911,19 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - `percent` never goes back within one job.
   - A code the person gave and a key are in no frame. The page of a sign-in is in `needs.open` while the job waits for the person and in no later frame, and no log holds it.
   - A window that did not take `jobs` gets none of this, and starts and reads actions as before: a route called without `"job":true` answers as it does today.
-- **Example** (a list for now: with its schemas, S3-12, it moves into a block, which the wire test then checks):
-  - `← {"method":"trebell/job/changed","params":{"job":{"id":"job-81","kind":"storage.shrink","target":null,"state":"running","step":"Giving back empty space","percent":42,"startedAtMs":1766550000000,"endedAtMs":null,"canCancel":true,"needs":null,"result":null,"error":null}}}`
-  - `← {"method":"trebell/job/changed","params":{"job":{"id":"job-81","kind":"storage.shrink","target":null,"state":"done","step":null,"percent":100,"startedAtMs":1766550000000,"endedAtMs":1766550042000,"canCancel":false,"needs":null,"result":{"bytes":712376320},"error":null}}}`
+- **Example:**
+
+  ```
+  ← {"method":"trebell/job/changed","params":{"job":{"id":"job-81","kind":"storage.shrink","target":null,"state":"running","step":"Giving back empty space","percent":42,"startedAtMs":1766550000000,"endedAtMs":null,"canCancel":true,"needs":null,"result":null,"error":null}}}
+  ← {"method":"trebell/job/changed","params":{"job":{"id":"job-81","kind":"storage.shrink","target":null,"state":"done","step":null,"percent":100,"startedAtMs":1766550000000,"endedAtMs":1766550042000,"canCancel":false,"needs":null,"result":{"bytes":712376320},"error":null}}}
+  ```
 
 - **Checks:**
   - a. Given two windows with `jobs`, when one starts a job, then both get its start, its changes at most once a second, and its end.
   - b. Given a job that ends while a window's socket is down, when it is back, then `GET /api/jobs` gives the end, and the window says it once.
   - c. Given a classic window, then it gets no frame of this method.
   - d. Given a pasted code, then no frame, no answer and no log holds it.
-- **Test hooks:** schemas to come with S3-12: `job`, `jobChangedParams`, `jobsResult`.
+- **Test hooks:** schemas `job`, `jobChangedParams`, `jobsResult`; `tests/jobs.test.mjs`, `tests/jobs-server.test.mjs`.
 - **Sources:** SETTINGS-JOB-01; WIRE-HELLO-01; `src/window-hello.mjs:17-42`.
 
 ### WIRE-HARNESS-01 `trebell/harness/changed` and `trebell/codex/said`

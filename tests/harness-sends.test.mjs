@@ -26,7 +26,7 @@ async function refuses(world,window,params,code){
 }
 
 test("WIRE-HELLO-01: a window gets only the harnesses it asked for, that this server takes sends for and that it can also read",()=>{
-  assert.deepEqual(HELLO_FEATURES,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"]);
+  assert.deepEqual(HELLO_FEATURES,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses","jobs"]);
   const features=nextHello().accepts,options={features,version:"test",now:()=>1,segmentedHarnesses:new Set(["codex",...HARNESSES]),harnessSends:HARNESS_SENDERS};
   const hello=(asked,patch={},more={})=>answerHello({},{...nextHello(),...(asked===undefined?{}:{harnessSends:asked}),...more},{...options,...patch}).result;
   assert.deepEqual(hello([...HARNESS_SENDERS]).harnessSends,[...HARNESS_SENDERS]);
