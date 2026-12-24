@@ -97,9 +97,12 @@ export const timelineThread=z.object({
 
 // What a Codex thread goes on with (WIRE-CODEX-03): the level and speed picked in it, null for the model's own, and what its record then
 // holds, with the working mode beside them.
-export const threadSettingsParams=z.object({threadId:id,effort:nullableString.optional(),serviceTier:nullableString.optional(),model:id.optional()});
+export const threadSettingsParams=z.object({threadId:id,effort:nullableString.optional(),serviceTier:nullableString.optional(),model:id.optional(),modelLabel:nullableString.optional()});
 export const threadSettingsResult=z.object({thread:timelineThread,changed:z.boolean()});
 export const threadSettingsUpdated=z.object({threadId:id,model:nullableString,settings:z.object({effort:nullableString.optional(),serviceTier:nullableString.optional(),collaborationMode:z.unknown().optional()})});
+// /feedback on a Codex thread: Codex sends OpenAI the thread and its logs, with the person's words (WIRE-CODEX-03).
+export const threadFeedbackParams=z.object({threadId:id,reason:nullableString.optional()});
+export const threadFeedbackResult=z.object({ok:z.literal(true)});
 export const threadReadParams=z.object({threadId:id,includeTurns:z.boolean().optional()});
 export const threadReadResult=z.object({thread:timelineThread});
 export const resumeParams=z.object({threadId:id,excludeTurns:z.boolean().optional()});

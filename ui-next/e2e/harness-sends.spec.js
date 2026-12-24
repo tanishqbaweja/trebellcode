@@ -136,7 +136,7 @@ test("COMPOSER-QUEUE-01, LEDGER-COMP-87: a queued message whose session cannot s
     await hook(page,"composer.access").click();await page.locator('[data-tb="composer.access.option"][data-tb-access="read-only"]').click();
     await rows.input.fill("Then this");await rows.input.press("Enter");const queued=hook(page,"queue.item");await expect(queued).toContainText("Then this");
     await change(stand,{"session/load":LOST,"session/new":FULL});await release();
-    const queue=hook(page,"queue"),why=hook(queue,"composer.note");
+    const queue=hook(page,"queue"),why=hook(queue,"queue.notSent");
     await expect(why).toHaveText("Not sent. No space left on device");await expect(queue).toHaveAttribute("data-tb-state","waiting");await expect(queued).toHaveCount(1);await expect(rows.error).toHaveCount(0);await expect(rows.line).toHaveCount(1);await ended("finished");
     expect([turns(id).length,(await sent()).length]).toEqual([1,1]);
     // It says so in a window that opens later too, and once, not twice, when the person tries again before there is room.

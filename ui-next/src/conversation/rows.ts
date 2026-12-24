@@ -1,4 +1,4 @@
-import { isUserMessageItem, type ItemKind, type TurnRetry } from "../protocol/wire";
+import { isPlanItem, isTextItem, isUserMessageItem, type ItemKind, type TurnRetry } from "../protocol/wire";
 import { insertRequests, requestsByTurn, type RequestRow } from "../requests/rows";
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
 import { itemKey, selectChoices, threadOwner, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
@@ -257,9 +257,11 @@ export function isRestartCut(item: ItemRecord): boolean {
 
 /**
  * Whether an item is its turn's answer (CONV-TEXT-01, WIRE-SEGMENT-03): a final segment that is not superseded, or, in a turn without
- * segments, its reply as one text that no restart cut off. Text never stands as the answer because it came last.
+ * segments, its reply as one text that no restart cut off. Text never stands as the answer because it came last. A plan that a harness
+ * proposes in Plan mode is what the person asked for, so it is an answer too.
  */
 export function isAnswer(item: ItemRecord): boolean {
+  if (isPlanItem(item)) return item.text.trim() !== "";
   if (item.type === "textSegment") return item.phase === "final" && item.superseded === null;
   return item.type === "agentMessage" && !isRestartCut(item);
 }
@@ -402,7 +404,7 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
       message = { kind: "message", key: clientId === null ? own : rowKey("message", threadId, clientId), itemKey: key, turnKey: tKey, sendId: null, turnId: turn.id, steered: false };
       continue;
     }
-    if (item.type === "textSegment" || item.type === "agentMessage") {
+    if (isTextItem(item)) {
       // A relay may hold the first words across a reconnect. Keep the item for its deltas, without an empty row.
       if (place.relay && !item.text) continue;
       work.push({ kind: "text", key: own, itemKey: key, turnKey: tKey, turnId: turn.id, restartCut: isRestartCut(item) });

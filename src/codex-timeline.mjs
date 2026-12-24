@@ -4,6 +4,7 @@ import { codexErrorNotice, codexTurnFailure, splitCodexAttachmentText } from "./
 import { createCodexTurnUsage } from "./codex-turn-usage.mjs";
 import { LIVE_TOOL_OUTPUT_LIMIT } from "./native-command-output.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
+import { guardianActionSummary } from "./guardian-review.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
 
 // Codex's own turns, items and notifications in the timeline wire (docs/ui-spec/15-wire.md WIRE-CODEX-01): what the server follows of a
@@ -264,6 +265,13 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     }
     if(method==="thread/status/changed")return [frame("thread/status/changed",{status:codexThreadStatus(params.status)})];
     if(method==="mcpServer/startupStatus/updated")return params.trebellThreadNotice?notice(`mcp-start-${text(params.name)}`,text(params.trebellThreadNotice),"warning"):[];
+    // What Codex's own reviewer let through needs no word: the step itself shows. A refusal, or no answer in time, is why a step is missing.
+    if(method==="item/autoApprovalReview/completed"){
+      const {status,rationale}=params.review||{},step=guardianActionSummary(params.action||{});
+      return status==="denied"?notice(`review-${text(params.reviewId)}`,`Codex's reviewer refused: ${step}.${text(rationale)?` ${text(rationale)}`:""}`,"warning")
+        :status==="timedOut"?notice(`review-${text(params.reviewId)}`,`Codex's reviewer gave no answer in time, so this did not run: ${step}.`,"warning"):[];
+    }
+    if(method==="autoApprovalReview/strictReviewRequired")return notice(`strict-review-${text(params.turnId)}`,"Codex checks this turn's steps more closely, so some of them take longer.");
     if(method==="warning"||method==="guardianWarning")return notice(`warning-${now()}-${++warnings}`,text(params.message),"warning");
     if(method==="thread/tokenUsage/updated"&&params.tokenUsage){
       const last=params.tokenUsage.last,total=usage.update({threadId,turnId,tokenUsage:params.tokenUsage,running:running(turnId)})??last,counts=value=>({totalTokens:0,inputTokens:0,cachedInputTokens:0,cacheWriteInputTokens:0,outputTokens:0,reasoningOutputTokens:0,...value});
@@ -300,6 +308,8 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
 
   return {
     take,
+    /** The rest of the running turn goes on with another model, as the person picked. */
+    goOnWith(model,modelLabel=null){if(!turn)return [];turn.model=text(model);turn.modelLabel=modelLabel;return notice(`model-${now()}-${++warnings}`,`From here on Codex works with ${modelLabel||model}.`)},
     /** What the next turn/started does not say: the model, its name and the access level the turn was asked to run with. */
     expect(fields){expected=fields},
     /** Joins a turn that already runs, with the items a page gave of it (Codex names neither it nor its open items on its own). */

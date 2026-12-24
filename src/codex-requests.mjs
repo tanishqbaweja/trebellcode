@@ -1,5 +1,6 @@
 import { isCodexToolCallApproval } from "./codex-policy-adapter.mjs";
 import { approvalThreadId } from "./codex-session-approvals.mjs";
+import { guardianActionSummary } from "./guardian-review.mjs";
 
 // Codex's requests of the person, as the new UI's own cards ask them (docs/ui-spec/15-wire.md WIRE-CODEX-02), and the person's answers in
 // the shapes Codex takes. The server has answered what it can by itself before one comes here (src/gui-server.mjs
@@ -124,6 +125,17 @@ export function codexWindowRequest({method,params={}}){
     case "mcpServer/elicitation/request":return isCodexToolCallApproval({method,params})?toolApproval(params):prompt(params);
     default:return null;
   }
+}
+/**
+ * A step that Codex's own reviewer refused (item/autoApprovalReview/completed), as a card the person can allow it on after all. Codex does
+ * not wait for this answer: its turn goes on without the step, and a yes lets it try again.
+ */
+export function codexDenial({threadId,turnId,targetItemId,action={},review={}}){
+  const step=guardianActionSummary(action);
+  return {
+    threadId,...(turnId?{turnId:text(turnId)}:{}),trebellTitle:"Codex's reviewer refused a step",...(text(review.rationale)?{reason:text(review.rationale)}:{}),command:step,...(action.cwd?{cwd:text(action.cwd)}:{}),
+    toolCall:{toolCallId:text(targetItemId)||"codex",kind:"other",title:step},approvalOptions:[{decision:"decline",label:"Leave it refused"},{decision:"accept",label:"Allow anyway"}],
+  };
 }
 /** What Codex gets for a request nobody will answer: the turn was stopped, or its card could not be shown. */
 export function codexUnanswered({method,params={}}){

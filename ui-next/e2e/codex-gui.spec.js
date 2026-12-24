@@ -102,6 +102,15 @@ test("COMPOSER-HARNESS-01, WIRE-CODEX-03, LEDGER-COMP-129: thinking and Plan pic
   });
 });
 
+test("CONV-TEXT-01, CONV-LIVE-03, WIRE-CODEX-01: a plan Codex proposes streams in as the turn's answer, to copy, and a connected tool says under its step how far it is",async({page})=>{
+  await app(page,{steps:[{mcp:"docs",tool:"search",input:{query:"offsets"},progress:["Reading page 1 of 4","Reading page 2 of 4"],output:"Offsets count from zero.",hold:"pages"},{propose:"## Fix the offsets\n\n1. Count from zero in `parser.js`.\n2. Add a test."}]},async w=>{
+    await draftInCodex(page,w,"Plan the fix");await hook(page,"composer.mode").click();await choice(page,"Plan").click();await input(page).press("Enter");
+    const step=item(page,"mcpToolCall"),plan=item(page,"plan");await expect(hook(step,"step.tail")).toHaveText("Reading page 2 of 4");await w.release("pages");
+    const shown=async()=>{await expect(plan.locator("h2")).toHaveText("Fix the offsets");await expect(plan.locator("li")).toHaveCount(2);await expect(hook(page,"reply.actions")).toHaveCount(1);await expect(hook(page,"turn.end")).toHaveCount(0)};
+    await shown();await page.reload();await shown();
+  });
+});
+
 test("LEDGER-REC-5: a Codex that dies during a turn says so in the turn, keeps what it wrote, and the next message goes on in a new Codex",async({page})=>{
   await app(page,{scripts:{"Try again":[{say:"Back at work."}]},steps:[{say:"Half of it.",phase:"commentary"},{wait:"death"},{die:true}]},async w=>{
     await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Half of it.");await w.release("death");

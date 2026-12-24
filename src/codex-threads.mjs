@@ -2,8 +2,9 @@ import { randomUUID } from "node:crypto";
 import { attachmentName } from "./attachment-line.mjs";
 import { codexThreadSettings } from "./codex-messages.mjs";
 import { ensureRuntimeProject, normalizedPath } from "./codex-projects.mjs";
-import { codexUnanswered, codexWindowRequest } from "./codex-requests.mjs";
+import { codexDenial, codexUnanswered, codexWindowRequest } from "./codex-requests.mjs";
 import { codexItem, codexTurn, createCodexTimeline } from "./codex-timeline.mjs";
+import { guardianDeniedEvent } from "./guardian-denied-event.mjs";
 import { compactThreadSnapshot } from "./thread-snapshot.mjs";
 import { turnInput } from "./turn-start-params.mjs";
 
@@ -128,7 +129,8 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       return false;
     }
     switch(method){
-      case "turn/started":follow.begun.add(String(params.turn?.id));break;
+      case "turn/started":follow.begun.add(String(params.turn?.id));leaveRefused(follow);break;
+      case "item/autoApprovalReview/completed":if(params.review?.status==="denied")void refused(follow,params).catch(error=>log("A refused Codex step could not be allowed: "+plainly(error)));break;
       case "thread/status/changed":follow.status=params.status;break;
       case "thread/name/updated":snapshot(threadId,{name:params.threadName??params.name??null});send("thread/name/updated",{threadId,name:params.threadName??params.name??null});touch(threadId);return;
       case "thread/settings/updated":settle(threadId,params);return;
@@ -273,6 +275,16 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     }
     follow.asks.delete(key);reply({result});
   }
+  // A step Codex's own reviewer refused can be allowed until the next turn begins. Codex waits for no answer, so none keeps its app-server.
+  const REFUSED="refused ";
+  async function refused(follow,review){
+    const key=REFUSED+text(review.reviewId);if(follow.asks.has(key))return;
+    const asked=ask({threadId:follow.threadId,turnId:review.turnId??null,method:"item/tool/requestApproval",params:codexDenial(review),permissionMode:metaOf(follow.threadId).permissionProfile||"supervised"});
+    follow.asks.set(key,asked);const given=await asked.answer.catch(()=>null);
+    if(!follow.asks.delete(key)||given?.decision!=="accept")return;
+    await using(follow,()=>call(follow,"thread/approveGuardianDeniedAction",{threadId:follow.threadId,event:guardianDeniedEvent(review)}));
+  }
+  const leaveRefused=follow=>{for(const [key,asked] of [...follow.asks])if(key.startsWith(REFUSED)){follow.asks.delete(key);asked.cancel()}};
   function withdraw(follow,requestId){
     const key=JSON.stringify(requestId),asked=follow.asks.get(key);
     if(!asked){follow.resolved.add(key);if(follow.resolved.size>200)follow.resolved.delete(follow.resolved.values().next().value);return}
@@ -371,9 +383,9 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
 
   /**
    * thread/settings/update: what the thread goes on with. One that rests keeps it here, and its next turn names it. model: a model picked
-   * while a turn runs, for the steps still to come, where Codex can change it on the way (WIRE-CODEX-03).
+   * while a turn runs. That turn takes all three for the steps still to come, where Codex can change it on the way (WIRE-CODEX-03).
    */
-  async function keepSettings(threadId,{effort,serviceTier,model}){
+  async function keepSettings(threadId,{effort,serviceTier,model,modelLabel}){
     const kept={...metaOf(threadId).codexSettings};
     if(effort!==undefined)kept.effort=text(effort)||null;
     if(serviceTier!==undefined)kept.serviceTier=text(serviceTier)||null;
@@ -384,8 +396,10 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     if(made&&!made.closed){
       const told={...(text(effort)?{effort:text(effort)}:{}),...(text(serviceTier)?{serviceTier:text(serviceTier)}:{})};
       if(Object.keys(told).length)await using(made,()=>call(made,"thread/settings/update",{threadId,...told})).catch(error=>log("Codex did not take a thread's settings: "+plainly(error)));
-      // An older Codex, or one without the feature, goes on with the model it has.
-      if(text(model)&&turnId)changed=await using(made,()=>call(made,"turn/settings/update",{threadId,turnId,model:text(model)})).then(()=>true,()=>false);
+      const steps={...(text(model)?{model:text(model)}:{}),...told};
+      // An older Codex, or one without the feature, goes on as it is: the next message names what was picked.
+      if(turnId&&Object.keys(steps).length)changed=await using(made,()=>call(made,"turn/settings/update",{threadId,turnId,...steps})).then(answer=>answer?.status==="applied",()=>false);
+      if(changed&&steps.model&&made.timeline.running()===turnId)emit(made,made.timeline.goOnWith(steps.model,text(modelLabel)||null));
     }
     return {thread:record(threadId),changed};
   }
@@ -398,6 +412,11 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     follows.get(threadId)?.window.close();
     const next=record(threadId);send("thread/runtimeInstance/updated",{threadId,runtimeInstanceId:next.runtimeInstanceId,thread:next});touch(threadId);
     return {thread:next};
+  }
+
+  /** trebell/thread/feedback: Codex sends OpenAI the thread and its own logs, with the person's words. */
+  async function feedback(threadId,reason){
+    await through(threadId,"feedback/upload",{classification:"bug",reason:text(reason)||null,threadId,includeLogs:true});return {ok:true};
   }
 
   /** thread/delegate: a task Codex gives to a thread of its own, which the relay starts beside this one. */
@@ -529,11 +548,11 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   }
 
   const sweep=setInterval(()=>{
-    for(const follow of [...follows.values()])if(!follow.busy&&!follow.asks.size&&!starting.has(follow.threadId)&&follow.held===null&&follow.timeline.running()===null&&now()-follow.usedAt>=idleMs)follow.window.close();
+    for(const follow of [...follows.values()])if(!follow.busy&&![...follow.asks.keys()].some(key=>!key.startsWith(REFUSED))&&!starting.has(follow.threadId)&&follow.held===null&&follow.timeline.running()===null&&now()-follow.usedAt>=idleMs)follow.window.close();
   },sweepMs);sweep.unref?.();
 
   return {
-    owns,record,view,turns,item,startThread,startTurn,steer,interrupt,forceStop,compact,rename,archive,remove,move,fork,refresh,refreshSoon,follow,modes,keepSettings,setProfile,delegate,
+    owns,record,view,turns,item,startThread,startTurn,steer,interrupt,forceStop,compact,rename,archive,remove,move,fork,refresh,refreshSoon,follow,modes,keepSettings,setProfile,feedback,delegate,
     starting:threadId=>starting.has(threadId),
     /** Follows a thread whose turn the server saw start, so its state is known before a message goes to it. */
     async prepare(threadId){if(runs(threadId)||follows.has(threadId)||!metaOf(threadId).codexSettings)await follow(threadId)},

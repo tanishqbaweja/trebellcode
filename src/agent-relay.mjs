@@ -3106,7 +3106,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // Codex keeps them and the host follows them, so what a window asks of one goes there. Its queue is the relay's own, as for every harness.
   const CODEX_READS=new Set(["thread/turns/list","thread/read","trebell/item/read"]);
   const CODEX_REQUESTS=new Set([...CODEX_READS,"turn/start","turn/steer","turn/interrupt","turn/forceStop","thread/compact/start","thread/name/set","thread/settings/update","thread/runtimeInstance/set",
-    "thread/archive","thread/unarchive","thread/delete","thread/section/move","thread/fork"]);
+    "thread/archive","thread/unarchive","thread/delete","thread/section/move","thread/fork","trebell/thread/feedback"]);
   const readsCodex=context=>isOpen(context)&&context.hello?.relayThreads?.includes("codex")===true;
   // A window reaches one only with the grant for it. What the server sends by itself (a submitted message, its queue) has been checked.
   const reachesCodex=(context,method,internal)=>internal.delegatedRuntime==="codex"||(CODEX_READS.has(method)?readsCodex(context):context?.hello?.harnessSends?.includes("codex")===true);
@@ -3128,6 +3128,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       case "thread/delete":return codex.remove(threadId);
       case "thread/section/move":return codex.move(threadId,params.sectionId);
       case "thread/fork":return codex.fork(threadId);
+      case "trebell/thread/feedback":return codex.feedback(threadId,params.reason);
     }
     const sender=()=>internal.sender?.()??queuedWindows.get(internal.queuedSubmissionId)?.sender??context;
     if(sender())codexSenders.set(threadId,sender);

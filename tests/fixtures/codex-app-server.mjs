@@ -74,6 +74,12 @@ async function step(thread,turn,given){
     const id=newId("edit"),entry={type:"fileChange",id,status:"inProgress",changes:[{path:given.edit,kind:{type:"update",move_path:null},diff:"@@ -1 +1 @@\n-export const offset=1;\n+export const offset=0;"}]};started(entry);
     if(given.ask??thread.policy==="untrusted"){const answer=await ask(thread.id,"item/fileChange/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
     completed({...entry,status:"completed"});
+  }else if(given.propose){
+    const id=newId("plan");started({type:"plan",id,text:""});await streamed(turn,given.propose,delta=>send("item/plan/delta",{itemId:id,delta}));completed({type:"plan",id,text:given.propose});
+  }else if(given.mcp){
+    const id=newId("mcp"),entry={type:"mcpToolCall",id,server:given.mcp,tool:given.tool,status:"inProgress",arguments:given.input||{},result:null,error:null,durationMs:null};started(entry);
+    for(const message of given.progress||[])send("item/mcpToolCall/progress",{itemId:id,message});if(given.hold)await step(thread,turn,{wait:given.hold});
+    completed({...entry,status:"completed",result:{content:[{type:"text",text:given.output||"ok"}],structuredContent:null},durationMs:20});
   }else if(given.plan)send("turn/plan/updated",{explanation:null,plan:given.plan.map(([words,status])=>({step:words,status}))});
   else if(given.request){const answer=await ask(thread.id,given.request,{turnId:turn.id,itemId:newId("call"),...given.params});if(turn.stop)throw new Stopped();if(given.then)await step(thread,turn,{say:given.then+JSON.stringify(answer),phase:given.phase})}
   else if(given.retry)send("error",{willRetry:true,error:{message:given.retry,codexErrorInfo:given.info??null,additionalDetails:null}});

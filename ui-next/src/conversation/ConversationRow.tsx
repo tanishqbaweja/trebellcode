@@ -39,7 +39,7 @@ import { planProgress, PlanSteps } from "./Plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
 import type { CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer } from "./rows";
-import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, lastLines, nativeEditChanges, readableText, readPath, refusalText, toolText, type ChangeKind, type DiffLine } from "./step-details";
+import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, nativeEditChanges, readableText, readPath, refusalText, runningTail, toolText, type ChangeKind, type DiffLine } from "./step-details";
 import { STEP_ACTIONS, stepAction, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
 import styles from "./Conversation.module.css";
 
@@ -809,7 +809,7 @@ function StepRowView({ row }: { readonly row: StepRow }) {
   const status = stepStatus(tool, !running);
   const words = stepWords(tool);
   const said = wordsText(words);
-  const tail = status === "running" && isCommand(tool) ? lastLines(commandOutput(tool), TAIL_LINES) : "";
+  const tail = status === "running" ? runningTail(tool, TAIL_LINES) : "";
   return (
     <div className={styles.row} {...itemHooks(row, item, item?.type ?? "dynamicToolCall")} data-tb-state={status}>
       <div className={workLane(running, styles.stepRow)}>
