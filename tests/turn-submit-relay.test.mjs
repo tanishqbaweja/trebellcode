@@ -142,6 +142,19 @@ test("a checkpoint that fails is a failed step with its notice and the turn stil
   contractFrames(next);
 });
 
+test("WIRE-SUBMIT-02: a repository context that cannot be made is a failed step whose notice says the turn goes without it, and the turn starts with none",{timeout:60_000},async t=>{
+  const relay=await relayOn(t,{submit:{contextPacket:async()=>{throw new Error("The index could not be read: the disk is full.")}}});
+  const next=await relay.open();
+  const {submissionId}=await next.request("trebell/turn/submit",submitOf({clientMessageId:"c-22",target:relay.project,text:"Add a test for the offsets"}));
+  const end=await submissionEnd(next,submissionId);
+  assert.deepEqual({step:end.params.step,state:end.params.state},{step:"turn",state:"done"},"the turn starts");
+  const failed=submissionFrames(next,submissionId).find(frame=>frame.method==="trebell/submission/phase"&&frame.params.step==="context"&&frame.params.state!=="running")?.params;
+  assert.deepEqual({state:failed?.state,detail:failed?.detail},{state:"failed",detail:{notice:"Could not build the repository context, so this turn goes without it."}});
+  await turnEnd(next,end.params.turnId);
+  assert.equal(relay.turnStarts()[0].params.additionalContext?.["trebell.repo_evidence"],undefined);
+  contractFrames(next);
+});
+
 // The U1-7 repair's decision (DECISIONS, finding 3): submits are idempotent by clientMessageId.
 test("the same submit sent again, on its socket or after a reconnect, is answered with the submission it started and starts no second turn, and its events from then on reach the window that asked again",{timeout:60_000},async t=>{
   const asked=gate(),held=gate();

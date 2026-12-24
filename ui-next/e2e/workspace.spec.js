@@ -336,6 +336,37 @@ test("SIDEBAR-OPEN-01 b: a late failure after a switch cannot replace the curren
   await expect(hook(page,"turn.item").first()).toBeVisible();expect(socket.sent("thread/resume").map(x=>x.params.threadId)).toEqual(["a","b","b"]);
 });
 
+test("WIRE-RESYNC-02, SIDEBAR-OPEN-01: a thread opened while a reconnect still reads the list and the thread left opens and stays, one that cannot open says so, and the one left is read on the new connection as it shows again",async({page})=>{
+  const list=hold(),left=hold();let dropped=false;
+  const {socket}=await workspace(page,{overrides:{
+    "trebell/threads/list":async(params,feed)=>{if(dropped)await list.promise;return feed.list(params)},
+    "thread/resume":async({threadId})=>{
+      if(dropped&&threadId==="a")await left.promise;
+      if(dropped&&threadId==="c")throw rpcError("Store unavailable");
+      return {thread:thread(threadId)};
+    },
+    "thread/turns/list":({threadId})=>({data:[turn({a:1,b:2,c:3,d:4}[threadId])],nextCursor:null}),
+  }});
+  const shown=hook(page,"turn.item").first(),opens=()=>socket.sent("thread/resume").map(x=>x.params.threadId);
+  await expect(shown).toContainText("Question 1");
+  dropped=true;await socket.sockets[0].close();
+  await expect.poll(()=>socket.sockets.length,{timeout:10_000}).toBe(2);
+  await expect.poll(opens).toEqual(["a","a"]);
+  await row(page,"b").click();
+  await expect(shown).toContainText("Question 2");
+  list.release();left.release();await page.waitForTimeout(300);
+  await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id","b");await expect(shown).toContainText("Question 2");
+  await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+  expect(opens(),"opened once").toEqual(["a","a","b"]);
+  await row(page,"c").click();
+  await expect(hook(page,"lane.openFailed")).toContainText("Store unavailable");
+  await row(page,"a").click();
+  await expect(shown).toContainText("Question 1");
+  await input(page).fill("Go on");await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");
+  await input(page).press("Enter");
+  await expect.poll(()=>socket.sent("trebell/turn/submit").map(x=>x.params.target)).toEqual([{threadId:"a"}]);
+});
+
 test("COMPOSER-SEND-01: the harness is unknown while the list waits, Send says Opening the thread and sends no submit",async({page})=>{
   const wait=hold();const {socket}=await workspace(page,{overrides:{"trebell/threads/list":async(params,feed)=>{await wait.promise;return feed.list(params)}}});
   await input(page).fill("Keep this draft");const send=hook(page,"composer.send");await send.click({force:true});

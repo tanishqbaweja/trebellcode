@@ -439,3 +439,23 @@ test("COMPOSER-HARNESS-02: a first new thread takes the app's own harness, and a
   await picker(page).click();await starts(page,"opencode").click();await expect(hook(page,"composer.agent")).toHaveText("Agent Default");
   await input(page).press("Enter");expect(await sentOnce(socket)).toMatchObject({harness:"opencode",providerAgent:null,draft:{text:"Read this"}});
 });
+
+test("COMPOSER-HARNESS-02: a harness picked while another one's models still load shows its own alone, also once the late list lands, and the message goes with its model",async({page})=>{
+  const late=Promise.withResolvers();
+  const {socket,lists}=await watch(page,{...home,setup:()=>({...active,agentRuntime:"opencode",agentRuntimeInstanceId:"opencode-default"}),models:async({harness})=>{
+    if(harness!=="opencode")return listOf(harness);
+    await late.promise;
+    return listOf("opencode",{models:["late-model"],defaultModel:"late-model",metadata:{agentRuntime:"opencode",provider:"opencode",models:[{id:"late-model",name:"Late Model"}]}});
+  }});
+  try{
+    await expect(picker(page)).toContainText("OpenCode");
+    await expect.poll(()=>lists.some(asked=>asked.harness==="opencode")).toBe(true);
+    await input(page).fill("Read this");
+    await picker(page).click();await starts(page,"claude").click();
+    await expect(hook(page,"composer.model")).toHaveText("Claude Code, Parser Fast");
+  }finally{late.resolve()}
+  await page.waitForTimeout(300);
+  await expect(hook(page,"composer.model")).toHaveText("Claude Code, Parser Fast");
+  await expect(send(page)).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");
+  expect(await sentOnce(socket)).toMatchObject({harness:"claude",model,draft:{text:"Read this"}});
+});
