@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import { CaretLeftIcon } from "@phosphor-icons/react/dist/csr/CaretLeft";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { useStore } from "zustand";
@@ -17,7 +17,8 @@ import styles from "./SettingsWindow.module.css";
 // Settings, a large window over the view (LAYOUT-MODAL-01, SETTINGS-WINDOW-01): the rail with the search and the sections, and the open
 // section beside it. The window, its rail and the field that takes the first keys are in the app's first load; what they show comes with
 // the settings' own code, and says so in its place when that code cannot be had (LAYOUT-ERROR-03).
-const body = () => import("./SettingsBody");
+let loaded: Promise<typeof import("./SettingsBody")> | null = null;
+const body = () => (loaded ??= import("./SettingsBody"));
 const Section = lazyPart(async () => ({ default: (await body()).SectionBody }));
 const Results = lazyPart(async () => ({ default: (await body()).RailResults }));
 
@@ -37,14 +38,16 @@ function Frame({ open }: { readonly open: OpenSettings }) {
   const [index, setIndex] = useState(0);
   // Enter goes into the highlighted result, once the results are there.
   const [enter, setEnter] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [state, setState] = useState<"opening" | "failed" | "open">("opening");
   // What stands in the window takes the keyboard only once the window is open.
   const [shown, setShown] = useState(false);
-  const onReady = useCallback(() => setReady(true), []);
+  const onReady = useCallback(() => setState("open"), []);
+  useEffect(() => { body().catch(() => setState("failed")); }, []);
   const narrow = useWindowWidth() <= NARROW_NARROW;
   // A narrow window that was at its rail and grew has room for the section again.
   const showing = open.section ?? (narrow ? null : lastSection());
   const section = SECTIONS.find(each => each.id === showing) ?? null;
+  const showsRail = !narrow || showing === null;
   const searching = query.trim().length >= 2;
   const aimed = useRef(open.go !== null);
   useLayoutEffect(() => {
@@ -68,12 +71,11 @@ function Frame({ open }: { readonly open: OpenSettings }) {
     setIndex(0);
     setEnter(false);
   };
+  // At once, so the next key already finds the keyboard in the field: in a narrow window the rail comes back for it first.
   const toSearch = (): void => {
-    if (narrow && open.section !== null) showSection(null);
-    requestAnimationFrame(() => {
-      field.current?.focus();
-      field.current?.select();
-    });
+    if (!showsRail) flushSync(() => showSection(null));
+    field.current?.focus();
+    field.current?.select();
   };
   const keys = (event: KeyboardEvent<HTMLDialogElement>): void => {
     if (event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
@@ -119,9 +121,8 @@ function Frame({ open }: { readonly open: OpenSettings }) {
   };
   // A press that began inside the window and ended outside it is a selection, not a wish to close.
   const outside = useRef(false);
-  const showsRail = !narrow || showing === null;
   return (
-    <dialog ref={dialog} className={styles.window} data-tb="modal.settings" data-tb-layer="dialog" data-tb-state={ready ? "open" : "opening"} aria-label={t("sidebar.settings")}
+    <dialog ref={dialog} className={styles.window} data-tb="modal.settings" data-tb-layer="dialog" data-tb-state={state} aria-label={t("sidebar.settings")}
       onKeyDown={keys} onCancel={event => event.preventDefault()}
       onPointerDown={(event: PointerEvent) => { outside.current = event.target === event.currentTarget; }}
       onClick={event => { if (outside.current && event.target === event.currentTarget) pressOnce(closeSettings)(event); }}>

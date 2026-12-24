@@ -144,5 +144,7 @@ export function createSettingsValues(fetchSettings: Fetch, now: () => number = D
 /** The app's settings. */
 export const settingsValues = createSettingsValues((url, init) => fetch(url, init));
 
+/** What the settings read as before they are read: always the same record, so a component that takes it whole is not drawn again for it. */
+const NONE: Settings = {};
 /** A value worked out from the settings as they show, or from none while they are not read. */
-export const useSettings = <Value,>(select: (settings: Settings) => Value): Value => useStore(settingsValues.store, state => select(state.shown ?? {}));
+export const useSettings = <Value,>(select: (settings: Settings) => Value): Value => useStore(settingsValues.store, state => select(state.shown ?? NONE));

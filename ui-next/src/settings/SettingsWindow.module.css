@@ -40,6 +40,14 @@
   display: none;
 }
 
+.search button,
+.sections button,
+.back,
+.close {
+  border: 0;
+  background: none;
+}
+
 .search {
   position: relative;
 }

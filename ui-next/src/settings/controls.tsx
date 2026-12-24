@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { Picker } from "../composer/Picker";
 import { pressOnce } from "../press/press-once";
@@ -11,7 +11,7 @@ import styles from "./SettingsBody.module.css";
 interface Shared {
   readonly labelledBy: string;
   readonly describedBy?: string | undefined;
-  /** Not read yet: the control stands still. */
+  /** Not read yet, or ruled out by something else: the keyboard reaches the control, and a press on it changes nothing. */
   readonly off: boolean;
 }
 
@@ -63,6 +63,85 @@ export function Choice({ control: { options, other }, value, name, labelledBy, d
         <button key={option.value} type="button" role="radio" data-tb={option === picked ? "settings.control" : "settings.option"} data-tb-value={option.value} aria-checked={option === picked} aria-disabled={off || undefined}
           tabIndex={option === picked ? 0 : -1} onClick={pressOnce(() => { if (!off) onChange(option.value); })}>{say(option)}</button>
       ))}
+    </div>
+  );
+}
+
+/** What a field's text comes to: its value, or what is wrong with it. */
+export type Typed<Value> = { readonly value: Value } | { readonly wrong: string };
+
+/** The number a field's text comes to: a whole one within the limits, or none where the field may be empty. */
+export function numberOf(text: string, { min, max, empty, wrong }: Extract<Control, { readonly kind: "number" }>): Typed<number | null> {
+  const typed = text.trim();
+  const none = empty === undefined ? null : { value: null };
+  if (typed === "" && none) return none;
+  const number = typed === "" ? NaN : Math.trunc(Number(typed));
+  if (Number.isNaN(number)) return { wrong: t(wrong) };
+  return number < min ? (none ?? { value: min }) : { value: Math.min(max, number) };
+}
+
+/**
+ * A field (SETTINGS-SAVE-01). What was typed is saved on Enter, or as the field is left, also by closing Settings. What cannot be used stays in
+ * it with what is wrong, while the saved value goes on working, and is dropped as the field is left. Escape brings the saved value back.
+ */
+export function Field<Value>({ saved, parse, lines, numeric = false, placeholder, unit, labelledBy, describedBy, off, onChange }: Shared & {
+  /** The saved value as the field writes it. */
+  readonly saved: string;
+  readonly parse: (text: string) => Typed<Value>;
+  readonly lines?: number | undefined;
+  readonly numeric?: boolean;
+  readonly placeholder?: string | undefined;
+  readonly unit?: string | undefined;
+  readonly onChange: (value: Value) => void;
+}) {
+  // What was typed and is not saved, or null while the field shows the saved value.
+  const [draft, setDraft] = useState<string | null>(null);
+  const note = useId();
+  const typed = draft === null ? null : parse(draft);
+  const wrong = typed && "wrong" in typed ? typed.wrong : null;
+  const save = (): void => {
+    if (typed && "value" in typed) onChange(typed.value);
+  };
+  // A field that goes while it holds the keyboard is left too, and React tells it nothing else then.
+  const leave = useRef(save);
+  useEffect(() => { leave.current = save; });
+  useEffect(() => () => leave.current(), []);
+  const keys = (event: KeyboardEvent<HTMLInputElement | HTMLTextAreaElement>): void => {
+    if (event.nativeEvent.isComposing) return;
+    if (event.key === "Enter" && lines === undefined) {
+      event.preventDefault();
+      if (wrong !== null || event.repeat) return;
+      save();
+      setDraft(null);
+    } else if (event.key === "Escape" && draft !== null) {
+      event.preventDefault();
+      event.stopPropagation();
+      setDraft(null);
+    }
+  };
+  const field = {
+    "data-tb": "settings.control",
+    value: draft ?? saved,
+    placeholder,
+    autoComplete: "off",
+    spellCheck: lines !== undefined,
+    readOnly: off,
+    "aria-disabled": off || undefined,
+    "aria-invalid": wrong !== null || undefined,
+    "aria-labelledby": labelledBy,
+    "aria-describedby": [describedBy, wrong !== null ? note : null].filter(Boolean).join(" ") || undefined,
+    onChange: (event: { readonly currentTarget: { readonly value: string } }) => setDraft(event.currentTarget.value === saved ? null : event.currentTarget.value),
+    onKeyDown: keys,
+    onBlur: () => {
+      save();
+      setDraft(null);
+    },
+  } as const;
+  return (
+    <div className={lines === undefined ? styles.field : `${styles.field} ${styles.lines}`}>
+      {lines === undefined ? <input type="text" inputMode={numeric ? "numeric" : undefined} className={numeric ? styles.number : undefined} {...field} /> : <textarea rows={lines} {...field} />}
+      {unit !== undefined && <span>{unit}</span>}
+      {wrong !== null && <p id={note} role="status" data-tb="settings.wrong">{wrong}</p>}
     </div>
   );
 }

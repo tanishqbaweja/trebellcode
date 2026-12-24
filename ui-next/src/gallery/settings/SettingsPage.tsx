@@ -1,0 +1,61 @@
+import { useEffect } from "react";
+import { pressOnce } from "../../press/press-once";
+import { SECTIONS } from "../../settings/sections";
+import { RailResults, SectionBody, SettingsList } from "../../settings/SettingsBody";
+import type { OwnControl, Setting } from "../../settings/table";
+import { settingsValues } from "../../settings/values";
+import { t } from "../../strings/strings";
+import styles from "../Gallery.module.css";
+
+// The gallery's page of Settings: a sample setting for each kind of control and each way a row can stand (SETTINGS-ROW-01), then every
+// section as its window shows it, and the results of a search. The samples are saved like any setting, so a test answers /api/settings.
+
+const about = "gallery.settings.about", place = "first", words = "";
+const isOn = (settings: Readonly<Record<string, unknown>>): boolean => settings["sampleSwitch"] === true;
+
+function Press({ labelledBy, describedBy }: OwnControl) {
+  return <button type="button" data-tb="settings.control" aria-labelledby={labelledBy} aria-describedby={describedBy} onClick={pressOnce(() => settingsValues.save("sample.own", { samplePressed: true }, "gallery.settings.own"))}>{t("gallery.settings.press")}</button>;
+}
+
+const SAMPLES: readonly Setting[] = [
+  {
+    id: "sample.days", name: "gallery.settings.days", about, place, words, came: null,
+    control: { kind: "number", min: 1, max: 3650, wrong: "gallery.settings.wrong", empty: "gallery.settings.never", unit: "gallery.settings.days.unit" },
+    read: settings => (typeof settings["sampleDays"] === "number" ? settings["sampleDays"] : null), change: value => ({ sampleDays: value }),
+  },
+  { id: "sample.count", name: "gallery.settings.count", about, place, words, came: 5, control: { kind: "number", min: 3, max: 9, wrong: "gallery.settings.wrong" }, read: settings => Number(settings["sampleCount"] ?? 5), change: value => ({ sampleCount: value }) },
+  { id: "sample.line", name: "gallery.settings.line", about, place, words, came: "", control: { kind: "text", placeholder: "gallery.settings.empty" }, read: settings => String(settings["sampleLine"] ?? ""), change: value => ({ sampleLine: value }) },
+  { id: "sample.lines", name: "gallery.settings.lines", about, place, words, came: "", control: { kind: "text", lines: 3 }, read: settings => String(settings["sampleLines"] ?? ""), change: value => ({ sampleLines: value }) },
+  { id: "sample.switch", name: "gallery.settings.switch", about, place, words, came: false, control: { kind: "switch" }, read: isOn, change: value => ({ sampleSwitch: value }) },
+  {
+    id: "sample.off", name: "gallery.settings.off", about, place, words, came: "80",
+    control: { kind: "choice", options: ["80", "90"].map(percent => ({ value: percent, name: "settings.general.compact.at", values: { percent: `${percent}%` } }) as const) },
+    read: settings => String(settings["sampleOff"] ?? "80"), change: value => ({ sampleOff: value }),
+    off: settings => (isOn(settings) ? null : { id: "gallery.settings.off.reason", values: { name: t("gallery.settings.switch") } }),
+  },
+  { id: "sample.with", name: "gallery.settings.with", about, place, words, came: false, control: { kind: "switch" }, read: settings => settings["sampleWith"] === true, change: value => ({ sampleWith: value }), shows: isOn },
+  { id: "sample.own", name: "gallery.settings.own", about, place: "more", words, control: { kind: "own", Own: Press }, changed: settings => settings["samplePressed"] === true },
+];
+
+const nothing = (): void => {};
+
+export function SettingsGalleryPage() {
+  useEffect(() => {
+    const landed = settingsValues.reading();
+    void fetch("/api/settings").then(async response => { if (response.ok) landed(await response.json()); }, nothing);
+  }, []);
+  return (
+    <main className={styles.page} data-tb="gallery.settings">
+      <h1 className={styles.title}>{t("gallery.settings.about")}</h1>
+      <SettingsList section="sample" settings={SAMPLES} go={null} />
+      {SECTIONS.map(({ id, name }) => (
+        <section key={id}>
+          <h2>{t(name)}</h2>
+          <SectionBody section={id} go={null} onReady={nothing} />
+        </section>
+      ))}
+      <RailResults query="thread" index={0} onIndex={nothing} enter={false} onEntered={nothing} />
+      <RailResults query="zzz" index={0} onIndex={nothing} enter={false} onEntered={nothing} />
+    </main>
+  );
+}

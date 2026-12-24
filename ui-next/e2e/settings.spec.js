@@ -96,6 +96,24 @@ test("SETTINGS-SEARCH-01, SETTINGS-FOLD-01: the search shows a setting while the
   });
 });
 
+test("SETTINGS-SEARCH-01 d and e, LEDGER-SET-14: a setting the search shows keeps its place while something above it is still read, until the person scrolls, and the second click of a double click presses nothing",async({page})=>{
+  await page.setViewportSize({width:1000,height:420});let land;const held=new Promise(resolve=>{land=resolve});
+  await page.route(/\/api\/harnesses$/,async route=>{await held;await route.fulfill({json:{harnesses:["native","cursor"].map(harness=>({harness,profiles:harness==="native"?[]:[{id:"cursor-default",name:"Cursor"}]}))}})});
+  await app(page,async({posts})=>{
+    await openSettings(page);await search(page).fill("restart");const restart=row(page,"general.continue"),above=hook(row(page,"general.followUps"),"settings.without");await expect(restart).toHaveAttribute("data-tb-marked","true");await expect(restart).toBeInViewport({ratio:1});
+    const top=async()=>Math.round((await restart.boundingBox()).y),stood=await top();await expect(above).toHaveCount(0);land();await expect(above).toHaveText("Always waits in Cursor");await page.waitForTimeout(100);expect(Math.abs(await top()-stood)).toBeLessThanOrEqual(1);
+    await search(page).fill("times");const sample=row(page,"general.clock");await expect(sample).toHaveAttribute("data-tb-marked","true");await hook(page,"settings.result").first().dblclick();await expect(option(sample,"computer")).toBeFocused();await page.waitForTimeout(150);expect(posts).toEqual([]);
+  });
+});
+
+test("SETTINGS-WINDOW-01 f and i, LEDGER-PERF-27: General asks the server for nothing of the sections it does not show, and once it stands no request goes out and nothing moves",async({page})=>{
+  await app(page,async()=>{
+    await page.waitForTimeout(500);const asked=[];page.on("request",request=>asked.push(new URL(request.url()).pathname));await openSettings(page);await expect(hook(page,"settings.row")).toHaveCount(6);
+    expect(asked.filter(path=>/^\/api\/(agent-runtimes|providers|models)/.test(path))).toEqual([]);await page.waitForTimeout(400);asked.length=0;await page.waitForTimeout(3_000);
+    expect(asked).toEqual([]);expect(await page.evaluate(()=>document.getAnimations().length)).toBe(0);
+  });
+});
+
 test("SETTINGS-GENERAL-01 a, d and f: which harnesses always wait and which cannot compact comes from what each can do, and compacting is one choice saved as both of its keys",async({page})=>{
   await page.route(/\/api\/harnesses$/,route=>route.fulfill({json:{harnesses:["native","claude","cursor","grok"].map(harness=>({harness,profiles:harness==="native"?[]:[{id:harness+"-default",name:harness}]}))}}));
   await app(page,async({posts,saved})=>{
@@ -127,7 +145,7 @@ test("SETTINGS-ASK-01 a and b, SIDEBAR-ARCHIVE-01, SIDEBAR-DELETE-01: what asks 
 });
 
 test("SETTINGS-GENERAL-01 b and c, CONV-VIS-01, CONV-SCROLL-04 d: a message in a turn, how much of the work shows and where a thread opens follow Settings at once",async({page})=>{
-  const long=Array.from({length:120},(_,index)=>`Line ${index+1} of a long answer.`).join("\n\n");
+  const long=Array.from({length:50},(_,index)=>`Line ${index+1} of a long answer.`).join("\n\n");
   await app(page,async w=>{
     await hook(page,"start.harnessPicker").click();await page.locator('[data-tb="start.harness"][data-tb-harness="codex"]').click();await expect(hook(page,"composer.model")).toHaveText("Codex, GPT-6-ASTRA");
     await input(page).fill("Check the parser");await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");
@@ -140,7 +158,7 @@ test("SETTINGS-GENERAL-01 b and c, CONV-VIS-01, CONV-SCROLL-04 d: a message in a
     await openSettings(page);await control(page,"general.steps").click();await page.getByRole("menuitemradio",{name:"Replies only"}).click();await expect(line).toHaveCount(0);
     await control(page,"general.openAt").click();await page.getByRole("menuitemradio",{name:"At your last message"}).click();await expect.poll(async()=>(await w.saved()).nextUi).toEqual({stepVisibility:"repliesOnly",openAt:"lastMessage"});await page.keyboard.press("Escape");
     // The long answer leaves the view at its end. Opened again, the thread shows the message it answers, a little under the top.
-    await input(page).fill("Explain it all");await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");await expect(page.getByText("Line 120 of a long answer.")).toBeVisible();
+    await input(page).fill("Explain it all");await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");await expect(page.getByText("Line 50 of a long answer.")).toBeVisible();
     const asked=page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]').last(),top=async()=>Math.round((await asked.boundingBox()).y-(await hook(page,"conv.scroller").boundingBox()).y);
     await page.reload();await expect(asked).toContainText("Explain it all");await expect.poll(top).toBe(16);await expect(page.getByText("Line 1 of a long answer.",{exact:true})).toBeInViewport();
     await page.waitForTimeout(400);expect(await top()).toBe(16);
@@ -163,7 +181,7 @@ test("SETTINGS-WINDOW-01: Settings shows at once while its code loads, and says 
   await app(page,async()=>{
     let hold=true;const waits=[];await page.route(/\/assets\/SettingsBody-[^/]*\.js$/,route=>hold?waits.push(route):route.abort("failed"));
     await page.keyboard.press("Control+,");await expect(modal(page)).toHaveAttribute("data-tb-state","opening");await expect(search(page)).toBeFocused();await page.keyboard.type("clo");await expect(search(page)).toHaveValue("clo");
-    hold=false;for(const route of waits)await route.abort("failed");await expect(hook(modal(page),"part.failed").first()).toBeVisible();await expect(hook(page,"error.screen")).toHaveCount(0);
+    hold=false;for(const route of waits)await route.abort("failed");await expect(hook(modal(page),"part.failed").first()).toBeVisible();await expect(modal(page)).toHaveAttribute("data-tb-state","failed");await expect(hook(page,"error.screen")).toHaveCount(0);
     await page.keyboard.press("Escape");await page.keyboard.press("Escape");await expect(modal(page)).toHaveCount(0);await expect(input(page)).toBeFocused();
   });
 });

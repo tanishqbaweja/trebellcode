@@ -8,6 +8,7 @@ import { ComposerGalleryPage } from "./composer/ComposerPage";
 import { ConversationGalleryPage } from "./conversation/ConversationPage";
 import { RowsGalleryPage } from "./conversation/RowsPage";
 import { PlayerGalleryPage } from "./player/PlayerPage";
+import { SettingsGalleryPage } from "./settings/SettingsPage";
 import { SidebarGalleryPage } from "./sidebar/SidebarPage";
 import { ThreadsGalleryPage } from "./threads/ThreadsPage";
 import { TimelineGalleryPage } from "./timeline/TimelinePage";
@@ -74,4 +75,5 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
   { id: "threads", title: "gallery.entry.threads", Component: ThreadsGalleryPage },
   { id: "composer", title: "gallery.entry.composer", Component: ComposerGalleryPage },
   { id: "sidebar", title: "gallery.entry.sidebar", Component: SidebarGalleryPage },
+  { id: "settings", title: "gallery.entry.settings", Component: SettingsGalleryPage },
 ];

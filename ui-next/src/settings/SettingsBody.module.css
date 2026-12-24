@@ -58,6 +58,67 @@
   font-size: var(--fs-small);
 }
 
+/* What stands off keeps its place and its words, and says why under them. */
+.row[data-tb-state="off"] .name,
+.row[data-tb-state="off"] .control {
+  opacity: 0.6;
+}
+
+.words .reason {
+  color: var(--text);
+}
+
+.field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-2);
+  min-width: 0;
+  color: var(--text-2);
+}
+
+.field input,
+.field textarea {
+  width: 17rem;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.field .number {
+  width: 6rem;
+}
+
+.field [aria-invalid] {
+  border-color: var(--fail);
+}
+
+.field p {
+  flex: 1 0 100%;
+  color: var(--text);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.lines {
+  flex: 1;
+}
+
+.lines textarea {
+  width: 100%;
+  resize: vertical;
+}
+
+.lines p {
+  text-align: start;
+}
+
 .failure {
   grid-column: 1 / -1;
   padding-inline-start: var(--space-2);

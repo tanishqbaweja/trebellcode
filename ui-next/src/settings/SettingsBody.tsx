@@ -3,12 +3,13 @@ import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { useStore } from "zustand";
 import { pressOnce } from "../press/press-once";
+import { NARROW_NARROW } from "../shell/sizes";
 import { t } from "../strings/strings";
 import { showSection, type OpenSettings } from "./open";
 import { findSettings } from "./search";
 import { sectionOf, SECTIONS } from "./sections";
 import { SettingRow } from "./SettingRow";
-import { sameValue, SETTINGS, type Setting } from "./table";
+import { isChanged, present, SETTINGS, type Setting } from "./table";
 import { settingsValues, useSettings } from "./values";
 import styles from "./SettingsBody.module.css";
 
@@ -30,16 +31,23 @@ function reveal(row: HTMLElement): void {
 }
 
 export function SectionBody({ section, go, onReady }: { readonly section: string; readonly go: OpenSettings["go"]; readonly onReady: () => void }) {
-  const list = useRef<HTMLDivElement>(null);
   const settings = useMemo(() => SETTINGS.filter(setting => sectionOf(setting.id) === section), [section]);
+  useEffect(onReady, [onReady]);
+  return <SettingsList section={section} settings={settings} go={go} />;
+}
+
+/** A section's settings in their order, the fold last. */
+export function SettingsList({ section, settings: all, go }: { readonly section: string; readonly settings: readonly Setting[]; readonly go: OpenSettings["go"] }) {
+  const list = useRef<HTMLDivElement>(null);
+  const values = useSettings(shown => shown);
+  const settings = present(all, values);
   const more = settings.filter(setting => setting.place === "more");
   const failed = useStore(settingsValues.store, state => state.failed);
-  const changed = useSettings(values => more.filter(setting => !sameValue(setting.read(values), setting.came)).length);
+  const changed = more.filter(setting => isChanged(setting, values)).length;
   const [opened, setOpened] = useState(false);
   const wanted = go !== null && more.some(setting => setting.id === go.setting);
   const unfolded = opened || wanted || more.some(setting => failed[setting.id]);
   const [marked, setMarked] = useState<string | null>(null);
-  useEffect(onReady, [onReady]);
 
   useLayoutEffect(() => {
     const row = go && rowOf(list.current, go.setting);
@@ -48,7 +56,7 @@ export function SectionBody({ section, go, onReady }: { readonly section: string
     if (wanted) setOpened(true);
     setMarked(go.setting);
     reveal(row);
-    if (go.focus) row.querySelector<HTMLElement>('[data-tb="settings.control"], button, input')?.focus({ preventScroll: true });
+    if (go.focus) row.querySelector<HTMLElement>('[data-tb="settings.control"], button, input, textarea')?.focus({ preventScroll: true });
     const timer = setTimeout(() => setMarked(null), MARK_MS);
     // What is read later and comes above it must not push it away, until the person moves the view or works in it.
     const page = list.current!.parentElement!;
@@ -98,7 +106,8 @@ export function RailResults({ query, index, onIndex, enter, onEntered }: {
   readonly enter: boolean;
   readonly onEntered: () => void;
 }) {
-  const found = useMemo(() => findSettings(query, SETTINGS, SECTIONS), [query]);
+  const values = useSettings(shown => shown);
+  const found = useMemo(() => findSettings(query, present(SETTINGS, values), SECTIONS), [query, values]);
   const at = Math.min(index, found.length - 1);
   const setting = found[at];
   const list = useRef<HTMLUListElement>(null);
@@ -107,7 +116,7 @@ export function RailResults({ query, index, onIndex, enter, onEntered }: {
   useEffect(() => {
     list.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: "nearest" });
     if (!setting) return;
-    const timer = setTimeout(() => { if (window.innerWidth > 900) showSection(sectionOf(setting.id), { setting: setting.id, focus: false }); }, REST_MS);
+    const timer = setTimeout(() => { if (window.innerWidth > NARROW_NARROW) showSection(sectionOf(setting.id), { setting: setting.id, focus: false }); }, REST_MS);
     return () => clearTimeout(timer);
   }, [setting]);
   const into = (chosen: Setting): void => showSection(sectionOf(chosen.id), { setting: chosen.id, focus: true });

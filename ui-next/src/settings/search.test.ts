@@ -3,7 +3,7 @@ import test from "node:test";
 import { t } from "../strings/strings";
 import { findSettings, plainWords, searches } from "./search";
 import { SECTIONS } from "./sections";
-import { sameValue, SETTINGS } from "./table";
+import { isOwn, sameValue, SETTINGS } from "./table";
 
 // The search of Settings and the one table it reads (SETTINGS-SEARCH-01, SETTINGS-ROW-01).
 const found = (query: string): string[] => findSettings(query, SETTINGS, SECTIONS).map(setting => setting.id);
@@ -25,8 +25,11 @@ test("SETTINGS-SEARCH-01 g: the name of any setting typed whole finds that setti
 
 test("SETTINGS-ROW-01 c: every setting stands once and in a section there is, and what it came with is a value its control can show", () => {
   assert.equal(new Set(SETTINGS.map(setting => setting.id)).size, SETTINGS.length);
-  for (const { id, control, came, read, change } of SETTINGS) {
+  for (const setting of SETTINGS) {
+    const { id } = setting;
     assert.ok(SECTIONS.some(section => id.startsWith(`${section.id}.`)), id);
+    if (isOwn(setting)) continue;
+    const { control, came, read, change } = setting;
     assert.ok(sameValue(read({}), came), `${id} reads as it came with nothing saved`);
     if (control.kind === "choice") assert.ok(control.options.some(option => option.value === came), id);
     assert.ok(Object.keys(change(came)).length > 0, id);
@@ -34,7 +37,8 @@ test("SETTINGS-ROW-01 c: every setting stands once and in a section there is, an
 });
 
 test("SETTINGS-GENERAL-01 d: compacting is one choice kept as the classic's switch and its share, and a share from elsewhere shows as it is", () => {
-  const compact = SETTINGS.find(setting => setting.id === "general.compact")!;
+  const compact = SETTINGS.find(setting => setting.id === "general.compact");
+  assert.ok(compact && !isOwn(compact));
   assert.deepEqual([compact.change("off"), compact.change("90")], [{ autoCompactContext: false }, { autoCompactContext: true, autoCompactThresholdPercent: 90 }]);
   assert.deepEqual([compact.read({ autoCompactContext: false, autoCompactThresholdPercent: 90 }), compact.read({ autoCompactThresholdPercent: 75 })], ["off", "75"]);
   assert.ok(compact.control.kind === "choice" && compact.control.other);
