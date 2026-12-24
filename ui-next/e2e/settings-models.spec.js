@@ -174,6 +174,6 @@ test("SETTINGS-ERROR-01: until the providers were read nothing says so but one l
     const failed=hook(page,"settings.readFailed"),retry=hook(failed,"settings.retry");await expect(failed).toContainText("Could not read the providers. Out of memory.");
     // Retry keeps the keyboard while it reads, a second failure is said as one, and once the read worked the keyboard is in the section.
     await retry.focus();await page.keyboard.press("Enter");await page.waitForTimeout(100);await expect(retry).toBeFocused();await expect(failed).toContainText("Still could not read this. Out of memory.");await expect(retry).toBeFocused();
-    fail=false;await page.keyboard.press("Enter");await expect(failed).toHaveCount(0);await expect(key(page,"openai")).toBeVisible();await expect(pick(page)).toBeFocused();
+    fail=false;await page.keyboard.press("Enter");await expect(failed).toHaveCount(0);await expect(key(page,"openai")).toBeVisible();await expect(hook(page,"settings.refresh")).toBeFocused();
   });
 });
