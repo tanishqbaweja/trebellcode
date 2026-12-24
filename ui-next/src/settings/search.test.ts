@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { t } from "../strings/strings";
 import { findSettings, plainWords, searches } from "./search";
-import { SECTIONS } from "./sections";
+import { sectionOf, SECTIONS } from "./sections";
 import { sameValue } from "./same-value";
 import { isChanged, isOwn, nameNow, SETTINGS } from "./table";
 
@@ -40,11 +40,14 @@ test("SETTINGS-ROW-01 c: every setting stands once and in a section there is, an
   assert.equal(new Set(SETTINGS.map(setting => setting.id)).size, SETTINGS.length);
   for (const setting of SETTINGS) {
     const { id } = setting;
-    assert.ok(SECTIONS.some(section => id.startsWith(`${section.id}.`)), id);
+    assert.ok(SECTIONS.some(section => sectionOf(id) === section.id), id);
+    // One that stands in another's row names one there is.
+    assert.ok(setting.within === undefined || SETTINGS.some(each => each.id === setting.within), id);
     if (isOwn(setting)) continue;
     const { control, came, read, change } = setting;
     assert.ok(sameValue(read({}), came), `${id} reads as it came with nothing saved`);
     if (control.kind === "choice") assert.ok(control.options.some(option => option.value === came), id);
+    if (control.kind === "slider") assert.ok(Number(came) >= control.min && Number(came) <= control.max && (Number(came) - control.min) % control.step === 0, id);
     const patch = change(came);
     assert.ok(Object.keys(typeof patch === "function" ? patch({}) : patch).length > 0, id);
   }

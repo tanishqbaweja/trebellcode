@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-25 (S3-1): `settings.look.contrast.softerBy` and `settings.look.contrast.strongerBy`: the slider says at every step how far it stands from the middle, where its two ends alone had a word.
 - 2026-12-25 (S3-4): `settings.key.cannotTell`, for a saved key whose test could not be made, and two of the gallery's page of Settings. The strings of a harness's key are in `ui-next/src/strings/harnesses.ts` and those of Models in `ui-next/src/strings/providers.ts`.
 - 2026-12-25 (S3-3): Storage: what could not all be cleaned is a sentence for each kind (`settings.storage.now.*.failed`) in the place of one with a gap for its name. `settings.storage.steps.days` is for a number of days that was not set in Settings. A size stands in brackets after its count, as in what was deleted: "1,840, 2.3 GB" read as one number. `settings.storage.shrink.noSpace` is gone, since no database is written anew as a whole, and `settings.storage.failed.again`: a second failure reads "Still could not read this." in every section (`settings.readFailed.again`).
 - 2026-12-24 (S3-1): the strings General and the Settings window use are in the UI's own module, `ui-next/src/strings/settings.ts`, which the string module takes in. `settings.elsewhere`, `start.folderFailed`, `start.restore` and the gallery's page of Settings are new here, `dialog.classicSettings` says what is still in the classic UI, `settings.general.continue.classic` is gone, and five counted strings write their two forms as the others do. A test holds every string of the module to this file.
@@ -1298,9 +1299,11 @@ The name and sentence of Open Welcome again are 11-welcome's.
 | `settings.look.spacing.compact` | Tight | Its second value |
 | `settings.look.contrast` | Contrast | The setting's name |
 | `settings.look.contrast.about` | How strong lines, picked rows and the mark of the keyboard's place are. | Its sentence |
-| `settings.look.contrast.softer` | Softer | The slider's left end, and its value there |
+| `settings.look.contrast.softer` | Softer | The slider's left end |
 | `settings.look.contrast.middle` | As it came | Its value in the middle |
-| `settings.look.contrast.stronger` | Stronger | Its right end, and its value there |
+| `settings.look.contrast.stronger` | Stronger | Its right end |
+| `settings.look.contrast.softerBy` | {percent} softer | Its value left of the middle, by how far it stands from there |
+| `settings.look.contrast.strongerBy` | {percent} stronger | The same right of it |
 | `settings.look.embeds` | Pages and charts in a reply | The setting's name |
 | `settings.look.embeds.about` | How wide they show. | Its sentence |
 | `settings.look.embeds.text` | As wide as the text | Its first value |

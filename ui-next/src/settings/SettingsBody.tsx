@@ -5,6 +5,9 @@ import { useStore } from "zustand";
 import { pressOnce } from "../press/press-once";
 import { NARROW_NARROW } from "../shell/sizes";
 import { t } from "../strings/strings";
+import { Library } from "./appearance/Library";
+import { library } from "./appearance/making";
+import { FolderRead } from "./appearance/ThemePick";
 import { Changed } from "./changed/Changed";
 import { focusControl } from "./focus";
 import { MarkedContext, markOf } from "./marked";
@@ -77,7 +80,10 @@ function land(row: HTMLElement, list: HTMLElement, focus: boolean, mark: (row: s
 
 export function SectionBody({ section, go, onReady }: { readonly section: string; readonly go: OpenSettings["go"]; readonly onReady: () => void }) {
   const settings = useMemo(() => SETTINGS.filter(setting => sectionOf(setting.id) === section), [section]);
+  // The search among other people's themes stands in its section's place.
+  const searches = useStore(library, state => state.open) && section === "appearance";
   useEffect(onReady, [onReady]);
+  if (searches) return <Library />;
   return section === CHANGED.id ? <Changed /> : <SettingsList section={section} settings={settings} go={go} {...OWN[section]} />;
 }
 /** What a list of a section's own is given: the row that is marked, and the way that led here. */
@@ -91,7 +97,7 @@ interface OwnOfSection {
   readonly List?: ComponentType<ListProps>;
   readonly Last?: ComponentType;
 }
-const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { List: Harnesses }, models: { Above: ModelsHead }, projects: { List: Projects }, storage: { Above: Held, Last: Untouched } };
+const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { List: Harnesses }, appearance: { Above: FolderRead }, models: { Above: ModelsHead }, projects: { List: Projects }, storage: { Above: Held, Last: Untouched } };
 
 /** A section's settings in their order, the fold last. */
 export function SettingsList({ section, settings: all, go, Above, List, Last }: OwnOfSection & {
@@ -101,8 +107,8 @@ export function SettingsList({ section, settings: all, go, Above, List, Last }: 
 }) {
   const list = useRef<HTMLDivElement>(null);
   const values = useSettings(shown => shown);
-  // A harness's own settings stand in its row.
-  const settings = present(all, values).filter(setting => setting.of === undefined);
+  // A harness's own settings stand in its row, and some others in the row of the setting they belong to.
+  const settings = present(all, values).filter(setting => setting.of === undefined && setting.within === undefined);
   const more = settings.filter(setting => setting.place === "more");
   const failed = useStore(settingsValues.store, state => state.failed);
   const changed = more.filter(setting => isChanged(setting, values)).length;
@@ -165,6 +171,7 @@ export function SettingsList({ section, settings: all, go, Above, List, Last }: 
 
 export { ChangedFoot } from "./changed/Changed";
 export { Leave } from "./Leave";
+export { Editor as Beside } from "./appearance/Editor";
 
 export function RailResults({ query, index, onIndex, enter, onEntered }: {
   readonly query: string;

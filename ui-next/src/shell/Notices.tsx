@@ -74,7 +74,7 @@ export function Notices() {
     ...(says ? { about: <HarnessAbout status={says} harness={harnessWords(harness)} /> } : { detail }),
     actions: <button type="button" onClick={pressOnce(() => openSettings(`harnesses.${harness}`))}>{t("sidebar.settings")}</button> });
   for (const [key, { id, place, provider, failure }] of Object.entries(failed)) {
-    lines.push({ kind: "save-failed", setting: id, key, words: t("notice.saveFailed", { setting: t(failure.name, failure.named) }), detail: failure.reason,
+    lines.push({ kind: "save-failed", setting: id, key, words: failure.fails ? t(failure.fails.id, failure.fails.values) : t("notice.saveFailed", { setting: t(failure.name, failure.named) }), detail: failure.reason,
       actions: <button type="button" onClick={pressOnce(() => openSettings(id, place, provider))}>{t("action.open")}</button> });
   }
   for (const [key, { kind, target, error }] of Object.entries(failedJobs)) {

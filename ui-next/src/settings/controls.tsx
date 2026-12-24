@@ -67,6 +67,28 @@ export function Choice({ control: { options, other }, value, name, labelledBy, d
   );
 }
 
+/**
+ * A number moved along a line (SETTINGS-MOTION-01). Every step shows at once, and one save goes once it has rested or is let go. The keyboard
+ * steps it with the arrows, and Home and End go to its ends, as the browser has it.
+ */
+export function Slider({ control: { min, max, step, say, ends }, value, labelledBy, describedBy, off, onMove, onLand }: Shared & {
+  readonly control: Extract<Control, { readonly kind: "slider" }>;
+  readonly value: number;
+  readonly onMove: (value: number) => void;
+  readonly onLand: () => void;
+}) {
+  const { id, values } = say(value), words = t(id, values);
+  return (
+    <div className={styles.slider}>
+      {ends && <span aria-hidden="true">{t(ends[0])}</span>}
+      <input type="range" data-tb="settings.control" min={min} max={max} step={step} value={value} aria-disabled={off || undefined} aria-labelledby={labelledBy} aria-describedby={describedBy} aria-valuetext={words}
+        onChange={event => { if (!off) onMove(Number(event.currentTarget.value)); }} onPointerUp={onLand} onBlur={onLand} />
+      {ends && <span aria-hidden="true">{t(ends[1])}</span>}
+      <span className={styles.slid} data-tb="settings.sliderValue" aria-hidden="true">{words}</span>
+    </div>
+  );
+}
+
 /** What a field's text comes to: its value, or what is wrong with it. */
 export type Typed<Value> = { readonly value: Value } | { readonly wrong: string };
 

@@ -14,7 +14,7 @@ export interface ColourTheme {
   readonly colors?: Readonly<Record<string, string | undefined>>;
   readonly roles?: Readonly<Record<string, string | undefined>>;
   readonly code?: Readonly<Record<string, string | undefined>>;
-  readonly from?: { readonly library: string; readonly id: string; readonly version: string; readonly licence: string | null };
+  readonly from?: { readonly library: string; readonly id: string; readonly version: string; readonly licence: string | null; /** The person changed it since it was added. */ readonly edited?: boolean };
 }
 
 const channels = (hex: string): readonly number[] => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));

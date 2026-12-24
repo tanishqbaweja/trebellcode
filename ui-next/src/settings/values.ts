@@ -17,6 +17,8 @@ export type Making = Patch | ((settings: Settings) => Patch);
 interface Named {
   readonly name: StringId;
   readonly named?: StringValues | undefined;
+  /** What a failure is said as, where that is more than that the setting could not be saved. */
+  readonly fails?: { readonly id: StringId; readonly values?: StringValues } | undefined;
 }
 /** A change of one setting, by its id. */
 export interface Change extends Named {
@@ -93,6 +95,8 @@ function tellUnsaid(place: string | null, { failed, inView }: SettingsValues): v
 }
 
 const STALE_MS = 60_000;
+/** How long a change that moves under the hand rests before it is saved. */
+const REST_MS = 300;
 
 export type SettingsSource = ReturnType<typeof createValues>;
 /** place: the key of the place whose own values these are, or null for the app's. */
@@ -107,8 +111,11 @@ export function createValues(transport: Transport, now: () => number = Date.now,
   let answers = 0;
   let readAt = 0;
 
+  // The changes that still move under the hand (move), each with what lets it rest.
+  const moving = new Map<string, { readonly change: Change; readonly timer: ReturnType<typeof setTimeout> }>();
+
   const draw = (more: Partial<SettingsValues> = {}): void =>
-    store.setState({ ...more, shown: saved && changes.reduce((settings, change) => withPatch(settings, patchOn(change.patch, settings)), saved) });
+    store.setState({ ...more, shown: saved && [...changes, ...[...moving.values()].map(({ change }) => change)].reduce((settings, change) => withPatch(settings, patchOn(change.patch, settings)), saved) });
   const take = (settings: Settings): void => {
     answers += 1;
     readAt = now();
@@ -163,7 +170,7 @@ export function createValues(transport: Transport, now: () => number = Date.now,
     // One that goes again has been on its way since its first change.
     draw({
       saving: Object.fromEntries(Object.entries(saving).filter(([id]) => !ended.has(id))),
-      ...(reason === null ? {} : { failed: { ...failed, ...Object.fromEntries([...ended].map(([id, change]) => [id, { patch: change.patch, name: change.name, named: change.named, reason }])) } }),
+      ...(reason === null ? {} : { failed: { ...failed, ...Object.fromEntries([...ended].map(([id, change]) => [id, { patch: change.patch, name: change.name, named: change.named, fails: change.fails, reason }])) } }),
     });
     for (const change of again) send([change]);
   };
@@ -177,6 +184,10 @@ export function createValues(transport: Transport, now: () => number = Date.now,
   /** Saves several settings with one request. One of them with a request on its way goes after that. */
   const saveAll = (all: readonly Change[]): void => {
     const ids = new Set(all.map(({ id }) => id));
+    for (const id of ids) {
+      clearTimeout(moving.get(id)?.timer);
+      moving.delete(id);
+    }
     const drawn = (change: Change): Change => {
       const before = changes.find(({ id }) => id === change.id);
       return before ? { ...change, patch: thenAlso(before.patch, change.patch) } : change;
@@ -192,16 +203,29 @@ export function createValues(transport: Transport, now: () => number = Date.now,
     if (free.length > 0) send(free);
   };
 
+  const land = (id: string): void => {
+    const move = moving.get(id);
+    if (move) saveAll([move.change]);
+  };
+
   return {
     store,
     reading,
+    /** Shows a change that may go on, as a slider's under the hand, and saves it once it has rested, also when Settings closed meanwhile. */
+    move(id: string, patch: Making, name: StringId, named?: StringValues): void {
+      clearTimeout(moving.get(id)?.timer);
+      moving.set(id, { change: { id, patch, name, named }, timer: setTimeout(() => land(id), REST_MS) });
+      draw();
+    },
+    /** Saves such a change now: it was let go. */
+    land,
     /** Saves a change of the setting id. */
     save: (id: string, patch: Making, name: StringId, named?: StringValues): void => saveAll([{ id, patch, name, named }]),
     saveAll,
     /** Sends once more what a failed save would have saved. */
     retry(id: string): void {
       const failure = store.getState().failed[id];
-      if (failure) saveAll([{ id, patch: failure.patch, name: failure.name, named: failure.named }]);
+      if (failure) saveAll([{ id, patch: failure.patch, name: failure.name, named: failure.named, fails: failure.fails }]);
     },
     /** Tells that the setting's row is on screen, until the function it gives is called. */
     show(id: string): () => void {

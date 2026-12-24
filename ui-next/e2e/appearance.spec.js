@@ -170,6 +170,6 @@ test("WIRE-COEXIST-01 a: opening, sending, resizing and switching mode preserve 
   await page.locator('[data-tb-pane="sidebar"]').press("ArrowRight");await hook(page,"header.panelToggle").click();
   await page.keyboard.press("Control+Alt+Shift+a");await expect(page.locator("html")).toHaveAttribute("data-tb-theme","light");
   const after=await storage(page);const rest=entries=>Object.fromEntries(Object.entries(entries).filter(([key])=>!key.startsWith("trebell-next:")));
-  expect(rest(after.local)).toEqual(local);expect(rest(after.session)).toEqual(session);expect(JSON.parse(after.local[OWN])).toEqual({mode:"light",theme:"default"});
+  expect(rest(after.local)).toEqual(local);expect(rest(after.session)).toEqual(session);expect(JSON.parse(after.local[OWN])).toEqual({mode:"light"});
   expect(JSON.parse(after.local["trebell-next:layout"]).sidebarWidth).toBe(280);expect(JSON.parse(after.session["trebell-next:panel"])).toMatchObject({state:"docked",tab:"overview"});
 });

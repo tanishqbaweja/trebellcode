@@ -58,7 +58,7 @@ function ProviderPick({ value, off, labelledBy, describedBy, onChange }: PickCon
   return (
     <Picker hook="settings.control" look={body.picker} labelledBy={`${labelledBy} ${labelledBy}v`} describedBy={describedBy} listName={t("models.provider")} open={open} onOpen={setOpen} off={off || rows === null ? "" : null}
       options={all.filter(row => row.official).map(option)}
-      after={{ name: t("models.provider.others"), heading: <>{t("models.provider.others")}<small className={body.means}>{t("models.provider.others.about")}</small></>, options: all.filter(row => !row.official).map(option) }}
+      after={[{ name: t("models.provider.others"), heading: <>{t("models.provider.others")}<small className={body.means}>{t("models.provider.others.about")}</small></>, options: all.filter(row => !row.official).map(option) }]}
       onPick={next => { onChange(next); return false; }}>
       <span id={`${labelledBy}v`} data-tb-data="">{rows?.find(row => row.id === value)?.name ?? providerName(String(value))}</span>
       <CaretDownIcon aria-hidden="true" focusable="false" />

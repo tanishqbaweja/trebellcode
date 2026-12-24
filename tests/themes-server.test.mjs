@@ -28,10 +28,10 @@ const VSCODE=`\uFEFF{
 }`;
 
 test("SETTINGS-THEMES-01: a theme made for VS Code gives its window and code colours, whatever its comments, commas, byte order mark and see-through colours",()=>{
-  const {theme,partial}=readTheme(VSCODE,{id:"evening"});
+  const {theme,missing}=readTheme(VSCODE,{id:"evening"});
   assert.deepEqual(theme,{id:"evening",name:"Evening",appearance:"dark",canvas:"#1d2021",accent:"#83a598",colors:{foreground:"#ebdbb2",error:"#fb4934"},roles:{"text-3":"#a89984",sidebar:"#1a1c1d",border:"#393c3d"},
     code:{text:"#ebdbb2",comment:"#928374",keyword:"#fb4934",string:"#b8bb26",function:"#8ec07c",sign:"#fb4934"}},"a sign has the colour of keywords where nothing names its own");
-  assert.equal(partial,false);assert.equal(readTheme('{"include":"./base.json","colors":{"editor.background":"#fff"}}').partial,true);
+  assert.equal(missing,null);assert.equal(readTheme('{"include":"./base.json","colors":{"editor.background":"#fff"}}').missing,"./base.json");
   // One Trebell Code wrote comes back as it was, and so does one it keeps already.
   assert.deepEqual(themeOf(JSON.parse(JSON.stringify(theme)),{id:"evening"}),theme);
   for(const [text,why] of [["{no","not-json"],["[]","not-json"],['{"accent":"#fff"}',"no-background"]])assert.throws(()=>readTheme(text),error=>error.why===why,text);

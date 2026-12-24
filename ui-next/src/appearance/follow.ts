@@ -1,7 +1,7 @@
 import type { Settings } from "../settings/values";
 import { keepLook, shownLook } from "./appearance";
 import type { ColourTheme, Mode, Tokens } from "./colours";
-import { workOut } from "./look";
+import { pickOf, workOut } from "./look";
 
 // Works the look out in the window: the look's own values come from the tokens file, which the page has as styles, and a theme of the themes
 // folder from the folder as it was read last.
@@ -27,14 +27,13 @@ export function ownTokens(): Readonly<Record<Mode, Tokens>> {
 
 /** The themes of the folder, or null until they are read. */
 let folder: readonly ColourTheme[] | null = null;
-let last: { readonly settings: Settings; readonly of: string } | null = null;
 export function workOutLook(settings: Settings, of: string): void {
-  last = { settings, of };
   const look = shownLook();
   keepLook({ mode: look.mode, of, ...workOut(settings, folder, ownTokens(), look) });
 }
 /** Takes the folder's themes as they were just read, and shows a picked one as it is now. */
-export function takeFolder(themes: readonly ColourTheme[]): void {
+export function takeFolder(themes: readonly ColourTheme[], settings: Settings): void {
   folder = themes;
-  if (last) workOutLook(last.settings, last.of);
+  const { of } = shownLook();
+  if (of !== undefined && (pickOf(settings, "dark").startsWith("folder:") || pickOf(settings, "light").startsWith("folder:"))) workOutLook(settings, of);
 }

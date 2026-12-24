@@ -81,9 +81,9 @@ export function themeOf(source,{id="custom-theme",name="Imported theme"}={}){
     ...(isRecord(source.from)?{from:source.from}:{}),
   };
 }
-/** The theme a file's text holds. partial: the file builds on another one, of which nothing is here. */
+/** The theme a file's text holds. missing: the name of another file it builds on, of which nothing is here, or null. */
 export function readTheme(text,{id,name}={}){
   let source;try{source=parseThemeJson(text)}catch{throw new ThemeRefused("not-json")}
   const theme=themeOf(source,{id,name});
-  return {theme,partial:typeof source.include==="string"};
+  return {theme,missing:typeof source.include==="string"?source.include:null};
 }

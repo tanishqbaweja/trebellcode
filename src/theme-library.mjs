@@ -71,9 +71,9 @@ export async function fetchThemes({id,fetchImpl=globalThis.fetch}={}){
       const name=String(label??"").startsWith("%")||!label?`${manifest.displayName||manifest.name||id} ${at+1}`:String(label),text=archive.read("extension/"+path.replace(/^\.?\//,""));
       if(!text)continue;
       try{
-        const {theme,partial}=readTheme(text.toString("utf8"),{id:`${id}.${at+1}`,name});
+        const {theme,missing}=readTheme(text.toString("utf8"),{id:`${id}.${at+1}`,name});
         // The list says what a theme was made for, whatever its file leaves out.
-        themes.push({...theme,name:name.slice(0,80),...(uiTheme?{appearance:uiTheme==="vs"||uiTheme==="hc-light"?"light":"dark"}:{}),from,...(partial?{partial:true}:{})});
+        themes.push({...theme,name:name.slice(0,80),...(uiTheme?{appearance:uiTheme==="vs"||uiTheme==="hc-light"?"light":"dark"}:{}),from,...(missing?{missing}:{})});
       }catch{/* One file that is no theme leaves the others. */}
     }
     if(!themes.length)throw new LibraryFailed("no-colours","The package holds no colour theme.");

@@ -1,5 +1,5 @@
 import { t } from "../strings/strings";
-import type { SectionPlace } from "./sections";
+import { sectionOf, type SectionPlace } from "./sections";
 import { heldBy, nameNow, type Setting } from "./table";
 import type { Settings } from "./values";
 
@@ -15,7 +15,7 @@ export function findSettings(query: string, settings: readonly Setting[], sectio
   const words = plainWords(query);
   if (words.length < 2) return [];
   const rank = (setting: Setting): number => {
-    const section = sections.find(each => setting.id.startsWith(`${each.id}.`));
+    const section = sections.find(({ id }) => id === sectionOf(setting.id));
     if (!section) return -1;
     const name = plainWords(nameNow(setting, values));
     if (name === words) return 0;

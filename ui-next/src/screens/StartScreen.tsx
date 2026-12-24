@@ -23,6 +23,7 @@ import { composerSendId } from "../composer/turn-state";
 import { pressOnce } from "../press/press-once";
 import { currentRoute } from "../router/router";
 import { openSettings } from "../settings/open";
+import { useLaneWidth } from "../shell/lane";
 import { harnessWords } from "../sidebar/rows";
 import { canSendNative, defaultStart, nativeSendBlock, setup } from "../socket/bootstrap";
 import { appTimeline } from "../socket/connection";
@@ -65,6 +66,7 @@ export default function StartScreen({ request }: { readonly request: DraftReques
   const start = useRef<HTMLElement>(null);
   const session = appComposerSession();
   const projects = useProjects();
+  const width = useLaneWidth();
   const { target } = request;
   const project = useMemo(() => projects.state === "ready" && (target === null || isFolder(target)) ? draftProject(projects.projects, target) : undefined, [projects, target]);
   // The harness belongs to the draft, as its project does, and is one that is switched on there. Picking one changes neither the app's default
@@ -148,7 +150,7 @@ export default function StartScreen({ request }: { readonly request: DraftReques
   };
 
   const lane = (
-    <div className={styles.lane} data-tb="layout.lane" data-tb-width="reading">
+    <div className={styles.lane} data-tb="layout.lane" data-tb-width={width}>
       {projects.state === "ready" && (project !== undefined || origin.error !== undefined || target === "choose") && (
         <>
           {project !== undefined && <h1 className={styles.heading} data-tb="start.heading">{t(project ? "start.heading.project" : "start.heading.general")}</h1>}

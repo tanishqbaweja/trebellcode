@@ -1,5 +1,6 @@
 import { t, type StringId, type StringValues } from "../strings/strings";
 import { ACCESS } from "./access/table";
+import { LOOK } from "./appearance/table";
 import { GENERAL } from "./general/table";
 import { GIT } from "./git/table";
 import { HARNESSES, HARNESSES_OF_A_PROJECT } from "./harnesses/table";
@@ -36,10 +37,12 @@ export type Control =
   | { readonly kind: "number"; readonly min: number; readonly max: number; readonly wrong: StringId; readonly empty?: StringId; readonly unit?: StringId }
   /** A text typed in a field. lines: it has several, and takes the row's whole width under the words. most: how many letters it takes. */
   | { readonly kind: "text"; readonly placeholder?: StringId; readonly lines?: number; readonly most?: number }
-  /** One value, picked with a control that parts.tsx gives (Pick), such as a list that says more of each value than its name. */
-  | { readonly kind: "part" };
-/** A choice's or a text's value, a switch's state, which of several switches are on, or a number, null for none. */
-export type SettingValue = string | boolean | number | null | Readonly<Record<string, boolean>>;
+  /** A number moved along a line, which is saved once it rests. say: how it reads. ends: what stands at the line's two ends. */
+  | { readonly kind: "slider"; readonly min: number; readonly max: number; readonly step: number; readonly say: (value: number) => Words; readonly ends?: readonly [StringId, StringId] }
+  /** One value, picked with a control that parts.tsx gives (Pick), such as a list that says more of each value than its name. say: how it reads where that control does not show it. */
+  | { readonly kind: "part"; readonly wide?: boolean; readonly say?: (value: SettingValue, settings: Settings) => string };
+/** A choice's or a text's value, a switch's state, a number, null for none, or what several of these say by their names. */
+export type SettingValue = string | boolean | number | null | { readonly [name: string]: SettingValue | undefined };
 
 /** A sentence that may hold names or numbers. */
 export interface Words {
@@ -58,6 +61,8 @@ interface Described {
   readonly about?: StringId;
   /** The harness it belongs to, in whose row it stands. Its id names that too: harnesses.codex is the row, harnesses.codex.use a setting in it. */
   readonly of?: string;
+  /** The setting in whose row it stands, by its id. The search and the ways into Settings find it there. */
+  readonly within?: string;
   /** With the few settings most people make, or in the fold at the section's end (SETTINGS-FOLD-01). */
   readonly place: "first" | "more";
   /** When a change takes effect, where that is not at once. */
@@ -91,7 +96,7 @@ export interface OwnSetting extends Described {
 }
 export type Setting = ValueSetting | OwnSetting;
 
-export const SETTINGS: readonly Setting[] = [...HARNESSES, ...MODELS, ...GIT, ...ACCESS, ...GENERAL, ...PROJECTS, ...STORAGE];
+export const SETTINGS: readonly Setting[] = [...HARNESSES, ...MODELS, ...GIT, ...ACCESS, ...GENERAL, ...LOOK, ...PROJECTS, ...STORAGE];
 /** What Projects shows for a place. The switches of the harnesses are one setting there, since a place has its own list of them or none. */
 export const PROJECT_SETTINGS: readonly Setting[] = [HARNESSES_OF_A_PROJECT, ...SETTINGS.filter(setting => setting.project && !setting.of)];
 

@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-25 (S3-1): CONV-WIDTH-01: pages and charts can stand wider than the text, by the setting of their own. The widths themselves are built.
 - 2026-12-25 (S2-claude): CONV-STEP-03: an OpenCode subagent or command in the background reads running until it is done (check e). CONV-RETRY-01: a turn whose connection to OpenCode is away says so (check f).
 - 2026-12-25 (S2-claude): New: CONV-HISTORY-03, messages sent to a Claude Code conversation in a terminal are in its thread.
 - 2026-12-24 (S2-claude): CONV-NOTICE-01: a Claude Code turn no longer waits for a server that hangs, and names the ones it went without (check k).
@@ -925,7 +926,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **States:** reading / wide / full.
 - **Data:** LAYOUT-LANE-01; the setting `conversationWidth` in `nextUi` (WIRE-COEXIST-02), which is `look.width` in Settings and the same one LAYOUT-LANE-01 follows: Reading is 44 rem, Wide 60 rem, Full the main column less its margins (SETTINGS-TYPE-01).
 - **Rules:**
-  - Nothing in a row is wider than the lane.
+  - Nothing in a row is wider than the lane, but the pages and charts of a reply when the person has them wider (`look.embeds`, SETTINGS-TYPE-01): they stand out of the text on both sides, never past the main column's margins.
   - The widths come from the tokens (PRIN-LOOK-01).
 - **Checks:**
   - a. Given a reply with a 12-column table at the reading width, then the table scrolls sideways inside its block, and the document's scroll width equals its client width.
