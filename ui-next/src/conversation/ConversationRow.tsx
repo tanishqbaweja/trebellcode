@@ -37,7 +37,7 @@ import { TAIL_LINES } from "./estimate";
 import { liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { planProgress, PlanSteps } from "./Plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
-import type { CompactionRow, ConversationRow, EndRow, GroupRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
+import type { CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer } from "./rows";
 import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, lastLines, nativeEditChanges, readableText, readPath, refusalText, toolText, type ChangeKind, type DiffLine } from "./step-details";
 import { STEP_ACTIONS, stepAction, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
@@ -157,6 +157,8 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
       return <LiveLineView row={row} />;
     case "compaction":
       return <CompactionRowView row={row} />;
+    case "hostNote":
+      return <HostNoteRowView row={row} />;
     case "unknown":
       return <UnknownRowView row={row} />;
   }
@@ -421,7 +423,7 @@ interface MessageFile {
 /** A message's text and its files, from the server's copy of it. */
 function messageParts(content: UserMessageItem["content"]): { readonly text: string; readonly files: readonly MessageFile[] } {
   const text = content.map(part => (part.type === "text" ? part.text : "")).filter(Boolean).join("\n");
-  const files = content.flatMap(part => (part.type === "text" ? [] : [{ kind: FILE_KINDS[part.type], path: part.path, name: part.name || attachmentName(part.path) }]));
+  const files = content.flatMap(part => (part.type === "text" ? [] : [{ kind: FILE_KINDS[part.type], path: part.path, name: attachmentName(part.name || part.path) }]));
   return { text, files };
 }
 
@@ -1062,6 +1064,24 @@ function LiveLineView({ row }: { readonly row: LiveRow }) {
   );
 }
 
+/** What a harness itself says to the person shows whole: a hook's reason for dropping their message is all the turn has to say. */
+function HarnessWords({ tone, words }: { readonly tone: "info" | "warning"; readonly words: string }) {
+  const warning = tone === "warning";
+  const Mark = warning ? WarningIcon : WarningCircleIcon;
+  return (
+    <div className={`${styles.lane} ${styles.error}`} data-tb="turn.notice" data-tb-kind="harness" data-tb-tone={tone}>
+      <Mark className={`${styles.mark} ${warning ? styles.warningMark : ""}`} role={warning ? "img" : undefined} aria-label={warning ? t("conv.notice.warning") : undefined} aria-hidden={warning ? undefined : "true"} focusable="false" />
+      <p className={styles.errorText} dir="auto" data-tb-data="">{words}</p>
+    </div>
+  );
+}
+
+/** What the harness said after the last turn, as its host that ended by itself, and what the next message does. */
+function HostNoteRowView({ row }: { readonly row: HostNoteRow }) {
+  useDraw(row.key);
+  return <div className={styles.row} data-tb-row-id={row.key} role="status"><HarnessWords tone="warning" words={row.message} /></div>;
+}
+
 function NoticeRowView({ row }: { readonly row: NoticeRow }) {
   const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
@@ -1077,19 +1097,7 @@ function NoticeRowView({ row }: { readonly row: NoticeRow }) {
       </div>
     );
   }
-  // What the harness itself says to the person shows whole: a hook's reason for dropping their message is all the turn has to say.
-  if (item && isNoticeItem(item)) {
-    const warning = item.tone === "warning";
-    const Mark = warning ? WarningIcon : WarningCircleIcon;
-    return (
-      <div className={styles.row} {...itemHooks(row, item, "notice")}>
-        <div className={`${styles.lane} ${styles.error}`} data-tb="turn.notice" data-tb-kind="harness" data-tb-tone={item.tone}>
-          <Mark className={`${styles.mark} ${warning ? styles.warningMark : ""}`} role={warning ? "img" : undefined} aria-label={warning ? t("conv.notice.warning") : undefined} aria-hidden={warning ? undefined : "true"} focusable="false" />
-          <p className={styles.errorText} dir="auto" data-tb-data="">{item.title}</p>
-        </div>
-      </div>
-    );
-  }
+  if (item && isNoticeItem(item)) return <div className={styles.row} {...itemHooks(row, item, "notice")}><HarnessWords tone={item.tone} words={item.title} /></div>;
   const title = item && isSessionHandoffItem(item) ? item.title : "";
   return (
     <div className={styles.row} {...itemHooks(row, item, item?.type ?? "sessionHandoff")}>

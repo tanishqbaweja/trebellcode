@@ -45,9 +45,18 @@
   background: var(--raised);
 }
 
+/* What a command does ends where the row does. Its tooltip has the rest. */
+.option > :first-child:not(.path) {
+  flex: none;
+}
+
 .detail {
+  min-width: 0;
+  overflow: hidden;
   color: var(--text-2);
   font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .path {

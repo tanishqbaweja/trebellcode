@@ -6,7 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
-- 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry.
+- 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start.
 - 2026-12-24 (S2-plans): CONV-PLAN-01's words.
 - 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
 - 2026-12-22 (S2-1): CONV-LIVE-01 names the startup operation reported by the harness, without repeating process output or a sign-in address.
@@ -646,6 +646,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `queue.sending` | Sending | A follow-up on its way |
 | `queue.files` | one: {count} file; other: {count} files | A follow-up's files |
 | `queue.missing` | Not sent. Missing files: {files}. | Send now found one or more files missing |
+| `queue.notStarted` | Not sent. | Before the harness's reason, for a queued message whose start failed (COMPOSER-QUEUE-01) |
 | `queue.failed` | Could not change the queue. | A change or a file check failed |
 | `queue.readFailed` | Could not read the queue. | A failed list read with Retry |
 | `queue.changed` | The queued message changed. Check the queue before trying again. | A conflicting edit in another window |

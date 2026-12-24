@@ -56,6 +56,8 @@ function brief(row: ConversationRow): string {
       return `plan ${row.turnId}`;
     case "retry":
       return `retry ${row.retryId}`;
+    case "hostNote":
+      return `host note ${row.message}`;
     case "notice":
       return `notice ${id(row.itemKey)}`;
     case "sendNotice":

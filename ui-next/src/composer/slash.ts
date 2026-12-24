@@ -82,8 +82,9 @@ export function runCompact(store: TrebellStore, drafts: DraftStore, key: string,
     const record = records()?.find(item => item.key === started.key);
     if (record?.state === "running") return;
     stop();
-    if (record?.state === "done") drafts.setText(key, "");
-    else commandFailure(drafts, key, "compact", record?.reason);
+    // One that gave way to its harness's own turn has begun as asked. One the person stopped is no failure.
+    if (!record || record.state === "done") drafts.setText(key, "");
+    else if (record.state === "failed") commandFailure(drafts, key, "compact", record.reason);
   });
   function stop(): void {
     stopStore();

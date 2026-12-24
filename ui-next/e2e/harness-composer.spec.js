@@ -431,3 +431,44 @@ test("COMPOSER-HARNESS-02: a first new thread takes the app's own harness, and a
   await picker(page).click();await starts(page,"opencode").click();await expect(hook(page,"composer.agent")).toHaveText("Agent Default");
   await input(page).press("Enter");expect(await sentOnce(socket)).toMatchObject({harness:"opencode",providerAgent:null,draft:{text:"Read this"}});
 });
+
+const rowOf=(page,id)=>page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${id}"]`);
+test("COMPOSER-HARNESS-02, COMPOSER-SLASH-01, LEDGER-COMP-63, LEDGER-COMP-66: a new chat in Claude Code offers the commands and agents Claude Code reported, each command on one line with its whole description in its tooltip, also after a reload, and so does a thread opened then",async({page})=>{
+  const long="Use this skill whenever you are about to create any chart, graph, plot, dashboard or data visualization, in any output medium. Read it before you write the first line of it.";
+  await watch(page,{...home,harness:"claude",setup:()=>({...active,agentRuntime:"claude",agentRuntimeInstanceId:"claude-default"}),
+    models:({harness})=>listOf(harness,harness==="claude"?{inventory:{commands:[{name:"dataviz",description:long},{name:"review",description:"Review the changes on this branch"}],agents:["reviewer"]}}:{})});
+  const items=hook(page,"composer.menu.item"),dataviz=page.locator('[data-tb="composer.menu.item"][data-tb-command="dataviz"]');
+  const offers=async()=>{
+    await expect(hook(page,"composer.model")).toHaveText("Claude Code, Parser Fast");await input(page).focus();await page.keyboard.type("/");
+    await expect(dataviz).toContainText("Use this skill whenever");await expect(dataviz.locator("[title]")).toHaveAttribute("title",long);
+    expect(new Set(await items.evaluateAll(all=>all.map(item=>item.offsetHeight))).size,"every command's row is as high as the next").toBe(1);
+    await input(page).fill("");await hook(page,"composer.agent").click();await expect(page.getByRole("menuitemradio")).toHaveText(["Default","reviewer"]);await page.keyboard.press("Escape");
+  };
+  await offers();await page.reload();await offers();
+  await rowOf(page,threadId).click();await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id",threadId);await offers();
+});
+
+test("COMPOSER-PICKS-01, LEDGER-COMP-75: a thread shows the model it runs on and goes on with it, not with the one its harness was last sent",async({page})=>{
+  const {socket}=await watch(page,{...home,setup:()=>({...active,agentRuntime:"cursor",agentRuntimeInstanceId:"cursor-default"}),read:thread=>({...thread,model:"simple"})});
+  await expect(hook(page,"composer.model")).toHaveText("Cursor, Parser Fast");await input(page).fill("Start here");await input(page).press("Enter");
+  const first=await sentOnce(socket);expect(first.model).toBe(model);
+  socket.frame("trebell/submission/failed",{submissionId:"send-1",threadId:null,reason:"error",error:{code:"error",message:"Try again."},draft:first.draft});await expect(input(page)).toHaveValue("Start here");
+  await rowOf(page,threadId).click();await expect(hook(page,"composer.model")).toHaveText("Cursor, Simple");
+  await input(page).fill("Go on");await expect(send(page)).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");
+  expect(await sentOnce(socket,2)).toMatchObject({target:{threadId},harness:"cursor",model:"simple"});
+});
+
+test("COMPOSER-DRAFT-01, PRIN-NATIVE-01, LEDGER-COMP-86: a draft and its file stay in the thread or the new chat they were typed in while another harness's thread opens, and are there on the way back",async({page})=>{
+  const port=storedThread("port",{runtime:"claude",runtimeInstanceId:"claude-default",model,providerMeta:{runtimeInstanceId:"claude-default",environmentId:null,permissionProfile:"supervised"}});
+  const list=standInFeed([feedRecord(threadId,{harness:"cursor",runtimeInstanceId:"cursor-default",title:"Review parser"}),feedRecord("port",{harness:"claude",runtimeInstanceId:"claude-default",title:"Port parser"})]);
+  const {requests}=await watch(page,{...home,answer:(method,params)=>method==="trebell/threads/list"?list.list(params):method==="trebell/thread/view"&&params.threadId==="port"?{thread:port,turnsBackwardsCursor:null,itemsBackwardsCursor:null}:undefined});
+  await page.route(/\/api\/attachments\/blob$/,route=>route.fulfill({json:{path:"H:/home/attachments/1761500000000-ab12cd34-log.txt",name:"log.txt",size:3,mime:"text/plain"}}));
+  const shows=async(text,files=[])=>{await expect(input(page)).toHaveValue(text);await expect(hook(page,"composer.chip")).toHaveCount(files.length);for(const name of files)await expect(hook(page,"composer.chip")).toContainText(name)};
+  await input(page).fill("A new chat's draft");await rowOf(page,threadId).click();await composing(page);await shows("");
+  await input(page).fill("Check the offsets");await page.locator('[data-tb="composer"] input[type="file"]').setInputFiles([{name:"log.txt",mimeType:"text/plain",buffer:Buffer.from("log")}]);await expect(hook(page,"composer.chip")).toHaveAttribute("data-tb-state","attached");
+  await rowOf(page,"port").click();await expect(hook(page,"composer.model")).toHaveText("Claude Code, Parser Fast");await shows("");await input(page).fill("Port it");
+  await rowOf(page,threadId).click();await expect(hook(page,"composer.model")).toHaveText("Cursor, Parser Fast");await shows("Check the offsets",["log.txt"]);
+  await hook(page,"sidebar.newThread").click();await shows("A new chat's draft");await rowOf(page,"port").click();await shows("Port it");
+  // Nothing of it chose a harness for the app.
+  expect(requests.filter(request=>request.includes("agent-runtimes"))).toEqual([]);expect(requests.filter(request=>request.startsWith("POST ")&&!/settings|attachments/.test(request))).toEqual([]);
+});

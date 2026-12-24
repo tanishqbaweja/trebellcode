@@ -9,6 +9,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 **Changelog.**
 
 - 2026-12-24 (S2-codex): COMPOSER-HARNESS-01 takes Codex in: its thread's own level and speed, which Codex keeps, and its speeds by Codex's names.
+- 2026-12-24 (S2-rows): COMPOSER-MODEL-01: what a harness says of a model shows under its name. COMPOSER-SLASH-01: a command's description takes one line, whole in its tooltip. COMPOSER-CONTEXT-01: a thread opened again shows its newest reading at once. COMPOSER-QUEUE-01: a queued message whose start failed says why until it goes, and a note about a message goes with it.
 - 2026-12-24 (S2-sends): One composer for every harness. New: COMPOSER-HARNESS-01 (a harness's own models, options, working mode, agent and commands), COMPOSER-HARNESS-02 (where a new thread runs) and COMPOSER-HARNESS-03 (the account a thread goes on with). COMPOSER-SEND-01 loses the reasons of a harness switch. COMPOSER-SLASH-01, COMPOSER-FOLLOW-01 and COMPOSER-QUEUE-01 cover every harness. Replaces U2-3's reply step for Cursor alone.
 - 2026-12-22 (U2-3): COMPOSER-SEND-01 distinguishes a passive viewer from an existing Cursor thread the person chose to reply to. Its choices belong to its own harness, never to a matching Native model.
 - 2026-12-22 (M1 review): COMPOSER-SEND-01 keeps a held button press bound to the original action and target.
@@ -245,6 +246,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - Trebell Native and its models come first wherever models are listed (PRIN-NATIVE-01).
   - The list shows every model once.
+  - What a harness says of a model (what it is for, what it costs) shows whole under its name, in the harness's words. A model it says nothing of shows its name alone.
   - A pick is the composer's: it changes the next message's model, for this thread or draft.
   - An open thread keeps its own model (COMPOSER-PICKS-01).
 - **Checks:**
@@ -252,7 +254,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - b. Given a list of 60 models with the 50th checked, when the person opens the picker, then the 50th is in view and highlighted.
   - c. Given a provider with no default model and nothing picked, when the person sends "Hi", then the list opens with the newest model highlighted, nothing is sent, and once the person picks one the message goes with it.
   - d. Given the list open, when the person presses Escape, then it closes and the keyboard is on the picker.
-- **Test hooks:** `data-tb="composer.model"` with `data-tb-model` and `aria-expanded`; `data-tb="composer.model.option"` with `data-tb-model` and `aria-checked`.
+  - e. Given Antigravity describing one of its models, then the open list shows that text under the model's name.
+- **Test hooks:** `data-tb="composer.model"` with `data-tb-model` and `aria-expanded`; `data-tb="composer.model.option"` with `data-tb-model` and `aria-checked`; `data-tb="composer.model.about"`.
 - **Sources:** `src/gui-server.mjs:3762-3769`; `ui/src/model-choice.js:7-35`; `ui/src/keybindings.js:43`; PRIN-NATIVE-01; LEDGER-COMP-24, LEDGER-COMP-25, LEDGER-COMP-28, LEDGER-COMP-31, LEDGER-COMP-34, LEDGER-COMP-152, LEDGER-COMP-156, LEDGER-COMP-157, LEDGER-COMP-158, LEDGER-THREAD-70.
 
 ### COMPOSER-EFFORT-01 Thinking and Speed
@@ -438,6 +441,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - The set-aside draft comes back after an edit with its text, files and chips, once each.
   - If another window changed, sent or removed the message being edited, offer Keep as draft instead of overwriting the queue. Refuse a stale press and read the list again. A missing last attachment never leaves a blank message to start.
   - The queue is the server's for every harness. A queued message keeps the model, access level, mode and options it was queued with, and starts with them by itself once the turn completes.
+  - A message the server could not start stays queued. The list says that it was not sent and why, in the harness's words, in every window and after a reload, until it starts, is edited or is removed; it waits for the person then.
+  - A note about one queued message goes when that message leaves the queue.
   - Send now is off while a turn runs that cannot take a message in. A message the harness cannot take now, since it was queued at an access level the running host does not have (Muse Code writing its report), stays queued and says so in the harness's words.
 - **Checks:**
   - a. Given two follow-ups queued behind a running turn, when the turn completes, then the first starts as a turn of its own, once, and leaves the list.
@@ -447,7 +452,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - e. Given a double click on the first follow-up's Remove, then only the first is removed.
   - f. Given a follow-up whose file was deleted, when the person presses Send now, then nothing is sent, the file is taken off the follow-up and the note line names it.
   - g. Given a follow-up queued in a classic window, then it shows in the new UI's list, and it starts once when the turn completes.
-  - h. Given a follow-up queued at Supervised behind a Muse Code report running at Full access, when the person presses Send now, then nothing reaches that host, the follow-up stays queued with the reason, and it runs at Supervised once the report ends.
+  - h. Given a follow-up queued at Supervised behind a Muse Code report running at Full access, when the person presses Send now, then nothing reaches that host, the follow-up stays queued with the reason, and it runs at Supervised once the report ends, the reason gone with it.
+  - i. Given a follow-up whose harness cannot start its new session, when the server starts it, then it stays queued, the list reads "Not sent." with the harness's reason, also after a reload, and nothing shows on the turn before; Send now starts it once the harness can.
 - **Test hooks:** `data-tb="queue"` with `data-tb-state="following|waiting"`; `data-tb="queue.item"` with `data-tb-queue-id` and `data-tb-state="waiting|editing|sending"`; `data-tb="queue.sendNow"`, `data-tb="queue.edit"`, `data-tb="queue.remove"`, `data-tb="queue.menu"`, `data-tb="queue.up"`, `data-tb="queue.down"`, `data-tb="queue.save"`; `data-tb="composer.editing"`.
 - **Sources:** `src/agent-relay.mjs:2629-2672`; `ui/src/turn-support.js:677-714`; `ui/src/keybindings.js:39`; WIRE-SUBMIT-01; WIRE-COEXIST-03; WW-QUEUE-19, WW-QUEUE-23; LEDGER-COMP-35, LEDGER-COMP-39, LEDGER-COMP-40, LEDGER-COMP-43, LEDGER-COMP-48, LEDGER-COMP-51, LEDGER-COMP-58, LEDGER-COMP-146, LEDGER-COMP-159, LEDGER-COMP-160, LEDGER-COMP-165, LEDGER-CONV-199.
 
@@ -459,12 +465,14 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Data:** `thread/tokenUsage/updated` with `tokenUsage` `{total, last, modelContextWindow, cost}` (`src/agent-relay.mjs:2185-2200`), sent after each model call to windows with `phases` on (WIRE-USAGE-01); Native's reading is its last answered request, not the turn's sum (LEDGER-COMP-155); a compaction, `thread/compact/start` (`src/agent-relay.mjs:2902`); whether the harness can compact (`compaction`, `src/runtime-capabilities.mjs:36`).
 - **Rules:**
   - The share is the last call's input (`last.inputTokens`) over `modelContextWindow`, read by PRIN-VOICE-02; with no window known, the meter shows the tokens alone.
+  - A thread opened again, or after a reload, shows its newest reading at once, that of a turn still running included (WIRE-USAGE-01).
   - A reading belongs to its thread: another thread's frames never move this thread's meter, and readings that came while the page was hidden show when it is visible again.
   - Compact sends one request however it is pressed (COMPONENT-PRESS-01).
 - **Checks:**
   - a. Given a Native turn of three model calls reading 40k, 45k and 49.1k tokens against 272k, then after each the meter reads 15%, 17% and 18%, and its tooltip ends with the turn's total.
   - b. Given a reading for thread A, when the person opens thread B, then B's meter shows B's reading or none.
   - c. Given a double click on the meter, then one `thread/compact/start` is sent, and the divider shows.
+  - d. Given a Claude Code thread whose last request read 32k of 200k tokens, when the window reloads, then the meter reads 16% before anything else is sent.
 - **Test hooks:** `data-tb="composer.context"` with `data-tb-share` (whole percent) and `data-tb-state="empty|reading|compacting"`.
 - **Sources:** `src/agent-relay.mjs:2185-2200`, `:2902`; WIRE-USAGE-01; CONV-COMPACT-01; LEDGER-COMP-26, LEDGER-COMP-42, LEDGER-COMP-56, LEDGER-COMP-155, LEDGER-CONV-173.
 

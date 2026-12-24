@@ -32,6 +32,9 @@ function reason(error: unknown): string {
   return error instanceof Error && error.message ? error.message : t("error.noMessage");
 }
 const sameInput = (a: QueuedMessage, b: QueuedMessage | undefined): boolean => !!b && JSON.stringify(a.input) === JSON.stringify(b.input);
+// A message put back in the queue has a row, and an id, of its own. What the person sent keeps its client id.
+const sameMessage = (a: QueuedMessage, b: QueuedMessage): boolean => a.id === b.id || (!!a.clientMessageId && a.clientMessageId === b.clientMessageId) ||
+  (!!a.clientUserMessageId && a.clientUserMessageId === b.clientUserMessageId);
 const targetOf = (threadId: string, item: QueuedMessage) => ({ threadId, queuedSubmissionId: item.id, expectedInput: item.input });
 const hasMessage = (input: QueuedMessage["input"]): boolean => input.some(part => part.path || part.text?.trim());
 
@@ -50,6 +53,8 @@ export class NativeQueue {
   #adapter: TimelineAdapter | null = null;
   #environment: string | null = null;
   #revision = 0;
+  // The message the note speaks of, once the list was read with it: the note goes when it does.
+  #noted: { readonly item: QueuedMessage; readonly listed: boolean } | null = null;
 
   constructor(threadId: string, owner: ComposerSession) {
     this.#threadId = threadId;
@@ -79,7 +84,12 @@ export class NativeQueue {
     this.view.setState({ ready: false });
     try {
       const items = await readQueue(adapter, this.#threadId);
-      if (revision === this.#revision) this.view.setState({ items, ready: true, readError: null });
+      if (revision !== this.#revision) return;
+      const noted = this.#noted;
+      const listed = noted !== null && items.some(item => sameMessage(item, noted.item));
+      const over = noted !== null && noted.listed && !listed;
+      if (noted) this.#noted = over ? null : { ...noted, listed };
+      this.view.setState({ items, ready: true, readError: null, ...(over ? { note: null } : {}) });
     } catch (error) {
       if (revision === this.#revision) this.view.setState({ ready: false, readError: reason(error) });
     }
@@ -160,10 +170,12 @@ export class NativeQueue {
     if (!this.#adapter || this.#blocked(view) || !view.items.includes(item)) return;
     this.#revision++;
     pending.set(this.#threadId, this);
+    this.#noted = null;
     this.view.setState({ busy: item.id, sending, note: null });
     try {
       await run(this.#adapter);
     } catch (error) {
+      this.#noted = { item, listed: false };
       this.view.setState({ note: reason(error) });
     } finally {
       this.view.setState({ busy: null, sending: false, ready: false });
@@ -207,6 +219,7 @@ export class NativeQueue {
       if (!removed?.deleted) throw new Error(t("queue.changed"));
       try {
         await adapter.queueRequest("turn/steer", { threadId, expectedTurnId: turnId, input: item.input, ...transfer });
+        if (item.clientMessageId) adapter.keepSentNow(threadId, turnId, item.clientMessageId, queuedDraft(item));
       } catch (error) {
         // No answer is not a refusal. Requeueing could send the same message twice after a drop.
         if (error instanceof RpcUnansweredError) {

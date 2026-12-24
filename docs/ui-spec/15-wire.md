@@ -9,7 +9,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 **Changelog.**
 
 - 2026-12-24 (S2-codex): Codex's threads come to the new UI on the agent socket, in the timeline every harness's come in: WIRE-CODEX-01 (reading and following them), WIRE-CODEX-02 (Codex's requests) and WIRE-CODEX-03 (sharing a thread with a classic window). WIRE-SOCKET-01 and WIRE-HELLO-02: the new UI never opens the Codex socket. WIRE-HELLO-01, WIRE-RESUME-01, WIRE-SUBMIT-01 and WIRE-COEXIST-03 take Codex in. WIRE-SHAPE-02: a running MCP call's `progress`. Reason: a second socket would have needed a second protocol, a second way to send and a second state machine in the window, while the server needs the thread's state to send anyway.
-- 2026-12-24 (S2-rows): WIRE-RETRY-01: a turn keeps the requests its harness sends again by itself, sent as `trebell/turn/retry` and read as the turn's `retries`. WIRE-SHAPE-02: the `notice` item, what a harness itself tells the person, which other windows get as the finished call it was; a to-do list an earlier build stored as a file change is no item; and `runsPastTurn`, work that goes on past its turn. WIRE-SHAPE-01: a usage limit's mark on a turn's error. WIRE-SUBMIT-01: a harness's thread takes a message after a failed turn.
+- 2026-12-24 (S2-rows): WIRE-RETRY-01: a turn keeps the requests its harness sends again by itself, sent as `trebell/turn/retry` and read as the turn's `retries`. WIRE-SHAPE-02: the `notice` item, what a harness itself tells the person, which other windows get as the finished call it was; a to-do list an earlier build stored as a file change is no item; and `runsPastTurn`, work that goes on past its turn. WIRE-SHAPE-01: a usage limit's mark on a turn's error. WIRE-SUBMIT-01: a harness's thread takes a message after a failed turn. WIRE-SUBMIT-06: a window that opens a thread while a message is on its way to it reads that message and hears of the rest. WIRE-USAGE-01: the answer that opens a thread carries its newest reading. WIRE-SUBMIT-01: `thread/queue/list` says why a message's last start failed.
 - 2026-12-24 (S2-plans): WIRE-PLAN-01: a turn keeps the plan or to-do list its harness gives, sent as `trebell/turn/plan` and read as the turn's `plan`. It replaces the `turnPlan` item planned for version 2: beside the items rather than among them, it changes nothing a classic window, the search or a model reads, so it needs no new version.
 - 2026-12-24 (S2-sends): WIRE-HELLO-01, WIRE-SUBMIT-01, WIRE-SUBMIT-02, WIRE-SUBMIT-05 and WIRE-COEXIST-02 let a window send to every harness it names: new threads, replies, queued messages and steering. Each thread runs in its own harness and profile, whichever harness the app has active. One grant, `harnessSends`, replaces the earlier Cursor, Grok Build and Antigravity ones, which no release had.
 - 2026-12-22 (U2-4): WIRE-SHAPE-02 carries the server's delivery note on a steered message, including a report after Force stop or on a later read.
@@ -645,6 +645,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Rules:**
   - Classic windows get usage at the turn's end only, as today.
   - `total` is the turn's usage so far, and `last` the latest call's prompt, which the meter reads.
+  - The answer that opens a thread (`thread/resume`, `trebell/thread/view`) carries its newest reading as the thread's `tokenUsage`: that of a turn still running, else the one its last turn left. A classic window's is the one the last ended turn left, as today.
 - **Example:**
 
   ```
@@ -654,7 +655,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Checks:**
   - a. Given a scripted Native turn of three model calls, then a timeline window gets three usage frames during the turn, their totals growing.
   - b. Given a classic window, then it gets usage once, at the turn's end.
-- **Test hooks:** schema `tokenUsageUpdated`.
+  - c. Given a Claude Code turn still running after its second request, when a timeline window opens the thread, then the thread's `tokenUsage` is that request's, while a classic window reads none until the turn has ended.
+- **Test hooks:** schemas `tokenUsageUpdated` and `tokenUsage`.
 - **Sources:** `src/native-agent-loop.mjs:2297`; `src/native-agent-session.mjs:911`, `:923`; `src/agent-relay.mjs:2146-2168`.
 
 ## The submit
@@ -786,7 +788,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A follow-up queued for another harness keeps the composer's picks (model, Thinking, Speed, model options, access, mode and agent). The server starts it by itself once the running turn completes, as a send of its own with a checkpoint and the repository context, and tells no window of a submission for it. A start that fails leaves the message in the queue and says why.
   - Grok Build takes the thread model and its own supported effort. Antigravity uses the chosen model and its access level's mode. Neither takes Cursor's collaboration mode or model switches. A resumed session keeps the existing id. A submission belongs to one harness even when its draft and model id also match another.
   - A thread whose last turn failed, or was cut off by a restart of Trebell that does not continue it, takes the next message as any other thread does.
-  - When a send is due a compaction, the harness compacts its own conversation first, for as long as that takes. Grok Build does so in a turn of its own: the message waits for that turn to end and is then sent once. Stop meanwhile stops the compaction and returns the draft.
+  - When a send is due a compaction, the harness compacts its own conversation first, for as long as that takes. Grok Build does so in a turn of its own: the message waits for that turn to end and is then sent once. Stop meanwhile ends the compaction in the harness too and returns the draft.
   - Use the thread's own folder and exact stored profile. Refuse a missing, disabled or inconsistent profile and a running session that belongs to another one. Both a thread and a new thread's project must be on this computer, with no named environment, until a later item adds environments: an environment id and folder can stay the same when the host changes. Recheck after waits through session and prompt setup. Before saving, return the draft; after saving, fail the turn without sending its prompt. A retry of a saved message acknowledges its turn without preparing another send.
   - The access level of a message applies to that message's own turn from its start, also when it is stricter than the thread's stored level.
   - A fork waiting on a send's startup uses the resulting session without applying its older access level. On restart, identify a submitted turn by its private receipt. Apply the same selection checks to its continuation, including when a fork keeps the profile only in `providerMeta.runtimeInstanceId`. Never substitute the first available profile.
@@ -934,7 +936,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 ### WIRE-SUBMIT-04 `trebell/submission/failed`
 
 - **Milestone:** M1.
-- **What is sent, and when:** the end of a submission that did not start its turn: `{submissionId, threadId, reason, error:{code, message}, draft}`. `reason` is `cancelled` (the person stopped it), `refused` (the server would not start it) or `error` (a step failed). `error.code` names a refusal: `harness-switching`, `harness-not-supported`, `model-not-offered`, `turn-running` (a turn runs and the submit named no follow-up), `cannot-steer` (the harness cannot take a message into its running turn), `steer-refused` (the turn ended, or changed, before the message went in), `not-connected` (the harness is not running), `clone-failed`, `files-missing`, `files-unreadable`, `not-yet` (a mode of a later milestone). `error.message` says what happened and what to do, in plain words. `draft` is the draft as submitted.
+- **What is sent, and when:** the end of a submission that did not start its turn: `{submissionId, threadId, reason, error:{code, message}, draft}`. `reason` is `cancelled` (the person stopped it), `refused` (the server would not start it) or `error` (a step failed). `error.code` names a refusal: `harness-switching`, `harness-not-supported`, `model-not-offered`, `turn-running` (a turn runs and the submit named no follow-up), `cannot-steer` (the harness cannot take a message into its running turn), `steer-refused` (the turn ended, or changed, before the message went in), `not-connected` (the harness is not running), `clone-failed`, `files-missing`, `files-unreadable`, `not-yet` (a mode of a later milestone). `error.message` says what happened and what to do, in plain words. `draft` is the draft as submitted, or null for a window that only follows the submission (WIRE-SUBMIT-06).
 - **States:** cancelled / refused / error.
 - **Data:** today's send refusals and failure (WW-SEND-2, WW-SEND-26; `ui/src/App.jsx:4483-4495`); the file check names missing files (`POST /api/attachments/validate`, WW-SEND-4); S1-10a.
 - **Rules:**
@@ -985,6 +987,32 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - c. Given an unknown id, then the answer is the error -32602 with `no-submission`.
 - **Test hooks:** schemas `submissionReadParams`, `submissionReadResult`.
 - **Sources:** WIRE-RESYNC-02.
+
+### WIRE-SUBMIT-06 A message on its way, in another window
+
+- **Milestone:** M2 (every harness, Trebell Native too).
+- **What is sent, and when:** a window with `submit` on that opens a thread (WIRE-RESUME-01) while a submission to it is on its way, before its turn, gets `sending` with the answer: `{submissionId, clientMessageId, harness, model, permissionMode, draft, steps}`, `steps` as WIRE-SUBMIT-05 gives them. From then on it gets that submission's events (WIRE-SUBMIT-02, WIRE-SUBMIT-04) as the window that sent it does.
+- **States:** no message on its way (`sending` absent) / one on its way.
+- **Data:** `onItsWay` in `src/turn-submit.mjs`.
+- **Rules:**
+  - The message that opens the turn carries `clientMessageId` as its `clientId`, by which a window knows it as the one it shows.
+  - The `draft` of `trebell/submission/failed` is null for a window that only follows. It goes to the window that sent the message, or, once that one is closed, to the first of the others. A read of a failed submission gives the draft by the same rule.
+  - A queued follow-up has no `sending`: the queue shows it, also as the server starts it.
+  - A window without `submit` gets none of this, and its answer is as before.
+- **Example:**
+
+  ```
+  → {"id":47,"method":"trebell/thread/view","params":{"threadId":"th-52"}}
+  ← {"id":47,"result":{"thread":{"id":"th-52","runtime":"muse","cwd":"H:/work/parser","name":"Port the parser","status":{"type":"idle","activeFlags":[]},"turns":[]},"sending":{"submissionId":"sub-77c2","clientMessageId":"c-31","harness":"muse","model":"muse-wonder-1.0","permissionMode":"supervised","draft":{"text":"Go on with the port","attachments":[],"contextChips":[]},"steps":[{"step":"compaction","state":"running"}]}}}
+  ← {"method":"trebell/submission/phase","params":{"submissionId":"sub-77c2","step":"compaction","state":"done","atMs":1765350600000,"threadId":"th-52"}}
+  ```
+
+- **Checks:**
+  - a. Given a message whose checkpoint is held, when another window opens its thread, then it reads the message with that step running, then gets the same events as the sender, and the turn's message carries the same client id.
+  - b. Given that message stopped while its window is open, then that window has the draft and the other one `draft` null; given its window closed first, then the other one has it.
+  - c. Given a classic window that opens the thread meanwhile, then its answer has no `sending`.
+- **Test hooks:** schemas `sendOnItsWay`, `resumeResult`, `submissionFailed`.
+- **Sources:** `tests/harness-sends.test.mjs`; CONV-MSG-01; LEDGER-CONV-70, LEDGER-CONV-71.
 
 ## Requests to the person and the agent's calls to the app
 

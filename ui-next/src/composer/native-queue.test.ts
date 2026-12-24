@@ -3,11 +3,12 @@ import test from "node:test";
 import { TimelineAdapter } from "../adapter/timeline-adapter";
 import { RpcAnswerError } from "../socket/agent-socket";
 import { trebellStore } from "../store/store";
-import { withTurnRecord } from "../store/timeline";
+import { withThread, withTurnRecord } from "../store/timeline";
 import { serverUploader } from "./browser-files";
 import { DraftStore, threadDraftKey } from "./drafts";
 import { NativeQueue } from "./native-queue";
 import { readQueue, type QueuedMessage } from "./queue-input";
+import { giveBackEndedDrafts } from "./sent-drafts";
 import { ComposerSession } from "./session";
 
 const threadId = "parser";
@@ -194,4 +195,56 @@ test("COMPOSER-QUEUE-01, LEDGER-COMP-81: a queued message its harness cannot tak
   assert.deepEqual(calls.filter(call => call !== "thread/queue/list"), ["thread/queue/delete", "turn/steer moved", "thread/queue/add moved"]);
   stop();
   trebellStore.setState({ turns: { byKey: {}, byThread: {} } });
+});
+
+test("COMPOSER-QUEUE-01, LEDGER-COMP-81: a note about a queued message goes as that message leaves the queue, also put back under another id, and stays while it waits", async t => {
+  const item = { ...queued("a"), clientMessageId: "client-a" };
+  let items: QueuedMessage[] = [item, queued("b")];
+  const { adapter, queue } = setup(async method => {
+    if (method === "thread/queue/list") return { data: items };
+    if (method === "thread/queue/delete") { items = [queued("b")]; return { deleted: true }; }
+    if (method === "turn/steer") throw new RpcAnswerError(method, { code: -31000, message: "Not now." });
+    if (method === "thread/queue/add") { items = [{ ...item, id: "back" }, queued("b")]; return { queuedSubmission: items[0] }; }
+    return {};
+  });
+  trebellStore.setState(withTurnRecord(trebellStore.getState(), threadId, { id: "report", status: "inProgress", items: [] }));
+  t.after(() => trebellStore.setState({ turns: { byKey: {}, byThread: {} } }));
+  t.after(queue.watch(adapter, null));
+  const changed = async (next: QueuedMessage[]) => { items = next; adapter.receive({ method: "thread/queue/changed", params: { threadId } }); await tick(); };
+  await tick();
+  queue.sendNow(item);
+  for (let turn = 0; turn < 8; turn += 1) await tick();
+  assert.equal(queue.view.getState().note, "Not now.");
+  await changed([items[0]!, queued("c")]);
+  assert.equal(queue.view.getState().note, "Not now.");
+  await changed([queued("c")]);
+  assert.equal(queue.view.getState().note, null);
+});
+
+test("COMPOSER-QUEUE-01, CONV-MSG-01, LEDGER-COMP-65: a message sent now into the turn comes back, once, to the window that pressed Send now when its harness reports that it never took it in", async t => {
+  const file = { type: "mention", path: "H:/home/attachments/1761500000000-ab12cd34-spec.docx", name: "1761500000000-ab12cd34-spec.docx" };
+  const item: QueuedMessage = { ...queued("a"), clientMessageId: "client-a", input: [{ type: "text", text: "Then the lexer" }, file] };
+  let items = [item];
+  const { adapter, queue, session } = setup(async method => {
+    if (method === "thread/queue/list") return { data: items };
+    if (method === "thread/queue/delete") { items = []; return { deleted: true }; }
+    return { turnId: "running" };
+  });
+  t.mock.method(globalThis, "fetch", async () => ({ ok: true, json: async () => ({ files: [file] }) }));
+  trebellStore.setState(withThread(trebellStore.getState(), { id: threadId, runtime: "claude", status: { type: "active" } }));
+  trebellStore.setState(withTurnRecord(trebellStore.getState(), threadId, { id: "running", status: "inProgress", items: [] }));
+  t.after(() => trebellStore.setState({ threads: { byId: {}, order: [] }, turns: { byKey: {}, byThread: {} }, items: { byThread: {} }, sends: { byClientId: {} }, submissions: { byId: {} } }));
+  t.after(giveBackEndedDrafts(trebellStore, session.drafts));
+  t.after(queue.watch(adapter, null));
+  await tick();
+  const key = threadDraftKey(threadId), at = { threadId, turnId: "running" };
+  session.drafts.setText(key, "Typed since");
+  queue.sendNow(item);
+  for (let turn = 0; turn < 8; turn += 1) await tick();
+  adapter.receive({ method: "item/completed", params: { ...at, item: { type: "userMessage", id: "steer-9", clientId: "client-a", content: item.input }, completedAtMs: 1 } });
+  assert.equal(session.drafts.get(key).text, "Typed since", "the turn has it");
+  for (let report = 0; report < 2; report += 1) adapter.receive({ method: "item/notSent", params: { ...at, itemId: "steer-9", notSent: "Not sent: it was still waiting." } });
+  assert.equal(session.drafts.get(key).text, "Then the lexer\n\nTyped since");
+  assert.deepEqual(session.drafts.get(key).files.map(entry => [entry.name, entry.path]), [["spec.docx", file.path]]);
+  assert.deepEqual(session.drafts.get(key).note, { kind: "not-sent", lines: [{ id: "composer.notSent" }] });
 });

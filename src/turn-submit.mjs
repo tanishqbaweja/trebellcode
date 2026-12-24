@@ -138,8 +138,11 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     record.step=step;
     const kept={step,state,...(detail?{detail}:{})},at=record.steps.findIndex(entry=>entry.step===step);
     if(at<0)record.steps.push(kept);else record.steps[at]=kept;
-    if(!record.queued)notify(record.window,"trebell/submission/phase",{submissionId:record.id,step,state,atMs:now(),...(record.threadId?{threadId:record.threadId}:{}),...(turnId?{turnId}:{}),...(detail?{detail}:{})});
+    for(const window of told(record))notify(window,"trebell/submission/phase",{submissionId:record.id,step,state,atMs:now(),...(record.threadId?{threadId:record.threadId}:{}),...(turnId?{turnId}:{}),...(detail?{detail}:{})});
   }
+  // The windows a submission's events go to: the one that sent it, and those that read its thread while it was on its way
+  // (WIRE-SUBMIT-06). The first of them still open has the draft if it comes back.
+  const told=record=>record.queued?[]:[record.window,...record.followers].filter(isOpen);
   function ended(record,state){
     record.state=state;record.endedAtMs=now();record.settle();
     // After expiry the stored user message can still identify a resend to the same thread.
@@ -149,7 +152,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
   function fail(record,{reason="error",code,message,files=null}){
     if(record.state!=="running")return;
     record.reason=reason;record.error={code,message,...(files?{files}:{})};
-    if(!record.queued)notify(record.window,"trebell/submission/failed",{submissionId:record.id,threadId:record.threadId??null,reason,error:record.error,draft:record.asked.draft});
+    told(record).forEach((window,index)=>notify(window,"trebell/submission/failed",{submissionId:record.id,threadId:record.threadId??null,reason,error:record.error,draft:index?null:record.asked.draft}));
     ended(record,"failed");
   }
   const refuse=(record,code,message)=>fail(record,{reason:"refused",code,message});
@@ -301,7 +304,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     }finally{clearTimeout(timer)}
   }
   // Another harness compacts its own conversation, for as long as that takes, as the classic window waits for it. Grok Build does it in a
-  // turn of its own, which must end before the message can start one; a Stop meanwhile stops that turn too.
+  // turn of its own, which must end before the message can start one. A Stop meanwhile ends the compaction in the harness too, in its turn
+  // or, as Muse Code's, between turns, where the Stop names the thread alone.
   async function harnessCompaction(record,thread){
     let turnId=null;
     try{
@@ -313,7 +317,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       stepEvent(record,"compaction","done");return true;
     }catch(error){
       if(stopped(record)){
-        if(turnId)request(record.window,"turn/interrupt",{threadId:thread.id,turnId},own(record)).catch(failure=>log("Could not stop a compaction: "+plain(failure)));
+        if(!closed)request(record.window,"turn/interrupt",{threadId:thread.id,...(turnId?{turnId}:{})},own(record)).catch(failure=>log("Could not stop a compaction: "+plain(failure)));
         throw new Ended();
       }
       log("A compaction before a send failed: "+plain(error));
@@ -625,7 +629,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     let settle;const record={
       relay:false,granted:false,receipt:null,assignment:null,queued:null,profile:null,texts:new Map(),
       id:"sub-"+newId(),clientMessageId:asked.clientMessageId,asked,state:"running",phase:"preparing",step:null,steps:[],threadId:null,turnId:null,turn:null,
-      followUp:false,cancelRequested:false,interrupted:false,send:null,abort:new AbortController(),reason:null,error:null,endedAtMs:null,
+      followers:new Set(),followUp:false,cancelRequested:false,interrupted:false,send:null,abort:new AbortController(),reason:null,error:null,endedAtMs:null,
       ended:new Promise(resolve=>{settle=resolve}),...fields,
     };
     record.settle=settle;submissions.set(record.id,record);
@@ -698,12 +702,23 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     // During the concurrent reads the checkpoint can still be holding up a context that already answered.
     const step=steps.find(entry=>entry.state==="running")?.step||record.step;
     const answer={submissionId:record.id,state:record.state,...(record.state==="running"&&step?{step}:{}),threadId:record.threadId??null,...(record.turnId?{turnId:record.turnId}:{}),steps};
-    return record.state==="failed"?{...answer,reason:record.reason,error:{...record.error},draft:record.asked.draft}:answer;
+    // The draft is the sender's, unless its window is gone.
+    const owner=record.window===context||!isOpen(record.window);
+    return record.state==="failed"?{...answer,reason:record.reason,error:{...record.error},...(owner?{draft:record.asked.draft}:{})}:answer;
   }
   return {
     submit,cancel,read,startQueued,
     /** Whether a submission of the thread is under way (the feed's starting, WIRE-FEED-03). */
     underWay:threadId=>[...submissions.values()].some(record=>record.state==="running"&&record.threadId===String(threadId||"")),
+    // A message on its way to a thread, for a window that reads the thread meanwhile (WIRE-SUBMIT-06): what it says, what it goes with and
+    // its steps so far. That window hears of the rest as the sender does.
+    onItsWay(context,threadId){
+      const record=[...submissions.values()].find(item=>item.state==="running"&&!item.followUp&&!item.queued&&item.threadId===String(threadId||""));
+      if(!record)return null;
+      if(record.window!==context)record.followers.add(context);
+      const {harness,model,permissionMode,draft}=record.asked;
+      return {submissionId:record.id,clientMessageId:record.clientMessageId,harness,model:model??null,permissionMode,draft,steps:record.steps.map(entry=>({...entry}))};
+    },
     // The feed can show the first message while the checkpoint runs. A failed or cancelled draft never becomes a saved title.
     startingInput(threadId){
       for(const record of submissions.values())if(record.state==="running"&&!record.followUp&&record.threadId===threadId){

@@ -106,6 +106,21 @@ test("REQUEST-PLACE-01: a background question never takes the composer, and the 
   await expect(hook(page,"turn.request")).toHaveCount(0);
 });
 
+test("REQUEST-PLACE-01, PRIN-NATIVE-01, LEDGER-REQ-23: approvals of two harnesses' threads wait side by side, each in its own thread as the person goes between them, and each answer goes back for its own request",async({page})=>{
+  const {send,feed,replies}=await openScript(page),commands={east:"npm test",west:"npm run lint"};
+  for(const [thread,command] of Object.entries(commands)){
+    send(ask(thread+"-1",approval,{reason:"Run it",command},thread));send({method:"trebell/threads/changed",params:feed.change(thread,{pending:"approval"})});
+  }
+  // Going to the other harness's thread and back drops neither card, and answers neither.
+  for(const thread of ["west","east","west"]){
+    await row(page,thread).click();await expect(hook(page,"turn.request")).toHaveCount(1);
+    await expect(card(page,thread+"-1")).toHaveAttribute("data-tb-state","waiting");await expect(hook(page,"request.command")).toHaveText(commands[thread]);expect(replies).toEqual([]);
+  }
+  await option(page,"west-1","decline").click();await expect(card(page,"west-1")).toHaveText("Denied");
+  await row(page,"east").click();await expect(card(page,"east-1")).toHaveAttribute("data-tb-state","waiting");await option(page,"east-1","accept").click();await expect(card(page,"east-1")).toHaveText("Allowed once");
+  expect(replies).toEqual([{connection:0,id:"west-1",result:{decision:"decline"}},{connection:0,id:"east-1",result:{decision:"accept"}}]);
+});
+
 test("REQUEST-APPROVAL-01: show an unabridged command while the thread loads, respect the exact choices and keep the second card safe",async({page})=>{
   let release;
   const reading=new Promise(resolve=>{release=resolve});

@@ -1131,6 +1131,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // A queued turn owns its row before the first await, including while the session and model metadata are loading.
   const nativeQueueStarting=new Map();
+  // Why the last start of a thread's queued message failed, by the thread, until that message starts, changes or goes.
+  const queueUnstarted=new Map();
   function checkQueueRow(params,row){
     if(!row)return;
     if(nativeQueueStarting.get(params.threadId)===row.id)throw Object.assign(new Error("This queued message is already starting."),{code:-32602});
@@ -2040,7 +2042,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const next={...own,total:addNativeUsage(own.total,usage),reading:counted&&!own.gate?nativeContextReading(usage).context:own.reading};turnUsage.set(id,next);
       // The update a turn's end sends (NativeAgentSession's usage_update), read the same way, so the last call's frame is the end's.
       const tokenUsage=tokenUsageOf({usage:{input_tokens:next.total.inputTokens,output_tokens:next.total.outputTokens,reasoning_tokens:next.total.reasoningOutputTokens,cache_read_input_tokens:next.total.cachedInputTokens,cache_write_input_tokens:next.total.cacheWriteInputTokens},used:next.total.totalTokens,size:session?.contextWindow||0,...(next.reading?{context:next.reading}:{})});
-      emitFeature("phases","thread/tokenUsage/updated",{threadId:id,turnId,tokenUsage});
+      next.tokenUsage=tokenUsage;emitFeature("phases","thread/tokenUsage/updated",{threadId:id,turnId,tokenUsage});
     }
   }
 
@@ -3048,9 +3050,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // A turn still running gives its reply so far, which the thread stores only once the turn ends. A window that reads segments
     // gets the open items with their text so far instead, so subsequent deltas continue from the same offsets (WIRE-RESUME-01).
     const turn=lastTurnOf(thread.id),running=turn?.status==="inProgress",liveText=running?replySoFar(context,sessions.get(thread.id),turn.id):"";
-    const liveTurn=running&&context?.hello?.features.has("timeline")?liveTurnFor(context,thread.id,turn.id):null;
+    const timeline=context?.hello?.features.has("timeline"),liveTurn=running&&timeline?liveTurnFor(context,thread.id,turn.id):null;
+    const sending=context?.hello?.features.has("submit")?submissions.onItsWay(context,thread.id):null;
     const liveTurns=resumed?.thread?.turns?.length?withLiveWork(thread.id,withCutOffCalls(resumed.thread.turns)):null,live=liveTurns&&liveTurns!==resumed.thread.turns?{thread:{...resumed.thread,turns:liveTurns}}:{};
-    return {...resumed,...live,...(collaborationMode?.mode?{collaborationMode}:{}),...(liveText&&!readsSegments(context)?{trebellLiveReply:{turnId:turn.id,text:liveText}}:{}),...(liveTurn?{liveTurn}:{})};
+    // The thread keeps the reading of its last ended turn. One that runs has given a newer one (WIRE-USAGE-01).
+    const reading=running&&timeline?turnUsage.get(String(thread.id))?.tokenUsage||tokenReadings.get(thread.id):null;
+    if(reading)live.thread={...(live.thread||resumed.thread),tokenUsage:reading};
+    return {...resumed,...live,...(collaborationMode?.mode?{collaborationMode}:{}),...(liveText&&!readsSegments(context)?{trebellLiveReply:{turnId:turn.id,text:liveText}}:{}),...(liveTurn?{liveTurn}:{}),...(sending?{sending}:{})};
   }
   // internal: what only the server passes with a request it makes itself, never a window (the submit's, src/turn-submit.mjs): the
   // client id its message keeps (clientId), a turn whose requests go to the window that submitted it (submitted), a queued follow-up's
@@ -3381,7 +3387,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     if(method==="thread/delete"){
       const deletedThread=threadStore.get(params.threadId);
-      endWaitingSends(params.threadId);
+      endWaitingSends(params.threadId);queueUnstarted.delete(params.threadId);
       if(deletedThread?.runtime==="native")await nativeBackgroundProcesses.clean(params.threadId).catch(()=>{});
       endFailureWait(params.threadId);
       // Claude Code's delete closes its session, then removes the transcript: the relay closed that session too (closedSessions).
@@ -3585,8 +3591,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(method==="thread/queue/list"){
       if(!threadMetadata(params.threadId))throw new Error("Thread not found");
       const page=paginateAgentQueue(agentQueue(state,params.threadId),params);
-      const starting=nativeQueueStarting.get(params.threadId);
-      if(starting&&context?.hello?.features.has("submit"))for(const row of page.data)if(row.id===starting)row.starting=true;
+      const starting=nativeQueueStarting.get(params.threadId),unstarted=queueUnstarted.get(params.threadId);
+      if(context?.hello?.features.has("submit"))for(const row of page.data){if(row.id===starting)row.starting=true;if(row.id===unstarted?.id)row.notStarted=unstarted.message}
       return page;
     }
     if(method==="thread/queue/add"){
@@ -3605,7 +3611,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(!Array.isArray(params.input)||!params.input.length)throw Object.assign(new Error("Queued submission input is required"),{code:-32602});
       const queue=agentQueue(state,params.threadId),index=queue.findIndex(item=>item.id===params.queuedSubmissionId);if(index<0)throw Object.assign(new Error("Queued submission not found: "+params.queuedSubmissionId),{code:-32602});
       checkQueueRow(params,queue[index]);
-      queue[index]={...queue[index],input:params.input};
+      queue[index]={...queue[index],input:params.input};if(queueUnstarted.get(params.threadId)?.id===queue[index].id)queueUnstarted.delete(params.threadId);
       if(thread.runtime==="native"&&Object.prototype.hasOwnProperty.call(params,"dynamicToolNamespaces")){
         const dynamicToolNamespaces=expandableNativeToolNamespaces(params.dynamicToolNamespaces);if(dynamicToolNamespaces.length)queue[index].dynamicToolNamespaces=dynamicToolNamespaces;else delete queue[index].dynamicToolNamespaces;
       }
@@ -3643,7 +3649,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // the submission with its attachments and tool scope: keep it queued until the user continues with a model.
       if(native&&!migrateRetiredNativeThread(thread).thread?.model)throw Object.assign(new Error("Choose a model for this thread before its queued follow-up can run."),{code:-32602});
       if(claims){
-        nativeQueueStarting.set(threadId,submission.id);
+        nativeQueueStarting.set(threadId,submission.id);queueUnstarted.delete(threadId);
         threadFeed.touch(threadId);emitFeature("submit","thread/queue/changed",{threadId});
       }
       let removed=false;
@@ -3652,6 +3658,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // Other windows may have queued or edited more messages while this one started. Remove only the claimed row.
         removed=removeQueued(threadId,submission.id);
         return {turn:started.turn};
+      }catch(error){
+        // The message stays queued. Whoever reads the queue learns why it did not go, also a window that opens later.
+        if(claims&&error?.message)queueUnstarted.set(threadId,{id:submission.id,message:redactSecretText(String(error.message))});
+        throw error;
       }finally{
         if(claims){nativeQueueStarting.delete(threadId);threadFeed.touch(threadId)}
         if(removed)emit("thread/queue/changed",{threadId});

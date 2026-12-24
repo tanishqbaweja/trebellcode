@@ -19,6 +19,8 @@ export interface QueuedMessage {
   readonly clientUserMessageId?: string;
   readonly clientMessageId?: string;
   readonly starting?: boolean;
+  /** Why its last start failed, in the harness's own words. It waits for the person since. */
+  readonly notStarted?: string;
   readonly dynamicToolNamespaces?: readonly string[];
 }
 

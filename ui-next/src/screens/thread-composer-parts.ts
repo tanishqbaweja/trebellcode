@@ -12,8 +12,8 @@ import { trebellStore } from "../store/store";
 
 /** What a composer offers for a harness besides its models; nothing more for Trebell Native, whose composer is the plain one. */
 export function relayOf(harness: ComposerRuntime): ComposerProps["relay"] {
-  const { collaborationModes, steering } = sharedRuntimeCapabilities(harness);
-  return harness === "native" ? undefined : { runtime: harness, plans: collaborationModes === true, steers: steering === true };
+  const { collaborationModes, steering, compactionStop } = sharedRuntimeCapabilities(harness);
+  return harness === "native" ? undefined : { runtime: harness, plans: collaborationModes === true, steers: steering === true, stopsCompaction: compactionStop === true };
 }
 export const canCompact = (harness: ComposerRuntime): boolean => sharedRuntimeCapabilities(harness).compaction === true;
 
@@ -27,7 +27,8 @@ export function threadActions(threadId: string, session: ComposerSession, harnes
       // A send the window could not make (the socket went down as it was pressed) is not lost: its draft is back as it was.
       session.drafts.update(sent.draftKey, held => withDraftBack(held, sent.draft, null));
     },
-    // Stop stops the thread's running turn, or before the turn exists cancels the send on its way (CONV-STOP-01, WIRE-SUBMIT-03).
+    // Stop stops the thread's running turn, or before the turn exists cancels the send on its way (CONV-STOP-01, WIRE-SUBMIT-03), or with
+    // neither ends the compaction that runs between the turns.
     stop({ release }: ComposerStop): void {
       const adapter = appTimeline();
       const state = trebellStore.getState();
@@ -37,7 +38,7 @@ export function threadActions(threadId: string, session: ComposerSession, harnes
         return;
       }
       const sendId = composerSendId(state, threadId);
-      if (!sendId || !adapter?.cancelSend(sendId, release)) release();
+      if (!(sendId ? adapter?.cancelSend(sendId, release) : adapter?.stopCompaction(threadId, release))) release();
     },
     compact: (): boolean => appTimeline()?.compact(threadId) === true,
   };

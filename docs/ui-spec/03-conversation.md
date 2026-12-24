@@ -8,7 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
-- 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn.
+- 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn. CONV-NOTICE-01: what a harness says between two turns. CONV-MSG-01 and CONV-COMPACT-01: a message on its way, and the compaction it waits for, show in every window that opens the thread; a document shows under the name it was attached with; and a queued message sent now comes back as a steer does. CONV-STOP-01 and CONV-COMPACT-01: Stop ends a compaction in a harness that can end one.
 - 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
 - 2026-12-24 (S2-sends): CONV-LIVE-01: every harness's start names its real steps, also while a new thread is made.
 - 2026-12-22 (U2-4): CONV-MSG-01 keeps a reported delivery failure visible after Stop, Force stop and reload. Only the sender can get its draft back.
@@ -79,16 +79,18 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Rules:**
   - The bubble shows within one frame of the press. The server's copy takes the bubble's place under the same key: the message's client id matches the item's `clientId`, or the submission's turn when the item has none (WIRE-SUBMIT-02's rule).
   - The message's text is the server's copy once it comes, with secrets redacted by the server (WIRE-SHAPE-02's rule).
-  - Files show by name only, each with a mark of its kind; the full path is in the name's tooltip. They show the same live, after the thread is opened again and after a reload.
+  - Files show by name only, the one the person attached them under and never the longer one Trebell saved them by, each with a mark of its kind; the full path is in the name's tooltip. They show the same live, after the thread is opened again and after a reload.
   - A message is never cut short; a very long one scrolls with the conversation.
+  - A message on its way shows in every window that opens its thread meanwhile, also after a reload, with the working line and the steps of its send, and no window offers to send it again. The server sends it, so it goes also when the window that sent it is closed. If it fails, only that window has the draft back, or, once it is gone, one that shows the message (WIRE-SUBMIT-06).
   - The note on a message not sent comes only from the server. It takes the place of "Sent during the turn" and appears below that message with its files, even folded or after a reload. A Stop alone does not imply failed delivery.
-  - Only the window that owns the matching steer and submission returns its original draft to the same thread. The note's turn, the thread's harness and the client id must match. Keep newer edits and files. A duplicate frame, a later page or another window reading the stopped turn never returns the same draft a second time.
+  - Only the window that owns the matching steer and submission returns its original draft to the same thread. A queued message sent now into the turn is the steer of the window where Send now was pressed, and comes back as it stood in the queue. The note's turn, the thread's harness and the client id must match. Keep newer edits and files. A duplicate frame, a later page or another window reading the stopped turn never returns the same draft a second time.
   - Edit from here (rewinding the thread to before a message) is M4, with the checkpoints (LEDGER-CONV-114 to LEDGER-CONV-120); M1 offers no action on the bubble.
 - **Checks:**
   - a. Given a draft "Fix the offsets" with `log.txt` attached, when the person sends, then the bubble reads "Fix the offsets" with `log.txt` under it in the next frame; when the server's copy comes, the bubble keeps its key; after a reload it reads the same.
   - b. Given a Native turn running a command, when the person steers in "Also run the tests", then the bubble shows inside the running turn after the command's step, marked "Sent during the turn".
   - c. (M2) Given a Claude Code turn stopped while "Also run the tests", steered in, waits behind a command, when `item/notSent` comes for it with the note "Not sent: Claude Code had not taken this message in when the turn was stopped.", then the bubble shows the note, and the composer holds "Also run the tests" again.
   - d. Given a submission that fails with `files-missing` before its turn, then the bubble leaves and the draft is back in the composer (WIRE-SUBMIT-04).
+  - f. Given a message waiting for its harness to compact first, when the person reloads the window or opens the thread in another one, then both show the message on its way under the running compaction, and it goes once.
   - e. Given a Native turn that the person stops right after steering in "Also run the tests", then the bubble stays in the turn marked "Sent during the turn", no note shows under it, live and after a reload, and the composer keeps what it held.
 - **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="userMessage"` and `data-tb-state="sending|sent|steered|notSent"`; `data-tb="message.file"` with `data-tb-file-kind="image|audio|file"`; `data-tb="message.steered"`; `data-tb="message.notSent"` (M2).
 - **Sources:** `ui/src/App.jsx:598-604`; `src/agent-relay.mjs:96-101`, `:1768-1779`, `:2833-2866`; `src/native-agent-session.mjs:945`; `src/claude-agent-session.mjs:1313-1314`; LEDGER-CONV-4, LEDGER-CONV-5, LEDGER-CONV-219, LEDGER-COMP-65.
@@ -281,24 +283,26 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - the repository context the message went with: "Trebell context, 14 files", with its size in tokens;
   - a step of the send that failed but let the turn go on, in the server's words ("Could not save a checkpoint, so this turn's file changes cannot be put back."), marked as a warning;
   - the thread moving to a new session or harness, in the server's words;
-  - what a harness itself tells the person (M2): a hook's reason for dropping their message, a switch to another model, a usage limit the turn waits for. It shows whole, in the harness's words, marked as a warning when it holds the message or the turn up.
+  - what a harness itself tells the person (M2): a hook's reason for dropping their message, a switch to another model, a usage limit the turn waits for. It shows whole, in the harness's words, marked as a warning when it holds the message or the turn up. What it says between two turns, as when its host ended by itself, stands under the last reply, in no turn, with what the next message does, until the next turn starts.
 
   Every notice stays in view after the turn folds, in its place (CONV-FOLD-02). A notice does not open, and but for a harness's own words it is one line.
 - **States:** information / warning.
-- **Data:** the `context` item with `files` and `tokens`, stored with its turn as the turn starts and only when the context added something (`trebellContextItem`, `src/agent-relay.mjs:436-442`, added at `:2783-2786`); the submission's `checkpoint` and `context` steps that failed, with `detail.notice` (WIRE-SUBMIT-02, S1-10b); the `sessionHandoff` item and its `title`, and the `notice` item with its `title` and `tone` (WIRE-SHAPE-02).
+- **Data:** the `context` item with `files` and `tokens`, stored with its turn as the turn starts and only when the context added something (`trebellContextItem`, `src/agent-relay.mjs:436-442`, added at `:2783-2786`); the submission's `checkpoint` and `context` steps that failed, with `detail.notice` (WIRE-SUBMIT-02, S1-10b); the `sessionHandoff` item and its `title`, and the `notice` item with its `title` and `tone` (WIRE-SHAPE-02); between turns, an `error` notification whose `turnId` is null (`turnless`, `src/agent-relay.mjs`).
 - **Rules:**
   - The context line's words are the UI's, from the item's `files` and `tokens` (PRIN-VOICE-02); the item's own `title` is not shown. The item holds those two counts only (`files` is how many entries the packet held, `tokens` an estimate), so the line names no file.
   - A send's notice belongs to the turn the submission started and shows first among its items, under the working line. It is not stored: it shows in the window that sent, not after a reload or in another window.
   - A turn without context has no context line.
   - A harness's own words are no step of the turn and no answer: they count in neither, also where the harness repeats them as its result.
+  - What a harness says between turns changes nothing of the turn before it, and is not kept: it is about the harness that ran then.
 - **Checks:**
   - a. Given a send in a project whose context step reports 14 files and 3,200 tokens, then the turn shows "Trebell context, 14 files" with "3.2k tokens" first among its items, live and after a reload.
   - b. Given a checkpoint step that fails with its notice, then the turn shows the notice as a warning, and it is still in view after the turn folds.
   - c. Given a General chat's turn, then no context line shows.
   - d. Given a finished turn with its context line, a handoff line and steps, then after the fold the context line and the handoff line are still in view, the steps are not, and pressing the context line opens nothing.
   - e. Given a Claude Code hook that drops the person's message with a reason, then the turn shows that reason once, as a warning, live, folded and after a reload, and has no step and no answer.
+  - f. Given a Muse Code host that exits between turns, then a warning under the last reply says so and that the next message starts it again, the turn before it stays finished, and the warning goes as that message's turn starts.
 - **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="context"`, `sessionHandoff` or `notice`; `data-tb="turn.notice"` with `data-tb-kind="checkpoint|context|form|harness|sessionHandoff"` and `data-tb-tone="info|warning"`.
-- **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-57, LEDGER-CONV-61, LEDGER-CONV-90, LEDGER-CONV-91, LEDGER-CONV-183, LEDGER-CONV-218, LEDGER-CONV-258.
+- **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-57, LEDGER-CONV-61, LEDGER-CONV-76, LEDGER-CONV-90, LEDGER-CONV-91, LEDGER-CONV-183, LEDGER-CONV-218, LEDGER-CONV-258.
 
 ### CONV-ERROR-01 How a turn ends without an answer
 
@@ -364,15 +368,19 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Rules:**
   - A compaction's divider sits where it happened: after the last turn the thread had when it ran. Read back, that is the last of the turns it kept (`retainedTurnIds`), else the turn it summarised through. For the compaction a send runs first, it is just before that send's message.
   - A failed compaction reads failed with its reason, never compacted; a later end of the same compaction changes the same divider.
-  - A compaction is not a turn: it has no fold line and no outcome.
-  - Only the latest compaction is kept by the server, so a reopened thread shows only that one's divider.
+  - A compaction is not a turn: it has no fold line and no outcome. One its harness runs in a turn has its divider there, where it happened, which stays as the turn folds and is no step.
+  - A turn that holds nothing but a compaction (Codex compacts so, and Grok Build in a turn its own `/compact` opens) has not finished without a reply. Once done, one with no message is its divider alone. One that was stopped or failed keeps its line and says so.
+  - A compaction runs until the server says how it ended, however long its harness takes. The window sets it no time limit, and a message that fails meanwhile does not end it.
+  - Where the harness can end one between turns (Muse Code), the composer's button is Stop while the person's own Compact runs and the draft is empty (CONV-STOP-01). Stop of a message whose harness compacts first ends that compaction in the harness too, and gives the message back.
+  - Of the compactions between turns the server keeps only Native's latest, so a reopened thread shows only that one's divider, and those that are items of a turn.
 - **Checks:**
   - a. Given the person's Compact on a Native thread, then one divider reads "Compacting the thread's context", then "Compacted the thread's context" once `thread/compacted` comes, in place.
   - b. Given a send whose `compaction` step runs, then the divider shows before the person's message and reads compacted before the turn starts.
   - c. Given a compaction the provider refuses, then the divider reads that it could not compact, with the reason in plain words.
+  - e. Given a Muse Code thread, when the person presses Stop while its Compact runs, also while its host is still starting, then the divider reads that the compaction stopped, and the next message goes on with the conversation.
   - d. Given a thread of five turns compacted through its third and keeping its fourth and fifth, when it is opened again, then its divider shows after the fifth turn.
 - **Test hooks:** `data-tb="conv.compaction"` with `data-tb-state="running|done|failed|stopped"`.
-- **Sources:** `src/agent-relay.mjs:2868-2884`; `ui/src/App.jsx:1528-1546`, `:3636-3652`; WIRE-SUBMIT-02; LEDGER-CONV-33, LEDGER-CONV-43, LEDGER-CONV-156, LEDGER-CONV-182, LEDGER-CONV-185, LEDGER-CONV-239.
+- **Sources:** `src/agent-relay.mjs:2868-2884`; `ui/src/App.jsx:1528-1546`, `:3636-3652`; WIRE-SUBMIT-02; LEDGER-CONV-33, LEDGER-CONV-43, LEDGER-CONV-68, LEDGER-CONV-69, LEDGER-CONV-73, LEDGER-CONV-74, LEDGER-CONV-156, LEDGER-CONV-182, LEDGER-CONV-185, LEDGER-CONV-239, LEDGER-COMP-77, LEDGER-THREAD-38.
 
 ### CONV-REPLACED-01 A replaced attempt
 
@@ -485,7 +493,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - Stopping is the server's state: the `stopping` phase or the record's `run` `stopping`. A thread left and opened again while its Stop is on its way still reads Stopping, and a press then sends nothing.
   - Force stop shows only once the Stop is unanswered (the `stop-unanswered` phase, or the Stop's answer saying `unanswered`), and one press sends one Force stop.
   - Text a Stop cut off never stands as the turn's answer: it stays where it was, as commentary, and the turn ends stopped without a reply.
-  - Stop acts on the shown thread's turn only.
+  - Stop acts on the shown thread's turn only. With no turn and no send on its way, it is the Stop of the person's own Compact where the harness can end one (CONV-COMPACT-01).
 - **Checks:**
   - a. Given a running Native turn and an empty draft, when the person double clicks Stop, then one `turn/interrupt` is sent, the button reads "Stopping", and the working line reads "Stopping" with a clock from 0:00.
   - b. Given a harness stand-in that ignores the Stop, then 15 s after `stopping` the live tool line shows the unanswered note with Force stop; Force stop sends one `turn/forceStop`, and the turn ends stopped.
