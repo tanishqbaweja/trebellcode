@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { timelineItem } from "../../../src/timeline-items.mjs";
 import { RpcAnswerError, RpcUnansweredError } from "../socket/agent-socket";
 import { createTrebellStore, itemAt, itemKey, turnKey } from "../store/store";
 import { CONVERSATION_SEQUENCES, ROW_SAMPLE } from "./conversation-sequences";
@@ -222,4 +223,21 @@ test("every sequence of the gallery plays to its end with no step left unanswere
   while (player.step()) await settle();
   const reply = itemAt(store.getState(), turnKey(THREAD, "tu-8"), itemKey(THREAD, "tu-8", "segment-tu-8-3")) as unknown as { text: string } | undefined;
   assert.equal(reply?.text, NATIVE_TEXTS.reply);
+});
+
+test("U1-5: an exact edit in the conversation's sequences is the item the server sends for its call", () => {
+  const edits = new Map<string, Readonly<Record<string, unknown>>>();
+  const read = (value: unknown): void => {
+    if (!value || typeof value !== "object") return;
+    const item = value as Readonly<Record<string, unknown>>;
+    if (item["tool"] === "replace_text" && item["status"] === "completed" && typeof item["id"] === "string") edits.set(item["id"], item);
+    Object.values(item).forEach(read);
+  };
+  read(CONVERSATION_SEQUENCES);
+  assert.ok(edits.size > 1, "the sequences hold exact edits");
+  for (const item of edits.values()) {
+    const { changes, ...call } = item;
+    assert.ok(Array.isArray(changes) && changes.length === 1);
+    assert.deepEqual(item, timelineItem(call));
+  }
 });
