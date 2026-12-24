@@ -8,6 +8,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): WIRE-CODEX-01: a message sent into a Codex turn is an item at once, `steer-<client id>`, with `waits` until Codex reads it. WIRE-CONTINUE-01: a message its harness never took in is sent again after a Stop too (check d).
+- 2026-12-24 (S2-flow): WIRE-CODEX-04: what Codex is asked for beside a person's message. WIRE-PHASE-01: a `working` phase names the MCP servers that are still starting.
 - 2026-12-24 (S2-flow): WIRE-LIMIT-01: what is known of a used-up allowance, and a Codex turn that goes on by itself once its model has room.
 - 2026-12-24 (S2-flow): WIRE-CONTINUE-01: a stopped or failed turn goes on without a message.
 - 2026-12-24 (S2-flow): WIRE-SUBMIT-02: a `steer` step that is skipped, for a message whose turn was over. WIRE-SUBMIT-04: `steer-refused` is for a turn the person stopped or that failed.
@@ -534,7 +536,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **What is sent, and when:** with `phases` on, `trebell/turn/phase {threadId, turnId, phase}` names what the turn is doing whenever that changes. Each phase replaces the one before, and the turn's end ends it. The kinds:
   - `model-call {model, provider, call, startedAtMs}`: Native asked its provider for the next step (`call` counts the turn's model calls);
   - `retry-wait {reason, attempt, maxAttempts, retryAtMs, startedAtMs}`: Native waits to send a call again, `reason` one of `rate-limit`, `network`, `server`, `provider`;
-  - `working {startedAtMs}`: the call answered and the turn runs its tools (the conversation's live tool line names them, CONV-LIVE-02);
+  - `working {startedAtMs, servers?}`: the call answered and the turn runs its tools (the conversation's live tool line names them, CONV-LIVE-02). `servers` names the MCP servers that a harness says are still starting while its turn has done nothing yet (Codex's `mcpServer/startupStatus/updated`), sent again as each is ready or fails;
   - `stopping` and `stop-unanswered` (WIRE-PHASE-02).
 - **States:** the kinds above.
 - **Data:** Native's loop reports each call (`native.model.requested`, `src/native-agent-loop.mjs:2209`) and each retry, with its delay and whether it was a rate limit, the network or the provider's server (`native.model.retrying`, `:2258`); today those reach only the trace journal (`src/agent-relay.mjs:1545`), and a Native call unanswered for 30 s shows as a wait row (`:1726-1737`, `nativeProviderWaitNoticeMs` at `:907`); S1-7b.
@@ -603,13 +605,14 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **States:** taken / refused.
 - **Data:** `runAgain` in `src/agent-relay.mjs`, which a restart's continuation uses too; `reopenTurn` in `src/agent-thread-store.mjs`; `carryOn` in `src/codex-threads.mjs`.
 - **Rules:**
-  - The harness is told in Trebell's words that its turn stopped part way, that it should check what a cut-off command did before it repeats anything, and to finish what was left (`CARRY_ON_PROMPT`). A message it never took in is sent again instead, with its files.
+  - The harness is told in Trebell's words that its turn stopped part way, that it should check what a cut-off command did before it repeats anything, and to finish what was left (`CARRY_ON_PROMPT`). A message it never took in is sent again instead, with its files: the thread keeps that of a turn that was stopped or failed (`delivered`).
   - Refused with `-32602` for any turn but the last one, and for one that runs or completed. Refused too while something else of the thread is on its way. Two requests at once start it once.
   - One that cannot begin, once opened again, ends failed with why.
 - **Checks:**
   - a. Given a stopped Cursor turn, when it is continued twice at once, then it runs again once, under the same id, with the same one message, both replies kept apart.
   - b. Given a turn that failed, when it is continued and fails again, then it ends with the new reason and can be continued once more.
   - c. Given a stopped Codex turn, then Codex starts a turn with no input, the words in its context, and the thread's own model and level.
+  - d. Given a Cursor turn whose message Cursor refused outright, when it is continued, then the message goes again with its file, a second time too, and once Cursor has taken it in only the words go.
 - **Test hooks:** schemas `turnContinueParams` and `turnContinueResult`; `tests/turn-continue.test.mjs`, `tests/codex-threads.test.mjs`.
 - **Sources:** `src/restart-continuation.mjs`; LEDGER-REC-9, LEDGER-CONV-106.
 
@@ -719,6 +722,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - Codex numbers no piece of text. The server keeps each open item's text and gives every delta the offset it starts at.
   - What Codex does not store with a turn, the server keeps: the model and access level it ran with, its plan, its retries, its notices, what stopped it when the person did not, and its last usage (`src/codex-turn-notes.mjs`). A later read carries them, each notice where it came.
   - Codex tells of the message that started a turn just after the turn's start. The server gives both as one `turn/started` with the message in it, as for every other harness; what Codex said before stands under the message. When something else comes first, or the turn's end or a Stop, the start goes ahead of it.
+  - Codex tells of a message sent into its turn only once it reads it, after the step that runs. The server gives it at once, as the item `steer-<client id>` with `waits: true`, and again without it when Codex tells of it, whose own id for it is never shown. One it had not read when the turn ended comes as `item/notSent` (WIRE-SHAPE-02), and later reads of the turn hold it with that note, since Codex has no copy of it.
 - **States:** at rest / followed / its app-server gone.
 - **Data:** Codex's app-server protocol as version 0.179.0 describes it (`codex app-server generate-json-schema`); the threads' records in Trebell's own state, whose `threadSnapshot` every list of threads reads and which the server now writes too.
 - **Rules:**
@@ -808,6 +812,27 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - e. Given the same submit again after Trebell restarted, then the answer names the turn that took it, and Codex got it once.
 - **Test hooks:** `tests/codex-threads.test.mjs`, `tests/codex-relay-own-window.test.mjs`.
 - **Sources:** `ui/src/App.jsx:4255-4468`, `:4577`, `:4720-4762`; LEDGER-CONV-101, LEDGER-CONV-106, LEDGER-COMP-67, LEDGER-COMP-68, LEDGER-COMP-129, LEDGER-COMP-130, LEDGER-COMP-138.
+
+### WIRE-CODEX-04 What Codex is asked for beside the message
+
+- **Milestone:** M2.
+- **What is sent, and when:** where the person's own Codex settings say nothing of it, the server adds two things to what it asks of Codex, for the new UI's threads. It reads those settings from Codex (`config/read` for the thread's folder), keeps them for a minute, and waits 1.5 s for them at most.
+  - `thread/start` and `thread/resume` give MCP servers that are not ready 10 s (`config.mcp_optional_startup_grace_ms`; Codex's own is 1 s), when any are set up, so that a server that is fetched as it starts has its tools in the first answer.
+  - `turn/start` asks for a summary of the thinking (`summary: "auto"`), since some models show nothing without.
+- **States:** left open / set by the person / not known, which adds nothing.
+- **Data:** `src/codex-threads.mjs` (`ownSettings`, `patience`, `forEars`, `outOfArchive`); `src/codex-model-options.mjs`; `inputModalities` and `availableAccessPrograms` in Codex's `model/list`.
+- **Rules:**
+  - A recording goes as sound (`localAudio`) only to a model that Codex lists with `audio`. Any other gets it as a file its message names. A model Codex says nothing of takes no sound.
+  - Codex goes on with no thread that is in its archive and copies none. One that another Codex app put there comes out of it (`thread/unarchive`) as the person goes on with it or forks it, and reading it changes nothing. One archived here stays there.
+  - Where OpenAI approved an account for more than the standard security access, each model's options offer what Codex lists for it ("Security access"), and a turn names the one picked (`cyberAccessProgram`). Without a pick the turn names none, and Codex decides.
+  - Codex writes the summary of its thinking beside its next step by itself (0.179.0), so nothing is asked for that.
+- **Checks:**
+  - a. Given MCP servers and settings that leave both open, then a thread starts and resumes with the 10 s and each turn asks for the summary; given the person's own values, no servers, or a Codex that cannot say, then what they leave out is not sent.
+  - b. Given a recording and a picture, then a model that hears gets both, and one that does not gets the picture, with the recording named in the text, also in a message sent into a running turn.
+  - c. Given a chat archived in another Codex app, then it is read as it is, and sending to it or forking it takes it out of the archive first.
+  - d. Given an account with Daybreak Blue for a model, then the option shows, the turn names it once picked, and a value the model does not offer is not sent.
+- **Test hooks:** `tests/codex-threads-settings.test.mjs`.
+- **Sources:** OpenAI's configuration reference and the app-server protocol of Codex 0.179.0; COMPOSER-HARNESS-01.
 
 ### WIRE-SUBMIT-01 `trebell/turn/submit`
 

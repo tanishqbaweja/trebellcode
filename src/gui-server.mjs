@@ -69,6 +69,7 @@ import { REPOSITORY_TOOL_DEFINITIONS, invokeRepositoryTool, parseRepositoryToolA
 import { EventJournal, NOISY_METHOD } from "./event-journal.mjs";
 import { enrichGoal, goalAdditionalContext, goalBudgetGate, normalizeGoal } from "./goal-state.mjs";
 import { codexStartingModel, withConfiguredCodexServiceTier } from "./codex-model-catalog.mjs";
+import { codexModelOptions } from "./codex-model-options.mjs";
 import { codexGoalObjectiveTooLong, codexGoalRecord, codexGoalSetParams, codexGoalStatus } from "./codex-goal.mjs";
 import { recordCodexBudgetEvidence, recordCodexChildAgentEvidence } from "./codex-budget-evidence.mjs";
 import { recordCodexRecoveryItemEvidence, staleCodexRecoveryState } from "./codex-recovery-evidence.mjs";
@@ -2323,7 +2324,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const metadata=withConfiguredCodexServiceTier(rows,serviceTier).map(row=>({
         ...row,id:String(row.id||row.model),name:String(row.displayName||row.id||row.model),provider:"codex",agent:"Codex",
         reasoningEfforts:Array.isArray(row.supportedReasoningEfforts)?row.supportedReasoningEfforts:undefined,
-        defaultReasoningEffort:row.defaultReasoningEffort||null,
+        defaultReasoningEffort:row.defaultReasoningEffort||null,modelOptions:codexModelOptions(row),
       }));
       return {models,defaultModel:codexStartingModel(rows),metadata:{provider:"codex",agentRuntime:"codex",source:"codex-model-list",models:metadata}};
     }finally{client.close()}

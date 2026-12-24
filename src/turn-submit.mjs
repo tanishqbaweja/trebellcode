@@ -4,7 +4,8 @@ import { isDeepStrictEqual } from "node:util";
 import { attachmentName } from "./attachment-line.mjs";
 import * as contextProvenance from "./context-provenance.mjs";
 import { contextTaskAnchor, contextTaskText } from "./context-task.mjs";
-import { modelOptionKey } from "./model-options.mjs";
+import { SECURITY_ACCESS } from "./codex-model-options.mjs";
+import { configuredModelOptions, modelOptionKey } from "./model-options.mjs";
 import { runtimeHarnessLabel } from "./runtime-instructions.mjs";
 import { SessionRefusalError } from "./session-refusal.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
@@ -197,7 +198,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     if(asked.speed)tiers[key]=asked.speed;else delete tiers[key];
     const picks={...saved,modelReasoningEfforts:efforts,modelServiceTiers:tiers};
     // Only the options the model offers survive turnStartParams. An empty pick must not revive another window's choices.
-    if(asked.harness==="cursor")picks.modelOptionValues={[key]:asked.modelOptions};
+    if(asked.harness==="cursor"||asked.harness==="codex")picks.modelOptionValues={[key]:asked.modelOptions};
     return picks;
   }
   const draftPaths=draft=>draft.attachments.map(file=>file.path);
@@ -416,7 +417,10 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       settings:pickedSettings(asked,provider),metadata,codexThread:asked.harness==="codex"?codexChoices(asked,thread,metadata):null,collaborationModes:record.relay&&capabilities.collaborationModes?(asked.harness==="codex"&&await harnesses.modes?.(record.profile))||turnModes:[],collaborationMode:asked.collaborationMode||"default",
       input:messageInput(record),text:asked.draft.text,availability:availability(asked,projectless,capabilities),
       runtimeCapabilities:capabilities,contextPacket:packet,contextProvenance,goalContext:null,additionalContext:null,toolAllowlist:null});
-    if(asked.harness==="codex"){params.permissionProfile=asked.permissionMode;params.modelLabel=metadata?.name||null}
+    if(asked.harness==="codex"){
+      const access=configuredModelOptions(pickedSettings(asked,provider),"codex",provider,model,metadata||{})[SECURITY_ACCESS];
+      Object.assign(params,{permissionProfile:asked.permissionMode,modelLabel:metadata?.name||null},access?{[SECURITY_ACCESS]:access}:{});
+    }
     checkCancel(record);record.phase="starting";
     // A reconnect can replace the sending window during startup. Only the relay sees this guard and the sender.
     // A queued message's questions go to the window that queued it, which the queue keeps (queuedSubmissionId).

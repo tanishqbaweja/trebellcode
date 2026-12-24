@@ -31,7 +31,7 @@ export interface WorkingLine {
 
 /** What the live tool line says (CONV-LIVE-02). */
 export interface LiveLine {
-  readonly state: "call" | "answering" | "retry" | "step" | "waiting" | "unanswered";
+  readonly state: "call" | "answering" | "retry" | "servers" | "step" | "waiting" | "unanswered";
   /** Its words as the line shows them; a wait's are filled in with its countdown as it draws. */
   readonly words: string;
   /** Whether its words are the call's own (a command's line), shown as data, rather than the string module's. */
@@ -328,6 +328,9 @@ export function liveLine(state: TrebellState, threadId: string, turn: TurnRecord
     if (!pulsing && !(step?.stepStatus && stepOpen(step.stepStatus))) return { ...EMPTY_LIVE, state: "waiting", words: t("conv.working.waiting"), pulsing };
     if (step) return { ...step, pulsing };
   }
+  // Nothing of the turn's has come yet, and its harness names the MCP servers it still starts.
+  const servers = work?.kind === "working" && !items.some(item => item.type !== "userMessage" && item.type !== "notice") ? (work.servers ?? []) : [];
+  if (servers.length > 0) return { ...EMPTY_LIVE, state: "servers", words: t("conv.live.servers", { count: servers.length, names: servers.join(", ") }), pulsing };
   const call = work?.kind === "model-call" ? work : turn.callPhase?.kind === "model-call" ? turn.callPhase : null;
   if (call) return { ...callLine(times, turn, keys, items, call), pulsing };
   // A turn whose call the window never saw (opened during its tools, before any of them started) names its model at work.

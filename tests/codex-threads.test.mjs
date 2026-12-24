@@ -175,6 +175,20 @@ test("WIRE-PHASE-02: a Stop Codex leaves unanswered says so, and Force stop ends
   const next=await w.send(window,w.draft("m-2",{threadId}));assert.equal(next.state,"done",JSON.stringify(next));assert.deepEqual(texts(await w.ended(window,next.turnId)),[["final","Back."]]);
 });
 
+test("CONV-MSG-01 g, COMPOSER-FOLLOW-01: a message sent into a Codex turn shows at once and waits until Codex reads it, and one it never read says so when the turn is stopped, live and read back",slow,async t=>{
+  const w=await world(t,{slowSteer:true,steps:[{run:"npm test",output:"ok\n",hold:"tests"},{wait:"model"},{say:"Both are done."}]}),window=await w.open(),{threadId,turnId}=await w.send(window,w.draft("m-1",w.project,{permissionMode:"edits"}));
+  const steers=turn=>turn.items.filter(item=>item.id.startsWith("steer-")).map(item=>[item.id,item.content[0].text,item.waits===true,item.notSent??null]),said=()=>window.frames.filter(frame=>frame.method==="item/completed"&&frame.params.item.type==="userMessage"&&frame.params.item.id!=null&&String(frame.params.item.id).startsWith("steer-")).map(frame=>frame.params.item.waits===true);
+  const read=async()=>(await window.request("thread/turns/list",{threadId,limit:1,sortDirection:"desc",itemsView:"full"})).data[0],live=async()=>(await window.request("trebell/thread/view",{threadId})).liveTurn;
+  await window.waitFor(frame=>frame.method==="item/commandExecution/outputDelta");await w.send(window,w.draft("m-2",{threadId},{text:"And the docs",followUp:"steer"}));
+  assert.deepEqual([said(),steers(await live())],[[true],[["steer-m-2","And the docs",true,null]]]);
+  // Codex reads it once the command is over. It is the same message, and it reads the same from Codex's own copy.
+  await w.release("tests");await window.waitFor(frame=>frame.method==="item/completed"&&frame.params.item.id==="steer-m-2"&&!frame.params.item.waits);assert.deepEqual([said(),steers(await live())],[[true,false],[["steer-m-2","And the docs",false,null]]]);
+  await w.send(window,w.draft("m-3",{threadId},{text:"Not the tests",followUp:"steer"}));await window.request("turn/interrupt",{threadId,turnId});
+  const note="Not sent: Codex had not read this message when the turn was stopped.",wanted=[["steer-m-2","And the docs",false,null],["steer-m-3","Not the tests",false,note]],ended=await w.ended(window,turnId);
+  assert.deepEqual(window.frames.filter(frame=>frame.method==="item/notSent").map(({params})=>[params.itemId,params.notSent]),[["steer-m-3",note]]);assert.deepEqual([steers(ended),steers(await read())],[wanted,wanted]);
+  await w.restart();const again=await w.open(),{data}=await again.request("thread/turns/list",{threadId,limit:1,sortDirection:"desc",itemsView:"full"});assert.deepEqual(steers(data[0]),wanted);clean(window,frameIssues);clean(again,frameIssues);
+});
+
 test("COMPOSER-FOLLOW-01, COMPOSER-QUEUE-01: a message queued behind a Codex turn starts by itself with the level it was queued with, one steered goes into the turn, and Send now takes one from the queue",slow,async t=>{
   const w=await world(t,{scripts:{Long:[{say:"First part",phase:"commentary",hold:"go"},{say:"Done."}]},steps:[{say:"Next."}]}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project,{text:"Long work"})),{threadId,turnId}=sent;
   await window.waitFor(frame=>frame.method==="item/agentMessage/delta");

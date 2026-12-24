@@ -1265,7 +1265,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       }
     }
     if(retrying.get(String(threadId))?.turnId===turnId)endRetry(threadId,status==="completed"?"recovered":"stopped");
-    const finished=threadStore.finishTurn(threadId,turnId,{status,error});clearRetryWatch(threadId);endTurnPhases(threadId,turnId);
+    const finished=threadStore.finishTurn(threadId,turnId,{status,error,unsent:undelivered.get(String(threadId))===turnId});clearRetryWatch(threadId);endTurnPhases(threadId,turnId);
     const waits=turnEndWaits.get(String(threadId));if(waits){turnEndWaits.delete(String(threadId));for(const ended of waits)ended(true)}
     return finished;
   }

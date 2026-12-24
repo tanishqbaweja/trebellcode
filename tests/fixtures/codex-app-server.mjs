@@ -26,6 +26,8 @@ const pathOf=id=>join(folder,String(id).replace(/[^\w-]/g,"_")+".json");
 const stored=id=>existsSync(pathOf(id))?JSON.parse(readFileSync(pathOf(id),"utf8")):null;
 function save(thread){const file=pathOf(thread.id);writeFileSync(file+"."+process.pid,JSON.stringify(thread));renameSync(file+"."+process.pid,file);return thread}
 const refuse=(message,code=-32600)=>Object.assign(new Error(message),{code});
+// Codex reads a thread from its archive, but goes on with none that is there.
+const awake=id=>{const thread=need(id);if(thread.archived)throw refuse(`session ${id} is archived. Run \`codex unarchive ${id}\` to unarchive it first.`,-32600);return thread};
 const need=id=>stored(id)||(()=>{throw refuse(`no rollout found for thread id ${id}`)})();
 const loaded=new Map();
 const shelf=name=>({read:()=>existsSync(join(root,name))?JSON.parse(readFileSync(join(root,name),"utf8")):[],add(entry){writeFileSync(join(root,name),JSON.stringify([...this.read(),entry]));return entry}});
@@ -104,9 +106,10 @@ async function play(thread,turn,input,clientId,steps){
   const live=loaded.get(thread.id),person=(parts,id)=>{const entry={type:"userMessage",id:newId("user"),clientId:id??null,content:parts};item(thread,turn,entry);for(const [method,at] of [["item/started","startedAtMs"],["item/completed","completedAtMs"]])tell(thread.id,method,{turnId:turn.id,item:entry,[at]:Date.now()})};
   if(scenario.queued)await delay(scenario.queued);
   turn.startedAt=secondsNow();save(thread);tell(thread.id,"thread/status/changed",{status:{type:"active",activeFlags:[]}});tell(thread.id,"turn/started",{turn:turnView(turn)});
-  if(input.length)person(input,clientId);live.steer=person;
+  // slowSteer: a message sent into the turn is told of only once the step that runs is over, as Codex reads it then.
+  const late=[];if(input.length)person(input,clientId);live.steer=(...given)=>scenario.slowSteer?late.push(given):person(...given);
   const from=Date.now();
-  try{for(const given of steps)await step(thread,turn,given);turn.status="completed"}
+  try{for(const given of steps){await step(thread,turn,given);while(late.length)person(...late.shift())}turn.status="completed"}
   catch(error){turn.status=error instanceof Stopped?"interrupted":"failed";if(turn.status==="failed"&&!turn.error)turn.error={message:error.message,codexErrorInfo:null}}
   for(const [id,asked] of [...asks])if(asked.threadId===thread.id){asks.delete(id);tell(thread.id,"serverRequest/resolved",{requestId:id})}
   turn.completedAt=secondsNow();turn.durationMs=Date.now()-from;thread.updatedAt=secondsNow();live.turn=null;save(thread);
@@ -122,14 +125,21 @@ const page=(all,{cursor=null,limit=25,sortDirection="desc"},key)=>{
   const list=sortDirection==="desc"?[...all].reverse():[...all],from=cursor?list.findIndex(entry=>key(entry)===cursor)+1:0,data=list.slice(from,from+(limit||25));
   return {data,nextCursor:from+data.length<list.length?key(data.at(-1)):null};
 };
+// The MCP servers a thread starts with: each is ready once its name is released, or ready at once.
+function startServers(thread){
+  for(const [name,hold] of Object.entries(scenario.servers||{})){
+    const said=status=>tell(thread.id,"mcpServer/startupStatus/updated",{name,status,error:null,failureReason:null});said("starting");
+    void (async()=>{while(hold&&!existsSync(join(root,"release-"+hold)))await delay(5);said("ready")})();
+  }
+}
 const hear=(connection,thread)=>{if(!loaded.has(thread.id))loaded.set(thread.id,{turn:null,thread});connection.follows.add(thread.id);return loaded.get(thread.id).thread};
 const running=id=>{const live=loaded.get(id);if(!live)throw refuse(`thread not found: ${id}`);return live};
 const METHODS={
   initialize:()=>({userAgent:"fake-codex/0.179.0",codexHome:process.env.CODEX_HOME||""}),
   "account/read":()=>({account:{type:"chatgpt",email:"person@example.com",planType:"pro"},requiresOpenaiAuth:true}),
   "account/rateLimits/read":()=>{if(!scenario.rateLimits)throw refuse("chatgpt authentication required to read rate limits",-32600);return scenario.rateLimits},
-  "config/read":()=>({config:{service_tier:scenario.serviceTier??null}}),
-  "model/list":()=>({data:(scenario.models||[["gpt-6-astra",["low","medium","high"],"medium"],["gpt-5.6-sol",["low","medium"],"low"]]).map(([id,efforts,level],index)=>({id,model:id,displayName:id.toUpperCase(),description:"A test model",hidden:false,isDefault:index===0,supportedReasoningEfforts:efforts.map(reasoningEffort=>({reasoningEffort,description:""})),defaultReasoningEffort:level,serviceTiers:[{id:"priority",name:"Fast",description:"Quicker"}],inputModalities:["text","image"]})),nextCursor:null}),
+  "config/read":()=>{if(scenario.configFails)throw refuse(scenario.configFails,-32603);return {config:{service_tier:scenario.serviceTier??null,...scenario.config}}},
+  "model/list":()=>({data:(scenario.models||[["gpt-6-astra",["low","medium","high"],"medium"],["gpt-5.6-sol",["low","medium"],"low"]]).map(([id,efforts,level],index)=>({id,model:id,displayName:id.toUpperCase(),description:"A test model",hidden:false,isDefault:index===0,supportedReasoningEfforts:efforts.map(reasoningEffort=>({reasoningEffort,description:""})),defaultReasoningEffort:level,serviceTiers:[{id:"priority",name:"Fast",description:"Quicker"}],inputModalities:["text","image"],...scenario.modelFacts?.[id]})),nextCursor:null}),
   "collaborationMode/list":()=>{if(scenario.modesFail)throw refuse(scenario.modesFail,-32603);return {data:[{mode:"default",name:"Default",model:null,reasoning_effort:null},{mode:"plan",name:"Plan",model:null,reasoning_effort:"medium"}]}},
   "skills/list":()=>({data:[]}),"threadSection/list":()=>{if(scenario.sectionsFail)throw refuse(scenario.sectionsFail,-32603);return {data:sections.read(),nextCursor:null}},
   "threadSection/create":params=>({section:sections.add({id:newId("section"),name:params.name})}),
@@ -140,19 +150,19 @@ const METHODS={
   "thread/archive":params=>{const thread=need(params.threadId);thread.archived=true;save(thread);loaded.delete(thread.id);announce("thread/archived",{threadId:thread.id});return {}},
   "thread/unarchive":params=>{const thread=need(params.threadId);thread.archived=false;save(thread);announce("thread/unarchived",{threadId:thread.id});return {thread:threadView(thread)}},
   "thread/delete":params=>{const thread=need(params.threadId);unlinkSync(pathOf(thread.id));loaded.delete(thread.id);announce("thread/deleted",{threadId:thread.id});return {}},
-  "thread/fork":(params,connection)=>{const source=need(params.threadId),thread=save({...source,id:newId("thread"),name:null,section:null,createdAt:secondsNow(),updatedAt:secondsNow()});hear(connection,thread);return {thread:threadView(thread),...settingsView(thread)}},
+  "thread/fork":(params,connection)=>{const source=awake(params.threadId),thread=save({...source,id:newId("thread"),name:null,section:null,createdAt:secondsNow(),updatedAt:secondsNow()});hear(connection,thread);return {thread:threadView(thread),...settingsView(thread)}},
   "thread/goal/get":()=>({goal:null}),
   "userVerification/verify":()=>{if(scenario.noProof)throw refuse(scenario.noProof,-32603);return {proof:{credentialId:"device-key",signature:"signed"}}},
   "thread/list":params=>page(readdirSync(folder).filter(name=>name.endsWith(".json")).map(name=>stored(name.slice(0,-5))).filter(thread=>thread&&!thread.archived===!params.archived).sort((a,b)=>a.updatedAt-b.updatedAt).map(thread=>threadView(thread)),params,thread=>thread.id),
   "thread/start":(params,connection)=>{
     const thread=save({id:newId("thread"),name:null,preview:"",cwd:params.cwd,model:params.model||"gpt-6-astra",createdAt:secondsNow(),updatedAt:secondsNow(),turns:[],projectId:params.projectId??null,effort:null,serviceTier:params.serviceTier??null});hear(connection,thread);
     for(const other of connections)if(other.follows.has(thread.id))other.send({method:"thread/started",params:{thread:threadView(thread)}});
-    if(scenario.mcpFailure)tell(thread.id,"mcpServer/startupStatus/updated",{name:scenario.mcpFailure,status:"failed",error:"spawn ENOENT",failureReason:null});
+    if(scenario.mcpFailure)tell(thread.id,"mcpServer/startupStatus/updated",{name:scenario.mcpFailure,status:"failed",error:"spawn ENOENT",failureReason:null});startServers(thread);
     return {thread:threadView(thread),...settingsView(thread)};
   },
   "thread/resume":(params,connection)=>{
     if(scenario.resumeFails)throw refuse(scenario.resumeFails);
-    const live=loaded.get(params.threadId),thread=hear(connection,live?.thread||need(params.threadId));
+    const live=loaded.get(params.threadId),thread=hear(connection,live?.thread||awake(params.threadId));
     return {thread:threadView(thread,params.excludeTurns?[]:thread.turns.map(turn=>turnView(turn,turn.items))),...settingsView(thread)};
   },
   "thread/read":params=>{const thread=need(params.threadId);return {thread:threadView(thread,params.includeTurns?thread.turns.map(turn=>turnView(turn,turn.items)):[])}},

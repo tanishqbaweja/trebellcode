@@ -208,7 +208,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ### COMPOSER-SLASH-01 The / menu
 
-- **Milestone:** M1 (Trebell's commands that run in the new UI), M2 (the harness's own commands and the project's recipes), M4 (the commands of the M4 surfaces).
+- **Milestone:** M1 (Trebell's commands that run in the new UI), M2 (the harness's own commands), M4 (the project's recipes and the commands of the M4 surfaces).
 - **What the person sees:** a draft that starts with / opens a menu of commands that can run where the person is, each with what it does:
   - `/compact`: compact the thread's context (a thread is open and its harness can compact; COMPOSER-CONTEXT-01);
   - `/plan`: put the plan request in the draft, "Create a clear execution plan, then carry it out.", followed by what was typed after `/plan`, ready to send;
@@ -508,9 +508,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ## Later
 
-- **M2:** the project's recipes in the / menu; threads and projects in a named environment.
 - **M3:** the meter's cost and the context management settings, with Usage and Settings.
-- **M4:** New worktree, with its setup card; stash (Ctrl+S); dictation; screenshots, SnapShots and the Agent Browser's pictures into the draft; folders and files over the limits attached as paths; Cite; a background send (Ctrl+Enter) and a send to several models; threads in the @ menu.
+- **M4:** New worktree, with its setup card; stash (Ctrl+S); dictation; screenshots, SnapShots and the Agent Browser's pictures into the draft; folders and files over the limits attached as paths; Cite; a background send (Ctrl+Enter) and a send to several models; threads in the @ menu; the project's recipes in the / menu; threads and projects in a named environment.
 
 ## The ledger's composer rows of M1
 

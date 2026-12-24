@@ -139,6 +139,8 @@ test("SIDEBAR-FAIL-01 b: with the connection down an Archive and a Pin say so an
 test("SIDEBAR-FAIL-01, SIDEBAR-DELETE-01: a Delete the server refuses names the thread with the reason, from the mouse and from the keyboard, keeps it listed and writes nothing in the shown thread",async({page})=>{
   const {socket}=await sidebar(page,{refuse:method=>method==="thread/delete"});
   await expect(hook(page,"composer.input")).toBeVisible();
+  // The composer names its model once the list has come.
+  await expect(hook(page,"composer.model")).toContainText("GPT");
   const shown=()=>current(page).innerText();const before=await shown();
   for(const press of [()=>hook(page,"dialog.confirm").click(),async()=>{await hook(page,"dialog.confirm").focus();await page.keyboard.press("Enter")}]){
     await pick(page,"b","delete");await press();

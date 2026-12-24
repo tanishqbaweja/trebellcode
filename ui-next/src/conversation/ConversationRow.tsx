@@ -448,6 +448,7 @@ function useSend(clientId: string | null): SendRecord | null {
  * it comes; before it, from the press of Send, the send as the person sent it, under the key the server's copy keeps.
  */
 function MessageRowView({ row }: { readonly row: MessageRow }) {
+  const { store, threadId } = useScope();
   const item = useItem(row.turnKey, row.itemKey);
   const send = useSend(row.sendId);
   useBreaks(item);
@@ -455,13 +456,16 @@ function MessageRowView({ row }: { readonly row: MessageRow }) {
   const running = useTurnRunning(row.turnId);
   const { text, files } = item && isUserMessageItem(item) ? messageParts(item.content) : send ? draftParts(send.draft) : { text: "", files: [] };
   const note = row.steered && item && isUserMessageItem(item) && typeof item.notSent === "string" ? item.notSent : null;
-  const state = row.sendId !== null ? "sending" : note ? "notSent" : row.steered ? "steered" : "sent";
+  // The harness has the message and has not read it yet: after the step that runs, however long that takes.
+  const waits = row.steered && running && item !== null && isUserMessageItem(item) && item.waits === true;
+  const harness = useTrebellStore(store, state => (waits ? harnessOf(state, threadId) : ""));
+  const state = row.sendId !== null ? "sending" : note ? "notSent" : waits ? "waiting" : row.steered ? "steered" : "sent";
   return (
     <div className={styles.row} {...itemHooks(row, item, "userMessage")} data-tb-state={state}>
       <div className={row.steered ? workLane(running, styles.message) : `${styles.lane} ${styles.message}`}>
         {row.steered && !note && (
           <p className={styles.steered} data-tb="message.steered">
-            {t("conv.message.steered")}
+            {waits ? t("conv.message.waits", { harness }) : t("conv.message.steered")}
           </p>
         )}
         <div className={styles.bubble}>

@@ -43,6 +43,12 @@ function personMessage(item,typed){
   return {type:"userMessage",id:text(item.id),content:[...(said||!files.size?[{type:"text",text:said}]:[]),...files.values()],...(item.clientId?{clientId:text(item.clientId)}:{})};
 }
 
+// A message sent into a running turn has an id of its own, made of the window's id for it: it shows before Codex says that it read it, and reads the
+// same afterwards.
+const steerId=clientId=>"steer-"+text(clientId);
+// What can come in a turn before the message that opens it. Any message after the turn's own work was sent into it.
+const AHEAD=new Set(["hookPrompt","contextCompaction"]);
+
 // What a tool answered, as the parts a call of a window's tool answers with.
 const answerParts=output=>typeof output==="string"?[{type:"inputText",text:output}]:list(output).map(part=>part?.type==="input_text"?{type:"inputText",text:text(part.text)}:part?.type==="input_image"?{type:"inputImage",imageUrl:text(part.image_url)}:part).filter(part=>part?.type);
 
@@ -79,8 +85,11 @@ export function codexItem(item,{phase=null,typed=null}={}){
 
 /** A turn's items. Of the messages Codex gave no phase, the last is the answer of a turn that ended (open: not known yet) and the others are not. */
 export function codexItems(items,{ended=true,typed=null}={}){
-  const given=list(items),last=given.findLast(item=>item?.type==="agentMessage")?.id;
-  return given.filter(item=>item?.id!=null&&item.type).map(item=>codexItem(item,{typed,phase:item.id!==last?"commentary":ended?"final":null}));
+  const given=list(items),last=given.findLast(item=>item?.type==="agentMessage")?.id;let opens=true;
+  return given.filter(item=>item?.id!=null&&item.type).map(item=>{
+    const steered=item.type==="userMessage"&&!opens&&item.clientId;if(!AHEAD.has(item.type))opens=false;
+    return codexItem(steered?{...item,id:steerId(item.clientId)}:item,{typed,phase:item.id!==last?"commentary":ended?"final":null});
+  });
 }
 
 // ---- One turn
@@ -138,6 +147,8 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
   const usage=createCodexTurnUsage();
   // Notices that came while no turn ran wait for the next one, and so does what its start will not say (expect).
   let waiting=[],expected={},warnings=0;
+  // The MCP servers that are starting, as Codex says. Until a turn has done anything, they are what it can be waiting for.
+  const servers=new Set();
   // Codex tells of the message that started a turn just after the turn's start. A window gets the two as one, as from every harness, so its
   // own message never stands beside a turn that does not have it yet. Until then the start is not said.
   let unsaid=false;
@@ -159,9 +170,17 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
   function opened(){
     if(!unsaid)return [];
     unsaid=false;const early=waiting;waiting=[];
-    return [frame("turn/started",{turn:wireTurn()}),phase({kind:"working",startedAtMs:turn.startedAtMs}),...early.flatMap(item=>notice(item.id,item.title,item.tone))];
+    return [frame("turn/started",{turn:wireTurn()}),phase(atWork()),...early.flatMap(item=>notice(item.id,item.title,item.tone))];
   }
   const phase=value=>{turn.phase=value;return inTurn("trebell/turn/phase",{phase:value})};
+  const atWork=()=>({kind:"working",startedAtMs:turn.startedAtMs,...(servers.size?{servers:[...servers]}:{})});
+  function serverStart(name,starting){
+    if(!name||servers.has(name)===starting)return [];
+    if(starting)servers.add(name);else servers.delete(name);
+    return turn?.status==="inProgress"&&!unsaid&&!turn.held&&!worked()?[phase(atWork())]:[];
+  }
+  /** Whether the running turn did anything besides taking its message. */
+  const worked=()=>Boolean(turn&&[...turn.entries.values()].some(entry=>!["userMessage","notice"].includes(entry.item.type)));
   // The turn goes on with another model, picked by the person or by Codex: the line of the turn says so at once.
   function another(model,modelLabel){
     turn.model=text(model);turn.modelLabel=modelLabel;const said=phase(turn.phase??{kind:"working",startedAtMs:turn.startedAtMs});
@@ -238,6 +257,22 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     entry.open=false;
     return [...frames,inTurn("item/completed",{item:entry.item,completedAtMs:at})];
   }
+  // Codex told of a message: the one that opens the turn, or one it read into it, which can stand there waiting already.
+  const opens=()=>![...turn.entries.values()].some(({item})=>item.type!=="notice"&&item.type!=="contextCompaction");
+  const asSent=item=>item?.type==="userMessage"&&item.clientId&&!turn.entries.has(text(item.id))&&!opens()?{...item,id:steerId(item.clientId)}:item;
+  /** A message a window sent into the running turn, which Codex has and tells of once it reads it: after the step that runs, however long that takes. */
+  function sentIn({clientId,input}){
+    if(turn?.status!=="inProgress"||!clientId||turn.entries.has(steerId(clientId)))return [];
+    const at=now(),first=opened(),item={...personMessage({id:steerId(clientId),clientId,content:input},null),waits:true};
+    turn.entries.set(item.id,{item,open:false,startedAtMs:at,completedAtMs:at,parts:[]});return [...first,inTurn("item/completed",{item,completedAtMs:at})];
+  }
+  // A turn that ends before Codex read such a message never will: the person gets it back.
+  function neverRead(){
+    return [...turn.entries.values()].filter(entry=>entry.item.waits).map(entry=>{
+      const {waits:_,...item}=entry.item,notSent=`Not sent: Codex had not read this message when the turn ${turn.status==="cancelled"?"was stopped":"ended"}.`;
+      entry.item={...item,notSent};return inTurn("item/notSent",{itemId:item.id,notSent});
+    });
+  }
   function notice(id,words,tone="info"){
     if(!words)return [];
     const item=noticeItem(id,words,tone);
@@ -284,7 +319,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
       if(entry.open&&entry.item.type==="textSegment")entry.item={...entry.item,phase:entry.phase??"final"};
       entry.open=false;
     }
-    return [...frames,frame("turn/completed",{turn:wireTurn()})];
+    return [...frames,...neverRead(),frame("turn/completed",{turn:wireTurn()})];
   }
 
   const DELTAS={
@@ -312,7 +347,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
       return message?over:[...over,...opened()];
     }
     if(method==="thread/status/changed")return turn?.held&&params.status?.type==="idle"?[]:[frame("thread/status/changed",{status:codexThreadStatus(params.status)})];
-    if(method==="mcpServer/startupStatus/updated")return params.trebellThreadNotice?notice(`mcp-start-${text(params.name)}`,text(params.trebellThreadNotice),"warning"):[];
+    if(method==="mcpServer/startupStatus/updated")return [...serverStart(text(params.name),params.status==="starting"),...(params.trebellThreadNotice?notice(`mcp-start-${text(params.name)}`,text(params.trebellThreadNotice),"warning"):[])];
     // What Codex's own reviewer let through needs no word: the step itself shows. A refusal, or no answer in time, is why a step is missing.
     if(method==="item/autoApprovalReview/completed"){
       const {status,rationale}=params.review||{},step=guardianActionSummary(params.action||{});
@@ -335,8 +370,8 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     }
     switch(method){
       case "turn/completed":return end(params.turn);
-      case "item/started":return params.item?.id!=null&&!turn.entries.has(text(params.item.id))?[...onward(),...start(params.item,params.startedAtMs)]:[];
-      case "item/completed":return params.item?.id!=null?[...onward(),...complete(params.item,params.completedAtMs)]:[];
+      case "item/started":{const item=asSent(params.item);return item?.id!=null&&!turn.entries.has(text(item.id))?[...onward(),...start(item,params.startedAtMs)]:[]}
+      case "item/completed":return params.item?.id!=null?[...onward(),...complete(asSent(params.item),params.completedAtMs)]:[];
       case "item/fileChange/patchUpdated":return progress(params.itemId,{changes:codexItem({type:"fileChange",changes:params.changes}).changes});
       case "item/mcpToolCall/progress":return progress(params.itemId,{progress:text(params.message)});
       case "turn/plan/updated":{
@@ -374,7 +409,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
         const entry={item:item.type==="commandExecution"&&open?{...item,aggregatedOutput:item.aggregatedOutput??""}:item,open,startedAtMs:open?turn.startedAtMs:null,completedAtMs:null,parts:item.type==="reasoning"?item.content.map((_,index)=>`s${index}`):[],phase:item.phase??null};
         turn.entries.set(item.id,entry);if(open&&item.type==="textSegment")turn.unnamed=entry;
       }
-      turn.phase={kind:"working",startedAtMs:turn.startedAtMs};
+      turn.phase=atWork();
     },
     /** The items a page gives of a joined turn as it ends: what ran before it was joined is in them. */
     fill(items){
@@ -405,9 +440,10 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     hold,letGo,
     /** The turn that waits to go on by itself, or null. */
     held:()=>turn?.held?{id:turn.id,model:turn.model,modelLabel:turn.modelLabel,permissionProfile:turn.permissionProfile}:null,
-    /** Whether the running turn did anything besides taking its message. */
-    worked:()=>Boolean(turn&&[...turn.entries.values()].some(entry=>!["userMessage","notice"].includes(entry.item.type))),
-    notice,before,
+    worked,
+    notice,before,sentIn,
+    /** An item of the turn that runs, or ran last, or null. */
+    itemOf:id=>turn?.entries.get(text(id))?.item??null,
   };
 }
 

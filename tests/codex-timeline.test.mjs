@@ -224,3 +224,13 @@ test("WIRE-CODEX-01, WIRE-USAGE-01: usage counts the turn over all its requests 
   for(let i=0;i<3;i++)say("item/commandExecution/outputDelta",{itemId:"c1",delta:"y".repeat(LIVE_TOOL_OUTPUT_LIMIT/2)});
   assert.equal(shown(sent).get("c1").aggregatedOutput.length,LIVE_TOOL_OUTPUT_LIMIT);
 });
+
+test("WIRE-PHASE-01, CONV-LIVE-02 i: a turn that has done nothing yet names the MCP servers that still start, one fewer as each is ready or fails, and none of it is said once it works",()=>{
+  const timeline=createCodexTimeline({threadId:"t",now:()=>5000}),status=(name,said)=>timeline.take({method:"mcpServer/startupStatus/updated",params:{threadId:"t",name,status:said}});
+  const phases=frames=>frames.filter(frame=>frame.method==="trebell/turn/phase").map(frame=>frame.params.phase.servers??[]);
+  assert.deepEqual([status("linear","starting"),status("github","starting")],[[],[]],"nothing runs yet");
+  assert.deepEqual(phases(timeline.take({method:"turn/started",params:{turn:{id:"u",startedAt:5}}})),[["linear","github"]]);
+  assert.deepEqual([phases(status("linear","ready")),phases(status("linear","ready")),timeline.live().phase.servers],[[["github"]],[],["github"]]);
+  assert.deepEqual([phases(status("github","failed")),"servers" in timeline.live().phase],[[[]],false]);
+  status("slow","starting");timeline.take({method:"item/started",params:{turnId:"u",item:{type:"commandExecution",id:"c",command:"ls",status:"inProgress"}}});assert.deepEqual(status("slow","ready"),[]);
+});

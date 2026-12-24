@@ -6,6 +6,8 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): `conv.message.waits`, for a message sent into a turn that its harness has not read yet (CONV-MSG-01).
+- 2026-12-24 (S2-flow): `conv.live.servers`, for a harness that still starts MCP servers (CONV-LIVE-02).
 - 2026-12-24 (S2-flow): `conv.limit.*`, what is known of a used-up allowance (CONV-LIMIT-01).
 - 2026-12-24 (S2-flow): `composer.continue` and its three, for COMPOSER-CONTINUE-01; `queue.sendNow.command`, for a queued command of the agent's.
 - 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start.
@@ -262,6 +264,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.row.reload` | Reload | Its action |
 | `conv.step.unknown` | Unknown step: {kind} | An item of a kind the UI does not know (CONV-ROWS-01) |
 | `conv.message.steered` | Sent during the turn | A message steered into a running turn (CONV-MSG-01) |
+| `conv.message.waits` | Waits until {harness} reads it | The same while its harness has it and has not read it |
 | `conv.message.files` | Files sent with this message | The name of a message's list of files |
 
 ### Text, code and reasoning
@@ -430,6 +433,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.live.call` | Calling {model} | The live tool line while Native waits on its model (CONV-LIVE-02) |
 | `conv.live.answering` | {model} is answering | The same once the call's text or reasoning starts to come |
 | `conv.live.retry` | Waiting to send the request again | The live tool line while a harness waits to send its own request again (CONV-RETRY-01) |
+| `conv.live.servers` | one: Starting the MCP server {names}; other: Starting the MCP servers {names} | The live tool line while a turn has done nothing yet and its harness still starts these |
 | `conv.live.steps` | one: {step} and 1 more; other: {step} and {count} more | The same while several steps are open, `{step}` the words of the one that started last (CONV-STEP-01) |
 | `conv.turn.meta` | {harness}, {model}, {access} | The right side of the working and fold lines |
 | `conv.turn.metaNoModel` | {harness}, {access} | A turn with a known access level and no model name |

@@ -237,6 +237,36 @@ test("CONV-RETRY-01 e, WIRE-LIMIT-01 a: a Codex model with no room is waited for
   },{options:{busyWaitsMs:[2500,2500]}});
 });
 
+test("CONV-MSG-01 g: a message sent into a Codex turn stands there waiting until Codex reads it, and comes back to the composer when the turn is stopped first",async({page})=>{
+  await app(page,{slowSteer:true,steps:[{run:"npm test",output:"ok\n",hold:"tests"},{wait:"never"}]},async w=>{
+    const steer=async text=>{await input(page).fill(text);await expect(send(page)).toHaveAttribute("data-tb-mode","steer");await input(page).press("Enter")},sent=page.locator('[data-tb="turn.item"][data-tb-item-id^="steer-"]');
+    await draftInCodex(page,w,"Test it");await hook(page,"composer.access").click();await page.locator('[data-tb="composer.access.option"][data-tb-access="edits"]').click();await input(page).press("Enter");await expect(item(page,"commandExecution")).toBeVisible();
+    await steer("And the docs");await expect(sent).toHaveAttribute("data-tb-state","waiting");await expect(sent).toContainText("Waits until Codex reads it");await expect(sent).toContainText("And the docs");await tidy(page);
+    await page.reload();await expect(sent).toHaveAttribute("data-tb-state","waiting");await w.release("tests");await expect(sent).toHaveAttribute("data-tb-state","steered");await expect(sent).toContainText("Sent during the turn");
+    await steer("Not the tests");await expect(sent.last()).toHaveAttribute("data-tb-state","waiting");await hook(page,"turn.stop").click();
+    await expect(sent.last()).toHaveAttribute("data-tb-state","notSent");await expect(sent.last()).toContainText("Not sent: Codex had not read this message when the turn was stopped.");await expect(input(page)).toHaveValue("Not the tests");await tidy(page);
+  },{settings:{followUpMode:"steer"}});
+});
+
+test("CONV-LIVE-02 i, WIRE-PHASE-01: a first Codex turn names the MCP servers it still waits for, one fewer as each is ready, until its first step",async({page})=>{
+  await app(page,{servers:{linear:"linear",github:"github"},steps:[{wait:"model"},{say:"Both are there."}]},async w=>{
+    const live=hook(page,"turn.live");await draftInCodex(page,w,"What is open in Linear?");await input(page).press("Enter");
+    await expect(live).toHaveAttribute("data-tb-state","servers");await expect(live).toContainText("Starting the MCP servers linear, github");await w.release("linear");await expect(live).toContainText("Starting the MCP server github");
+    // Also in a window that opens the thread meanwhile. The answer comes whether or not the last one is ready.
+    await page.reload();await expect(live).toContainText("Starting the MCP server github");await w.release("model");await expect(final(page)).toHaveText("Both are there.");await expect(live).toHaveCount(0);
+  });
+});
+
+test("WIRE-CODEX-04 d, COMPOSER-HARNESS-01: the security access an account has shows beside the Codex model that offers it, and the turn names the one picked",async({page})=>{
+  await app(page,{modelFacts:{"gpt-6-astra":{availableAccessPrograms:{cyber:["standard","daybreakBlue"]}}}},async w=>{
+    await draftInCodex(page,w,"Check parser.js");const access=page.locator('[data-tb="composer.modelOption"][data-tb-option="cyberAccessProgram"]');await expect(access).toHaveText("Security access Default");
+    await access.click();await choice(page,"Daybreak Blue").click();await expect(access).toHaveText("Security access Daybreak Blue");await input(page).press("Enter");await expect(final(page)).toHaveText("Checked.");
+    expect((await w.requests("turn/start")).map(({params})=>params.cyberAccessProgram)).toEqual(["daybreakBlue"]);
+    // The other model offers none.
+    await hook(page,"composer.model").click();await page.locator('[data-tb="composer.model.option"][data-tb-model="gpt-5.6-sol"]').click();await expect(access).toHaveCount(0);
+  });
+});
+
 test("CONV-LIMIT-01 c, WIRE-LIMIT-01 d: a Codex turn that a used-up allowance ended says which one, when it resets and what would help, live and after a reload",async({page})=>{
   const resetsAt=Math.floor(Date.now()/1000)+5*86_400,window=(usedPercent,windowDurationMins)=>({usedPercent,windowDurationMins,resetsAt});
   await app(page,{steps:[{fail:"You've hit your usage limit.",info:"usageLimitExceeded"}],rateLimits:{rateLimits:{limitId:"codex",primary:window(40,300),secondary:window(100,10_080),credits:{hasCredits:false,unlimited:false,balance:"0"}}}},async w=>{

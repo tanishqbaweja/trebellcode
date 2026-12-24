@@ -454,13 +454,14 @@ export class AgentThreadStore{
     // A tool's item, or a segment, leaves the turn's searched items where they were, so its search rows are not rewritten.
     const thread={...found.thread,updatedAt:Math.floor(Date.now()/1000)};this.#persistTurn(thread,{...found.turn,items},{submitReceipt,searchUnchanged:!searchedItem(previous)&&!searchedItem(stored)});this.#cacheMetadata(thread);return clone(stored);
   }
-  finishTurn(threadId,turnId,{status="completed",error=null}={}){
+  // unsent: the harness never took the turn's message in. A turn that did not complete keeps that (delivered), so carrying it on sends the
+  // message again (WIRE-CONTINUE-01).
+  finishTurn(threadId,turnId,{status="completed",error=null,unsent=false}={}){
     const found=this.#turnOf(threadId,turnId);if(!found)return null;
     const nowMs=Date.now(),completedAt=Math.floor(nowMs/1000),turn={...found.turn,status,error,completedAt};
     turn.durationMs=turnDurationMs(turn,nowMs);
-    // The turn's end stores its reply (the relay's keepReply): its live record goes, and whether its message was delivered no longer
-    // matters.
-    this.dropLiveTurn(threadId);delete turn.delivered;
+    // The turn's end stores its reply (the relay's keepReply), so its live record goes.
+    this.dropLiveTurn(threadId);if(unsent&&status!=="completed")turn.delivered=false;else delete turn.delivered;
     const thread={...found.thread,status:status==="failed"?{type:"systemError"}:{type:"idle"}};delete thread.recovery;thread.updatedAt=completedAt;this.#persistTurn(thread,turn);this.#cacheMetadata(thread);return clone(turn);
   }
   rename(id,name){return this.update(id,{name:String(name||"").trim()||null})}

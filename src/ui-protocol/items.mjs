@@ -20,7 +20,8 @@ export const toolStatus=z.enum([...specToolStatus.options,...relayToolStatus.opt
 
 // The person's message: its text, and the paths of the pictures, recordings and mentioned files it went with (FILE_INPUTS in
 // src/agent-relay.mjs). notSent is the server's own sentence on a message steered into a turn that was stopped before its harness took
-// it in, as the relay stores and sends it (markNotTaken in src/agent-relay.mjs), so the window shows it as it comes.
+// it in, as the relay stores and sends it (markNotTaken in src/agent-relay.mjs), so the window shows it as it comes. waits: the harness has a
+// steered message but has not read it yet, where the harness says when it does.
 const textPart=z.object({type:z.literal("text"),text:z.string()});
 const pathPart=z.object({type:z.enum(["localImage","localAudio","mention"]),path:z.string().min(1),name:z.string().optional()});
 export const userMessageItem=z.object({
@@ -28,6 +29,7 @@ export const userMessageItem=z.object({
   content:z.array(z.discriminatedUnion("type",[textPart,pathPart])),
   clientId:nullableString.optional(),
   notSent:z.string().min(1).optional(),
+  waits:z.literal(true).optional(),
 });
 
 // One stretch of the model's text (WIRE-SEGMENT-01 to WIRE-SEGMENT-03): phase is null while it is open, then commentary or final;

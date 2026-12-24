@@ -19,6 +19,8 @@ import { turnInput } from "./turn-start-params.mjs";
 // send to it. A followed thread left idle is let go, and its app-server stops when no other window follows it.
 
 const IDLE_MS=10*60_000,SWEEP_MS=60_000,ANSWER_MS=60_000,START_MS=150_000,EXIT_WORDS_MS=300,GONE_MS=5000,TURNS_READ=20,PROJECT_MS=5000,REFRESH_MS=60_000,LIST_PAGES=5,LIMITS_MS=3000;
+// How long Codex may wait for MCP servers that are not ready as a thread starts, and how long Trebell waits for the person's Codex settings.
+const SERVERS_GRACE_MS=10_000,SETTINGS_MS=1500,MODELS_MS=10*60_000;
 // How long a turn waits, each time in a row, before it goes on by itself once a model has room again.
 const BUSY_WAITS_MS=[15_000,30_000,60_000,120_000];
 const text=value=>String(value??"").trim();
@@ -82,6 +84,43 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     if(JSON.stringify(metaOf(threadId).codexSettings)===JSON.stringify(kept))return;
     state.updateThreadMeta(threadId,{codexSettings:kept});
     send("thread/settings/updated",{threadId,model:kept.model,settings:record(threadId).settings});
+  }
+
+  // ---- What the person's own Codex settings and Codex's models say
+  // Codex's settings for the folder, as Codex reads them, kept for a minute. Null where Codex does not say in time: then nothing is added to
+  // what it is asked.
+  const settingsRead=new Map(),modelsRead=new Map();
+  function remembered(reads,key,forMs,ask){
+    let held=reads.get(key);if(held&&now()-held.at<=forMs)return held.answer;
+    held={at:now(),answer:ask().catch(()=>null)};reads.set(key,held);
+    held.answer.then(answer=>{if(answer===null&&reads.get(key)===held)reads.delete(key)});return held.answer;
+  }
+  function ownSettings(instanceId,cwd,{environmentId=null,ask=()=>read(null,"config/read",{includeLayers:false,...(cwd?{cwd}:{})},{instanceId})}={}){
+    const answer=remembered(settingsRead,JSON.stringify([instanceId||null,environmentId||null,cwd||null]),REFRESH_MS,()=>ask().then(given=>given?.config??null));
+    return Promise.race([answer,new Promise(resolve=>{setTimeout(resolve,SETTINGS_MS,null).unref?.()})]);
+  }
+  // Codex gives MCP servers a second before a thread's first answer is written without their tools. One that is fetched as it starts takes
+  // longer. A person who set that time in Codex keeps it.
+  const patience=own=>own&&own.mcp_optional_startup_grace_ms==null&&Object.keys(own.mcp_servers||{}).length?{config:{mcp_optional_startup_grace_ms:SERVERS_GRACE_MS}}:{};
+  // A model that takes no sound reads a recording as any other file: the message names each file it has. Codex would refuse the sound, and keep it
+  // in the thread for every later message to stumble over.
+  async function forEars(threadId,input,model){
+    if(!input?.some(part=>part?.type==="localAudio"))return input;
+    const rows=await remembered(modelsRead,metaOf(threadId).runtimeInstanceId||null,MODELS_MS,async()=>{
+      const all=[];let cursor=null;
+      for(let page=0;page<LIST_PAGES;page++){const answer=await read(threadId,"model/list",{limit:100,includeHidden:true,...(cursor?{cursor}:{})});all.push(...(answer?.data||[]));cursor=answer?.nextCursor||null;if(!cursor)break}
+      return all;
+    });
+    return rows?.find(row=>text(row?.id||row?.model)===text(model))?.inputModalities?.includes("audio")?input:input.filter(part=>part?.type!=="localAudio");
+  }
+  // Codex reads a thread from its archive but neither goes on with one nor copies it. One another of its apps put there comes out first; one
+  // archived here stays until the person brings it back.
+  async function outOfArchive(threadId,work){
+    try{return await work()}
+    catch(error){
+      if(!/\bis archived\b/i.test(error?.message||"")||metaOf(threadId).archived)throw error;
+      await read(threadId,"thread/unarchive",{threadId}).catch(()=>{throw error});return work();
+    }
   }
 
   // ---- A window of the server's own on the thread's app-server
@@ -166,6 +205,8 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       else if(method==="trebell/turn/plan")notes.keep(threadId,turnId,{plan:params.plan});
       else if(method==="thread/tokenUsage/updated")follow.usage=params.tokenUsage;
       else if(method==="item/completed"&&params.item.type==="notice")notes.keep(threadId,turnId,{notices:[...(notes.get(threadId,turnId)?.notices||[]).filter(notice=>notice.id!==params.item.id),{...params.item,after:follow.timeline.before(params.item.id)}].slice(-20)});
+      // A message Codex never read is nowhere in its own thread.
+      else if(method==="item/notSent")notes.keep(threadId,turnId,{unread:[...(notes.get(threadId,turnId)?.unread||[]).filter(item=>item.id!==params.itemId),{...follow.timeline.itemOf(params.itemId),after:follow.timeline.before(params.itemId)}]});
       else if(method==="item/completed"&&params.item.type==="userMessage"&&params.item.clientId)keepTaken(params.item.clientId,threadId,turnId);
       else if(method==="turn/completed"){notes.keep(threadId,turnId,{model:params.turn.model,modelLabel:params.turn.modelLabel??null,...(params.turn.retries?{retries:params.turn.retries}:{}),...(params.turn.wentOn?{wentOn:true}:{}),...(params.turn.status==="cancelled"?{cancelled:true}:{}),...(params.turn.error?.limit?{limit:params.turn.error.limit}:{}),...(params.turn.status==="cancelled"&&params.turn.error?{stoppedBy:params.turn.error}:{}),...(follow.usage?{usage:follow.usage}:{})});snapshot(threadId,{updatedAt:seconds(now())})}
       send(method,params);
@@ -229,7 +270,8 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     onStartup?.(runs(threadId)?"resume":"launch");
     const made=open();begin(made,threadId);
     made.ready=(async()=>{
-      const {cwd}=metaOf(threadId),resumed=await call(made,"thread/resume",{threadId,...(cwd?{cwd}:{}),excludeTurns:true},{timeoutMs:START_MS});
+      const {cwd,runtimeInstanceId,environmentId}=metaOf(threadId),own=environmentId?null:await ownSettings(runtimeInstanceId,cwd);
+      const resumed=await outOfArchive(threadId,()=>call(made,"thread/resume",{threadId,...(cwd?{cwd}:{}),excludeTurns:true,...patience(own)},{timeoutMs:START_MS}));
       settle(threadId,resumed||{});made.status=resumed?.thread?.status||null;
       if(resumed?.thread)snapshot(threadId,listed(resumed.thread,metaOf(threadId).threadSnapshot));
       if(resumed?.thread?.status?.type==="active"){
@@ -262,7 +304,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     if(note.wentOn)Object.assign(wire,{status:"completed",error:null,wentOn:true});
     else if(note.cancelled&&wire.status==="failed")Object.assign(wire,{status:"cancelled",error:null});
     else if(wire.error?.usageLimit&&note.limit)wire.error={...wire.error,limit:note.limit};
-    return {...wire,items:withNotices(wire.items,note.notices)};
+    return {...wire,items:withNotices(wire.items,[...(note.notices||[]),...(note.unread||[])])};
   }
   const via=(threadId,method,params)=>{const live=follows.get(threadId);return live&&!live.closed?live.ready.then(()=>call(live,method,params)):read(threadId,method,params)};
   async function turns(threadId,{limit=TURNS_READ,cursor=null,sortDirection="desc",itemsView="full"}={}){
@@ -344,10 +386,10 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   async function startThread({runtimeInstanceId=null,environmentId=null,permissionProfile="supervised",projectless=false,...params},{onStartup=null}={}){
     if(closing)throw fault("Trebell is shutting down.");
     onStartup?.("launch");
-    const place=projectless||environmentId?null:await projectOf(runtimeInstanceId,params.cwd);
+    const [place,own]=await Promise.all([projectless||environmentId?null:projectOf(runtimeInstanceId,params.cwd),environmentId?null:ownSettings(runtimeInstanceId,params.cwd)]);
     const made=open();made.ready=Promise.resolve();
     try{
-      const started=await using(made,()=>call(made,"thread/start",{...params,...(place?.id?{projectId:place.id}:{}),_trebellInstanceId:runtimeInstanceId,_trebellEnvironmentId:environmentId,_trebellPermissionMode:permissionProfile},{timeoutMs:START_MS})),thread=started?.thread;
+      const started=await using(made,()=>call(made,"thread/start",{...params,...patience(own),...(place?.id?{projectId:place.id}:{}),_trebellInstanceId:runtimeInstanceId,_trebellEnvironmentId:environmentId,_trebellPermissionMode:permissionProfile},{timeoutMs:START_MS})),thread=started?.thread;
       if(!thread?.id)throw fault("Codex started no thread.");
       const threadId=String(thread.id);begin(made,threadId);
       state.updateThreadMeta(threadId,{projectless:projectless===true,permissionProfile,threadSnapshot:compactThreadSnapshot({...listed(thread),id:threadId,runtime:"codex",createdAt:thread.createdAt||seconds(now()),updatedAt:thread.updatedAt||seconds(now())})});
@@ -367,6 +409,10 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       if(made.timeline.running()!==null&&!made.timeline.held())throw fault("Codex is already at work in this thread. Queue the message, or send it into the running turn.");
       const level=permissionProfile||metaOf(threadId).permissionProfile||"supervised",typed=(params.input||[]).find(part=>part?.type==="text")?.text;
       if(params.input?.length)made.tries=0;
+      // Some models show no thinking unless they are asked for a summary of it. A person who set that in Codex keeps it.
+      const {cwd,runtimeInstanceId,environmentId,codexSettings}=metaOf(threadId),own=await ownSettings(runtimeInstanceId,cwd,{environmentId,ask:()=>call(made,"config/read",{includeLayers:false,...(cwd?{cwd}:{})})});
+      if(own&&own.model_reasoning_summary==null)params.summary??="auto";
+      if(params.input)params.input=await forEars(threadId,params.input,params.model||codexSettings?.model);
       const go=target=>{target.timeline.expect({model:params.model||metaOf(threadId).codexSettings?.model||null,modelLabel:text(modelLabel)||null,permissionProfile:level,message:Boolean(params.input?.length)});
         // A turn Codex starts by itself later takes nothing of one it refused.
         return call(target,"turn/start",{threadId,...params,...(clientId?{clientUserMessageId:clientId}:{}),_trebellPermissionMode:level},{timeoutMs:START_MS}).catch(error=>{target.timeline.expect({});throw error})};
@@ -401,8 +447,8 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     // A message into a turn that waits for a model ends the wait: it goes on with that message (src/turn-submit.mjs goesNext).
     if(made.timeline.held()?.id===turnId&&waitsNoMore(made))emit(made,made.timeline.letGo("wentOn"));
     if(!turnId||made.timeline.running()!==turnId)throw fault("Codex has no such turn running.",-32602);
-    const given=await queuedInput(input),steered=await using(made,()=>call(made,"turn/steer",{threadId,expectedTurnId:turnId,input:given,...(clientId?{clientUserMessageId:clientId}:{})}));
-    if(clientId)keepTaken(clientId,threadId,turnId);
+    const given=await forEars(threadId,await queuedInput(input),metaOf(threadId).codexSettings?.model),steered=await using(made,()=>call(made,"turn/steer",{threadId,expectedTurnId:turnId,input:given,...(clientId?{clientUserMessageId:clientId}:{})}));
+    if(clientId){keepTaken(clientId,threadId,turnId);emit(made,made.timeline.sentIn({clientId,input:given}))}
     return {turnId:text(steered?.turnId)||turnId};
   }
   /** turn/interrupt: answered once Codex has stopped the turn, or as unanswered when it does not say so in time. */
@@ -568,7 +614,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   async function fork(threadId){
     if(running(threadId)!==null||runs(threadId)||starting.has(threadId))throw fault("Stop the running Codex turn before forking this thread.");
     const {cwd,runtimeInstanceId=null,environmentId=null,projectless=false,permissionProfile="supervised"}=metaOf(threadId);
-    const made=await read(threadId,"thread/fork",{threadId,...(cwd?{cwd}:{}),threadSource:"trebell-code",excludeTurns:true}),id=text(made?.thread?.id);
+    const made=await outOfArchive(threadId,()=>read(threadId,"thread/fork",{threadId,...(cwd?{cwd}:{}),threadSource:"trebell-code",excludeTurns:true})),id=text(made?.thread?.id);
     if(!id)throw fault("Codex made no copy of this thread.");
     state.updateThreadMeta(id,{runtime:"codex",cwd:cwd||text(made.thread.cwd)||null,runtimeInstanceId,environmentId,projectless,permissionProfile,deletedAt:null,
       threadSnapshot:compactThreadSnapshot({...listed(made.thread),section:null,preview:made.thread.preview||metaOf(threadId).threadSnapshot?.preview||null,id,runtime:"codex",createdAt:made.thread.createdAt||seconds(now()),updatedAt:seconds(now())})});

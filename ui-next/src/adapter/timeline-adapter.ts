@@ -1260,13 +1260,13 @@ export class TimelineAdapter {
     this.#replaceCache(cache, evicted, threadId);
   }
 
-  // Only Claude Code can still report a missed steer after its receipt. A later turn is not proof of delivery:
+  // Only Claude Code and Codex can still report a missed steer after its receipt. A later turn is not proof of delivery:
   // Force stop and the retry watch can both finish the steered turn before the harness answers.
   #keepSteers(gone: ReadonlySet<string>): void {
     const state = this.#store.getState();
     for (const send of Object.values(state.sends.byClientId)) {
       const { threadId, submissionId } = send;
-      if (!threadId || !gone.has(threadId) || send.harness !== "claude" || send.followUp !== "steer" || !submissionId ||
+      if (!threadId || !gone.has(threadId) || (send.harness !== "claude" && send.harness !== "codex") || send.followUp !== "steer" || !submissionId ||
         send.refused || send.unanswered || send.notSentIn || threadOwner(state, threadId) !== send.harness) continue;
       const receipt = state.submissions.byId[submissionId];
       if (receipt?.state !== "done" || receipt.threadId !== threadId || !receipt.turnId ||
