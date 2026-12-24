@@ -114,6 +114,23 @@ test("DESKTOP-TOOLS-01: the preload gets only named actions and each result pres
   expect(socket.sent("thread/verification/evidence/record")).toEqual([]);
 });
 
+for(const loads of [true,false])test(`DESKTOP-TOOLS-01 e: calls made before the tools' code has come ${loads?"wait for it and are answered in their order":"are answered with why when it cannot load, run nothing, and leave the window as it is"}`,async({page})=>{
+  const code=Promise.withResolvers();let asked=0;
+  await page.route(/\/assets\/shared-tool-catalog-[^/]*\.js$/,async route=>{asked+=1;await code.promise;return loads?route.continue():route.abort("failed")});
+  const {send,replies}=await open(page);
+  try{
+    send(tool("1",browser,"back"));send(tool("2",browser,"forward"));
+    await expect.poll(()=>asked).toBe(1);
+    await page.waitForTimeout(200);
+    expect(replies).toEqual([]);expect(await calls(page)).toEqual([]);
+  }finally{code.resolve()}
+  const why=failed("Part of Trebell could not load. Reload Trebell to get it back.");
+  await expect.poll(()=>replies).toEqual([{id:"1",socket:0,result:loads?success({done:"back"}):why},{id:"2",socket:0,result:loads?success({done:"forward"}):why}]);
+  expect(await calls(page)).toEqual(loads?[["browser","back"],["browser","forward"]]:[]);
+  await expect(hook(page,"composer.input")).toBeVisible();
+  await expect(hook(page,"error.screen")).toHaveCount(0);
+});
+
 test("DESKTOP-TOOLS-01: a browser tab refuses both groups and offers neither on submit",async({page})=>{
   const tab=await open(page,{platform:null});
   tab.send(tool("b",browser,"open",{url:"about:blank"}));

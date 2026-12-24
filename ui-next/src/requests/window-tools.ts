@@ -74,9 +74,10 @@ async function run(call: ToolCallParams, toolAccess: boolean, current: () => boo
       if (tool !== "screenshot" && (!toolAccess || call.trebellAccess?.permissionMode !== "full")) return failure("Desktop mouse and keyboard control requires Full access mode.");
       invoke = () => computerCall(computer, tool, args);
     } else return failure(`No client-defined dynamic tool is registered for ${namespace || "default"}/${tool}`);
-    catalog ??= import("../../../src/shared-tool-catalog.mjs").catch(error => {
+    catalog ??= import("../../../src/shared-tool-catalog.mjs").catch((error: unknown) => {
       catalog = undefined;
-      throw error;
+      console.error("The window's tools could not be loaded", error);
+      throw new Error("Part of Trebell could not load. Reload Trebell to get it back.");
     });
     const { sharedToolResponseContent } = await catalog;
     // The socket may have closed while the catalog loaded. Do not start an action for a call the relay already ended.

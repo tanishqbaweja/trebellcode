@@ -71,6 +71,11 @@
   overflow-wrap: anywhere;
 }
 
+/* Text whose renderer could not be had, as it was written. */
+.plain {
+  white-space: pre-wrap;
+}
+
 .files {
   display: flex;
   flex-direction: column;

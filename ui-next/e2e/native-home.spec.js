@@ -75,6 +75,13 @@ test("PRIN-NATIVE-01 c: Trebell Native without a usable key keeps Send off, whic
   await hook(page, "composer.input").fill("Not yet");
   await expect(hook(page, "composer.send")).toHaveAttribute("data-tb-state", "off");
   await expect(page.locator('[data-tb="composer.note"][data-tb-kind="models"]')).toContainText("Trebell Native has no models to offer.");
+  // With no model there is nothing to think with, and the next step is the provider's settings.
+  await expect(hook(page, "composer.thinking")).toHaveCount(0);
+  await expect(hook(page, "composer.speed")).toHaveCount(0);
+  await hook(page, "composer.configure").click();
+  await expect(hook(page, "dialog.classicSettings")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(hook(page, "dialog.classicSettings")).toHaveCount(0);
   await expect(page.locator('[data-tb-kind="native-key"]'), "the app runs another harness").toHaveCount(0);
   active = { ...native, agentRuntimeReady: false, agentRuntimeStatus: { message: "Provider unavailable" }, providerReady: false };
   await focusWindow(page);

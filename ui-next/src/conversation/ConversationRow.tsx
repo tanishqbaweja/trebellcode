@@ -643,6 +643,14 @@ function ReplyActions({ row, text }: { readonly row: TextRow; readonly text: str
   );
 }
 
+/** Text of the model's as its Markdown, or as it was written when the renderer could not be had (LAYOUT-ERROR-03). */
+function Prose({ text, done }: { readonly text: string; readonly done: boolean }) {
+  const { onParse } = useScope();
+  const markdown = useMarkdown();
+  if (markdown === "failed") return <p className={styles.plain}>{text}</p>;
+  return markdown && <markdown.StreamingMarkdown text={text} done={done} onParse={onParse} />;
+}
+
 /**
  * The model's text (CONV-TEXT-01) as Markdown, drawn block by block as it streams (CONV-STREAM-01): each finished block is parsed once and
  * kept, and only the open block at the end is parsed again as text arrives. Until the renderer has loaded, the text is held and the row
@@ -652,10 +660,9 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
-  const { store, onParse } = useScope();
+  const { store } = useScope();
   const running = useTurnRunning(row.turnId);
   const done = useTrebellStore(store, state => textDone(state, row.turnKey, row.itemKey));
-  const markdown = useMarkdown();
   const text = item && isTextItem(item) ? item.text : "";
   // Only the turn's answer reads at full strength; commentary, a reply a restart cut off and a replaced attempt read a step lighter.
   const answer = item !== null && isAnswer(item);
@@ -676,7 +683,7 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   }, [replaced]);
   const body = (
     <div ref={trackText} className={styles.text} dir="auto" data-tb-data="">
-      {markdown && <markdown.StreamingMarkdown text={text} done={done} onParse={onParse} />}
+      <Prose text={text} done={done} />
     </div>
   );
   return (
@@ -705,8 +712,7 @@ function ReasoningRowView({ row }: { readonly row: ReasoningRow }) {
   const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
-  const { store, threadId, onParse } = useScope();
-  const markdown = useMarkdown();
+  const { store, threadId } = useScope();
   const running = useTurnRunning(row.turnId);
   const done = useTrebellStore(store, state => reasoningDone(state, row.turnKey, row.itemKey));
   const open = useOpened(row.key);
@@ -732,7 +738,7 @@ function ReasoningRowView({ row }: { readonly row: ReasoningRow }) {
         </button>
         {open && (
           <div className={`${styles.text} ${styles.thought}`} dir="auto" data-tb="reasoning.text" data-tb-data="">
-            {markdown && <markdown.StreamingMarkdown text={text} done={done} onParse={onParse} />}
+            <Prose text={text} done={done} />
           </div>
         )}
       </div>

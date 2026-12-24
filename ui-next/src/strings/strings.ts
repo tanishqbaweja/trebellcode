@@ -579,6 +579,7 @@ const STRINGS = {
   "startup.state": "Trebell Code could not load its local state",
   "startup.noServer": "Trebell's server is not answering",
 
+  "part.failed": "This part of Trebell could not load. Reload Trebell to get it back.",
   "error.heading": "The new UI stopped working",
   "error.safe": "Your threads and any running turns are safe on Trebell's server.",
   "error.noMessage": "The error has no message.",

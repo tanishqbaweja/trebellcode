@@ -1,4 +1,5 @@
-import { lazy, Suspense } from "react";
+import { Suspense } from "react";
+import { lazyPart } from "../app/lazy-part";
 import { useDraftRequest } from "../app/new-draft";
 import { useRoute } from "../router/router";
 import { EmptyState } from "../shell/EmptyState";
@@ -6,7 +7,7 @@ import { t } from "../strings/strings";
 import styles from "./Screen.module.css";
 
 // The start screen shares the thread's composer chunk. Neither it nor its pickers belong in the shell's first load.
-const StartScreen = lazy(() => import("./StartScreen"));
+const StartScreen = lazyPart(() => import("./StartScreen"));
 
 /** A new draft, whichever harness the app has active: the draft names its own. The gallery never opens the live composer. */
 export function Home() {
