@@ -10,7 +10,9 @@ import { selectHistory, turnItems, useTrebellStore, type KeptPlace, type Trebell
 import { t, type StringId } from "../strings/strings";
 import { ConversationRowView, ConversationScopeContext, type ConversationScope } from "./ConversationRow";
 import { estimateRow, laneWidth } from "./estimate";
-import { keptPlace, openingPlace } from "./opening";
+import { openAtOf, visibilityOf } from "../settings/next-ui";
+import { settingsValues, useSettings } from "../settings/values";
+import { keptPlace, lastMessagePlace, openingPlace } from "./opening";
 import { threadRowsSelector, type ConversationRow } from "./rows";
 import styles from "./Conversation.module.css";
 
@@ -83,7 +85,8 @@ interface Opening {
 
 function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = countRow, onParse = countParse, onForceStop = null, onCompose = null, onRetryOpen, onReadEarlier = null }: ConversationProps) {
   // The selector keeps what it worked out last, so each conversation has its own, made once for its thread.
-  const select = useMemo(() => threadRowsSelector(threadId), [threadId]);
+  const visibility = useSettings(visibilityOf);
+  const select = useMemo(() => threadRowsSelector(threadId, visibility), [threadId, visibility]);
   const rows = useTrebellStore(store, select);
   const scope = useMemo<ConversationScope>(() => ({ store, threadId, breaks, onDraw, onParse, onForceStop, onCompose }), [store, threadId, breaks, onDraw, onParse, onForceStop, onCompose]);
   // The lane's width: the reading width until the list is laid out, then as wide as the list allows. A new width is a new estimate
@@ -105,8 +108,10 @@ function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = c
   // is in, the list opens again at the place, unless the person moved the view or sent meanwhile. Shown, it is the thread read last.
   const [kept] = useState<KeptPlace>(() => store.getState().view.byThread[threadId]?.place ?? AT_END);
   const opening = useRef<Opening | null>(null);
+  // At the person's last message, where they chose that: also a thread they left elsewhere. The choice counts as the thread opens.
+  const [atMessage] = useState(() => openAtOf(settingsValues.store.getState().shown ?? {}) === "lastMessage");
   if (rows.length > 0 && (opening.current === null || opening.current.seek)) {
-    const found = openingPlace(kept, rows, history, onReadEarlier !== null);
+    const found = atMessage ? lastMessagePlace(rows) : openingPlace(kept, rows, history, onReadEarlier !== null);
     const held = opening.current;
     if (found === "seek") opening.current = held ?? { seek: true, place: AT_END, lists: 1 };
     else if (held === null) opening.current = { seek: false, place: found, lists: 1 };

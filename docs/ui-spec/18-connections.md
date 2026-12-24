@@ -14,6 +14,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-24 (S3-1): CONNECT-REVIEW-01: the server settles such threads by itself (WIRE-COEXIST-04), so the line for a server that does not, and its check, are gone.
 - First written for `spec-M3` (M3-spec).
 
 ```
@@ -869,19 +870,17 @@ More
 
 - **Milestone:** M3 (the setting), M4 (LEDGER-SET-48, with the pull requests of a thread).
 - **What the person sees:** the switch "Settle a thread when its pull requests are done", off as it comes: "Moves a thread to Settled once every pull request linked to it is merged or closed." A thread that has gone there is in Settled as if the person had moved it, and Un-settle brings it back for good: the same pull requests do not move it again.
-- **States:** off / on / on, and done by the classic UI alone.
-- **Data:** `autoSettleMergedThreads` (`src/trebell-state.mjs:48`); a thread's pull requests, read again at the pace of SETTINGS-BACKGROUND-01 (`src/gui-server.mjs:4380-4396`), and when all of them are done (`linkedPullRequestTerminalStatus`, `src/pr-link-utils.mjs:78-98`); which set of them moved it last, `autoSettleAppliedSignature` (`src/gui-server.mjs:1052-1060`, `:3285-3295`). Who moves it: the server from S2-7 on, `autoSettle` in `serverRuns` (WIRE-COEXIST-04); until then the classic window (`ui/src/App.jsx:2964-2991`).
+- **States:** off / on.
+- **Data:** `autoSettleMergedThreads` (`src/trebell-state.mjs:48`); a thread's pull requests, read again at the pace of SETTINGS-BACKGROUND-01 (`src/gui-server.mjs:4380-4396`), and when all of them are done (`linkedPullRequestTerminalStatus`, `src/pr-link-utils.mjs:78-98`); which set of them moved it last, `autoSettleAppliedSignature` (`src/gui-server.mjs:1052-1060`, `:3285-3295`). The server moves it (WIRE-COEXIST-04).
 - **Rules:**
   - Done means merged or closed as the host said when it was asked last. A pull request that is open, or was not read yet, holds the thread where it is.
   - A thread whose turn runs, that waits for the person or is archived is not moved; one whose turn ends later is moved then.
   - A pull request linked afterwards, or one opened again, makes a new set, and the rule counts anew.
   - The move makes no sound, no alert and no unseen mark.
-  - While `serverRuns` has no `autoSettle` the row says "This works while the classic UI is open."
 - **Checks:**
   - a. Given the switch on and a thread with two pull requests, one merged and one open, then it stays; once the second is closed, it moves to Settled without a press.
   - b. Given that thread taken out of Settled, then it stays out while its pull requests are the same, and goes again after a third one is linked and merged.
   - c. Given a thread at work whose last pull request is merged, then it moves once the turn has ended.
-  - d. Given a bootstrap without `serverRuns`, then the row says that it works while the classic UI is open.
 - **Test hooks:** `settings.row` with `data-tb-setting="git.settle"`; `sidebar.section`.
 - **Sources:** `ui/src/components/SettingsPage.jsx:1379`; `ui/src/auto-settle.js`; `src/gui-server.mjs:1028-1066`, `:3285-3295`; `src/pr-link-utils.mjs:78-98`; WIRE-COEXIST-04; SIDEBAR-MOVE-01; LEDGER-SET-48, LEDGER-THREAD-68.
 

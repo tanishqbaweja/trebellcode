@@ -5,6 +5,7 @@ import type { ServerMessage } from "../adapter/timeline-adapter";
 import type { TimelineItem, TimelineTurn, TurnRetry } from "../protocol/wire";
 import { createTrebellStore, turnItemList, turnItems, turnKey, type TrebellStore } from "../store/store";
 import { withItems, withSendAnswered, withSendCompaction, withSendStarted, withSubmissionPhase, withThread, withTurnRecord } from "../store/timeline";
+import type { Visibility } from "../settings/next-ui";
 import { liveLine } from "./lines";
 import { rowKey, threadRowsSelector, type ConversationRow } from "./rows";
 import { stepStatus, type ToolItem } from "./steps";
@@ -245,4 +246,25 @@ test("CONV-COMPACT-01: a compaction a send waits for, which its harness makes in
   compact("completed");
   step("done");
   assert.deepEqual(dividers(), [["done", true]]);
+});
+
+test("CONV-VIS-01 a and b: Hide finished steps leaves out what went through and keeps what runs or failed, Replies only the messages, the answers and the warnings, and no count changes", () => {
+  const notice = (id: string, tone: "info" | "warning"): TimelineItem => ({ type: "notice", id, title: "A word of the harness.", tone }) as TimelineItem;
+  const items = [ask, said("way", "Reading first.", "commentary"), command("read", "completed"), command("tests", "failed"), notice("hook", "warning"), notice("fast", "info"), said("done", "Fixed.", "final")];
+  const shown = (visibility: Visibility, turn: Omit<TimelineTurn, "id">, open: boolean | null = null): string[] => {
+    const store = threadWith(turn);
+    const line = lineOf(store);
+    if (open !== null && line) store.getState().choose(THREAD, line.key, open);
+    return threadRowsSelector(THREAD, visibility)(store.getState()).map(row => ("itemKey" in row && row.itemKey ? (JSON.parse(row.itemKey) as string[])[2]! : row.kind === "turnLine" ? `line of ${String(row.steps)}` : row.kind));
+  };
+  const ended = { status: "completed", startedAtMs: 1, durationMs: 9, items } as Omit<TimelineTurn, "id">;
+  const folded = ["ask", "line of 2", "tests", "hook", "fast", "done"];
+  assert.deepEqual([shown("all", ended), shown("hideFinished", ended)], [folded, folded], "a folded turn shows no step that went through anyway");
+  assert.deepEqual(shown("all", ended, true), ["ask", "line of 2", "way", "group", "tests", "hook", "fast", "done"]);
+  assert.deepEqual(shown("hideFinished", ended, true), ["ask", "line of 2", "way", "tests", "hook", "fast", "done"]);
+  for (const open of [null, true]) assert.deepEqual(shown("repliesOnly", ended, open), ["ask", "hook", "done"]);
+  // While a turn runs its line and the live tool line show too, and with finished steps hidden the step that runs.
+  const runs = { status: "inProgress", startedAtMs: 1, items: [ask, said("way", "Reading first.", "commentary"), command("read", "completed"), command("tests", "inProgress")] } as Omit<TimelineTurn, "id">;
+  assert.deepEqual(shown("hideFinished", runs), ["ask", "line of 2", "way", "tests", "live"]);
+  assert.deepEqual(shown("repliesOnly", runs), ["ask", "line of 2", "live"]);
 });

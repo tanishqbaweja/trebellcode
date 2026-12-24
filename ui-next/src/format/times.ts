@@ -1,0 +1,106 @@
+import { useSyncExternalStore } from "react";
+
+// Every clock time and date the UI writes (SETTINGS-TIME-01). Their words are the UI's language, and the region of this computer gives the
+// order, the signs and the clock, so on a German region the UI reads "Thu, 24 Dec" and 17:46: the formats are made for English in that
+// region. "Times" in Settings overrules the clock alone. A component that shows a time asks useTimes, and draws again when any of it changes.
+
+export type Clock = "computer" | "12h" | "24h";
+export const isClock = (value: unknown): value is Clock => value === "computer" || value === "12h" || value === "24h";
+
+/** English as the region of a language writes it. A region without an English of its own takes Britain's, or America's where its own short date puts the month first. */
+export function localeOf(language: string | undefined): string {
+  let own: Intl.Locale;
+  try {
+    own = new Intl.Locale(language || "en-US").maximize();
+  } catch {
+    return "en-US";
+  }
+  const english = `en-${own.region ?? "US"}`;
+  if (new Intl.DateTimeFormat(english).resolvedOptions().locale === english) return english;
+  const first = new Intl.DateTimeFormat(own.baseName, { dateStyle: "short" }).formatToParts(0).find(part => part.type !== "literal");
+  return first?.type === "month" ? "en-US" : "en-GB";
+}
+
+const DAY = 24 * 60 * 60_000;
+let clock: Clock = "computer";
+let locale = localeOf(typeof navigator === "undefined" ? undefined : navigator.language);
+let zone = "";
+const formats = new Map<string, Intl.DateTimeFormat>();
+const listeners = new Set<() => void>();
+
+/** Looks again at how this computer writes times: its region and its time zone can change while the app is open. */
+export function refreshTimes(): void {
+  const nextLocale = localeOf(typeof navigator === "undefined" ? undefined : navigator.language);
+  const nextZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const same = nextLocale === locale && (nextZone === zone || zone === "");
+  zone = nextZone;
+  if (same) return;
+  locale = nextLocale;
+  changed();
+}
+function changed(): void {
+  formats.clear();
+  current = timesIn();
+  for (const listener of [...listeners]) listener();
+}
+
+/** The clock the person picked in Settings. */
+export function setClock(next: Clock): void {
+  if (next === clock) return;
+  clock = next;
+  changed();
+}
+
+// One format is made once for each way of writing: making one takes longer than using it a thousand times. The region's own styles carry its
+// clock, a leading nought and all, so with another clock the time is asked for by its parts.
+function written(at: Date, options: Intl.DateTimeFormatOptions, given?: string): string {
+  const key = `${given ?? ""} ${JSON.stringify(options)}`;
+  let format = formats.get(key);
+  if (!format) {
+    const { timeStyle, dateStyle, ...parts } = options;
+    const timed = timeStyle !== undefined || parts.hour !== undefined;
+    const asked: Intl.DateTimeFormatOptions = !timed || clock === "computer" ? options : {
+      ...(dateStyle ? { day: "numeric", month: "short", year: "numeric" } : {}), ...parts, minute: "2-digit",
+      ...(clock === "12h" ? { hour: "numeric", hourCycle: "h12" } : { hour: "2-digit", hourCycle: "h23" }),
+    };
+    formats.set(key, (format = new Intl.DateTimeFormat(given ?? locale, asked)));
+  }
+  return format.format(at);
+}
+
+/** The ways to write a moment. */
+export interface Times {
+  /** 17:46. */
+  readonly clock: (atMs: number) => string;
+  /** 24 Dec 2026, 17:46, for a tooltip. */
+  readonly full: (atMs: number) => string;
+  /** Thu, 24 Dec. */
+  readonly day: (atMs: number) => string;
+  /** A date as a list shows it: the day and the month, and the year when it is not this year's. */
+  readonly date: (atMs: number, nowMs: number) => string;
+  /** A moment to come: the day of the week and the time within a week, else the date and the time. */
+  readonly coming: (atMs: number, nowMs: number) => string;
+  /** The day of a moment to come, without its time: Thursday within a week, else 24 December. */
+  readonly comingDay: (atMs: number, nowMs: number) => string;
+}
+/** The ways to write a moment, in the region of a language where a test names one. */
+export const timesIn = (given?: string): Times => ({
+  clock: atMs => written(new Date(atMs), { timeStyle: "short" }, given),
+  full: atMs => written(new Date(atMs), { dateStyle: "medium", timeStyle: "short" }, given),
+  day: atMs => written(new Date(atMs), { weekday: "short", day: "numeric", month: "short" }, given),
+  date: (atMs, nowMs) => {
+    const at = new Date(atMs);
+    return written(at, { month: "short", day: "numeric", ...(at.getFullYear() === new Date(nowMs).getFullYear() ? {} : { year: "numeric" }) }, given);
+  },
+  coming: (atMs, nowMs) => written(new Date(atMs), { ...(atMs - nowMs < 6 * DAY ? { weekday: "short" } : { month: "short", day: "numeric" }), hour: "numeric", minute: "2-digit" }, given),
+  comingDay: (atMs, nowMs) => written(new Date(atMs), atMs - nowMs < 6 * DAY ? { weekday: "long" } : { day: "numeric", month: "long" }, given),
+});
+
+let current = timesIn();
+/** The ways to write a moment as they are now, for code that draws nothing itself. */
+export const times = (): Times => current;
+/**
+ * The same for a component, which draws again when they change. It is a new object then, so what a component worked out with the old one is
+ * worked out again.
+ */
+export const useTimes = (): Times => useSyncExternalStore(listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }, times, times);

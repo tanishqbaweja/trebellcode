@@ -12,7 +12,7 @@ import type { ThreadLevels } from "../composer/Composer";
 import { ThreadComposer } from "../composer/ThreadComposer";
 import { composerTurn } from "../composer/turn-state";
 import { Conversation } from "../conversation/Conversation";
-import { openSettings } from "../sidebar/actions";
+import { openSettings } from "../settings/open";
 import { setup } from "../socket/bootstrap";
 import { appTimeline } from "../socket/connection";
 import { trebellStore, useTrebell, type TrebellState } from "../store/store";
@@ -119,7 +119,7 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
         onStop={stop}
         onContinue={carryOn}
         onCompact={canCompact(harness) ? compact : null}
-        onConfigure={openSettings}
+        onConfigure={() => openSettings(`harnesses.${harness}`)}
         onReadThread={id => { appTimeline()?.showThread(id); }}
       />
     </section>

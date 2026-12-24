@@ -1,13 +1,13 @@
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import { backToClassic } from "../app/desktop-ui";
+import { lazyPart } from "../app/lazy-part";
 import { showModalAtCaret } from "../keys/focus";
 import { pressOnce } from "../press/press-once";
 import { t } from "../strings/strings";
 import { DONE, feedback, finishDialog, titleOf, undoLast } from "./actions";
-import { fullDateTime } from "./rows";
 import styles from "./Feedback.module.css";
 
 export function FailureLine() {
@@ -23,6 +23,12 @@ export function FailureLine() {
 
 function Toast() {
   const undo = useStore(feedback, state => state.undo);
+  const deleted = useStore(feedback, state => state.deleted);
+  useEffect(() => {
+    if (deleted === null) return;
+    const timer = setTimeout(() => feedback.setState({ deleted: null }), Math.max(0, deleted - Date.now()));
+    return () => clearTimeout(timer);
+  }, [deleted]);
   const failure = useStore(feedback, state => state.failure);
   const [seconds, setSeconds] = useState(5);
   useLayoutEffect(() => {
@@ -39,7 +45,7 @@ function Toast() {
     return () => clearTimeout(timer);
   }, [undo]);
   if (failure?.action === "undo") return <div className={styles.toast}>{failure.message}{" "}<span data-tb-data="">{failure.reason}</span></div>;
-  if (!undo) return null;
+  if (!undo) return deleted === null ? null : <div className={styles.toast} data-tb="toast.deleted" role="status">{t("sidebar.deleted")}</div>;
   return (
     <div className={styles.toast} data-tb="toast.undo" data-tb-remaining={seconds}>
       <span role="status">{t(DONE[undo.action])}</span>
@@ -91,39 +97,19 @@ function Question({ hook, heading, confirm, disabled = false, onConfirm, childre
   );
 }
 
+/** The dialog opens at once. Its fields are code of their own, for a dialog seldom opened, and say so in their place when it cannot be had. */
+const SnoozeFields = lazyPart(async () => ({ default: (await import("./SnoozeFields")).SnoozeFields }));
+
 function Snooze({ title }: { readonly title: string }) {
-  const [until, setUntil] = useState(false);
-  const [amount, setAmount] = useState("1");
-  const [unit, setUnit] = useState(60);
-  const [date, setDate] = useState("");
-  const [now, setNow] = useState(Date.now);
-  const duration = Number(amount) * unit * 60_000;
-  const wake = until ? new Date(date).getTime() : now + duration;
-  const valid = Number.isFinite(new Date(wake).getTime()) && wake > now && (until || Number.isInteger(Number(amount)));
-  useEffect(() => {
-    if (!until || !valid) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.min(60_000, Math.max(0, wake - Date.now())));
-    return () => clearTimeout(timer);
-  }, [until, valid, wake, now]);
+  // When it wakes, worked out as Snooze is pressed: null while the fields hold no moment to come.
+  const [wake, setWake] = useState<(() => number | null) | null>(null);
   return (
-    <Question hook="dialog.snooze" heading={t("sidebar.snooze.heading", { title })} confirm={t("sidebar.snooze.confirm")} disabled={!valid}
+    <Question hook="dialog.snooze" heading={t("sidebar.snooze.heading", { title })} confirm={t("sidebar.snooze.confirm")} disabled={wake === null}
       onConfirm={() => {
-        const at = Date.now();
-        if (until && wake <= at) setNow(at);
-        else if (valid) finishDialog(true, until ? wake : at + duration);
+        const at = wake?.() ?? null;
+        if (at !== null) finishDialog(true, at);
       }}>
-      <div className={styles.fields}>
-        <label><input type="radio" name="way" data-tb="snooze.for" checked={!until} onChange={() => setUntil(false)} />{t("sidebar.snooze.for")}</label>
-        <input type="number" min={1} step={1} disabled={until} aria-label={t("sidebar.snooze.amount")} value={amount} onChange={event => setAmount(event.target.value)} />
-        <select disabled={until} aria-label={t("sidebar.snooze.for")} value={unit} onChange={event => setUnit(Number(event.target.value))}>
-          <option value={1}>{t("sidebar.snooze.minutes")}</option><option value={60}>{t("sidebar.snooze.hours")}</option><option value={1440}>{t("sidebar.snooze.days")}</option>
-        </select>
-      </div>
-      <div className={styles.fields}>
-        <label><input type="radio" name="way" data-tb="snooze.until" checked={until} onChange={() => { setNow(Date.now()); setUntil(true); }} />{t("sidebar.snooze.until")}</label>
-        <input type="datetime-local" disabled={!until} aria-label={t("sidebar.snooze.dateTime")} value={date} onChange={event => setDate(event.target.value)} />
-      </div>
-      <p data-tb="snooze.wakes">{valid ? t("sidebar.snooze.wakes", { date: fullDateTime(wake) }) : t(until ? "sidebar.snooze.past" : "sidebar.snooze.whole")}</p>
+      <Suspense fallback={null}><SnoozeFields onWake={next => setWake(() => next)} /></Suspense>
     </Question>
   );
 }
@@ -136,7 +122,9 @@ export function Feedback() {
       <Toast />
       {dialog?.kind === "snooze" && <Snooze title={titleOf(dialog.record)} />}
       {dialog?.kind === "delete" && <Question hook="dialog.delete" heading={t("sidebar.delete.question", { title: titleOf(dialog.record) })} confirm={t("sidebar.delete.confirm")} onConfirm={() => finishDialog(true)} />}
-      {dialog?.kind === "settings" && <Question hook="dialog.classicSettings" heading={t("dialog.classicSettings")} confirm={t("dialog.classicSettings.open")} onConfirm={backToClassic} />}
+      {dialog?.kind === "unpin" && <Question hook="dialog.unpin" heading={t("sidebar.unpin.question", { title: titleOf(dialog.record) })} confirm={t("sidebar.menu.unpin")} onConfirm={() => finishDialog(true)} />}
+      {dialog?.kind === "archive" && <Question hook="dialog.archive" heading={t("sidebar.archive.question", { title: titleOf(dialog.record) })} confirm={t("sidebar.menu.archive")} onConfirm={() => finishDialog(true)} />}
+      {dialog?.kind === "classic" && <Question hook="dialog.classicSettings" heading={t("dialog.classicSettings")} confirm={t("dialog.classicSettings.open")} onConfirm={backToClassic} />}
     </>,
     document.body,
   );

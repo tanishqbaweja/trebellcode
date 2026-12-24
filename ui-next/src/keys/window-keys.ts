@@ -5,7 +5,8 @@ import { toggleModelPicker } from "../composer/model-picker-command";
 import { currentRoute } from "../router/router";
 import { desktopWindow } from "../shell/desktop";
 import { maximizePanel, togglePanel } from "../shell/panel";
-import { feedback, openSettings, undoLast } from "../sidebar/actions";
+import { openSettings } from "../settings/open";
+import { feedback, undoLast } from "../sidebar/actions";
 import { turnRunsIn } from "../sidebar/app-source";
 import { sidebarState, toggleSidebar } from "../sidebar/layout";
 import { listEntries, sidebarSections } from "../sidebar/sections";
@@ -80,7 +81,7 @@ export function windowCommands(source: SidebarSource) {
       if (record) appTimeline()?.interruptOpening(record.id);
     },
     steerQueued: sendOldestNow,
-    settings: openSettings, undoThreadAction: undoLast, cycleAppearance,
+    settings: () => openSettings(), undoThreadAction: undoLast, cycleAppearance,
   };
 }
 

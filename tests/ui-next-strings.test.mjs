@@ -257,10 +257,21 @@ test("the string module's strings follow the voice rules, each is used by the ne
     assert.equal(value,value.trim(),`${id}: no space at either end`);
     if(EXACT_OPENINGS.get(id)!==value)assert.match(value,/^[A-Z{]/,`${id}: starts as a sentence does`);
   }
-  const sources=(await Promise.all((await sourceFiles(join(uiRoot,"src"),[".ts",".tsx"])).filter(file=>!file.endsWith(join("strings","strings.ts"))).map(file=>readFile(file,"utf8")))).join("\n");
+  const sources=(await Promise.all((await sourceFiles(join(uiRoot,"src"),[".ts",".tsx"])).filter(file=>dirname(file)!==join(uiRoot,"src","strings")).map(file=>readFile(file,"utf8")))).join("\n");
   for(const id of Object.keys(strings))assert.ok(sources.includes(`"${id}"`),`${id} is used by the new UI`);
   assert.equal(format({one:"{count} file",other:"{count} files"},{count:1}),"1 file");
   assert.equal(format({one:"{count} file",other:"{count} files"},{count:14}),"14 files");
   assert.equal(format("{count} rows",{count:1224}),"1,224 rows");
   assert.equal(text("error.report.server",{version:"2.1.6"}),"Server version: 2.1.6");
+});
+
+// Until each harness has its profiles in Settings the picker names an account (COMPOSER-HARNESS-03), so three strings read otherwise than the spec.
+const UNTIL_PROFILES=new Map([["composer.profile","Account"],["composer.profile.running","Stop the running turn before switching the account"],["composer.profile.switching","Checking the account"]]);
+
+test("PRIN-VOICE-03: every string of the module reads as docs/ui-spec/strings.md writes it",async()=>{
+  const {strings}=await import("../ui-next/src/strings/strings.ts"),written=new Map();
+  for(const [,id,words] of (await readFile(new URL("../docs/ui-spec/strings.md",import.meta.url),"utf8")).matchAll(/^\| `([^`]+)` \| (.*?) \|(?=\s)/gm))if(!written.has(id))written.set(id,words.replaceAll("\\|","|"));
+  const reads=entry=>typeof entry==="string"?entry:`one: ${entry.one}; other: ${entry.other}`;
+  for(const [id,words] of UNTIL_PROFILES)assert.equal(strings[id],words);
+  assert.deepEqual(Object.entries(strings).filter(([id,entry])=>!UNTIL_PROFILES.has(id)&&written.get(id)!==reads(entry)).map(([id,entry])=>`${id}: ${reads(entry)} / ${written.get(id)}`),[]);
 });

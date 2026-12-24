@@ -1,6 +1,8 @@
 import { workspaceFetch } from "./startup-reads";
 import { applySettingsMode } from "../appearance/appearance";
+import { isClock, refreshTimes, setClock } from "../format/times";
 import { setCommandRules } from "../keys/commands";
+import { nextUiOf, settingsValues } from "../settings/values";
 import { LOADING_PICKS, savedKey, savedMap, savedPicksOf, withSaved, type ComposerRuntime, type SavedPicks, type SavedPicksSource } from "../composer/saved-picks";
 
 // Thinking and Speed saves still post one map in the classic shape (WIRE-COEXIST-02). Only the model keys in the header
@@ -17,6 +19,8 @@ export type Fetch = (url: string, init?: { readonly method?: string; readonly he
 /** The settings source with its read: read() reads the settings, unless they were read or a read is on its way. */
 export interface SettingsSource extends SavedPicksSource {
   read(): Promise<void>;
+  /** Takes what the settings say now of what a send goes with, but for the picks this source keeps itself. */
+  follow(settings: unknown): void;
   saveOption(model: string, option: string, value: string | null): void;
 }
 
@@ -115,6 +119,12 @@ export function createSettingsSource(fetchSettings: Fetch, onSettings?: (setting
 
   return {
     read: readSettings,
+    follow: settings => {
+      if (read.state !== "ready") return;
+      const { efforts, tiers, options: held } = read;
+      read = { ...savedPicksOf(settings), efforts, tiers, ...(held ? { options: held } : {}) };
+      update();
+    },
     get: () => shown,
     subscribe: listener => {
       listeners.add(listener);
@@ -156,8 +166,12 @@ export function createSettingsSource(fetchSettings: Fetch, onSettings?: (setting
 /** Do not notify until the settings read tells us the person has not turned notifications off. */
 export let notificationSettings = { enabled: false, sound: false };
 
+// The read the app starts with goes out before anything can be changed here.
+const firstRead = settingsValues.reading();
+
 /** The app's saved picks, read and written through the server's settings. */
 export const appSavedPicks: SettingsSource = createSettingsSource(workspaceFetch, (settings, initial) => {
+  if (initial) firstRead(settings);
   // A pick save answers with the shared settings too. A missing field on a save cannot undo a choice to mute notices.
   notificationSettings = {
     enabled: initial || "notifications" in settings ? settings["notifications"] !== false : notificationSettings.enabled,
@@ -172,6 +186,33 @@ export const appSavedPicks: SettingsSource = createSettingsSource(workspaceFetch
 
 /** The composer's move to the dock uses the panel timing from the same settings read, at once by default. */
 export let panelAnimationMs = 0;
+
+/**
+ * Follows the settings for as long as the shell shows: what a change of them alters outside Settings, and a change another window made, which
+ * is read as the window gets the focus. Returns the way to stop.
+ */
+export function watchSettings(): () => void {
+  let held = settingsValues.store.getState().shown;
+  const follow = (): void => {
+    const settings = settingsValues.store.getState().shown;
+    if (settings === held || settings === null) return;
+    held = settings;
+    appSavedPicks.follow(settings);
+    setCommandRules(settings);
+    const { clock } = nextUiOf(settings);
+    setClock(isClock(clock) ? clock : "computer");
+  };
+  const stop = settingsValues.store.subscribe(follow);
+  const focused = (): void => {
+    refreshTimes();
+    void settingsValues.refresh();
+  };
+  window.addEventListener("focus", focused);
+  return () => {
+    stop();
+    window.removeEventListener("focus", focused);
+  };
+}
 
 /** Reads the app's settings, as the shell opens. */
 export const readAppSettings = (): Promise<void> => appSavedPicks.read();

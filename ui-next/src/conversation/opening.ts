@@ -9,6 +9,15 @@ import type { ConversationRow } from "./rows";
 // than the newest one read again. The turn's line stands for a row a fold hid, at the view's top, and the earlier pages are read until the
 // turn is in. A place that cannot be found again opens at the end, which the list follows, never at the top of rows that do not hold it.
 
+/** The room over the person's last message where a thread opens at it, as a message just sent has. */
+const LAST_MESSAGE_GAP_PX = 16;
+
+/** Where a thread opens with "At your last message" (CONV-SCROLL-04): that message a little under the view's top, or the end of a thread that has none. */
+export function lastMessagePlace(rows: readonly ConversationRow[]): ViewPlace {
+  const message = rows.findLast(row => row.kind === "message" && !row.steered);
+  return message ? { end: false, key: message.key, into: -LAST_MESSAGE_GAP_PX } : AT_END;
+}
+
 /** What is kept of where the view is as the conversation goes: the row at its top with that row's turn and the key of the turn's line. */
 export function keptPlace(place: ViewPlace, rows: readonly ConversationRow[]): KeptPlace {
   if (place.end) return place;

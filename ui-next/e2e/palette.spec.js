@@ -100,7 +100,7 @@ test("SIDEBAR-TOP-01, KEYS-LAYER-01: the button and remapped key share a modal t
   await expect(field(page)).toBeFocused();
   await expect(hook(page, "thread")).toBeVisible();
   await expect(hook(page, "layout.sidebar")).toBeVisible();
-  await expect(hook(page, "dialog.classicSettings")).toHaveCount(0);
+  await expect(hook(page, "modal.settings")).toHaveCount(0);
   await page.keyboard.press("Control+Shift+k");
   await expect(jump).toBeFocused();
   await page.keyboard.press("Control+Shift+k");
@@ -246,8 +246,8 @@ test("PALETTE-RUN-01: rename uses the header, Settings and Usage return focus, B
     await input(page).evaluate(el => el.setSelectionRange(3, 3));
     await open(page);
     await item(page, name).click();
-    await expect(hook(page, "dialog.classicSettings")).toHaveCount(1);
-    await expect(hook(page, "dialog.cancel")).toBeFocused();
+    await expect(hook(page, name === "settings" ? "modal.settings" : "dialog.classicSettings")).toHaveCount(1);
+    await expect(hook(page, name === "settings" ? "settings.search" : "dialog.cancel")).toBeFocused();
     await page.keyboard.press("Control+k");
     await expect(hook(page, "palette")).toHaveCount(0);
     await page.keyboard.press("Escape");

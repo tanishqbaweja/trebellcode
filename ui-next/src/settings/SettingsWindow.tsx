@@ -1,0 +1,169 @@
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { createPortal, flushSync } from "react-dom";
+import { CaretLeftIcon } from "@phosphor-icons/react/dist/csr/CaretLeft";
+import { XIcon } from "@phosphor-icons/react/dist/csr/X";
+import { useStore } from "zustand";
+import { backToClassic } from "../app/desktop-ui";
+import { lazyPart } from "../app/lazy-part";
+import { showModalAtCaret } from "../keys/focus";
+import { ignorePressRest, pressOnce } from "../press/press-once";
+import { NARROW_NARROW } from "../shell/sizes";
+import { useWindowWidth } from "../sidebar/layout";
+import { t } from "../strings/strings";
+import { closeSettings, lastSection, settingsWindow, showSection, type OpenSettings } from "./open";
+import { SECTIONS } from "./sections";
+import styles from "./SettingsWindow.module.css";
+
+// Settings, a large window over the view (LAYOUT-MODAL-01, SETTINGS-WINDOW-01): the rail with the search and the sections, and the open
+// section beside it. The window, its rail and the field that takes the first keys are in the app's first load; what they show comes with
+// the settings' own code, and says so in its place when that code cannot be had (LAYOUT-ERROR-03).
+let loaded: Promise<typeof import("./SettingsBody")> | null = null;
+const body = () => (loaded ??= import("./SettingsBody"));
+const Section = lazyPart(async () => ({ default: (await body()).SectionBody }));
+const Results = lazyPart(async () => ({ default: (await body()).RailResults }));
+
+/** A section only passed on the way to another opens nothing. */
+const REST_MS = 120;
+
+export function SettingsWindow() {
+  const open = useStore(settingsWindow, state => state.open);
+  return open && createPortal(<Frame open={open} />, document.body);
+}
+
+function Frame({ open }: { readonly open: OpenSettings }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const rail = useRef<HTMLDivElement>(null);
+  const [query, setQuery] = useState("");
+  const [index, setIndex] = useState(0);
+  // Enter goes into the highlighted result, once the results are there.
+  const [enter, setEnter] = useState(false);
+  const [state, setState] = useState<"opening" | "failed" | "open">("opening");
+  // What stands in the window takes the keyboard only once the window is open.
+  const [shown, setShown] = useState(false);
+  const onReady = useCallback(() => setState("open"), []);
+  useEffect(() => { body().catch(() => setState("failed")); }, []);
+  const narrow = useWindowWidth() <= NARROW_NARROW;
+  // A narrow window that was at its rail and grew has room for the section again.
+  const showing = open.section ?? (narrow ? null : lastSection());
+  const section = SECTIONS.find(each => each.id === showing) ?? null;
+  const showsRail = !narrow || showing === null;
+  const searching = query.trim().length >= 2;
+  const aimed = useRef(open.go !== null);
+  useLayoutEffect(() => {
+    const close = showModalAtCaret(dialog.current!);
+    if (!aimed.current) field.current?.focus({ preventScroll: true });
+    setShown(true);
+    return close;
+  }, []);
+  // The keyboard goes from a section in a narrow window back to its place in the rail.
+  const back = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (open.section !== null || back.current === null) return;
+    rail.current?.querySelector<HTMLElement>(`[data-tb-section="${back.current}"]`)?.focus();
+    back.current = null;
+  }, [open.section]);
+
+  const rest = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => () => { if (rest.current !== null) clearTimeout(rest.current); }, []);
+  const search = (words: string): void => {
+    setQuery(words);
+    setIndex(0);
+    setEnter(false);
+  };
+  // At once, so the next key already finds the keyboard in the field: in a narrow window the rail comes back for it first.
+  const toSearch = (): void => {
+    if (!showsRail) flushSync(() => showSection(null));
+    field.current?.focus();
+    field.current?.select();
+  };
+  const keys = (event: KeyboardEvent<HTMLDialogElement>): void => {
+    if (event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
+    const mod = event.ctrlKey !== event.metaKey && !event.altKey && !event.shiftKey;
+    if (mod && event.key.toLowerCase() === "f") {
+      // The page's own find would look behind this window too.
+      event.preventDefault();
+      event.stopPropagation();
+      toSearch();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.repeat) return;
+      ignorePressRest(true);
+      if (query === "") closeSettings();
+      else {
+        search("");
+        toSearch();
+      }
+    }
+  };
+  const fieldKeys = (event: KeyboardEvent<HTMLInputElement>): void => {
+    if (event.nativeEvent.isComposing || event.ctrlKey || event.altKey || event.metaKey) return;
+    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (searching) setIndex(at => Math.max(0, at + (event.key === "ArrowDown" ? 1 : -1)));
+      else if (event.key === "ArrowDown") sections()[0]?.focus();
+    } else if (event.key === "Enter" && searching) {
+      event.preventDefault();
+      if (!event.repeat) setEnter(true);
+    }
+  };
+  const sections = (): HTMLElement[] => [...(rail.current?.querySelectorAll<HTMLElement>('[data-tb="settings.section"]') ?? [])];
+  const railKeys = (event: KeyboardEvent<HTMLUListElement>): void => {
+    const all = sections(), at = all.indexOf(document.activeElement as HTMLElement);
+    const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: all.length - 1 }[event.key];
+    if (to === undefined || at < 0) return;
+    event.preventDefault();
+    const next = all[Math.max(0, Math.min(all.length - 1, to))]!;
+    next.focus();
+    if (rest.current !== null) clearTimeout(rest.current);
+    if (!narrow) rest.current = setTimeout(() => showSection(next.dataset["tbSection"]!), REST_MS);
+  };
+  // A press that began inside the window and ended outside it is a selection, not a wish to close.
+  const outside = useRef(false);
+  return (
+    <dialog ref={dialog} className={styles.window} data-tb="modal.settings" data-tb-layer="dialog" data-tb-state={state} aria-label={t("sidebar.settings")}
+      onKeyDown={keys} onCancel={event => event.preventDefault()}
+      onPointerDown={(event: PointerEvent) => { outside.current = event.target === event.currentTarget; }}
+      onClick={event => { if (outside.current && event.target === event.currentTarget) pressOnce(closeSettings)(event); }}>
+      <div className={styles.frame}>
+        <div ref={rail} className={styles.rail} hidden={!showsRail}>
+          <div className={styles.search}>
+            <input ref={field} type="text" data-tb="settings.search" autoComplete="off" spellCheck={false} role="combobox" aria-expanded={searching} aria-controls="tb-settings-results" aria-autocomplete="list"
+              aria-activedescendant={searching ? `tb-setting-${String(index)}` : undefined} aria-label={t("settings.search")} placeholder={t("settings.search")} value={query}
+              onChange={event => search(event.currentTarget.value)} onKeyDown={fieldKeys} />
+            {query !== "" && <button type="button" data-tb="settings.searchClear" aria-label={t("settings.search.clear")} onClick={pressOnce(() => { search(""); field.current?.focus(); })}><XIcon aria-hidden="true" focusable="false" /></button>}
+          </div>
+          {searching ? (
+            <Suspense fallback={null}>
+              <Results query={query} index={index} onIndex={setIndex} enter={enter} onEntered={() => setEnter(false)} />
+            </Suspense>
+          ) : (
+            <ul className={styles.sections} onKeyDown={railKeys}>
+              {SECTIONS.map(({ id, heading, name }, at) => (
+                <li key={id}>
+                  {SECTIONS[at - 1]?.heading !== heading && <h3 className={styles.heading}>{t(heading)}</h3>}
+                  <button type="button" data-tb="settings.section" data-tb-section={id} aria-current={showing === id ? "true" : undefined} tabIndex={(section?.id ?? SECTIONS[0]!.id) === id ? 0 : -1}
+                    onClick={pressOnce(() => { if (narrow) back.current = id; showSection(id); })}>{t(name)}</button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <p className={styles.elsewhere}>
+            {t("settings.elsewhere")}{" "}
+            <a href="/" data-tb="settings.classic" data-tb-action="backToClassic" onClick={pressOnce(event => backToClassic(event))}>{t("dialog.classicSettings.open")}</a>
+          </p>
+        </div>
+        <div className={styles.page} hidden={section === null}>
+          <header className={styles.head}>
+            {narrow && <button type="button" className={styles.back} data-tb="settings.back" onClick={pressOnce(() => { back.current = open.section; showSection(null); })}><CaretLeftIcon aria-hidden="true" focusable="false" />{t("action.back")}</button>}
+            <h2>{section && t(section.name)}</h2>
+            <p>{section && t(section.about)}</p>
+          </header>
+          {section && shown && <Suspense fallback={null}><Section key={section.id} section={section.id} go={open.go} onReady={onReady} /></Suspense>}
+        </div>
+        <button type="button" className={styles.close} data-tb="modal.close" aria-label={t("modal.close")} title={t("modal.close")} onClick={pressOnce(closeSettings)}><XIcon aria-hidden="true" focusable="false" /></button>
+      </div>
+    </dialog>
+  );
+}
