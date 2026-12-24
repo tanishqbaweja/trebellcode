@@ -167,7 +167,13 @@ test("PERF-P8 (the rows drawn): a thread of 120 turns whose newest ran 300 steps
   await few("with every step open, at its end");
   const view=await hook(page,"conv.scroller").boundingBox();
   await page.mouse.move(view.x+view.width/2,view.y+view.height/2);
-  await expect.poll(async()=>{await page.mouse.wheel(0,-1_500);return step(0).count()},{timeout:20_000}).toBe(1);
+  // Each turn of the wheel is less than the view is high and has landed before the next, so a busy machine cannot pass the first step unseen.
+  const scroller=hook(page,"conv.scroller"),top=()=>scroller.evaluate(view=>view.scrollTop);
+  for(let turns=0;turns<60&&!await step(0).count();turns++){
+    const at=await top();await page.mouse.wheel(0,-600);await expect.poll(top).not.toBe(at);
+    await page.evaluate(()=>new Promise(drawn=>requestAnimationFrame(()=>requestAnimationFrame(drawn))));
+  }
+  await expect(step(0)).toHaveCount(1);
   await expect(step(299)).toHaveCount(0);
   await few("back at the first step");
   // As the window changes size, the list measures the rows it draws and looks for nothing else.
