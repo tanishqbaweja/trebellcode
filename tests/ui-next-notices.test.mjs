@@ -108,11 +108,11 @@ test("the new UI's build writes the notices of every package it bundles, and /ap
     assert.equal(text("@fontsource/gabarito"),"LICENSE\n=======\n"+own("@fontsource/gabarito","LICENSE"));
     assert.equal(text("vite"),"LICENSE.md\n==========\n"+own("vite","LICENSE.md"));
     assert.match(text("@fontsource/gabarito"),/SIL OPEN FONT LICENSE/i);
-    // The libraries of the Markdown renderer, which the new UI imports, are in the build's output and listed.
-    for(const name of ["react-markdown","remark-gfm","micromark"]){assert.ok(holds.includes(name),`the build's output holds ${name}`);assert.ok(names.includes(name),`${name} is listed`)}
+    // The libraries of the Markdown renderer and of the colours of code, which the new UI imports, are in the build's output and listed.
+    for(const name of ["react-markdown","remark-gfm","micromark","prismjs"]){assert.ok(holds.includes(name),`the build's output holds ${name}`);assert.ok(names.includes(name),`${name} is listed`)}
     // A library the new UI does not import is not listed, though it is installed: each one here is installed, and no module of the build
-    // comes from it. The classic UI draws its icons with lucide-react and highlights its code blocks with Prism.
-    for(const name of ["lucide-react","prismjs","@base-ui/react"]){
+    // comes from it. The classic UI draws its icons with lucide-react.
+    for(const name of ["lucide-react","@base-ui/react"]){
       assert.equal(installed(name).name,name,`${name} is installed`);
       assert.ok(!imported.has(name),`no module of the build comes from ${name}`);
       assert.ok(!packages.some(entry=>entry.name===name),name);
