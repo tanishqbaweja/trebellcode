@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 - 2026-12-24 (M3-spec): COMPOSER-HARNESS-02 and COMPOSER-PICKS-01: a draft starts as "New threads start with" in Settings says, for its project too, or on the second choice while a plan is used up; harnesses that are switched off are not offered, and a profile shows its colour. The classic UI's Default model counts in the classic UI alone. COMPOSER-HARNESS-03: the picker is named Profile, as a profile is not an account, and serves Codex too. COMPOSER-MODEL-01: the picker of a Trebell Native thread lists the models of the thread's own provider, then opens those of every other provider with a key; a model the installed version of a harness does not know stands last with the version it needs, and a project's own models are listed. COMPOSER-SEND-01 and COMPOSER-SLASH-01: Configure and `/model` open Settings at the provider's key or the harness's row, and a skill that is switched off is not in the menu. COMPOSER-CONTEXT-01: the meter's tooltip says what the turn and the thread cost. COMPOSER-DRAFT-01: a draft keeps the servers and skills switched for it. Reason: 10-usage (USAGE-COUNT-01), 17-harnesses, 18-connections (CONNECT-SKILLS-01, CONNECT-SCOPE-01) and 19-providers.
 - 2026-12-24 (S2-flow): COMPOSER-SEND-01: behind a turn that ended with a proposed plan the empty composer's button is Carry it out (CONV-PROPOSAL-01).
+- 2026-12-24 (S2-acp2): COMPOSER-SLASH-01: Compact runs in every harness (check g).
 - 2026-12-24 (S2-acp2): COMPOSER-FOLLOW-01: Grok Build and Antigravity take a message into their running turn (check e), and one an agent takes in as its turn ends stands in that turn (check c).
 - 2026-12-24 (S2-flow): COMPOSER-CONTINUE-01: a stopped or failed turn goes on without a message.
 - 2026-12-24 (S2-flow): COMPOSER-FOLLOW-01: a message that just missed its turn goes next (check c), and a command of the agent's is queued during a turn (check f).
@@ -244,7 +245,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - d. Given the models still loading, when the person types "/palette" and presses Enter, then the palette opens.
   - e. Given the menu open, when the person presses Escape and moves the caret with Home and End, then the menu stays shut; typing a letter opens it again.
   - f. Given Claude Code listing `review`, `compact` and `release-notes`, then the menu offers Trebell's commands, then `review` and `release-notes`; "rev" and Enter completes "/review ", and "/review the parser" and Enter sends exactly that.
-  - g. Given a Cursor thread, when its session lists `deploy`, then the open menu offers `deploy` in place of the earlier list, and `/compact` says it could not run.
+  - g. Given a Cursor thread, when its session lists `deploy`, then the open menu offers `deploy` in place of the earlier list, and `/compact` runs.
 - **Test hooks:** `data-tb="composer.menu"` with `data-tb-kind="command"`; `data-tb="composer.menu.item"` with `data-tb-command`.
 - **Sources:** `ui/src/App.jsx:765-785`, `:1006-1013`, `:1046-1064`; `ui/src/turn-support.js:322-340`; LEDGER-COMP-5, LEDGER-COMP-6, LEDGER-COMP-7, LEDGER-COMP-37, LEDGER-COMP-59, LEDGER-COMP-176, LEDGER-COMP-181.
 

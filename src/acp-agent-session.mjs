@@ -40,6 +40,8 @@ const MODEL_ALIASES={grok:"grok-build",cursor:"cursor-default",antigravity:"anti
 const TOOL_STATE_LIMIT=1000;
 // The notes a harness sent about itself that wait for the next turn to stand in.
 const NOTES_HELD=20;
+// The commands a harness compacts its conversation with.
+const COMPACT_COMMANDS=Object.freeze(["compact","compress"]);
 const GROK_CANCEL_META=Object.freeze({cancelTrigger:"ctrl_c"});
 // Grok Build's own call for a message into the running turn: the step in progress finishes, and the model reads the message next. It takes
 // the message as text.
@@ -640,6 +642,8 @@ export class AcpAgentSession{
   }
 
   get busy(){return Boolean(this.activePrompt||this.preparing||this.wake)}
+  // The command this harness compacts its conversation with, where it lists one.
+  get compactCommand(){return COMPACT_COMMANDS.find(name=>this.commandNames.has(name))??null}
   // Whether a new process could take this conversation up again (#resume): the harness offers session/load or session/resume.
   get resumable(){const caps=this.initializeResult?.agentCapabilities||{};return caps.loadSession===true||caps.sessionCapabilities?.resume!=null}
 
@@ -864,7 +868,7 @@ export class AcpAgentSession{
     // A harness slash command goes alone: Trebell's context or runtime notes beside it would make it an ordinary prompt.
     const given=Array.isArray(content)?content:[],commandParts=acpSlashCommandPrompt(given,this.commandNames),command=Boolean(commandParts);
     // A lone /compact, the relay's or the person's, compacts the harness's context and the runtime notes in it (its text alone).
-    const compacting=command&&commandParts.length===1&&text(commandParts[0]?.text)==="/compact";
+    const compacting=command&&commandParts.length===1&&COMPACT_COMMANDS.some(name=>text(commandParts[0]?.text)==="/"+name);
     const parts=this.runtime==="antigravity"&&!this.remoteIo?await this.#antigravityParts(commandParts||given):acpDocumentTextParts(commandParts||given);
     // The notes go again once the harness compacted them away, or once the session's model, a switch of Trebell's or one the harness
     // reports, is not the one they named.

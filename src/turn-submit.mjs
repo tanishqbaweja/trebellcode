@@ -625,7 +625,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     }
     if(!checked&&checksFiles)await filesStep(record,environmentId);
     checkRuntime(record,environmentId);
-    const compacted=thread&&capabilities.compaction&&await compactStep(record,thread);
+    const compacted=thread&&capabilities.compaction===true&&await compactStep(record,thread);
     checkRuntime(record,environmentId);
     if(!thread&&projectless){
       if(!services.generalWorkspace)return fail(record,{code:"no-general-folder",message:"This server has no folder for General chats, so the message was not sent."});

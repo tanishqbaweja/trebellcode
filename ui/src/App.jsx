@@ -4312,7 +4312,7 @@ export default function App(){
   // context as it is. held: the composer's message, which waits meanwhile in its thread's queue when the queue is Trebell's own
   // (queueMode local); onWait shows a message no queue holds.
   async function maybeAutoCompactBeforeTurn(thread,held,onWait){
-    if(!thread?.id||!runtimeCapabilities.compaction||rpcStatus!=="connected"||settings.autoCompactContext!==true)return {};
+    if(!thread?.id||runtimeCapabilities.compaction!==true||rpcStatus!=="connected"||settings.autoCompactContext!==true)return {};
     const usage=threadTelemetryRef.current[thread.id]?.tokenUsage||(activeThread?.id===thread.id?tokenUsage:null),size=Number(usage?.modelContextWindow),used=Number(usage?.last?.inputTokens);
     if(!(Number.isFinite(size)&&size>0&&Number.isFinite(used)&&used>=0&&used/size*100>=Math.max(70,Math.min(95,Number(settings.autoCompactThresholdPercent??85)||85))))return {};
     let support;try{support=await loadTurnSupport()}catch{return {}}

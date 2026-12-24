@@ -45,18 +45,19 @@ const RUNTIME_CAPABILITY_OVERRIDES=Object.freeze({
   opencode:Object.freeze({fork:true,rewind:true,compaction:true,nativeLsp:true,languageIntelligence:true,usageReporting:true,detachedTasks:true,multiModelFanout:true,delegation:true,steering:true}),
   // Cursor's plan mode is the composer's Plan mode; Read only runs in its ask mode.
   // ACP harnesses run their own file and shell tools; only Antigravity reads files through Trebell, and none writes through it.
-  cursor:Object.freeze({fork:"runtime",mcpInjection:true,detachedTasks:true,multiModelFanout:true,delegation:true,collaborationModes:true}),
-  // Grok compacts with its own /compact command and takes a message into its running turn with a call of its own (_x.ai/interject). Google's
-  // Antigravity program (agy acp) takes one too; the server before it does not, which its session says as it is asked
-  // (AcpAgentSession.steers). Both count the tokens of a turn, and the program says how full its context is. Neither has a rewind of its
-  // own: a revert cuts the thread and starts a fresh session.
+  // None of these four can go back in a conversation: the thread is cut, and its next message starts a fresh session that is handed what the
+  // thread kept. Cursor has no compaction either, so a thread compacts the same way ("fresh"), and only when the person asks: Cursor looks
+  // after its context by itself.
+  cursor:Object.freeze({fork:"runtime",rewind:true,compaction:"fresh",mcpInjection:true,detachedTasks:true,multiModelFanout:true,delegation:true,collaborationModes:true}),
+  // Grok takes a message into its running turn with a call of its own (_x.ai/interject), compacts with its /compact command and counts the
+  // tokens of each answer. Google's Antigravity program (agy acp) does all three as well, says how full its context is and takes videos;
+  // the server before it does none, which its session says as it is asked (AcpAgentSession.steers, compactCommand).
   grok:Object.freeze({fork:"runtime",rewind:true,compaction:true,steering:true,usageReporting:true,mcpInjection:true,detachedTasks:true,multiModelFanout:true,delegation:true}),
-  antigravity:Object.freeze({fork:"runtime",rewind:true,steering:true,usageReporting:true,contextReporting:true,mcpInjection:true,clientFilesystem:true,detachedTasks:true,multiModelFanout:true,delegation:true}),
+  antigravity:Object.freeze({fork:"runtime",rewind:true,compaction:true,steering:true,usageReporting:true,contextReporting:true,mcpInjection:true,clientFilesystem:true,detachedTasks:true,multiModelFanout:true,delegation:true}),
   // Muse Code takes a message into its running turn (turn/steer), Trebell's MCP servers into its sessions, and reports its tokens,
   // context and the work it runs past a turn. It compacts with session/compact, between turns, which a Stop ends. A fork is a thread
-  // whose next message starts a fresh Muse Code session with the earlier messages handed over; it has no rewind (rollback unavailable),
-  // as Cursor has none.
-  muse:Object.freeze({fork:true,compaction:true,compactionStop:true,steering:true,mcpInjection:true,usageReporting:true,contextReporting:true,detachedTasks:true}),
+  // whose next message starts a fresh Muse Code session with the earlier messages handed over.
+  muse:Object.freeze({fork:true,rewind:true,compaction:true,compactionStop:true,steering:true,mcpInjection:true,usageReporting:true,contextReporting:true,detachedTasks:true}),
 });
 
 export function sharedRuntimeCapabilities(kind){

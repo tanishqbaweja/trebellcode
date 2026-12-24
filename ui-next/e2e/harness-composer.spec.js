@@ -373,16 +373,15 @@ test("COMPOSER-FOLLOW-01 f: a command of the agent's typed during a turn is queu
   await input(page).press("Control+Shift+Enter");expect(socket.sent("thread/queue/delete")).toEqual([]);
 });
 
-test("COMPOSER-SLASH-01, LEDGER-COMP-79: a session's own commands take the place of the harness's list as they come, and a harness Trebell cannot compact offers no /compact",async({page})=>{
-  const {socket}=await watch(page,{models:({harness})=>listOf(harness,{inventory:{commands:["old"]}})});
+test("COMPOSER-SLASH-01, LEDGER-COMP-79: a session's own commands take the place of the harness's list as they come, and Compact is there in a Cursor thread too",async({page})=>{
+  const {socket}=await watch(page,{models:({harness})=>listOf(harness,{inventory:{commands:["old"]}}),answer:method=>method==="thread/compact/start"?{}:undefined});
   const items=()=>hook(page,"composer.menu.item").evaluateAll(all=>all.map(one=>one.dataset.tbCommand));
   await composing(page);await page.keyboard.type("/");
-  await expect.poll(items).toEqual(["plan","model","palette","new","old"]);
+  await expect.poll(items).toEqual(["compact","plan","model","palette","new","old"]);
   socket.frame("thread/providerMetadata/updated",{threadId,type:"available_commands_update",update:{commands:[{name:"deploy",description:"Ship it"}]}});
-  await expect.poll(items).toEqual(["plan","model","palette","new","deploy"]);
+  await expect.poll(items).toEqual(["compact","plan","model","palette","new","deploy"]);
   await page.keyboard.type("compact");await page.keyboard.press("Enter");
-  await expect(hook(page,"composer.note")).toContainText("Could not run /compact.");
-  await expect(input(page)).toHaveValue("/compact");expect(socket.sent(submit)).toEqual([]);
+  await expect.poll(()=>socket.sent("thread/compact/start").map(call=>call.params.threadId)).toEqual([threadId]);expect(socket.sent(submit)).toEqual([]);
 });
 
 test("COMPOSER-MODEL-01, LEDGER-COMP-75: a list that comes late reaches the open composer, which keeps its model and what was typed, and only that harness is asked again",async({page})=>{

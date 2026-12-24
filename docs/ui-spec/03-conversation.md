@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 - 2026-12-24 (M3-spec): CONV-LIMIT-01: the line names the limit and when it resets from fields, stops saying so once that time has passed, and leads to Usage. CONV-NOTICE-01: a turn says which servers it went without, and why. CONV-VIS-01 and CONV-WIDTH-01: their settings are in Settings. CONV-SCROLL-04: a thread can open at the person's last message. CONV-FOLD-01 and CONV-HISTORY-01: what a turn says whose steps were deleted, and a chat that was brought in shortened. CONV-STREAM-01: with private details covered, the last word waits until it is whole. Reason: 09-settings, USAGE-LEFT-01 (S3-2) and CONNECT-REACH-01.
 - 2026-12-24 (S2-flow): CONV-PROPOSAL-01, new: a plan a harness proposes stands in a card of its own, to copy, save, add to the project, answer point by point and carry out.
+- 2026-12-24 (S2-acp2): CONV-COMPACT-01: Cursor and Antigravity threads compact too (check i).
 - 2026-12-24 (S2-flow): CONV-MSG-01: a message sent into a turn waits in view until its harness reads it, where the harness says so (check g). CONV-LIVE-02: the MCP servers a Codex turn still waits for are named (check j).
 - 2026-12-24 (S2-flow): CONV-LIMIT-01: a Codex limit is named, with the time it resets and what would help (check c). CONV-RETRY-01: a Codex turn whose model has no room waits and goes on by itself (check e).
 - 2026-12-24 (S2-steps): CONV-FILE-01, new: a link to a file opens the file under the reply. It changes CONV-TEXT-01, where such a link was plain text. CONV-MARK-01, new: the marks Codex writes into a reply become links to files, next steps and templates.
@@ -551,6 +552,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - Both shares are read as the context meter reads them (COMPOSER-CONTEXT-01), in tokens where the model's window is not known. The second is the harness's own count, or else what its next request reads, so until then the divider gives the first alone. A harness that says neither leaves both out, and so does one that failed or stopped.
   - The clock counts from the compaction's start on the server. One the window did not see start has none.
   - What a harness writes to shorten the conversation is no part of its reply.
+  - A harness without a compaction of its own (Cursor, the Antigravity server before Google's program) goes on in a fresh session that is handed what the thread says (WIRE-ACP-01). The divider stands where the person asked for it, and the next turn says that the conversation goes on in a new session. Only the person's Compact does this: a send never does it by itself, whatever "Compact long threads" says.
 - **Checks:**
   - a. Given the person's Compact on a Native thread, then one divider reads "Compacting the thread's context", then "Compacted the thread's context" once `thread/compacted` comes, in place.
   - b. Given a send whose `compaction` step runs, then the divider shows before the person's message and reads compacted before the turn starts.
@@ -560,6 +562,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - f. Given a Claude Code turn whose context fills up, then the divider counts the time in that turn while Claude Code compacts and then says how full the context was before and is after, live, folded and after a reload.
   - g. Given an OpenCode turn, 1.x or 2, that OpenCode compacts by itself, then its divider shows where that happened, the reply holds nothing of the summary, and the next step's reading completes the divider.
   - h. Given the person's Compact on a thread 80% full, then the divider reads "80% full before", also after a reload, and names what is left once the next message's request has been read.
+  - i. Given the person's Compact on a Cursor thread, then one divider reads compacted at once, the thread keeps its turns, and the next message goes to a new session with what the thread holds; given Google's Antigravity program, then it compacts with its own command in the session it has.
 - **Test hooks:** `data-tb="conv.compaction"` with `data-tb-state="running|done|failed|stopped"`.
 - **Sources:** `src/agent-relay.mjs:2868-2884`; `ui/src/App.jsx:1528-1546`, `:3636-3652`; WIRE-SUBMIT-02, WIRE-COMPACT-01; LEDGER-CONV-33, LEDGER-CONV-43, LEDGER-CONV-68, LEDGER-CONV-69, LEDGER-CONV-73, LEDGER-CONV-74, LEDGER-CONV-156, LEDGER-CONV-182, LEDGER-CONV-185, LEDGER-CONV-239, LEDGER-COMP-77, LEDGER-THREAD-38.
 

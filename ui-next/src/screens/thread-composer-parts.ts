@@ -17,7 +17,7 @@ export function relayOf(harness: ComposerRuntime): ComposerProps["relay"] {
   const { collaborationModes, steering, compactionStop } = sharedRuntimeCapabilities(harness);
   return harness === "native" ? undefined : { runtime: harness, plans: collaborationModes === true, steers: steering === true, stopsCompaction: compactionStop === true };
 }
-export const canCompact = (harness: ComposerRuntime): boolean => sharedRuntimeCapabilities(harness).compaction === true;
+export const canCompact = (harness: ComposerRuntime): boolean => sharedRuntimeCapabilities(harness).compaction !== false;
 
 // What a thread's composer does is the same whichever harness the thread runs in: one submit, one Stop, one Compact. allowed is what the
 // screen checks at the press itself, in case something changed since the button was drawn.

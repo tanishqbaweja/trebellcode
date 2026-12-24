@@ -59,9 +59,11 @@ export function threadHistoryEntries(turns=[],{excludeTurnId=null}={}){
 export function renderHistoryEntry(entry){return `[turn ${entry.turn} · ${entry.label}]\n${entry.text}`}
 
 // fork: the thread is a fork whose fresh session is handed the conversation it was forked from (a Muse Code fork). revert: the thread
-// went back to an earlier message, which a harness that cannot rewind its conversation (Grok Build, Antigravity) does in a fresh session.
-export function threadHistoryHeader({harness="The harness",included=0,total=0,fork=false,revert=false}={}){
-  const omitted=Math.max(0,total-included),why=fork?`this thread is a fork that continues in a new ${harness} session`:revert?`this thread went back to an earlier message and continues in a new ${harness} session`:`${harness} no longer had it`;
+// went back to an earlier message, which a harness that cannot rewind its conversation (Grok Build, Antigravity, Cursor, Muse Code) does in
+// a fresh session. compact: the person compacted it, which a harness with no compaction of its own (Cursor) does in a fresh session too.
+// tooBig: what the conversation held could not be sent to the harness's model any more.
+export function threadHistoryHeader({harness="The harness",included=0,total=0,fork=false,revert=false,compact=false,tooBig=false}={}){
+  const omitted=Math.max(0,total-included),why=fork?`this thread is a fork that continues in a new ${harness} session`:revert?`this thread went back to an earlier message and continues in a new ${harness} session`:compact?`this thread was compacted and continues in a new ${harness} session`:tooBig?`it had grown too big for ${harness} to send`:`${harness} no longer had it`;
   return [
     `The earlier conversation of this thread, handed over because ${why}. Read it as context for the request that follows, not as a new request.`,
     `Included: ${included} of ${total} earlier entries, oldest first${omitted?`; ${omitted} left out to stay within the budget`:""}. Attachments and the harness's own tool and reasoning state are not handed over.`,
@@ -105,15 +107,15 @@ export function selectThreadHistory(entries=[],{budget=THREAD_HISTORY_BUDGET}={}
 // The header's room, kept back before any entry is weighed. The header carries the real counts, known only after the choice, so
 // the room is for the longest it could be: every entry counted in and twice as many in all, which brings in the left-out clause
 // and leaves no count with fewer digits than the real one.
-function headerRoom(count,{harness,fork,revert}){return pieceCost(threadHistoryHeader({harness,fork,revert,included:count,total:count*2}))}
+function headerRoom(count,why){return pieceCost(threadHistoryHeader({...why,included:count,total:count*2}))}
 
 // The handoff for a thread's turns, or null when there is nothing earlier to hand over: the header, then the kept entries. Once
 // fenced, it stays within any budget that has the header's room.
-export function threadHistoryHandoff(turns=[],{harness="The harness",excludeTurnId=null,budget=THREAD_HISTORY_BUDGET,fork=false,revert=false}={}){
+export function threadHistoryHandoff(turns=[],{excludeTurnId=null,budget=THREAD_HISTORY_BUDGET,...why}={}){
   const history=threadHistoryEntries(turns,{excludeTurnId});
   if(!history.length)return null;
-  const forEntries=Math.max(0,budget-headerRoom(history.length,{harness,fork,revert}));
+  const forEntries=Math.max(0,budget-headerRoom(history.length,why));
   const {entries:kept,included,omitted}=selectThreadHistory(history,{budget:forEntries});
-  const header=threadHistoryHeader({harness,fork,revert,included,total:history.length});
+  const header=threadHistoryHeader({...why,included,total:history.length});
   return {text:[header,...kept.map(renderHistoryEntry)].join(PIECE_SEPARATOR),included,omitted};
 }
