@@ -825,8 +825,8 @@ export async function editFromHere(deps,message){
   focusComposerAt(String(message.text||"").length);
 }
 // The harnesses whose compaction takes as long as their model needs to summarize, which the window waits ten minutes for (45 s for
-// the others'): Grok's runs as a turn of its own (its /compact command), Muse Code's in no turn (session/compact).
-const LONG_COMPACTION_RUNTIMES=new Set(["grok","muse"]);
+// the others'): Grok's and Antigravity's run as a turn of their own (their /compact command), Muse Code's in no turn (session/compact).
+const LONG_COMPACTION_RUNTIMES=new Set(["grok","muse","antigravity"]);
 // What a compaction row says once the window stopped waiting for its end (requestThreadCompaction's waited error): neither compacted
 // nor failed, its end not known (status unknown, a step's neutral look and pill).
 const waitedCompactionRow=error=>({kind:"contextCompaction",title:error.message,status:"unknown",waited:true});
@@ -855,12 +855,11 @@ export function requestThreadCompaction(deps,threadId){
 }
 // Compact (the composer's button and /compact): the thread's context compacted now, its row saying how it went.
 export async function compactContext(deps){
-  const {activeThread,activeThreadRef,agentRuntimeLabel,endCompactionRecord,leavingThread,rpc,runtimeCapabilities,setEvents,upsertEvent}=deps;
-  if(!runtimeCapabilities.compaction){setEvents(prev=>[...prev,{id:"compact-unavailable-"+Date.now(),kind:"error",title:`${agentRuntimeLabel} does not expose generic context compaction`,status:"done",raw:{}}]);return}
+  const {activeThread,activeThreadRef,agentRuntimeLabel,endCompactionRecord,leavingThread,rpc,setEvents,upsertEvent}=deps;
   if(!activeThread?.id||!rpc||leavingThread())return;
   const threadId=activeThread.id,id="context-compact-"+threadId;
   try{
-    // Grok's and Muse Code's compaction take as long as the model needs (LONG_COMPACTION_RUNTIMES).
+    // Grok's, Muse Code's and Antigravity's compaction take as long as the model needs (LONG_COMPACTION_RUNTIMES).
     await requestThreadCompaction(deps,activeThread.id);
   }catch(error){
     // The failure ends the compaction's own row, which no turn ends: it would say "Compacting context" beside its failure. That is

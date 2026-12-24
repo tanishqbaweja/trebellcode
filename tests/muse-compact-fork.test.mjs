@@ -414,17 +414,17 @@ test("a Muse Code fork is a new thread whose first message starts a fresh Muse C
   }finally{await relay.close()}
 });
 
-test("a Muse Code thread is not rewound: a revert is refused at once, with no Muse Code started, and the thread stays as it was",{timeout:60_000},async()=>{
+test("LEDGER-CONV-169: a saved Muse Code thread goes back to before a message at once, with no Muse Code started for it, and its next message has a session of its own",{timeout:60_000},async()=>{
   const relay=await museRelay("trebell-muse-revert-");
   try{
     // A saved Muse Code thread opened again: its session starts with its next message.
     const saved=relay.threadStore.create({runtime:"muse",cwd:relay.root,providerSessionId:"019a3c55-7d21-7000-8a4e-5b1f2c9d0e61",model:"muse-wonder-1.0",providerMeta:{runtimeInstanceId:"muse-default"}});
     const turn=relay.threadStore.addTurn(saved.id,{inputText:"Earlier message",status:"completed"});
-    relay.threadStore.updateTurn?.(saved.id,turn.id,{status:"completed"});
-    await assert.rejects(relay.rpc("thread/revert",{threadId:saved.id,beforeTurnId:turn.id}),{message:"Muse Code cannot rewind its conversation, so this thread cannot go back to an earlier message."});
-    assert.equal((await relay.hosts()).length,0,"no Muse Code started to refuse it");
+    relay.threadStore.updateTurn?.(saved.id,turn.id,{status:"completed"});relay.threadStore.update(saved.id,{status:{type:"idle"}});
+    await relay.rpc("thread/revert",{threadId:saved.id,beforeTurnId:turn.id});
+    assert.equal((await relay.hosts()).length,0,"no Muse Code started for it");
     const after=relay.threadStore.get(saved.id);
-    assert.equal(after.turns.length,1);assert.equal(after.providerSessionId,"019a3c55-7d21-7000-8a4e-5b1f2c9d0e61");
-    assert.equal(relay.notifications.some(item=>item.method==="thread/reverted"),false);
+    assert.equal(after.turns.length,0);assert.equal(after.providerSessionId||null,null);assert.equal(after.providerMeta.historyHandoff,undefined,"a thread that kept no turn has nothing to hand over");
+    assert.equal(relay.notifications.filter(item=>item.method==="thread/reverted").length,1);
   }finally{await relay.close()}
 });

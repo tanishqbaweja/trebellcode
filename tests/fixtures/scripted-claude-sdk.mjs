@@ -42,6 +42,7 @@ export function scriptedClaudeSdk({turn=({message,emit})=>emit(claudeResult(mess
       async setMcpServers(servers){return answer("setMcpServers",[servers],{added:Object.keys(servers),removed:[],errors:{}})},
       async backgroundTasks(toolUseId){return answer("backgroundTasks",[toolUseId],true)},
       initializationResult:async()=>({commands:[],agents:[],models:[]}),
+      ...(control.mcpServerStatus?{async mcpServerStatus(){return answer("mcpServerStatus",[],[])}}:{}),
       ...(control.getContextUsage?{async getContextUsage(options){return answer("getContextUsage",[options],undefined)}}:{}),
     };
   };

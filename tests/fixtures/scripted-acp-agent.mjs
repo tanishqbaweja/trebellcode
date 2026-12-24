@@ -3,7 +3,7 @@
 // Scenario: {initialize, sessionNew, prompts:[{steps:[{update} | {notify:{method,params}} | {request:{method,params}} | {wait:ms} | {waitForRelease:true}], stopReason,
 // error, hang}]} (hang: the prompt is never answered; waitForRelease with a name in place of true waits for the release of that name, so a
 // test can hold one prompt at more than one point);
-// "$sessionId" in a step is the session's id; a prompt's error is the JSON-RPC error it is answered with after its steps. errors:
+// result: more of what the prompt is answered with. "$sessionId" in a step is the session's id; a prompt's error is the JSON-RPC error it is answered with after its steps. errors:
 // {method: JSON-RPC error} answers that method with the error every time. delays: {method: ms} answers that method that much later.
 // live: the errors and delays are read again from the scenario at every request, so a test can change them between two turns, and the
 // prompts are counted over every process of the scenario, so one started again goes on with the next.
@@ -50,7 +50,7 @@ async function runPrompt(message){
   }
   // hang: the prompt is never answered, as a harness that goes silent leaves it.
   if(script.hang)return;
-  send({jsonrpc:"2.0",id:message.id,...(script.error?{error:script.error}:{result:{stopReason:script.stopReason||"end_turn"}})});
+  send({jsonrpc:"2.0",id:message.id,...(script.error?{error:script.error}:{result:{stopReason:script.stopReason||"end_turn",...script.result}})});
 }
 readline.createInterface({input:process.stdin,crlfDelay:Infinity}).on("line",line=>{
   let message;try{message=JSON.parse(line)}catch{return}

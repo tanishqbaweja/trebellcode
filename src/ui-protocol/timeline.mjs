@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { contextRoom, fileChangeEntry, timelineItem } from "./items.mjs";
-import { sendOnItsWay } from "./submit.mjs";
+import { sendOnItsWay, startup } from "./submit.mjs";
 
 // Threads and turns in the timeline shape (WIRE-SHAPE-01), the turn's phases (WIRE-PHASE-01, WIRE-PHASE-02) and the reads that answer
 // in that shape: thread/read, thread/resume with its liveTurn (WIRE-RESUME-01), thread/turns/list (WIRE-HISTORY-01) and
@@ -27,8 +27,9 @@ export const RETRY_REASONS=Object.freeze(retryReason.options);
 export const turnPhaseValue=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("model-call"),model:z.string().min(1),provider:z.string().min(1),call:z.int().positive(),startedAtMs:z.number()}),
   z.object({kind:z.literal("retry-wait"),reason:retryReason,attempt:z.int().positive(),maxAttempts:z.int().positive(),retryAtMs:z.number(),startedAtMs:z.number()}),
-  // servers: the MCP servers the harness says are still starting, while the turn has done nothing yet.
-  z.object({kind:z.literal("working"),startedAtMs:z.number(),servers:z.array(z.string().min(1)).optional()}),
+  // startup: the step of its own start a harness is on that starts with the turn's message (Claude Code). servers: the MCP servers the harness
+  // says are still starting. Both only while the turn has done nothing yet.
+  z.object({kind:z.literal("working"),startedAtMs:z.number(),startup:startup.optional(),servers:z.array(z.string().min(1)).optional()}),
   z.object({kind:z.literal("stopping"),startedAtMs:z.number()}),
   z.object({kind:z.literal("stop-unanswered"),startedAtMs:z.number()}),
 ]);

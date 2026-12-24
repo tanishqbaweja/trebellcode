@@ -31,7 +31,7 @@ export interface WorkingLine {
 
 /** What the live tool line says (CONV-LIVE-02). */
 export interface LiveLine {
-  readonly state: "call" | "answering" | "retry" | "servers" | "step" | "waiting" | "unanswered";
+  readonly state: "call" | "answering" | "retry" | "starting" | "servers" | "step" | "waiting" | "unanswered";
   /** Its words as the line shows them; a wait's are filled in with its countdown as it draws. */
   readonly words: string;
   /** Whether its words are the call's own (a command's line), shown as data, rather than the string module's. */
@@ -146,8 +146,9 @@ export function workingLine(state: TrebellState, threadId: string, turn: TurnRec
 // A startup phase describes a real operation, never the harness's raw status or a sign-in link.
 const STARTUP_WORDS = {
   check: "conv.startup.check", launch: "conv.startup.launch", initialize: "conv.startup.initialize", authenticate: "conv.startup.authenticate",
-  load: "conv.startup.load", resume: "conv.startup.resume", create: "conv.startup.create", model: "conv.startup.model",
+  load: "conv.startup.load", resume: "conv.startup.resume", create: "conv.startup.create", servers: "conv.startup.servers", model: "conv.startup.model",
 } as const;
+const startupWords = (step: unknown): StringId | null => (typeof step === "string" && Object.hasOwn(STARTUP_WORDS, step) ? STARTUP_WORDS[step as keyof typeof STARTUP_WORDS] : null);
 
 // The steps of a send the working line names while they run, before the turn exists (WIRE-SUBMIT-02); a follow-up's queue and steer
 // steps are not among them, as a follow-up has no working line of its own.
@@ -180,8 +181,7 @@ export function sendLine(state: Pick<TrebellState, "threads" | "feed" | "submiss
   const startup = named.detail?.startup;
   // A new thread's harness starts with the thread, before the window knows the thread's id; an existing one's starts with its turn.
   const starts = named.state === "running" && send.harness !== "native" && (named.step === "thread" || (named.step === "turn" && submission?.threadId === threadId));
-  const operation = starts &&
-    typeof startup === "string" && Object.hasOwn(STARTUP_WORDS, startup) ? STARTUP_WORDS[startup as keyof typeof STARTUP_WORDS] : null;
+  const operation = starts ? startupWords(startup) : null;
   return { state: "preparing", step: named.step, outcome: null, words: operation ? t(operation, { harness }) : t(words), clockFrom: null, pulsing: true, meta };
 }
 
@@ -334,8 +334,10 @@ export function liveLine(state: TrebellState, threadId: string, turn: TurnRecord
     if (!pulsing && !(step?.stepStatus && stepOpen(step.stepStatus))) return { ...EMPTY_LIVE, state: "waiting", words: t("conv.working.waiting"), pulsing };
     if (step) return { ...step, pulsing };
   }
-  // Nothing of the turn's has come yet, and its harness names the MCP servers it still starts.
-  const servers = work?.kind === "working" && !items.some(item => item.type !== "userMessage" && item.type !== "notice") ? (work.servers ?? []) : [];
+  // Nothing of the turn's has come yet, and its harness names the MCP servers it still starts, or the step of its own start it is on.
+  const before = work?.kind === "working" && !items.some(item => item.type !== "userMessage" && item.type !== "notice") ? work : null;
+  const servers = before?.servers ?? [], starts = startupWords(before?.startup);
+  if (starts) return { ...EMPTY_LIVE, state: "starting", words: t(starts, { harness: harnessLabel(owner) }), pulsing };
   if (servers.length > 0) return { ...EMPTY_LIVE, state: "servers", words: t("conv.live.servers", { count: servers.length, names: servers.join(", ") }), pulsing };
   const call = work?.kind === "model-call" ? work : turn.callPhase?.kind === "model-call" ? turn.callPhase : null;
   if (call) return { ...callLine(times, turn, keys, items, call), pulsing };

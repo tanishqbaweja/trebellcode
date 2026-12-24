@@ -39,10 +39,11 @@ export function codexHookStopText(run,{maxChars=600}={}){
 }
 
 // An MCP server Codex could not start for a thread (its mcpServer/startupStatus/updated, status "failed"), in the thread's words:
-// which server, Codex's error, and that its tools are missing, so the person is not left guessing why the agent never used them.
+// which server, Codex's error, and that its tools are missing, so the person is not left guessing why the agent never used them. Another
+// harness's says the same way that it needs a sign-in (signInRequired), which may be its first (mcp-server-news.mjs).
 export function codexMcpStartFailureText({name=null,error=null,failureReason=null}={}){
   const server=String(name??"").trim(),said=String(error??"").replace(/\s+/g," ").trim().replace(/\.+$/,"").slice(0,400);
-  const why=failureReason==="reauthenticationRequired"?"it needs you to sign in to it again"+(said?" ("+said+")":""):said;
+  const again=failureReason==="reauthenticationRequired",why=again||failureReason==="signInRequired"?"it needs you to sign in to it"+(again?" again":"")+(said?" ("+said+")":""):said;
   return (server?`The MCP server "${server}"`:"An MCP server")+" did not start"+(why?": "+why:"")+". Its tools are not available in this thread.";
 }
 

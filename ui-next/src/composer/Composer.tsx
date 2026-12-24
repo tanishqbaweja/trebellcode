@@ -33,6 +33,7 @@ import { submitDraftOf } from "./sent-drafts";
 import type { ComposerSession } from "./session";
 import { agentCommandIn, commandToken, type ComposerCommands } from "./slash";
 import { useComposerInput } from "./use-composer-input";
+import { useSkills } from "./use-skills";
 import { threadAccess, threadAgent, threadLevels, threadMode, threadModel, threadModelLabel, threadProvider, threadReadState, type ThreadReadState } from "./thread-picks";
 import { bindStop } from "./turn-commands";
 import { composerCompacting, composerCompaction, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId, turnToCarryOut, turnToContinue } from "./turn-state";
@@ -200,11 +201,12 @@ const LOADING: ModelsState = Object.freeze({ state: "loading", reason: null });
 type OpenPicker = "model" | "thinking" | "speed" | "access" | "mode" | "agent" | `option:${string}` | null;
 
 export function Composer(props: ComposerProps) {
-  const { session: owner, editing, store, draftKey, threadId, place, inProject, harness, models, saved: savedSource, onSend, onStop, onConfigure, onReadThread = null, onDraw = countComposer } = props;
+  const { session: owner, editing, store, draftKey, threadId, place, inProject, harness, saved: savedSource, onSend, onStop, onConfigure, onReadThread = null, onDraw = countComposer } = props;
   const session = editing?.session ?? owner;
   const draft = useDraft(session, draftKey);
   const picks = useDraftPicks(owner, draftKey);
   const runtime = props.relay?.runtime ?? "native";
+  const models = useSkills(props.models, runtime, props.project ?? null, draft.text.startsWith("/"));
   const lastModel = useLastModel(owner, runtime);
   const saved = useSaved(savedSource);
   // A harness that cannot take a message into its running turn queues it, whatever the setting says.
@@ -441,7 +443,7 @@ export function Composer(props: ComposerProps) {
     return undefined;
   });
 
-  const editor = useComposerInput(editing ? { ...props, session } : props, draft, input, send, { open: openPicker !== null, showModels: () => setOpenPicker("model") });
+  const editor = useComposerInput({ ...props, session, models }, draft, input, send, { open: openPicker !== null, showModels: () => setOpenPicker("model") });
   // A pending press belongs only to the text and files that were there at that press. An edit, a cancellation, a failed import or a
   // different destination ends it. Re-enter the ordinary send path with the current guard, never an earlier render's permission level.
   useLayoutEffect(() => {

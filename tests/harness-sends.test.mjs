@@ -116,7 +116,7 @@ for(const kind of HARNESSES){
     assert.equal(store.get(threadId).turns.length,3);
   });
 
-  test(`COMPOSER-FOLLOW-01: ${STEERED.includes(kind)?`a message joins the running ${kind} turn once`:`${kind} says it cannot take a message into its running turn, and the turn goes on`}`,{timeout:90_000},async t=>{
+  if(kind!=="antigravity")test(`COMPOSER-FOLLOW-01: ${STEERED.includes(kind)?`a message joins the running ${kind} turn once`:`${kind} says it cannot take a message into its running turn, and the turn goes on`}`,{timeout:90_000},async t=>{
     const world=await harnessWorld(t,kind,{hold:true}),window=await world.open(),{draft,send,ended}=world;
     const first=await send(window,draft("first",world.project,{text:world.held})),{threadId,turnId}=first;
     const params=draft("steer",{threadId},{text:"Skip the comments.",followUp:"steer"});

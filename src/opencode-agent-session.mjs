@@ -22,6 +22,7 @@ import { ROUTINE_COMMAND_ASKS } from "./routine-command.mjs";
 import { answerOf, saidWhy } from "./refusal-note.mjs";
 import { filesOfCall } from "./tool-subject.mjs";
 import { providerStatusFailure } from "./provider-failure-words.mjs";
+import { createServerNews } from "./mcp-server-news.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
 import { isUserResponseTimeout } from "./user-response-timeout.mjs";
@@ -897,7 +898,7 @@ export class OpenCodeAgentSession{
   constructor({command="opencode",cwd,env=process.env,serverUrl=null,permissionMode="supervised",onUpdate,onPermission,onQuestion,repositoryMcp=null,readStateFile=undefined}={}){
     this.command=command;this.cwd=cwd;this.env=env;this.serverUrl=serverUrl;this.permissionMode=normalizePermissionMode(permissionMode||"supervised");this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;
     this.server=null;this.client=null;this.v2Client=null;this.sessionId=null;this.sessionSetup=null;this.initializeResult={agentCapabilities:{loadSession:true,sessionCapabilities:{fork:{},resume:{},close:{}}},agentInfo:{name:"OpenCode"}};
-    this.model=null;this.modelMap=new Map();this.contextByModel=new Map();this.modelNames=new Map();this.modelVariants=new Map();this.variant=null;
+    this.model=null;this.serverNews=createServerNews();this.modelMap=new Map();this.contextByModel=new Map();this.modelNames=new Map();this.modelVariants=new Map();this.variant=null;
     this.partText=new Map();this.closed=false;this.eventAbort=new AbortController();this.eventTask=null;
     // summarizing: the person's Compact runs; compactionId: OpenCode's own compaction that runs.
     this.summarizing=false;this.compactionId=null;
@@ -916,15 +917,18 @@ export class OpenCodeAgentSession{
     // words: the call's row says it was not allowed (notAllowed), not that it failed.
     this.refusedCalls=new Map();
   }
-  async start({providerSessionId=null,model=null}={}){
+  // onStartup: told each step as it begins (WIRE-SUBMIT-02).
+  async start({providerSessionId=null,model=null,onStartup=null}={}){
+    if(!this.serverUrl)onStartup?.("launch");
     const [{createOpencodeClient},{createOpencodeClient:createOpencodeV2Client}]=await loadOpenCodeClients();
     this.server=await startServer({command:this.command,cwd:this.cwd,env:this.env,serverUrl:this.serverUrl});
     // A session closed while its server started had no server to stop then, so it stops it now.
     if(this.closed){this.server.close?.();throw new Error("OpenCode was stopped while it started.")}
     this.server.child?.once?.("exit",(code,signal)=>{this.serverExit={code,signal}});
+    onStartup?.("initialize");
     this.client=createOpencodeClient(openCodeClientOptions(this.server,this.cwd));
     this.v2Client=createOpencodeV2Client(openCodeClientOptions(this.server,this.cwd));
-    if(this.repositoryMcp)this.repositoryMcpStatus=await configureOpenCodeMcpServers(this.client,{cwd:this.cwd,servers:[{name:this.repositoryMcp.name,config:this.repositoryMcp.openCode}]});
+    if(this.repositoryMcp){onStartup?.("servers");this.repositoryMcpStatus=await configureOpenCodeMcpServers(this.client,{cwd:this.cwd,servers:[{name:this.repositoryMcp.name,config:this.repositoryMcp.openCode}]})}
     // The session's commands, skills and agents are read beside its setup. Only the agents hold its creation, for at most
     // COMMAND_LIST_TIMEOUT_MS:
     // their rules name the folders the session's rules keep allowed. The commands (OpenCode lists MCP prompts among them, which can take
@@ -942,6 +946,7 @@ export class OpenCodeAgentSession{
     // The agents' own rules name the folders they trust, which the session's rules keep allowed.
     this.trustedDirectories=openCodeTrustedDirectories(await reads.agents||[]);
     let info=null;
+    onStartup?.(providerSessionId?"resume":"create");
     if(providerSessionId){
       const found=await this.client.session.get({path:{id:providerSessionId},query:{directory:this.cwd}});
       // OpenCode answers a session it no longer has (deleted, or kept by another data folder) with 404: a lost session, which the
@@ -970,6 +975,13 @@ export class OpenCodeAgentSession{
   }
   // The composer's reasoning level: an OpenCode variant, sent only with a model that has it.
   setReasoningEffort(value){this.variant=typeof value==="string"&&value.trim()?value.trim():null;return this.variant}
+  // The MCP servers OpenCode could not start here, or that wait for a sign-in. OpenCode says so only when it is asked, as each turn begins,
+  // and the thread names each once.
+  #tellServers(){
+    void Promise.resolve().then(()=>this.client.mcp.status({query:{directory:this.cwd}})).then(found=>{
+      for(const update of this.serverNews(Object.entries(found?.data??{}).map(([name,state])=>({name,...state}))))this.onUpdate?.({sessionId:this.sessionId,update});
+    }).catch(()=>{});
+  }
   // onDelivered: told once OpenCode has recorded the prompt with the Trebell context beside it (a slash command sends the user's
   // attachments only, so it never tells).
   async prompt(parts,{agent=null,onDelivered=null}={}){
@@ -980,7 +992,7 @@ export class OpenCodeAgentSession{
     // A message steered into the turn is sent with the turn's model, agent, level and instructions.
     const options={...(selected?{model:selected}:{}),...(agent?{agent}:{}),...(variant?{variant}:{}),system:runtimeInstructions({harness:"OpenCode",model:this.model})};
     // Trebell names the user message, so the turn's rewind point is known even when OpenCode never answers.
-    const messageID=this.#nextMessageId(),turn=this.#beginPrompt(modelId,options);
+    const messageID=this.#nextMessageId(),turn=this.#beginPrompt(modelId,options);this.#tellServers();
     // The message whose summary is the whole turn's (message.updated). Once another joins the turn, no message's is.
     this.lastPromptMessage=messageID;
     const cancelled={stopReason:"cancelled",providerMessageId:messageID,assistantMessageId:null,raw:null};
