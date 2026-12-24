@@ -18,8 +18,9 @@ import { readProjects } from "./projects";
 import { Startup } from "./Startup";
 import { loadThreadScreen } from "./thread-screen";
 
-// The gallery is for development and tests: its code loads only when its address is opened, never with the app (PERF-BUDGET-01).
-const Gallery = lazy(() => import("../gallery/Gallery"));
+// The gallery is for development and tests, which build the app in a mode of their own. The app people get holds none of it, and its
+// address shows Home there (PERF-BUDGET-02).
+const Gallery = import.meta.env.MODE === "production" ? null : lazy(() => import("../gallery/Gallery"));
 // A thread's screen, its conversation and its composer, is code of its own outside the app's first load (PERF-BUDGET-01), which the app
 // starts loading as it boots (main.tsx), so it is there by the time a thread opens.
 const ThreadScreen = lazyPart(async () => ({ default: (await loadThreadScreen()).ThreadScreen }));
@@ -27,14 +28,14 @@ const ThreadScreen = lazyPart(async () => ({ default: (await loadThreadScreen())
 /** The app: the shell around the screen the route names, or the gallery, which draws its entries on the whole window. */
 export function App() {
   const route = useRoute();
-  if (route.name === "gallery") {
+  if (route.name === "gallery" && Gallery) {
     return (
       <Suspense fallback={null}>
         <Gallery entry={route.entry} />
       </Suspense>
     );
   }
-  return <Startup><AppShell route={route} /></Startup>;
+  return <Startup><AppShell route={route.name === "gallery" ? { name: "home" } : route} /></Startup>;
 }
 
 /**
