@@ -4625,6 +4625,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const ids=new Set(instanceIds.map(String));
     return [...new Set([...submissions.onWayTo(ids),...[...sessions].filter(([threadId,session])=>!session?.remoteIo&&ids.has(String(sessionHarnesses.get(session)?.instance?.id))&&atWork(threadId,session)).map(([threadId])=>String(threadId))])];
   }
+  // How many threads of any harness, Trebell Native too, work, wait for the person or have a message on its way.
+  const atWorkAnywhere=()=>new Set([...submissions.onWayTo(null),...[...sessions].filter(([threadId,session])=>atWork(threadId,session)).map(([threadId])=>String(threadId))]).size;
   // The threads that work on a key now: Trebell Native's on the provider, and those of the harness profiles given (PROVIDER-KEY-01).
   function workingOn({provider=null,instanceIds=[]}={}){
     const ids=new Set(instanceIds.map(String)),picked=normalizeProviderId(state?.settings?.().modelProvider);
@@ -4639,7 +4641,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     await Promise.all(running.map(threadId=>request(null,"turn/interrupt",{threadId}).catch(error=>log("Could not stop a turn whose key was removed: "+(error?.message||error)))));
     return running.length;
   }
-  return {reset:closeSessions,closeRuntimeSessions,atWorkIn,workingOn,stopNativeTurns,
+  return {reset:closeSessions,closeRuntimeSessions,atWorkIn,atWorkAnywhere,workingOn,stopNativeTurns,
   // A frame of the server's own for the windows whose hello switched feature on.
   tell:emitFeature,
   // What the server does with a thread by itself asks these (src/automations.mjs). windows: whether a classic window is open on this socket, and one

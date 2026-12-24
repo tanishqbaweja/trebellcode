@@ -58,6 +58,7 @@ import { WorktreeCleanupService } from "./worktree-cleanup.mjs";
 import { StorageCleanupService } from "./storage-cleanup-service.mjs";
 import { Jobs, answerJobs } from "./jobs.mjs";
 import { startStorageJob } from "./storage-jobs.mjs";
+import { createHarnessAutoUpdates } from "./harness-auto-updates.mjs";
 import { createHarnessJobs } from "./harness-jobs.mjs";
 import { HARNESS_MODELS, modelsToCome } from "./harness-releases.mjs";
 import { ThreadDatabase } from "./thread-database.mjs";
@@ -1454,6 +1455,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     },
   };
   const harnessJobs=createHarnessJobs({jobs,runtimes:agentRuntimes,use:harnessUse});
+  // Harnesses that keep themselves up to date: look() goes through what is newer, after each look for new releases (HARNESS-AUTO-01).
+  const harnessAutoUpdates=createHarnessAutoUpdates({runtimes:agentRuntimes,env,update:instance=>jobs.end(harnessJobs.install(instance,{self:true}).id),
+    atWork:()=>(agentRelay?.atWorkAnywhere?.()??0)+codexRunningTurns.size+codexUnnamedTurns.size,wanted:()=>state.settings().harnessAutoUpdate===true&&state.settings().backgroundChecks?.harnessVersions!==false});
+  agentRuntimes.updatedOf=harnessAutoUpdates.updatedOf;agentRuntimes.watchHarnesses(({status})=>{if(status?.update?.newer)harnessAutoUpdates.soon()});
   // A thread's app-server the relay found hung (its connection never opened, or it never answered its initialize, in time: codex-relay
   // retireTarget) leaves the pool and stops. It stayed there while its process lived and answered /readyz, so every request for its
   // threads went to it and failed until Trebell restarted; the next one starts a fresh app-server. The catalog's has its own restart.
@@ -2683,6 +2688,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           }
           const next=state.updateSettings(patch);
           if("harnessesOff" in patch||"agentRuntimeInstances" in patch)agentRuntimes.harnessesChanged();
+          if("harnessAutoUpdate" in patch||"harnessesOff" in patch)harnessAutoUpdates.look();
           if("modelProvider" in patch && patch.modelProvider!==previous){
             selectedProvider=patch.modelProvider;tellNative();
           }
@@ -4643,7 +4649,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       terminalWs?.close();
       await Promise.allSettled([
         cloneJobs.shutdown(),
-        jobs.close(),
+        jobs.close(),harnessAutoUpdates.close(),
         terminals?.shutdown(),
         // A file capture still hashing in the background ends with every git process it started.
         checkpoints.close(),

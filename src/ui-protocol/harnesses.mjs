@@ -23,6 +23,10 @@ export const harnessUpdate=z.object({
   held:z.object({version:z.string().min(1),fromMs:z.number().nullable()}).nullable(),
   /** Its tool has nothing newer yet; an OpenCode server of the person's own on this computer that still runs an older version. */
   toolBehind:z.literal(true).optional(),serverVersion:z.string().optional(),serverAddress:z.string().optional(),
+  /** While harnesses keep themselves up to date (HARNESS-AUTO-01): when it comes, what it waits for, or why it did not go through. */
+  auto:z.union([z.object({fromMs:z.number()}),z.object({waits:z.enum(["work","press"])}),z.object({failed:z.string(),code:z.string().nullable(),facts:z.record(z.string(),z.unknown()).optional(),atMs:z.number()})]).optional(),
+  /** The version it runs came by itself, and when. */
+  updatedAtMs:z.number().optional(),updatedBy:z.literal("self").optional(),
 });
 export const harnessStatus=z.object({
   id:z.string().min(1),kind:z.string().min(1),state,why:why.nullable(),note:note.nullable(),

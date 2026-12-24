@@ -31,20 +31,20 @@ export class Jobs{
   /**
    * Starts a slow action and gives its job, or the job that already runs of this kind for this target. together: what it shares with other jobs, a
    * program or the database, or several such: those that share one run one after the other; its step while it waits is waiting(job), the last
-   * one before it. batch: {id, number, all}, which of how many started together it is. over(): called as it ends, however it does. run(act) does
-   * the work and gives the result. act:
+   * one before it. batch: {id, number, all}, which of how many started together it is. self: Trebell Code started it by itself. over(): called as it
+   * ends, however it does. run(act) does the work and gives the result. act:
    * - step(words): what it does now. percent(share): how far it is, which never goes back.
    * - wait(words, promise): it waits for something other than the person, and goes on with what the promise gives.
    * - ask({open, paste, show}): it waits for the person, and goes on with the code they gave, or with null once done() was called.
    * - done(): what it asked for came another way. signal: aborts when it is cancelled. stoppable(can): whether it can be cancelled from now on.
    */
-  start({kind,target=null,step=null,canCancel=false,together=null,waiting=()=>null,batch=null,over=()=>{},run}){
+  start({kind,target=null,step=null,canCancel=false,together=null,waiting=()=>null,batch=null,self=false,over=()=>{},run}){
     if(!JOB_KINDS.includes(kind))throw new Error(`No such job: ${kind}`);
     const own=key(kind,target),live=[...this.#entries.values()].filter(entry=>!ended(entry.job)),same=live.find(entry=>entry.key===own);
     if(same)return this.#given(same);
     const shared=[together??[]].flat(),others=live.filter(entry=>entry.together.some(name=>shared.includes(name))),before=others.at(-1)??null;
     const entry={key:own,together:shared,step,over,cancel:new AbortController(),answer:null,toldAt:0,timer:null,settled:null,
-      job:{id:`job-${randomUUID()}`,kind,target,state:before?"waiting":"running",step:before?waiting(this.#given(before)):step,percent:null,startedAtMs:this.#now(),endedAtMs:null,canCancel,needs:null,result:null,error:null,...(batch?{batch}:{})}};
+      job:{id:`job-${randomUUID()}`,kind,target,state:before?"waiting":"running",step:before?waiting(this.#given(before)):step,percent:null,startedAtMs:this.#now(),endedAtMs:null,canCancel,needs:null,result:null,error:null,...(batch?{batch}:{}),...(self?{self}:{})}};
     // The last of its kind and target that ended gives way to this one.
     for(const [id,old] of this.#entries)if(old.key===own)this.#entries.delete(id);
     this.#entries.set(entry.job.id,entry);this.#tell(entry);
@@ -53,6 +53,8 @@ export class Jobs{
     entry.settled=Promise.race([Promise.all(others.map(({settled})=>settled)),cancelled]).then(()=>this.#run(entry,run));
     return this.#given(entry);
   }
+  /** A job once it has ended, or null for one that is not known. */
+  async end(id){const entry=this.#entries.get(id);await entry?.settled;return entry?this.#given(entry):null}
   /** The jobs that run, and the last one that ended for each kind and target. */
   list(){return [...this.#entries.values()].map(entry=>this.#given(entry))}
   /** The person's code for a job that waits for one. It goes to the program and is kept nowhere. */

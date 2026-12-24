@@ -20,6 +20,8 @@ export const job=z.object({
   startedAtMs:z.number(),endedAtMs:z.number().nullable(),canCancel:z.boolean(),
   /** Which of how many it is, for one of several started with one press (HARNESS-UPDATE-01). */
   batch:z.object({id:z.string().min(1),number:z.int().positive(),all:z.int().positive()}).optional(),
+  /** Trebell Code started it by itself (HARNESS-AUTO-01). Its failure stands in its row alone, with no notice. */
+  self:z.literal(true).optional(),
   /** What it waits for the person to do: a page to open, whether it takes a code from it, and a code to type on it. Only in needs-you. */
   needs:z.object({open:z.string().nullable(),paste:z.boolean(),show:z.string().nullable()}).nullable(),
   /** At the end: what came of it, as its action's chapter says, or why it failed. */

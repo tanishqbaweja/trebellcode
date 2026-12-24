@@ -18,7 +18,7 @@ export async function until(check,what,ms=15_000){for(const end=Date.now()+ms;;)
  * here: the harnesses npm put there, by their version. newest: what npm's registry names of each. npm: whether npm is on it. answers: what other
  * programs answer, by their name, as a function of their arguments and options that gives a result.
  */
-export async function harnessComputer(t,{here={},newest={},npm=true,answers={},instances=[],settings={},quiet=false,platform=process.platform,fetch=async()=>new Response("",{status:503}),releases}={}){
+export async function harnessComputer(t,{here={},newest={},npm=true,answers={},instances=[],settings={},quiet=false,platform=process.platform,fetch=async()=>new Response("",{status:503}),releases,now=Date.now}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-harness-computer-"));t.after(()=>rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100}));
   const prefix=windows?join(root,"AppData","Roaming","npm"):join(root,"npm-global"),modules=windows?join(prefix,"node_modules"):join(prefix,"lib","node_modules"),bin=windows?prefix:join(prefix,"bin");
   const file=async(path,text="",mode)=>{await mkdir(dirname(path),{recursive:true});await writeFile(path,text,mode?{mode}:{})};
@@ -58,7 +58,7 @@ export async function harnessComputer(t,{here={},newest={},npm=true,answers={},i
   const env={...process.env,PATH:bin,HOME:join(root,"home"),USERPROFILE:join(root,"home"),APPDATA:join(root,"AppData","Roaming"),LOCALAPPDATA:join(root,"AppData","Local"),ProgramFiles:join(root,"Program Files"),TREBELL_HOME:join(root,"trebell")};
   for(const name of Object.keys(env))if(/^(?:BUN_INSTALL|PNPM_HOME|VP_HOME|CODEX_HOME|GROK_HOME|CLAUDE_CONFIG_DIR|VOLTA_HOME|MISE_.*)$/i.test(name))delete env[name];
   world.settings={agentRuntime:"native",harnessesOff:["antigravity","cursor","muse"],agentRuntimeInstances:instances,...settings};world.env=env;
-  world.manager=new AgentRuntimeManager({state:{settings:()=>world.settings,updateSettings:patch=>Object.assign(world.settings,patch)},env,platform,runFn:run,fetchImpl:fetch,claudeCapabilitiesCache:{load:async()=>({models:[],commands:[]}),drop(){}},claudeManagedFolder:join(root,"managed"),...(releases?{releases}:{}),refreshPath:async()=>({added:await world.path?.()??[]})});
+  world.manager=new AgentRuntimeManager({state:{settings:()=>world.settings,updateSettings:patch=>Object.assign(world.settings,patch)},env,platform,now,runFn:run,fetchImpl:fetch,claudeCapabilitiesCache:{load:async()=>({models:[],commands:[]}),drop(){}},claudeManagedFolder:join(root,"managed"),...(releases?{releases}:{}),refreshPath:async()=>({added:await world.path?.()??[]})});
   // OpenCode's list would start its program.
   world.manager.openCodeCatalogReader=async()=>({models:["anthropic/claude"],metadata:[],preferred:"anthropic/claude",connectedProviders:["anthropic"],inventory:{commands:[],skills:[],agents:[]}});
   world.told=[];world.used=[];world.jobs=new Jobs({changed:job=>world.told.push(job),env});t.after(()=>world.jobs.close());

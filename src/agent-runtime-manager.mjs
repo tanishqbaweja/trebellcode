@@ -1490,9 +1490,23 @@ export class AgentRuntimeManager{
   #learn(instance,environmentId,value){
     if(!value||instance?.id==null||!this.#here(environmentId))return;
     const held=this.#known.get(instance.id);
-    this.#known.set(instance.id,{value,profile:JSON.stringify(instance),at:this.now(),update:held?.update??null,copy:held?.copy??null});
+    this.#known.set(instance.id,{value,profile:JSON.stringify(instance),at:this.now(),update:held?.update??null,release:held?.release??null,copy:held?.copy??null});
     this.#tell({status:this.knownStatus(instance)});
   }
+  // What becomes of a newer release by itself (HARNESS-AUTO-01), by profile, and the one a program got that way (updatedOf, harness-auto-updates.mjs).
+  #auto=new Map();updatedOf=()=>null;
+  /** Says of these profiles, and of the others on their programs, what becomes of their newer release by itself, and of no other profile anything. */
+  setAuto(all){
+    const before=this.#auto;this.#auto=new Map(all.flatMap(({instance,auto})=>this.onSameProgram(instance).map(({id})=>[id,auto])));
+    for(const instance of this.instances())if(JSON.stringify(before.get(instance.id))!==JSON.stringify(this.#auto.get(instance.id)))this.#tell({status:this.knownStatus(instance)});
+  }
+  /** What names a profile's program for as long as it lies where it is, whichever profile runs it. */
+  programOf(instance){
+    // Looked for once for each check, which finds a program that moved.
+    const entry=this.#known.get(instance.id)??{};return entry.program??=JSON.stringify([instance.kind,this.#program(instance).name]);
+  }
+  /** When the newest release a profile can go to came out, where that is known (outAtMs), and whether putting it in place can ask for a permission (asks). */
+  releaseOf(instance){return this.#known.get(instance.id)?.release??{}}
   // The slow action on its way for a profile's program: install, update or remove (harness-jobs.mjs).
   #work=new Map();
   /** Says that such an action has begun for these profiles, or with null that it has ended. */
@@ -1513,7 +1527,7 @@ export class AgentRuntimeManager{
     const work=this.#work.get(instance.id)??null,read=harnessState(value&&{...status,found:{...found,...(folder?{folder}:{})}},{off:this.harnessOff(instance),work:work&&"installing"});
     // What became of an older key stands alone, without what the server says before it.
     const detail=read.note==="old-key"?found.keyNote:message;
-    return {...status,...read,said:read.said??null,detail:detail&&redactSecretText(detail),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:entry.update}:{}),...(entry?.copy?{copy:entry.copy}:{}),...(read.state==="installing"?{work}:{}),
+    return {...status,...read,said:read.said??null,detail:detail&&redactSecretText(detail),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:{...entry.update,...this.#byItself(instance,entry.update)}}:{}),...(entry?.copy?{copy:entry.copy}:{}),...(read.state==="installing"?{work}:{}),
       ...(read.state==="wrong-version"?{install:entry?.update?.latest??status.compatibility?.install??null}:{})};
   }
   // Checks a profile where its answer is due: a harness's own older than KNOWN_REUSE_MS, any on a refresh. One that is switched off is asked
@@ -1539,10 +1553,10 @@ export class AgentRuntimeManager{
   // The newest release beside the version a check read: what is known of it now, then its answer once it comes.
   async #learnUpdate(instance,status){
     for(const waitMs of [0,60_000]){
-      const found=await this.#newer(instance,status,{waitMs}).catch(()=>null),entry=this.#known.get(instance.id);
+      const found=await this.#newer(instance,status,{waitMs,dated:this.state?.settings?.()?.harnessAutoUpdate===true}).catch(()=>null),entry=this.#known.get(instance.id);
       if(!entry||entry.profile!==JSON.stringify(instance))return;
-      // What a job starts, and whether a person has to be there for it, is the server's own business.
-      const {step,asks,...shown}=found??{},update=found&&shown;
+      // What a job starts, whether a person has to be there for it and when the release came out are the server's own business.
+      const {step,asks,outAtMs,...shown}=found??{},update=found&&shown;entry.release={asks,outAtMs};
       if(JSON.stringify(entry.update)!==JSON.stringify(update)){entry.update=update;this.#tell({status:this.knownStatus(instance)})}
       if(!update||update.latest)return;
     }
@@ -1575,6 +1589,10 @@ export class AgentRuntimeManager{
       if(version)return inOrder(version,current)<0?{serverVersion:version,serverAddress:url.origin}:null;
     }catch{}
     return null;
+  }
+  #byItself(instance,{current}){
+    const auto=this.#auto.get(instance.id),updated=this.updatedOf(instance);
+    return {...(auto?{auto}:{}),...(updated&&updated.version===current?{updatedAtMs:updated.atMs,updatedBy:"self"}:{})};
   }
   /** What is known of a profile that runs on this computer now, or null for one that runs in another environment. */
   statusHere(instance,environmentId){return instance&&this.#here(environmentId)?this.knownStatus(instance):null}
@@ -1613,7 +1631,7 @@ export class AgentRuntimeManager{
     const programs=new Set();
     return this.#inOrder().filter(instance=>{
       const {update}=this.knownStatus(instance);if(this.harnessOff(instance)||!update?.newer||!update.canUpdate)return false;
-      const key=JSON.stringify([instance.kind,this.#program(instance).name]);if(programs.has(key))return false;
+      const key=this.programOf(instance);if(programs.has(key))return false;
       programs.add(key);return true;
     });
   }

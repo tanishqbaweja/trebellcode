@@ -36,22 +36,22 @@ export function createHarnessJobs({jobs,runtimes,use,platform=process.platform})
   // Why it did not work, as the window words it, with what the program said.
   const failure=error=>error instanceof InstallFailure?new JobFailure(error.said??error.message,{code:error.code,facts:error.facts}):error;
   // work: install, update or remove. Every profile that runs the program is told of it, and asked again once it ended, however it did.
-  function start(instance,work,{step,together,batch=null,run}){
+  function start(instance,work,{step,together,batch=null,self=false,run}){
     const shared=runtimes.onSameProgram(instance);
-    const job=jobs.start({kind:`harness.${work}`,target:{harness:instance.kind,profile:instance.id},step,canCancel:true,together:[`harness:${instance.kind}`,...together],waiting,batch,over:()=>runtimes.setWork(shared,null),run:async act=>{
+    const job=jobs.start({kind:`harness.${work}`,target:{harness:instance.kind,profile:instance.id},step,canCancel:true,together:[`harness:${instance.kind}`,...together],waiting,batch,self,over:()=>runtimes.setWork(shared,null),run:async act=>{
       try{return await run(act,shared)}
       catch(error){throw act.signal.aborted?error:failure(error)}
       finally{await runtimes.askAfresh(shared,instance.id)}
     }});
     runtimes.setWork(shared,work);return job;
   }
-  /** Installs a harness that is not here, or updates one that is. version: the release to put in place of the newest. */
-  function install(instance,{version=null,batch=null}={}){
+  /** Installs a harness that is not here, or updates one that is. version: the release to put in place of the newest. self: no person pressed for it. */
+  function install(instance,{version=null,batch=null,self=false}={}){
     const {kind}=instance,here=runtimes.isHere(instance),{installWith}=runtimes.installWay(kind),update=runtimes.knownStatus(instance).update,by=here?update?update.by:"npm":installWith;
     // A tool that keeps many programs writes to one folder for all of them, so what it installs waits for what it installed before.
     const shared=["own","launcher","installer","download",null].includes(by)?[]:[`tool:${by}`];
     return start(instance,here?"update":"install",{
-      step:by==="download"?"Downloading":`${here?"Updating":"Installing"} with ${runtimes.toolName(kind,by)}`,together:[...shared,...(batch?[`batch:${batch.id}`]:[])],batch,
+      step:by==="download"?"Downloading":`${here?"Updating":"Installing"} with ${runtimes.toolName(kind,by)}`,together:[...shared,...(batch?[`batch:${batch.id}`]:[])],batch,self,
       run:async(act,shared)=>{
         const installed=await runtimes.installFor(instance,{version,act,quiet:here&&platform==="win32"?quietIn(shared):null});
         // Elsewhere the threads go on with the program they have in memory, and take the new one with their next message.
