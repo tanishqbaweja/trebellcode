@@ -146,9 +146,9 @@ test("SETTINGS-LIBRARY-01 a to d: the library is asked once its search is open, 
   },{settings:{customThemes:[theme("old-1","Old",{from:from("ada.old","1.3.0")})],nextUi:{themes:{dark:"old-1"}}}});
 });
 
-// A thread of many turns, each with prose, code and a table wider than a reading column.
+// A thread of many turns, each with prose, code and a table wider than a reading column. One of them is longer than the view is high.
 const START=Date.now()-3_600_000;
-const reply=at=>`Turn ${at}. ${"The offsets now count from the start of the line, so a quote inside a quote closes where it should. ".repeat(4)}\n\n\`\`\`js\nreturn index - start${at};\n\`\`\`\n\n| One | Two | Three | Four | Five |\n|---|---|---|---|---|\n| ${"offsets_from_the_line_start | ".repeat(5)}`;
+const reply=at=>`Turn ${at}. ${"The offsets now count from the start of the line, so a quote inside a quote closes where it should. ".repeat(4)}${"\n\nEvery offset after a line break was one too high, and each place that reads one was looked at. ".repeat(at===8?40:0)}\n\n\`\`\`js\nreturn index - start${at};\n\`\`\`\n\n| One | Two | Three | Four | Five |\n|---|---|---|---|---|\n| ${"offsets_from_the_line_start | ".repeat(5)}`;
 const turns=Array.from({length:24},(_,at)=>({id:`tu-${at}`,status:"completed",startedAt:START/1000+at*60,startedAtMs:START+at*60_000,completedAt:START/1000+at*60+10,durationMs:10_000,error:null,model:"gpt-5.6",itemsView:"full",items:[
   {type:"userMessage",id:`user-${at}`,clientId:null,content:[{type:"text",text:`Question ${at}`}]},{type:"textSegment",id:`text-${at}`,text:reply(at),phase:"final",superseded:null,reply:{itemId:`text-${at}`,offset:0}}]}));
 const withThread=async page=>{
@@ -172,12 +172,12 @@ test("SETTINGS-TYPE-01 a, c and e, CONV-WIDTH-01, LAYOUT-LANE-01: code takes its
     // Read halfway through the thread, then make the conversation as wide as the window: a row that begins in view stays where it is.
     const scroller=hook(page,"conv.scroller");await scroller.hover();await page.mouse.wheel(0,-6000);await page.waitForTimeout(400);
     const reading=()=>scroller.evaluate(view=>{const top=view.getBoundingClientRect().top,row=[...view.querySelectorAll("[data-tb-row-id]")].find(each=>each.getBoundingClientRect().top>=top);return [row.dataset.tbRowId,row.getBoundingClientRect().top-top]});
-    // And one that begins above it keeps the same share there, so the line at the view's top is the one that was.
-    const share=()=>scroller.evaluate(view=>{const top=view.getBoundingClientRect().top,row=[...view.querySelectorAll("[data-tb-row-id]")].find(each=>each.getBoundingClientRect().bottom>top+1).getBoundingClientRect();return Math.max(0,(top-row.top)/row.height)});
+    // And of a long one that fills the view the same share stays above it, so the line at the view's top is the one that was.
+    const share=()=>scroller.evaluate(view=>{const top=view.getBoundingClientRect().top,row=[...view.querySelectorAll("[data-tb-row-id]")].find(each=>each.getBoundingClientRect().bottom>top+1).getBoundingClientRect();return row.height>1300?Math.max(0,(top-row.top)/row.height):0});
     const table=page.locator('[data-tb="conv.scroller"] table').first(),cut=()=>table.evaluate(element=>{let box=element;while(box&&box.scrollWidth<=box.clientWidth+1&&!box.matches("[data-tb-row-id]"))box=box.parentElement;return !box.matches("[data-tb-row-id]")});
     const [key,at]=await reading(),was=await cut();await openAppearance(page);await segment(page,"look.width","full").click();await expect.poll(()=>token(page,"conv-w")).toBe("100%");await page.keyboard.press("Escape");await page.waitForTimeout(400);
     const now=await scroller.evaluate((view,key)=>view.querySelector(`[data-tb-row-id="${CSS.escape(key)}"]`).getBoundingClientRect().top-view.getBoundingClientRect().top,key);expect(Math.abs(now-at)).toBeLessThanOrEqual(2);expect([was,await cut()]).toEqual([true,false]);expect(await page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth)).toBe(0);
-    for(let step=0;step<40&&!(await share()>0.3&&await share()<0.7);step++){await scroller.hover();await page.mouse.wheel(0,-40);await page.waitForTimeout(50)}
+    for(let step=0;step<100&&!(await share()>0.3&&await share()<0.7);step++){await scroller.hover();await page.mouse.wheel(0,-120);await page.waitForTimeout(50)}
     const above=await share();expect(above).toBeGreaterThan(0.3);await openAppearance(page);await segment(page,"look.width","reading").click();await hook(page.locator('[data-tb="settings.font"][data-tb-font="conversation"]'),"settings.fontSize").click();await option(page,"20").click();
     await expect.poll(()=>style(prose,"fontSize")).toBe("20px");await page.keyboard.press("Escape");await page.waitForTimeout(400);expect(Math.abs(await share()-above)).toBeLessThan(0.05);
   },{path:"/next/thread/test",before:()=>withThread(page)});

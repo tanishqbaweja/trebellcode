@@ -20,6 +20,7 @@ import {
 } from "./workspace.mjs";
 import { spawn } from "node:child_process";
 import { codexBin, codexHome, packageRoot, trebellHome } from "./paths.mjs";
+import { createAbout } from "./about-service.mjs";
 import { createReleaseCheck } from "./release-notes.mjs";
 import { settingsSources } from "./settings-sources.mjs";
 import { createTurnTools, threadStartWithout } from "./tool-switches.mjs";
@@ -715,7 +716,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const state=new TrebellStateStore(env,{keepConnection:true});
   const checkReleases=createReleaseCheck({current:TREBELL_VERSION,fetchImpl});
   // What Trebell looks at by itself, at the person's pace, and never while they want it to rest (SETTINGS-BACKGROUND-01).
-  const background=createBackgroundChecks({settings:()=>state.settings(),log:(name,error)=>console.error(`Background check ${name}: ${safeLogText(error?.message||String(error))}`),...backgroundClock});
+  const background=createBackgroundChecks({settings:()=>state.settings(),log:(name,error)=>says(name,error?.message||String(error)),...backgroundClock});
   // After the settings migration above: delete what retired model providers left under the Trebell home.
   removeRetiredProviderData(env,{log:message=>console.error(message)});
   const eventJournal=new EventJournal(env);
@@ -812,6 +813,18 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // What the harness relay says of the harnesses it runs (Claude Code, Trebell Native and the others), kept apart from the Codex
   // app-server's output, which goes with its process.
   const relayLog=[];
+  // What Trebell Code itself has to say of its own work, by the part that says it. The classic UI shows it among the lines of Codex's
+  // app-server, and About keeps it also while there is none (SETTINGS-REPORT-01).
+  const ownLog=[];
+  function says(stream,message){
+    const line={at:Date.now(),stream,text:safeLogText(String(message).replace(/\n*$/,"\n"))};
+    ownLog.push(line);if(ownLog.length>250)ownLog.splice(0,ownLog.length-250);
+    appServer?.logs?.push(line);
+  }
+  // A line of a log as the person reads it: without secrets, and with their home folder as ~.
+  const hideHomes=text=>redactSecretText(text,{environment:env,redactHomes:true,forPeople:true});
+  /** The names every person's harnesses have, which name nobody. */
+  const harnessNames=new Set(["Codex","Claude Code","Cursor","Grok Build","OpenCode","Antigravity","Muse Code","Trebell Native","Local machine"]);
   // Settings' runtime log for a harness other than Codex: what the relay said, and each failure its turns reported (the error words
   // the conversation showed), by the harness's name, with a note of what the log holds and where the harness keeps its own record.
   function runtimeLogFor(instance){
@@ -1284,7 +1297,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const storageCleanup=new StorageCleanupService({state,env,terminals,worktreeCleanup,database:threadDatabase,threads:agentThreads,
     // Old steps are never taken from a pinned thread, nor from one whose turn runs.
     spared:threadId=>Boolean(agentRelay)&&(agentRelay.section(threadId)==="Pinned"||agentRelay.running(threadId)),log:message=>{cleanupLogs.push({at:Date.now(),stream:"storage-cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
-  const cloneJobs=new CloneJobService({state,environments,env,log:message=>appServer?.logs?.push({at:Date.now(),stream:"clone",text:safeLogText(String(message)+"\n")})});
+  const cloneJobs=new CloneJobService({state,environments,env,log:message=>says("clone",message)});
   await cloneJobs.recoverInterrupted();
   const codexAppServers=new Map(),codexAppServerStarts=new Map(),codexThreadServerKeys=new Map(),codexThreadReleases=new Map();
   // "Allow session" on a Codex approval, by thread and permission mode (codex-session-approvals.mjs): a thread's session that ends (it
@@ -1754,7 +1767,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(nextTurnId)await requestUpstream("turn/interrupt",{threadId,turnId:nextTurnId},route);
       const meta=state.threadMeta(threadId);
       eventJournal.record({runtime:"codex",provider:codexRuntimeProvider(threadId),environmentId:meta?.environmentId??state.settings().activeEnvironmentId??null,threadId,category:"budget",name:"goal.budget_paused",status:"blocked",data:{reason:gate.reason,timeExhausted:gate.timeExhausted,turnExhausted:gate.turnExhausted,toolCallExhausted:gate.toolCallExhausted,costExhausted:gate.costExhausted,interruptedTurnId:nextTurnId}});
-    }catch(error){appServer?.logs?.push({at:Date.now(),stream:"relay",text:safeLogText("Could not pause the Codex goal over budget: "+(error?.message||String(error))+"\n")})}
+    }catch(error){says("relay","Could not pause the Codex goal over budget: "+(error?.message||String(error)))}
   }
   // A Codex goal still active once Codex has started no turn for it within the grace after a completed one reads Paused, not Active
   // with nothing running (codex-goal-continuation.mjs). The pause goes on the connection of a window still there of those that saw the
@@ -1807,7 +1820,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       relay.broadcast("thread/goal/updated",{threadId,goal:mirrorCodexGoal(threadId,paused?.goal||null,{patch:{pauseReason:"continuationExpired"}})});
       eventJournal.record({runtime:"codex",provider:codexRuntimeProvider(threadId),environmentId:meta.environmentId??state.settings().activeEnvironmentId??null,threadId,turnId,category:"goal",name:"goal.continuation_expired",status:"paused",data:{completedTurnId:turnId,graceMs:CODEX_GOAL_CONTINUATION_GRACE_MS,owed}});
       forgetCodexGoalWait(threadId);
-    }catch(error){appServer?.logs?.push({at:Date.now(),stream:"relay",text:safeLogText("Could not pause the Codex goal Codex stopped working toward: "+(error?.message||String(error))+"\n")})}
+    }catch(error){says("relay","Could not pause the Codex goal Codex stopped working toward: "+(error?.message||String(error)))}
     finally{codexGoalPausing.delete(pausing);written?.()}
   }
   function durableCodexContinuity(threadId){
@@ -2192,7 +2205,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const knowledge=await repositoryKnowledge.context({projectPath,environmentId:meta?.environmentId??null,query,limit:12,refresh:true});
         if(knowledge.context)additionalContext={...additionalContext,"trebell.repository_knowledge":{kind:"application",value:knowledge.context}};
       }catch(error){
-        appServer?.logs?.push({at:Date.now(),stream:"repository-knowledge",text:safeLogText((error?.message||String(error))+"\n")});
+        says("repository-knowledge",error?.message||String(error));
       }
     }
     if(additionalContext===params.additionalContext)return message;
@@ -2539,6 +2552,20 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     return {id,name,official,fixedModels:Boolean(providers.get(id).staticModels),hasKey,keySource,keyVariable,variableBehind:providers.variableBehind(id),keyCheck,test:mock&&hasKey?{ok:true,atMs:Date.now(),status:200,reason:null}:test,
       usedBy:{native:id===selectedProvider,profiles,shortTexts:false,threads:(agentRelay?.workingOn?.({provider:id,instanceIds:profiles}).length||0)+inCodex}};
   }
+  // What About tells when something is wrong (src/about-service.mjs). Codex and its app-server write to one log with Trebell's messages.
+  const about=createAbout({
+    appVersion:TREBELL_VERSION,environment:env,harnesses:agentRuntimes,
+    failures:({runtime=null,limit})=>eventJournal.list({runtime,category:"runtime",name:"error",limit:Math.min(limit*2,200)}).filter(entry=>entry.data?.message).slice(0,limit),
+    programLines(instance){
+      const server=instance.kind==="codex"?[...codexAppServers.values(),appServer].find(item=>item?.runtimeInstanceId===instance.id&&item.child&&!childEnded(item.child)):null;
+      return {pid:server?.child.pid??null,lines:(server?.logs??[]).filter(({stream})=>stream==="stdout"||stream==="stderr")};
+    },
+    recordOf:instance=>instance.kind==="claude"?hideHomes(claudeSessionsPlace({homePath:instance.homePath,configDir:env.CLAUDE_CONFIG_DIR,environment:agentRuntimes.activeEnvironment()})):null,
+    provider:()=>providerState(selectedProvider),own:()=>[...ownLog,...relayLog,...cleanupLogs],hide:hideHomes,
+    threadNames(threadId){const thread=agentThreads.getMetadata(threadId),meta=state.threadMeta(threadId);return [thread?.name,basename(String(thread?.cwd||meta?.cwd||""))]},
+    names:()=>[...state.projects().flatMap(({name,path})=>[name,basename(String(path||""))]),...agentRuntimes.instances().map(({displayName})=>displayName),...state.environments().map(({name})=>name)]
+      .filter(name=>name&&!harnessNames.has(name)),
+  });
   async function sourceControlWritingContext(cwd,environmentId,{includeRepositoryInstructions=false,includeReviewTemplate=false}={}){
     const subjects=includeRepositoryInstructions?await inSourceControlEnvironment(environmentId,()=>sourceControlRecentCommitSubjects(cwd,{limit:10})).catch(()=>[]):[];
     const instructions=[];const paths=[];
@@ -4113,6 +4140,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       try{return json(res,200,await licenseDetail(url.searchParams.get("id")||"",{nextDist}))}
       catch(error){return json(res,404,{error:error.message});}
     }
+    if(url.pathname==="/api/about/health"&&req.method==="GET"){
+      try{return json(res,200,await about.health({fresh:url.searchParams.get("fresh")==="1"}))}catch(error){return json(res,500,{error:error?.message||String(error)})}
+    }
+    if(url.pathname==="/api/about/facts"&&req.method==="GET"){
+      try{return json(res,200,about.facts())}catch(error){return json(res,500,{error:error?.message||String(error)})}
+    }
     if(url.pathname==="/api/diagnostics"){
       const cwd=url.searchParams.get("path")||process.cwd(),harnessLog=runtimeLogFor(agentRuntimes.activeInstance());
       return json(res,200,{
@@ -4380,7 +4413,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     enabled:()=>!closing,
     // The server let a thread go that no window follows: its app-server stops, unless a turn runs there.
     onUnfollowed:threadId=>{if(!closing&&!codexRunningTurns.has(threadId)&&!codexUnnamedTurns.has(threadId))void releaseCodexThreadServer(threadId).catch(()=>{})},
-      log:(message)=>appServer?.logs?.push({at:Date.now(),stream:"relay",text:safeLogText(message)}),
+      log:message=>says("relay",message),
     // The journal drops noisy methods (token deltas, listings, reads), so the trace looks up the thread's meta and the settings only
     // for a method it keeps. A reply streams one delta per token, and each lookup was a sqlite read of the whole meta.
     onClientMessage:message=>{
@@ -4557,9 +4590,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const sweepPullRequestLinks=async()=>{
     if(pullRequestSyncRunning)return;pullRequestSyncRunning=true;
     try{
-    await syncBranchPullRequests().catch(error=>appServer?.logs?.push({at:Date.now(),stream:"branch-pr-sync",text:safeLogText(error.message+"\n")}));
+    await syncBranchPullRequests().catch(error=>says("branch-pr-sync",error.message));
       for(const threadId of linkedPullRequestsDue(state.listThreadMeta(),{now:Date.now(),every:background.every})){
-    await syncThreadPullRequestLinks(threadId).catch(error=>appServer?.logs?.push({at:Date.now(),stream:"pr-sync",text:safeLogText(error.message+"\n")}));
+    await syncThreadPullRequestLinks(threadId).catch(error=>says("pr-sync",error.message));
       }
     }finally{pullRequestSyncRunning=false}
   };
@@ -4583,7 +4616,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       await sweepAutoPullProjects({
         state,
         pullProject:project=>inSourceControlEnvironment(project.environmentId||null,()=>sourceControlGitAction(project.path,{action:"auto-pull"})),running:autoPulls,
-    log:message=>appServer?.logs?.push({at:Date.now(),stream:"auto-pull",text:safeLogText(String(message)+"\n")}),
+    log:message=>says("auto-pull",message),
       });
     }finally{autoPullRunning=false}
   };

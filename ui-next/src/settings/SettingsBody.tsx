@@ -6,6 +6,7 @@ import { pressOnce } from "../press/press-once";
 import { inDesktop } from "../shell/desktop";
 import { NARROW_NARROW } from "../shell/sizes";
 import { t } from "../strings/strings";
+import { Licences, licences } from "./about/Licences";
 import { Library } from "./appearance/Library";
 import { library } from "./appearance/making";
 import { FolderRead } from "./appearance/ThemePick";
@@ -87,10 +88,11 @@ if (inDesktop()) void desktopRead.read();
 
 export function SectionBody({ section, go, onReady }: { readonly section: string; readonly go: OpenSettings["go"]; readonly onReady: () => void }) {
   const settings = useMemo(() => SETTINGS.filter(setting => sectionOf(setting.id) === section), [section]);
-  // The search among other people's themes stands in its section's place.
-  const searches = useStore(library, state => state.open) && section === "appearance";
+  // The search among other people's themes, and the licences, each stand in their section's place.
+  const searches = useStore(library, state => state.open) && section === "appearance", licensed = useStore(licences, state => state.open) && section === "about";
   useEffect(onReady, [onReady]);
   if (searches) return <Library />;
+  if (licensed) return <Licences />;
   return section === CHANGED.id ? <Changed /> : <SettingsList section={section} settings={settings} go={go} {...OWN[section]} />;
 }
 /** What a list of a section's own is given: the row that is marked, and the way that led here. */

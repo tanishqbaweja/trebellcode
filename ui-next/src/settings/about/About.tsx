@@ -17,6 +17,7 @@ import { createReads } from "../reads";
 import { askSettings, settingsValues } from "../values";
 import styles from "../SettingsBody.module.css";
 import own from "./About.module.css";
+import { OpenLicences } from "./Licences";
 
 // The version and its updates (SETTINGS-ABOUT-01). The desktop app updates itself, and says how that stands. In a browser tab the server says
 // whether there is a newer version, and the computer Trebell Code runs on has to put it in.
@@ -179,4 +180,4 @@ function Since() {
   return out && <News which="newer" name={t("settings.about.update.since")} open>{({ newer }) => (newer.length > 0 ? <Newer newer={newer} /> : <p className={styles.quiet}>{t("settings.about.update.noNotes")}</p>)}</News>;
 }
 
-export const ABOUT_PARTS: Readonly<Record<string, Parts>> = { "about.version": { Own: Version, Below: Yours }, "about.update": { Line: Stands, Own: Update, Below: Since } };
+export const ABOUT_PARTS: Readonly<Record<string, Parts>> = { "about.version": { Own: Version, Below: Yours }, "about.update": { Line: Stands, Own: Update, Below: Since }, "about.licences": { Own: OpenLicences } };

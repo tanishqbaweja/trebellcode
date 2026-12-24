@@ -40,7 +40,7 @@ test("SETTINGS-DESKTOP-01 b, c and d, LEDGER-DESK-5, SETTINGS-KEYS-01: the key o
     await page.keyboard.press("Control+Alt+t");await expect(hook(row(page,"desktop.pictureKey"),"settings.error")).toContainText("Another program has this key.");await expect(key).toHaveText("Ctrl+Shift+S");await expect(key).toBeFocused();await expect.poll(()=>calls(page,"hold")).toEqual([["hold",true],["hold",false]]);
     await key.click();await page.keyboard.press("Control+Alt+s");await expect(key).toHaveText("Ctrl+Alt+S");await expect(same).toHaveCount(0);await expect(hook(page,"settings.error")).toHaveCount(0);
     // Two changes one right after the other are sent apart, and both count.
-    await hook(page,"settings.more").click();await page.evaluate(()=>{window.calls.length=0});const sound=control(page,"desktop.pictureSound"),flash=control(page,"desktop.pictureFlash");await sound.click();await page.getByRole("menuitemradio",{name:"Camera shutter"}).click();await flash.click();
+    await hook(page,"settings.more").click();await page.evaluate(()=>{window.calls.length=0});const sound=control(page,"desktop.pictureSound"),flash=control(page,"desktop.pictureFlash");await row(page,"desktop.pictureSound").getByRole("radio",{name:"Camera shutter"}).click();await flash.click();
     await expect.poll(()=>calls(page,"change")).toEqual([["change",{playSound:true,sound:"camera-shutter"}],["change",{flash:false,animations:false}]]);await expect(sound).toHaveText("Camera shutter");await expect(flash).toHaveAttribute("aria-checked","false");
     await expect(hook(page,"settings.changed")).toHaveAttribute("data-tb-count","4");await hook(row(page,"desktop.pictureKey"),"settings.putBack").click();await expect(key).toHaveText("Ctrl+Shift+S");
   });
@@ -70,7 +70,7 @@ test("SETTINGS-DESKTOP-01 e, SETTINGS-ALERTS-01 e: Linux has no pictures of wind
 test("SETTINGS-ALERTS-01, LEDGER-SET-47: the alerts and the sounds are each a switch, what neither can do says so, and a sound is heard before it is picked, once for a press",async({page})=>{
   await app(page,async({posts,saved})=>{
     const show=control(page,"alerts.show"),finished=control(page,"alerts.finished"),sounds=control(page,"alerts.sounds");for(const [each,on] of [[show,"true"],[finished,"true"],[sounds,"false"]])await expect(each).toHaveAttribute("aria-checked",on);
-    await show.click();await expect(hook(row(page,"alerts.finished"),"settings.offReason")).toHaveText("Switch on Alerts or Sounds first.");await finished.click();await expect.poll(()=>posts).toEqual([{notifications:false}]);
+    await show.click();await expect(hook(row(page,"alerts.finished"),"settings.offReason")).toHaveText("Switch on Alerts or Sounds first.");await finished.press("Enter");await expect.poll(()=>posts).toEqual([{notifications:false}]);
     await hook(page,"settings.more").click();await expect(hook(row(page,"alerts.soundDone"),"settings.offReason")).toHaveText("Switch on Sounds first.");
     // Play works before that, and takes no second press while it plays.
     const play=hook(row(page,"alerts.soundDone"),"settings.play");await page.evaluate(()=>{window.holdSound=true});await play.dblclick();await play.press("Enter");await expect(play).toHaveAttribute("data-tb-state","playing");expect(await page.evaluate(()=>window.played)).toEqual(["chime.ogg"]);await page.evaluate(()=>window.endSound());await expect(play).toHaveAttribute("data-tb-state","idle");

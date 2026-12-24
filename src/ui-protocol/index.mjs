@@ -14,6 +14,7 @@ import { threadNameSetParams, threadNameSetResult, threadNameUpdated, threadSeen
 // with frameIssues and logs what does not match; its production build loads none of this. The server's tests can check the frames they
 // record the same way.
 
+export * from "./about.mjs";
 export * from "./coexist.mjs";
 export * from "./feed.mjs";
 export * from "./harnesses.mjs";
