@@ -653,10 +653,10 @@ The settings of this section, in this order:
   - A picked theme that is not there any more (deleted in another window, its file gone from the folder) shows as Trebell, and the row says "The theme “Evening” is not there any more, so Trebell shows." It counts again if it comes back.
   - The new UI does not write the classic's `appearance` and `environmentThemeSelections`: a theme picked here is the new UI's own. Put back takes the pick away, so what the classic UI has counts again, Trebell on a fresh home, and its tooltip names that theme.
   - PRIN-LOOK-01's limits on colour are for Trebell Code's own themes. A person's theme takes any colour.
-- **Example:** the cached look, whose `tokens` hold only what differs from the tokens file:
+- **Example:** the cached look, whose `tokens` hold only what differs from the tokens file, by their names without the dashes. `gone` names a picked theme that is not there, and `of` what of the settings it was worked out from:
 
   ```
-  trebell-next:appearance = {"mode":"system","dark":{"theme":"midnight","tokens":{"--canvas":"#06070d","--text":"#e9eaf0","--border":"#1f2026"}},"light":{"theme":"trebell","tokens":{}},"type":{"--font-mono":"Cascadia Mono","--fs-code":"14px"},"density":"comfortable"}
+  trebell-next:appearance = {"mode":"system","dark":{"theme":"midnight","tokens":{"canvas":"#06070d","text":"#e9eaf0","border":"#1f2026"}},"light":{"theme":"trebell","tokens":{}},"type":{"font-mono":"\"Cascadia Mono\", monospace","fs-code":"14px"},"density":"comfortable","width":"reading"}
   ```
 
 - **Checks:**

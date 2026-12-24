@@ -2,7 +2,7 @@
   flex: none;
   box-sizing: border-box;
   width: 100%;
-  max-width: calc(var(--lane-w) + 2 * var(--space-4));
+  max-width: calc(var(--conv-w) + 2 * var(--space-4));
   max-height: 22%;
   margin: 0 auto;
   padding: var(--space-1) var(--space-4);

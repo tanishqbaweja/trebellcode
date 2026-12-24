@@ -4,12 +4,16 @@
    src/appearance/appearance.ts) picks the colours; a subtree with its own data-theme takes that theme's colours. Accent green marks
    live work only (the running step, the working line, the live rail), so nothing at rest is green. */
 
-/* Type, sizes and timing: the same in both themes. */
-:root {
+/* Type, sizes and timing: the same in both themes. What the person's own look changes stands on the root element itself, over these
+   (src/appearance/appearance.ts); an element marked data-tb-own has the look's own values again. */
+:root,
+[data-tb-own] {
   /* Faces: Inter for the interface, Gabarito for titles, JetBrains Mono for code, bundled from their font packages (src/main.tsx). */
   --font-ui: "Inter Variable", Inter, system-ui, sans-serif;
   --font-title: Gabarito, "Inter Variable", Inter, sans-serif;
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace;
+  /* What the model and the person write in a conversation: the interface's face, unless the person picks another. */
+  --font-conv: var(--font-ui);
   /* The system's own faces, for the error screen, which needs no font file it may not have loaded yet (LAYOUT-ERROR-01). */
   --font-system: system-ui, sans-serif;
   --font-system-mono: ui-monospace, monospace;
@@ -17,6 +21,9 @@
   /* Text sizes and line heights by role. */
   --fs-ui: 13.5px;
   --fs-conv: 15px;
+  --fs-code: 13px;
+  /* Code within a line of text, against that text. */
+  --code-scale: 0.867;
   --fs-small: 12px;
   --fs-brand: 15px;
   --fs-title: 22px;
@@ -68,6 +75,9 @@
   --terminal-max-h: 620px;
   --main-min-w: 400px;
   --lane-w: 44rem;
+  /* The conversation's width, which the person can set, and that of the pages and charts in a reply. */
+  --conv-w: var(--lane-w);
+  --embed-w: 0px;
   --lane-margin: 24px;
   --composer-gap: 12px;
   --composer-max: 40%;
@@ -95,6 +105,20 @@
   --dur-fade: 200ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --panel-animation-ms: 0ms;
+}
+
+/* Tight (SETTINGS-TYPE-01): lower rows, three quarters of the spaces, and lines of a conversation closer together. */
+:root[data-tb-density="compact"] {
+  --row-h: 28px;
+  --sidebar-heading-h: 24px;
+  --space-1: 3px;
+  --space-2: 6px;
+  --space-3: 9px;
+  --space-4: 12px;
+  --space-5: 18px;
+  --space-6: 24px;
+  --space-7: 36px;
+  --lh-conv: 1.5;
 }
 
 /* Dark. */

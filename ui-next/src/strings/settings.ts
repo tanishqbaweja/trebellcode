@@ -87,4 +87,5 @@ export const SETTINGS_STRINGS = {
   "settings.section.harnesses": "Harnesses",
   "settings.section.harnesses.about": "The programs that do the work",
   "settings.readAt": "Read at {time}",
+  "settings.look.mode": "Mode",
 } as const satisfies Record<string, StringEntry>;
