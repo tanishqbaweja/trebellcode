@@ -10,7 +10,7 @@ const answers=(request,...given)=>given.map(value=>request.answer(typeof value==
 
 test("WIRE-CODEX-02: a command and a file change are asked as an approval of their step, and each answer goes back as Codex takes it",()=>{
   const command=ask("item/commandExecution/requestApproval",{command:"npm publish",cwd:"H:/work",reason:"It writes to the registry.",trebellSessionScope:"command"});
-  assert.deepEqual(command.params,{threadId:"th",turnId:"u1",reason:"It writes to the registry.",command:"npm publish",cwd:"H:/work",trebellSessionScope:"command",toolCall:{toolCallId:"c1",kind:"execute",title:"npm publish"}});
+  assert.deepEqual(command.params,{threadId:"th",turnId:"u1",trebellRefusal:["note","stop"],reason:"It writes to the registry.",command:"npm publish",cwd:"H:/work",trebellSessionScope:"command",toolCall:{toolCallId:"c1",kind:"execute",title:"npm publish"}});
   assert.deepEqual(answers(command,"accept","acceptForSession","decline","cancel",{}),[{decision:"accept"},{decision:"acceptForSession"},{decision:"decline"},{decision:"decline"},{decision:"decline"}]);
   const network=ask("item/commandExecution/requestApproval",{networkApprovalContext:{host:"registry.npmjs.org",protocol:"https"}});
   assert.equal(network.params.networkApprovalContext.host,"registry.npmjs.org");

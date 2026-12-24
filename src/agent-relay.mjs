@@ -54,6 +54,8 @@ import { normalizePermissionMode, notAllowedWords } from "./permission-policy.mj
 import { evaluatePolicy, normalizePolicyProfile, POLICY_ALLOW, POLICY_CONFIRM, POLICY_REJECT } from "./policy-engine.mjs";
 import { changesOfCall, filesOfCall } from "./tool-subject.mjs";
 import { approvalCard, withPresentText } from "./approval-card.mjs";
+import { refusalOf } from "./refusal-note.mjs";
+import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
 import { redactReplyText, redactSecretText, stableReplyPrefix } from "./secret-redactor.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
@@ -409,11 +411,12 @@ export function policyRefusalWords(policy={}){
 // the refusal its session or the relay gave its request (notAllowed: why, in the person's words). A Native refusal for any other
 // reason (input the tool does not take, a tool this thread does not have) is a failure of the call, and keeps failing. Either reads
 // so on its row, not as a failed step, and its turn's card does not count it as failed.
+const declinedText=note=>note?`${NOT_APPROVED_TEXT} You said: ${note}`:NOT_APPROVED_TEXT;
 export function agentToolRefusal(update={},item={}){
   if(item.status!=="failed")return null;
   const output=update.rawOutput&&typeof update.rawOutput==="object"?update.rawOutput:null;
   if(typeof update.notAllowed==="string"&&update.notAllowed)return {status:"notAllowed",text:"Not run: "+update.notAllowed};
-  if(update.declined===true)return {status:"declined",text:NOT_APPROVED_TEXT};
+  if(update.declined===true)return {status:"declined",text:declinedText(update.refusalNote)};
   const namespace=String(update.namespace||"");
   if(!namespace||namespace==="agent"||output?.success!==false)return null;
   if(output.confirmationRequired===true)return {status:"declined",text:NOT_APPROVED_TEXT};
@@ -1060,6 +1063,26 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(isOpen(pending.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:owner}}));
     }
   }
+  // The person's answer to an approval (REQUEST-REFUSE-01). A refusal that ends the turn is its Stop, which takes this card down as it takes
+  // down every other of the turn, so nothing goes on in between. A note goes to the harness with the refusal where it takes one there
+  // (takesNote). For any other it follows, once the refusal is on its way, as the person's message: into the running turn where the harness
+  // takes one there, else as the next one.
+  async function answerApproval(context,id,pending,result){
+    const {threadId,takesNote}=pending,{note,stop}=refusalOf(result),running=()=>{const last=threadId?lastTurnOf(threadId):null;return last?.status==="inProgress"?String(last.id):null};
+    if(stop&&running()&&!pending.runless){
+      pendingServer.set(id,pending);
+      try{await request(context,"turn/interrupt",{threadId,turnId:running()})}
+      finally{if(pendingServer.get(id)===pending){pendingServer.delete(id);pending.resolve(result)}}
+      return;
+    }
+    pending.resolve(result);if(!threadId||!note||takesNote)return;
+    await delay(0);
+    const turnId=running(),input=[{type:"text",text:note}],clientId=newId();
+    if(turnId&&sharedRuntimeCapabilities(threadMetadata(threadId)?.runtime).steering)try{return await request(context,"turn/steer",{threadId,expectedTurnId:turnId,input},{clientId})}
+    catch(error){log("A refusal's note could not go into its turn, so it is queued: "+(error?.message||error))}
+    await request(context,"thread/queue/add",{threadId,input,clientUserMessageId:"trebell-queue-"+newId()},{clientMessageId:clientId});
+    if(!turnId)await autoStartNextQueued(threadId,context);
+  }
   // One approval, question or form its harness withdrew, having settled it itself (Muse Code's approval/resolved, its reviewer's
   // decision among them, and userInput/settled; Claude Code's cancel of a request a hook answered): answered as cancelled and taken off
   // the screen, as cancelThreadRequests takes a thread's. An approval's answer says it was withdrawn (withdrawn): nobody declined its
@@ -1075,16 +1098,16 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   const recoveryInFlight=new Set();
   const liveToolOutput=new Map();
   // The tool calls whose approval was declined (the person's Deny or Reject, an unanswered card, or the policy's refusal), per thread
-  // and call, with why the access level refused one unasked (notAllowedWords), else "": a harness's call among them that then failed
-  // did not run, and its row says it was declined or not allowed (agentToolRefusal). The oldest go past 500.
+  // and call, with why the access level refused one unasked (notAllowedWords) and what the person said to it (note): a harness's call
+  // among them that then failed did not run, and its row says it was declined or not allowed (agentToolRefusal). The oldest go past 500.
   const declinedToolCalls=new Map();
   // The calls whose approval card a Stop answered, per thread and call (cancelThreadRequests): they never ran. The oldest go past 500.
   const stoppedCards=new Map(),keepBounded=(map,key,value=true)=>{map.set(key,value);if(map.size>500)map.delete(map.keys().next().value)};
   // The calls whose approval card a close of their session answered, with the words their rows say (cancelThreadRequests's closed).
   const closedCards=new Map();
-  const declineToolCall=(threadId,toolCallId,notAllowed="")=>{if(!toolCallId)return;keepBounded(declinedToolCalls,threadId+":"+String(toolCallId),notAllowed||"")};
-  const declineCallIds=(threadId,toolCall,notAllowed="")=>{for(const id of refusalCallIds(toolCall))declineToolCall(threadId,id,notAllowed)};
-  const refusedUpdate=(key,update)=>{const notAllowed=declinedToolCalls.get(key);return notAllowed===undefined?nativeRuleRefusal(update,()=>state?.settings?.()?.policyRules):notAllowed?{...update,notAllowed}:{...update,declined:true}};
+  const declineToolCall=(threadId,toolCallId,{notAllowed="",note=""}={})=>{if(!toolCallId)return;keepBounded(declinedToolCalls,threadId+":"+String(toolCallId),{notAllowed:notAllowed||"",note})};
+  const declineCallIds=(threadId,toolCall,why)=>{for(const id of refusalCallIds(toolCall))declineToolCall(threadId,id,why)};
+  const refusedUpdate=(key,update)=>{const refused=declinedToolCalls.get(key);return refused===undefined?nativeRuleRefusal(update,()=>state?.settings?.()?.policyRules):refused.notAllowed?{...update,notAllowed:refused.notAllowed}:{...update,declined:true,...(refused.note?{refusalNote:refused.note}:{})}};
   // A call of a turn the person stopped that its harness then reports failed was cut off by the Stop: it reads stopped, or not run when
   // the Stop answered its card (Native ends both as failed: "This operation was aborted", "Tool execution was not approved.").
   // One whose card a close answered, which its harness then reports failed or rejected, did not run either (closedCards). One its harness
@@ -1733,14 +1756,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           // when no close answered it, still shows it did not run (the thread store's reconcileRestart).
           const waiting=call.id?String(call.id):"",cardId=call.id||newId();markAwaitingApproval(thread.id,waiting,true);
           const kind=authorization.action?.kind||"other",changes=await withPresentText(changesOfCall({kind,rawInput:nativeToolArguments(call,authorization)}),{workspace:thread.cwd,read:presentText(thread)});
-          const result=await context.serverRequest("item/tool/requestApproval",approvalCard({threadId:thread.id,reason:card.reason,trebellTitle:card.title,...(card.command?{command:card.command}:{}),trebellNotice:card.notice,toolCall:{toolCallId:cardId,title:`${call.namespace}/${call.name}`,kind,rawInput:call.arguments,policy:{riskLevel:authorization.action?.riskLevel,reversibility:authorization.action?.reversibility,externalSideEffect:authorization.action?.externalSideEffect}}},{workspace:thread.cwd,changes})).catch(unansweredApproval).finally(()=>markAwaitingApproval(thread.id,waiting,false));
+          const result=await context.serverRequest("item/tool/requestApproval",approvalCard({threadId:thread.id,trebellRefusal:["note","stop"],reason:card.reason,trebellTitle:card.title,...(card.command?{command:card.command}:{}),trebellNotice:card.notice,toolCall:{toolCallId:cardId,title:`${call.namespace}/${call.name}`,kind,rawInput:call.arguments,policy:{riskLevel:authorization.action?.riskLevel,reversibility:authorization.action?.reversibility,externalSideEffect:authorization.action?.externalSideEffect}}},{workspace:thread.cwd,changes}),thread.id,null,{takesNote:true}).catch(unansweredApproval).finally(()=>markAwaitingApproval(thread.id,waiting,false));
           // A card a close of the session answered was declined by nobody: the call did not run, which the gateway then reports (notRun).
           const closed=closedCards.get(thread.id+":"+String(cardId));if(closed)throw new Error(closed);
-          const decision=result?.decision||"decline";
+          const {decision,note}=refusalOf(result);
           // A declined call of any tool (an app's too) reads as declined on its row (agentToolRefusal).
-          if(/^(?:decline|cancel)/.test(String(decision)))declineToolCall(thread.id,call.id);
+          if(/^(?:decline|cancel)/.test(decision))declineToolCall(thread.id,call.id,{note});
           if(decision==="acceptForSession"){nativeSessionGrants.add(grant);return "accept"}
-          return decision;
+          return note?{decision,note}:decision;
         },
         onEvent:event=>journal?.record?.({runtime:"native",provider:thread.providerMeta?.modelProvider||null,environmentId,threadId:thread.id,category:"tool",name:event.name,status:event.status,data:event.data||{}}),
       });
@@ -4112,7 +4135,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         hello:null,helloAnswer:null,initialized:false,
         // A harness can withdraw a request with its signal. A request without a turn (runless) still belongs to the session,
         // so a Stop leaves it waiting and its first choice of window is not the sender of another turn.
-        serverRequest(method,params,owner=params?.threadId,signal=null,{runless=false,permissionMode=null}={}){
+        serverRequest(method,params,owner=params?.threadId,signal=null,{runless=false,permissionMode=null,takesNote=false}={}){
           const id=`agent-${nextServerId++}`,turn=owner&&!runless?turnWindows.get(String(owner)):null;
           const sender=turn?turn.sender:context;
           return new Promise((resolve,reject)=>{
@@ -4122,7 +4145,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             // is given up after this long, and the rejection says it is this time-out (USER_RESPONSE_TIMED_OUT), which a close's rejection
             // of the waits it holds is not.
             const timer=method!=="item/tool/call"?null:setTimeout(()=>{const pending=pendingServer.get(id);pendingServer.delete(id);reject(userResponseTimeout(method));if(isOpen(pending?.holder))pending.holder.ws.send(JSON.stringify({method:"serverRequest/resolved",params:{requestId:id,threadId:pending.threadId}}))},5*60_000);
-            const pending={resolve,reject,timer,method,params,threadId:owner?String(owner):null,sender,holder:null,permissionMode,runless:Boolean(runless),signal,abort:()=>withdrawServerRequest(id)};
+            const pending={resolve,reject,timer,method,params,threadId:owner?String(owner):null,sender,holder:null,permissionMode,takesNote,runless:Boolean(runless),signal,abort:()=>withdrawServerRequest(id)};
             pendingServer.set(id,pending);
             // An approval, question or form is an event that calls the person (the feed's attention, PRIN-ATTENTION-01), of the turn that
             // runs as it is asked; one asked with no turn running (a Muse Code workflow child's) is placed by its time.
@@ -4138,7 +4161,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // to answer: the workspace boundary refuses what a harness would do unasked. card: the harness's own words for
         // its card (Muse Code's museApprovalCard): a title for what it asks (trebellTitle), the line under it and the command it shows,
         // and what is asked, for the desktop notification, when that line says who asks (trebellNotice).
-        async permission(thread,{params,options,askUser=false,approvalOptions=null,signal=null,outsideReadsAsk=false,runless=false,card=null}){
+        // takesNote: the harness gives its agent a reason with a refusal, so a refusal with a note comes back as {decision, note}.
+        async permission(thread,{params,options,askUser=false,approvalOptions=null,signal=null,outsideReadsAsk=false,runless=false,takesNote=false,card=null}){
           const current=threadStore.get(thread.id)||thread,turnId=current?.turns?.at(-1)?.id||null,traceData=agentPermissionTraceData({toolCall:params.toolCall,options});
           const traceBase={runtime:current?.runtime||runtimeManager.activeRuntime(),provider:agentProviderIdentity(current),environmentId:threadEnvironmentId(current),threadId:thread.id,turnId,category:"policy"};
           journal?.record?.({...traceBase,name:"permission.requested",status:"pending",data:traceData});
@@ -4160,7 +4184,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             journal?.record?.({...traceBase,name:"permission.resolved",status:"decline",data:{...traceData,decision:"decline",policyDecision:policy.decision}});
             // Its row says why the access level, or a rule of the person's, did not allow it (notAllowedWords), not that the person
             // declined it.
-            declineCallIds(thread.id,params.toolCall,policyRefusalWords(policy));return "decline";
+            declineCallIds(thread.id,params.toolCall,{notAllowed:policyRefusalWords(policy)});return "decline";
           }
           // A step Trebell stopped at says why, under the harness's own words; one the harness itself left to the person has those alone.
           const why=policy.why&&!askUser?autoAsks(policy.why):"";
@@ -4169,15 +4193,18 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           try{
             // An ACP harness's own choices (approvalOptions) are shown as the card's buttons; each answers with its decision.
             const workspace=current?.cwd||null,changes=await withPresentText(changesOfCall(params.toolCall),{workspace,read:presentText(current)});
-            const result=await context.serverRequest("item/tool/requestApproval",approvalCard({threadId:thread.id,reason:card?.reason||agentApprovalReason(params),toolCall:params.toolCall,options,...(Array.isArray(approvalOptions)&&approvalOptions.length?{approvalOptions}:{}),
-              ...(card?.title?{trebellTitle:card.title}:{}),...(card?.command?{command:card.command}:{}),...(card?.notice?{trebellNotice:card.notice}:{})},{workspace,changes,why}),thread.id,signal,{runless}),decision=result?.decision||"decline";
+            // An approval no turn owns has no turn to end, and no agent to read a message.
+            const refusal=runless?takesNote?["note"]:[]:["note","stop"];
+            const result=await context.serverRequest("item/tool/requestApproval",approvalCard({threadId:thread.id,...(refusal.length?{trebellRefusal:refusal}:{}),reason:card?.reason||agentApprovalReason(params),toolCall:params.toolCall,options,...(Array.isArray(approvalOptions)&&approvalOptions.length?{approvalOptions}:{}),
+              ...(card?.title?{trebellTitle:card.title}:{}),...(card?.command?{command:card.command}:{}),...(card?.notice?{trebellNotice:card.notice}:{})},{workspace,changes,why}),thread.id,signal,{runless,takesNote}),{decision,note}=refusalOf(result);
             // A card its harness withdrew (withdrawServerRequest) was answered by nobody: the harness settled the call itself (a hook of the
             // person's allowed it, Muse Code's reviewer decided it), so the call is not declined, and its record says withdrawn, not
             // cancel, which reads as a refusal (continuity-state.mjs, verification-continuation.mjs). One that then fails failed on its own.
             const withdrawn=result?.withdrawn===true;
             journal?.record?.({...traceBase,name:"permission.resolved",status:withdrawn?"withdrawn":decision,data:{...traceData,decision:withdrawn?"withdrawn":decision,policyDecision:POLICY_CONFIRM}});
             // A card a close of the session answered was declined by nobody: its call reads not run (stoppedUpdate, finishTurn).
-            if(!withdrawn&&/^(?:decline|cancel|reject)/i.test(String(decision))&&!refusalCallIds(params.toolCall).some(id=>closedCards.has(thread.id+":"+id)))declineCallIds(thread.id,params.toolCall);return decision;
+            if(!withdrawn&&/^(?:decline|cancel|reject)/i.test(String(decision))&&!refusalCallIds(params.toolCall).some(id=>closedCards.has(thread.id+":"+id)))declineCallIds(thread.id,params.toolCall,{note});
+            return note&&takesNote?{decision,note}:decision;
           }catch(error){
             journal?.record?.({...traceBase,name:"permission.resolved",status:"error",data:{...traceData,message:error?.message||String(error)}});throw error;
           }finally{for(const id of waiting)markAwaitingApproval(thread.id,id,false)}
@@ -4228,7 +4255,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             const {threadId,turnId}=pending.params,evidence=browserAnswerReceipt(pending.params,message.error?null:message.result);
             if(turnId&&evidence)request(context,"thread/verification/evidence/record",{threadId,turnId,evidence}).catch(()=>{});
           }
-          message.error?pending.reject(new Error(message.error.message||"Request declined")):pending.resolve(message.result);return;
+          if(message.error){pending.reject(new Error(message.error.message||"Request declined"));return}
+          if(pending.method!=="item/tool/requestApproval"){pending.resolve(message.result);return}
+          answerApproval(context,message.id,pending,message.result).catch(error=>{
+            log(error?.stack||String(error));emit("error",{threadId:pending.threadId,message:"What you asked for with your refusal could not be done: "+(error?.message||error)});
+          });
+          return;
         }
         if(!message.method)return;
         if(!Object.prototype.hasOwnProperty.call(message,"id")){

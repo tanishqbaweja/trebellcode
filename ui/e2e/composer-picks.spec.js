@@ -240,7 +240,7 @@ test("Trebell Native lists Anthropic's models newest first, one family per model
 // before the follow-up, so its card reads above the follow-up, which reads where it was sent; the card moved below the follow-up.
 test("a message steered into a running Native turn reads below the turn's card, after the command that ran before it",async({page})=>{
   test.setTimeout(120_000);
-  const harness=await startRelayHarness({replies:[{toolCalls:[runCall("call-slow","setTimeout(()=>console.log('slow done'),5000)")]},{text:"Counted the files too."}]});
+  const harness=await startRelayHarness({access:"full",replies:[{toolCalls:[runCall("call-slow","setTimeout(()=>console.log('slow done'),5000)")]},{text:"Counted the files too."}]});
   try{
     await relayApp(page,harness);
     await page.setViewportSize({width:1280,height:800});await page.goto("/");

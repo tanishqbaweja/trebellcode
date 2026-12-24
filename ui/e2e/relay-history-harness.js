@@ -48,14 +48,15 @@ function classicSubmitServices(root){
 // finish within milliseconds, so their pills read under a second ("done · 0.1s"), or "done" for one that took no time at all.
 // submit: the submit's services in place of the classic page's answers (classicSubmitServices), each by its name; journal: the relay's
 // journal, for a test that reads what the relay was asked (its recordProtocol hears every request, the submit's own among them).
+// access: the level its threads run at. Auto asks about code written in a command (runCall), so a spec that runs it takes "full".
 // restart() is Trebell quit and started again: the relay closes, and another opens on the same home, at an address of its own (wsUrl).
-export async function startRelayHarness({replies=[],submit={},journal=null}={}){
+export async function startRelayHarness({replies=[],submit={},journal=null,access="auto"}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-relay-history-")),home=join(root,"home"),repo=join(root,"repo");await mkdir(repo,{recursive:true});
   const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",activeEnvironmentId:null});
   const runtimeManager=new AgentRuntimeManager({state,env}),threads=[];
   let threadStore=new AgentThreadStore(env);
-  const providerMeta={runtimeInstanceId:"native-default",modelProvider:"agentrouter",permissionProfile:"auto",projectless:false,environmentId:null};
+  const providerMeta={runtimeInstanceId:"native-default",modelProvider:"agentrouter",permissionProfile:access,projectless:false,environmentId:null};
   const seedThread=(name,turns=[])=>{
     const thread=threadStore.create({runtime:"native",cwd:repo,providerSessionId:"relay-history-"+(threads.length+1),model:"gpt-5.6",name,preview:name,providerMeta});
     for(const step of turns){

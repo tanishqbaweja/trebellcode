@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): REQUEST-REFUSE-01: a refusal can say why, which the agent reads in every harness, or stop the turn. A message written while a card waits can be the refusal.
 - 2026-12-24 (S2-asks): REQUEST-APPROVAL-01: a card shows the command or the files with the lines that change for every harness, names what a screen does not draw, says how much of a long command and of a scrolling part is left, and lists the access Codex asks for.
 - 2026-12-24 (S2-asks): REQUEST-LEVEL-01 gives each access level one meaning in every harness, with what each harness is told. REQUEST-LEVEL-02 says what Auto lets pass and why it asks: Trebell no longer says yes to nearly everything that Cursor, Antigravity, OpenCode and Trebell Native ask about in Auto.
 - 2026-12-24 (S2-codex): REQUEST-METHODS-01 and REQUEST-APPROVAL-01: Codex's requests come by the agent socket's methods (WIRE-CODEX-02), so the hello names no method of Codex's. Links and device checks are approvals.
@@ -231,6 +232,37 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - d. Given a classic window open too and an approval card waiting in the new UI, when the new UI's socket drops before the answer goes and comes back, then the classic window has the approval, and once the server has answered the new connection's first read, the new UI's card reads "Waiting for an answer in another window" with no Send again; once the classic window answers it, the card reads "No longer waiting for an answer".
 - **Test hooks:** `data-tb="request.notSent"` with `data-tb="request.sendAgain"`; `data-tb="request.moved"`; `data-tb="turn.request"` with `data-tb-state` (`moved` while the request waits in another window).
 - **Sources:** `src/agent-relay.mjs:947-959`, `:978`, `:990`, `:3106-3107`, `:3111`, `:3130-3138`; WIRE-REQUEST-01; WIRE-FEED-03; `ui/src/App.jsx:715-719`; `ui/src/components/ThreadSidebar.jsx:38-46`; LEDGER-REQ-2, LEDGER-REQ-5, LEDGER-REQ-6, LEDGER-REQ-8, LEDGER-REQ-13, LEDGER-REQ-55, LEDGER-REQ-57.
+
+### REQUEST-REFUSE-01 Saying no, and why
+
+- **Milestone:** M2.
+- **What the person sees:** the approval card of a step has a line to write in, "Say why, or what to do instead". Left empty, the card is as it was. With words in it, its refusing button says so ("Deny with this note", or in the harness's own word, "Reject with this note"), and Enter in the line does the same; Shift+Enter starts a new line. "Deny and stop" refuses the step and stops the turn. The card then reads "Denied, and told the agent: Use yarn here.", or "Denied, and the turn stopped". While such a card waits, a message in the composer can go as the refusal: "Deny with this" beside the send button. In the thread the refused step says "Not run: it was not approved. You said: Use yarn here.", also after a reload.
+- **States:** no words / words to go with the refusal / refused with a note / refused and stopped.
+- **Data:** the request's `trebellRefusal`, what a refusal of it can carry: `note`, `stop`; the answer `{decision:"decline", note}` or `{decision:"decline", stop:true}` (WIRE-REQUEST-01); how each harness gets the note:
+
+  | Harness | The note |
+  |---|---|
+  | Trebell Native | with the refused call's result, which its model reads |
+  | Claude Code | with the refusal's message |
+  | OpenCode 1 and 2 | with the refusal's reason |
+  | Muse Code | with the refusal, where Muse's choice takes one; else into the running turn |
+  | Codex | into the running turn, right after the refusal |
+  | Cursor, Grok Build, Antigravity | as the next message, once the turn ends |
+
+- **Rules:**
+  - The agent always gets the refusal first. A note that cannot go into the turn any more waits in the queue as the next message, and one that cannot be sent at all says so in the thread.
+  - A note is the person's own words, up to 4,000 characters, given to the agent as such. Without one the agent reads what it always did.
+  - Only a refusal carries a note. Allowing a step with words in the line leaves them unsent: they move to the composer.
+  - "Deny and stop" is the turn's Stop (CONV-STOP-01) with this card's refusal: nothing of the turn runs in between.
+  - A card with no turn of its own (a Muse Code workflow's agent) offers no stop, and a note only where Muse takes one. A card that no refusal can explain (a page to open, a device check, a step Codex's reviewer refused already) offers neither.
+- **Checks:**
+  - a. Given a card in each harness, when the person refuses with "Use yarn here.", then the harness gets its refusal and the agent reads the note, by the table.
+  - b. Given a refusal without a note, then what the agent reads is unchanged.
+  - c. Given "Deny and stop", then the turn ends as stopped and the harness is sent nothing more.
+  - d. Given a card and "Use yarn here." in the composer, when the person presses "Deny with this", then the card is refused with it, and the composer is empty.
+  - e. Given a note typed and then "Allow once", then the step runs and the note is in the composer.
+- **Test hooks:** `data-tb="request.note"`; `data-tb="request.stop"`; `data-tb="composer.deny"`.
+- **Sources:** `src/refusal-note.mjs`; `answerApproval`, `src/agent-relay.mjs`; WIRE-REQUEST-01; CONV-STOP-01; COMPOSER-FOLLOW-01.
 
 ### REQUEST-FORM-01 Typed forms and permission questions on the agent socket
 

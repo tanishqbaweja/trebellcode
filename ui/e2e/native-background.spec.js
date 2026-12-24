@@ -34,7 +34,7 @@ async function startNativeThreads(page,names){
   const root=await mkdtemp(join(tmpdir(),"trebell-native-background-ui-")),home=join(root,"home"),repo=join(root,"repo");await mkdir(repo,{recursive:true});
   const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",activeEnvironmentId:null});
   const runtimeManager=new AgentRuntimeManager({state,env}),threadStore=new AgentThreadStore(env);
-  const threads=names.map((name,index)=>threadStore.create({runtime:"native",cwd:repo,providerSessionId:"native-background-threads-"+index,model:"gpt-5.6",name,preview:name,providerMeta:{runtimeInstanceId:"native-default",modelProvider:"agentrouter",permissionProfile:"auto",projectless:false,environmentId:null}}));
+  const threads=names.map((name,index)=>threadStore.create({runtime:"native",cwd:repo,providerSessionId:"native-background-threads-"+index,model:"gpt-5.6",name,preview:name,providerMeta:{runtimeInstanceId:"native-default",modelProvider:"agentrouter",permissionProfile:"full",projectless:false,environmentId:null}}));
   let calls=0;
   const nativeProviderTurn=async request=>++calls===1?providerReply(request,"background-threads-tools",{toolCalls:[startProcess("background-web","native-background-web"),startProcess("background-worker","native-background-worker")]}):providerReply(request,"background-threads-answer",{text:"Two background processes started."});
   const relayServer=createServer((_req,res)=>{res.writeHead(404);res.end()});const relay=attachAgentRelay(relayServer,{runtimeManager,threadStore,terminals:{},state,contextEngine:new ContextEngine(),nativeProviderTurn,nativeModelContextWindow:()=>100_000,version:"visual-fixture"});
@@ -134,7 +134,7 @@ test("Trebell Native exposes real thread-owned background processes in Runtime",
   const root=await mkdtemp(join(tmpdir(),"trebell-native-background-ui-")),home=join(root,"home"),repo=join(root,"repo");await mkdir(repo,{recursive:true});
   const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",activeEnvironmentId:null});
   const runtimeManager=new AgentRuntimeManager({state,env}),threadStore=new AgentThreadStore(env);
-  const thread=threadStore.create({runtime:"native",cwd:repo,providerSessionId:"native-background-ui",model:"gpt-5.6",name:"Native background fixture",preview:"Background process fixture",providerMeta:{runtimeInstanceId:"native-default",modelProvider:"agentrouter",permissionProfile:"auto",projectless:false,environmentId:null}});
+  const thread=threadStore.create({runtime:"native",cwd:repo,providerSessionId:"native-background-ui",model:"gpt-5.6",name:"Native background fixture",preview:"Background process fixture",providerMeta:{runtimeInstanceId:"native-default",modelProvider:"agentrouter",permissionProfile:"full",projectless:false,environmentId:null}});
   let calls=0;
   const nativeProviderTurn=async request=>{
     calls++;

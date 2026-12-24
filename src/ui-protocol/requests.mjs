@@ -19,8 +19,11 @@ export const approvalParams=z.object({
   })).optional(),
   trebellFileChangesMore:z.int().positive().optional(),
   trebellAccess:z.array(z.string().min(1)).optional(),
+  trebellRefusal:z.array(z.enum(["note","stop"])).min(1).optional(),
   toolCall:z.object({toolCallId:id,title:z.string().optional()}).optional(),
 });
+// The person's answer. A refusal can say why (note) and end the turn (stop), where the request offers it (trebellRefusal).
+export const approvalResult=z.object({decision:z.string().min(1),note:z.string().min(1).max(4000).optional(),stop:z.literal(true).optional()});
 export const userInputParams=z.object({
   threadId:id,
   questions:z.array(z.object({

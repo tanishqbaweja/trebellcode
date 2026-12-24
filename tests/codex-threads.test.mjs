@@ -109,6 +109,17 @@ test("WIRE-CODEX-02: Supervised asks before every command and edit of Codex's, f
   assert.equal(JSON.stringify(await w.requests()).includes("_trebell"),false);
 });
 
+test("REQUEST-REFUSE-01: Codex gets a refusal first and then the person's note into the same turn, where it stands as their message, and a refusal with stop ends the turn",slow,async t=>{
+  const w=await world(t,{steps:[{run:"npm test",ask:true},{run:"npm run lint",ask:true},{say:"Done."}]}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project)),{threadId,turnId}=sent;
+  const first=await asked(window);assert.deepEqual(first.params.trebellRefusal,["note","stop"]);window.reply(first.id,{decision:"decline",note:"Use yarn here."});
+  const steered=await until(async()=>(await w.requests("turn/steer"))[0],"the note in the turn");
+  assert.deepEqual([(await w.answers())[0].result.decision,steered.params.expectedTurnId,steered.params.input.map(part=>part.text)],["decline",turnId,["Use yarn here."]]);
+  window.reply((await asked(window)).id,{decision:"decline",stop:true});
+  const turn=await w.ended(window,turnId);assert.equal(turn.status,"cancelled");
+  assert.ok(turn.items.some(item=>item.type==="userMessage"&&JSON.stringify(item.content).includes("Use yarn here.")));
+  assert.equal((await window.request("trebell/thread/view",{threadId})).thread.status.type,"idle");clean(window,frameIssues);
+});
+
 test("WIRE-CODEX-02: Codex's questions, an MCP form and a request nobody answers before Stop reach the window's own cards, and Stop takes the open one down",slow,async t=>{
   const w=await world(t,{scripts:{Ask:[{request:"item/tool/requestUserInput",params:{isBlocking:true,questions:[{id:"q",header:"Where",question:"Which folder?",options:[{label:"src",description:""}]}]},then:"Got "},{request:"mcpServer/elicitation/request",params:{serverName:"docs",mode:"form",message:"Your name?",requestedSchema:{type:"object",properties:{name:{type:"string"}}},_meta:null},then:"Form "}],Hold:[{run:"rm -r out",ask:true}]}}),window=await w.open();
   const sent=await w.send(window,w.draft("m-1",w.project,{text:"Ask me"})),{threadId}=sent;

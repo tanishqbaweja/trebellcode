@@ -9,6 +9,7 @@ import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { isUserResponseTimeout } from "./user-response-timeout.mjs";
+import { answerOf } from "./refusal-note.mjs";
 
 const STOPPED=Symbol("opencode2-stopped");
 // The tools OpenCode titles by their input's description (#toolRow).
@@ -561,13 +562,13 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     if(this.permissionsHandled.has(requestID))return;this.permissionsHandled.add(requestID);
     const kind=String(data?.action||""),asks=openCodePolicyRequest(this.permissionMode,kind,{workspace:this.cwd,patterns:data?.resources,metadata:data?.metadata}),turn=this.activePrompt;
     const disposition=permissionDisposition(this.permissionMode,asks.kind,asks.input);
-    let decision=disposition==="allow"?"accept":disposition==="deny"?"decline":"decline";
+    let decision=disposition==="allow"?"accept":"decline",note="";
     if(disposition==="ask"&&this.onPermission){
       const options=[{optionId:"once",name:"Allow once",kind:"allow_once"},...(Array.isArray(data?.save)&&data.save.length?[{optionId:"always",name:"Allow session",kind:"allow_always"}]:[]),{optionId:"reject",name:"Reject",kind:"reject_once"}];
       const toolCall={title:permissionTitle(data),toolCallId:String(data?.id||""),rawInput:{...(data?.metadata||{}),resources:Array.isArray(data?.resources)?data.resources:[]},kind:asks.kind};
       // One the window stopped waiting for (left unanswered until the relay's wait ran out) got no answer of the person's. A wait that
       // ended otherwise (Trebell closing) is stopped, as the session's close stops the run.
-      decision=await Promise.resolve().then(()=>this.onPermission({method:"permission",params:{toolCall,permissionType:kind,options,...(asks.input.asks?{policy:{asks:asks.input.asks}}:{})}})).then(value=>value||"decline",error=>isUserResponseTimeout(error)?"unanswered":"cancel");
+      ({decision,note}=answerOf(await Promise.resolve().then(()=>this.onPermission({method:"permission",takesNote:true,params:{toolCall,permissionType:kind,options,...(asks.input.asks?{policy:{asks:asks.input.asks}}:{})}})).then(value=>value||"decline",error=>isUserResponseTimeout(error)?"unanswered":"cancel")));
     }
     if(decision==="acceptForSession"&&String(data.sessionID)===this.sessionId){
       const resources=(Array.isArray(data?.save)&&data.save.length?data.save:data?.resources)||[];
@@ -579,7 +580,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     // runs, is refused saying it was not answered, and the model goes on.
     const ends=decision==="unanswered"&&String(data.sessionID)===this.sessionId&&turn&&this.activePrompt===turn&&!turn.done&&!turn.cancelled&&!turn.stopError;
     if(ends)turn.stopError=new Error(`OpenCode's ${openCodeRequestName(kind,data?.resources)} was not answered in time, so Trebell declined it and stopped the turn.`);
-    const refusal=ends?null:openCodeRefusal(decision,{disposition,mode:this.permissionMode,action:kind,resources:data?.resources});
+    const refusal=ends?null:openCodeRefusal(decision,{disposition,mode:this.permissionMode,action:kind,resources:data?.resources,note});
     // A refused shell call reaches the model only as "Unable to execute command", which it retries, so the reason is steered into the
     // session before the refusal; the refusal stands without it.
     if(refusal)await this.client.session.synthetic({sessionID:String(data.sessionID),text:refusal.note,delivery:"steer",resume:false}).catch(()=>{});

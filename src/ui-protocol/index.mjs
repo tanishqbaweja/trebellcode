@@ -1,6 +1,6 @@
 import { helloError, helloParams, helloResult } from "./hello.mjs";
 import { KNOWN_KIND_MESSAGE } from "./items.mjs";
-import { approvalParams, elicitationParams, elicitationResult, serverRequestResolved, toolCallParams, toolCallResult, userInputParams, userInputResult } from "./requests.mjs";
+import { approvalParams, approvalResult, elicitationParams, elicitationResult, serverRequestResolved, toolCallParams, toolCallResult, userInputParams, userInputResult } from "./requests.mjs";
 import { initializedParams, initializeParams, initializeResult, notFoundError, rpcAnswer, rpcErrorBody, rpcNotification, rpcRequest } from "./rpc.mjs";
 import { agentMessageDelta, commandOutputDelta, forceStopParams, forceStopResult, itemCompleted, itemNotSent, itemReadParams, itemReadResult, itemStarted, reasoningTextDelta, threadStatusChanged, tokenUsageUpdated, toolProgress, turnCompleted, turnInterruptParams, turnInterruptResult, turnPhase, turnStarted } from "./stream.mjs";
 import { cancelParams, cancelResult, queueChanged, submissionFailed, submissionPhase, submissionReadParams, submissionReadResult, submitParams, submitResult } from "./submit.mjs";
@@ -67,9 +67,9 @@ export const SERVER_NOTIFICATIONS=Object.freeze({
   "trebell/threads/changed":threadsChanged,
   "serverRequest/resolved":serverRequestResolved,
 });
-// The server's requests to a window and the window's answers. An approval's answer is the requests chapter's (05-requests).
+// The server's requests to a window and the window's answers.
 export const SERVER_REQUESTS=Object.freeze({
-  "item/tool/requestApproval":{params:approvalParams},
+  "item/tool/requestApproval":{params:approvalParams,result:approvalResult},
   "item/tool/requestUserInput":{params:userInputParams,result:userInputResult},
   "mcpServer/elicitation/request":{params:elicitationParams,result:elicitationResult},
   "item/tool/call":{params:toolCallParams,result:toolCallResult},

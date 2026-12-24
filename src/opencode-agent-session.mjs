@@ -17,6 +17,7 @@ import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { NATIVE_PROMPT_PROVENANCE } from "./native-request-metrics.mjs";
 import { normalizePermissionKind, normalizePermissionMode, permissionDisposition, permissionRefusalWords } from "./permission-policy.mjs";
 import { ROUTINE_COMMAND_ASKS } from "./routine-command.mjs";
+import { answerOf, saidWhy } from "./refusal-note.mjs";
 import { filesOfCall } from "./tool-subject.mjs";
 import { providerStatusFailure } from "./provider-failure-words.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
@@ -523,11 +524,11 @@ const PERMISSION_MODE_NAMES=Object.freeze({"read-only":"Read only",supervised:"S
 // A reject without a message is OpenCode's stop: it ends the whole run, which only a Stop (cancel) means. Any other refusal goes with
 // its reason, which OpenCode hands the model as the tool's answer, so the turn carries on and the model can say what it could not do.
 // unanswered: the window stopped waiting for the person's answer.
-export function openCodeRefusal(decision,{disposition=null,mode=null,action="",resources=[]}={}){
+export function openCodeRefusal(decision,{disposition=null,mode=null,action="",resources=[],note=""}={}){
   if(["accept","acceptForSession","cancel"].includes(decision))return null;
   const what=`The ${openCodeRequestName(action,resources)}`;
-  const reason=disposition==="deny"?`${what} was refused: this thread is in Trebell's ${PERMISSION_MODE_NAMES[normalizePermissionMode(mode)]} mode.`:decision==="unanswered"?`${what} was not answered in time, so it was declined.`:`${what} was declined.`;
-  return {reason,note:reason+" Do not retry it; continue without it, and tell the user what it would need."};
+  const reason=disposition==="deny"?`${what} was refused: this thread is in Trebell's ${PERMISSION_MODE_NAMES[normalizePermissionMode(mode)]} mode.`:decision==="unanswered"?`${what} was not answered in time, so it was declined.`:saidWhy(`${what} was declined.`,note);
+  return {reason,note:reason+(note?" Do not retry it as it was.":" Do not retry it; continue without it, and tell the user what it would need.")};
 }
 // A permission request by its action and what it is for: "shell request (npm test)".
 export function openCodeRequestName(action="",resources=[]){
@@ -1223,7 +1224,7 @@ export class OpenCodeAgentSession{
   async #permission(type,p){
     const asked=type==="permission.asked",kind=String((asked?p.permission:p.type)||""),requestID=String(p.id||"");
     const options=[{optionId:"once",name:"Allow once",kind:"allow_once"},{optionId:"always",name:"Always allow",kind:"allow_always"},{optionId:"reject",name:"Reject",kind:"reject_once"}];
-    const asks=openCodePolicyRequest(this.permissionMode,kind,{workspace:this.cwd,patterns:p.patterns,metadata:p.metadata}),disposition=permissionDisposition(this.permissionMode,asks.kind,asks.input);let decision="decline";
+    const asks=openCodePolicyRequest(this.permissionMode,kind,{workspace:this.cwd,patterns:p.patterns,metadata:p.metadata}),disposition=permissionDisposition(this.permissionMode,asks.kind,asks.input);let decision="decline",note="";
     // What the mode allows is answered once. OpenCode keeps an "always" answer in its server's approvals, which outrank every session
     // rule, so a grant made automatically in Auto would still run those commands and edits unasked after a switch to Supervised (and,
     // on a shared server, in its other sessions). Only the user's own "Always allow" saves one.
@@ -1238,9 +1239,9 @@ export class OpenCodeAgentSession{
       // A request that never got an answer is refused: OpenCode still needs a reply, and goes on. One the relay stopped waiting for is
       // refused saying it was not answered in time, not that the person declined it; one whose wait ended otherwise (the app closing) is
       // declined.
-      decision=await Promise.resolve().then(()=>this.onPermission({method:"permission",params:{toolCall,permissionType:kind,options,...(asks.input.asks?{policy:{asks:asks.input.asks}}:{})}})).then(value=>value||"decline",error=>isUserResponseTimeout(error)?"unanswered":"decline");
+      ({decision,note}=answerOf(await Promise.resolve().then(()=>this.onPermission({method:"permission",takesNote:true,params:{toolCall,permissionType:kind,options,...(asks.input.asks?{policy:{asks:asks.input.asks}}:{})}})).then(value=>value||"decline",error=>isUserResponseTimeout(error)?"unanswered":"decline")));
     }
-    const response=permissionResponse(decision),refusal=openCodeRefusal(decision,{disposition,mode:this.permissionMode,action:kind,resources:p.patterns});
+    const response=permissionResponse(decision),refusal=openCodeRefusal(decision,{disposition,mode:this.permissionMode,action:kind,resources:p.patterns,note});
     // OpenCode waits for this reply before the tool runs, so an unanswered request would hold the turn forever.
     if(asked){
       const replied=await Promise.resolve(this.v2Client?.permission?.reply?.({requestID,directory:this.cwd,reply:response,...(refusal?{message:refusal.note}:{})})).then(result=>Boolean(result)&&!result.error,()=>false);

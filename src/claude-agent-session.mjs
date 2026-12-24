@@ -14,6 +14,7 @@ import { NativeAttachedFiles } from "./native-attached-files.mjs";
 import { attachmentName, linkedFileLine, PROMPT_AUDIO_PATH, PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { normalizePermissionMode, permissionDisposition, permissionRefusalWords } from "./permission-policy.mjs";
+import { answerOf, saidWhy } from "./refusal-note.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { retryNotice } from "./retry-notice.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
@@ -1872,16 +1873,16 @@ export class ClaudeAgentSession{
     ];
     const prompt=claudePermissionPrompt(toolName,input,options),liveMode=this.live?.permissionMode||null;
     const lead=claudeAskLead({fullAccess,planMode:this.collaborationMode==="plan"||liveMode==="plan",liveMode,rule});
-    let decision="decline";
+    let decision="decline",note="";
     try{
-      decision=await untilAborted(this.onPermission?.({
-        method:"claude/canUseTool",
+      ({decision,note}=answerOf(await untilAborted(this.onPermission?.({
+        method:"claude/canUseTool",takesNote:true,
         params:{toolCall:{title:plainText(options?.title)||plainText(options?.displayName)||toolName,toolCallId:toolUseID,rawInput:input,kind:toolKind(toolName)},toolName,input,prompt:lead?`${lead}: ${prompt}`:prompt},
         options:choices,
         ...(askUser?{askUser:true}:{}),
         ...(once?{approvalOptions:CLAUDE_ONCE_OPTIONS.map(option=>({...option}))}:{}),
         ...(withdrawn?{signal:withdrawn}:{}),
-      }),signal,"cancel")||"decline";
+      }),signal,"cancel")));
     }catch{decision="decline"}
     // A request decided once is never granted for the session, whatever the answer asks.
     if(once&&decision==="acceptForSession")decision="accept";
@@ -1896,6 +1897,6 @@ export class ClaudeAgentSession{
     }
     if(decision==="accept")return {behavior:"allow",updatedInput:input,toolUseID,decisionClassification:"user_temporary"};
     if(decision==="cancel")return {behavior:"deny",message:CLAUDE_CALL_CANCELLED,toolUseID,decisionClassification:"user_reject",interrupt:true};
-    return {behavior:"deny",message:CLAUDE_CALL_DENIED,toolUseID,decisionClassification:"user_reject"};
+    return {behavior:"deny",message:saidWhy(CLAUDE_CALL_DENIED,note),toolUseID,decisionClassification:"user_reject"};
   }
 }

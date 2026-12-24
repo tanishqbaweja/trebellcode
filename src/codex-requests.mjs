@@ -17,7 +17,8 @@ const decided=answer=>ALLOWED.has(answer?.decision)?answer.decision:"decline";
 // What a card shows of the call it is about: the step it belongs to, and what would run.
 const callOf=(params,kind,title)=>({toolCallId:text(params.itemId||params.callId)||"codex",kind,...(title?{title}:{})});
 const place=params=>({threadId:approvalThreadId(params),...(params.turnId?{turnId:text(params.turnId)}:{})});
-const approval=(params,fields,answer)=>({method:"item/tool/requestApproval",params:{...place(params),...fields},answer:result=>answer(decided(result),result)});
+// Codex takes no reason with a refusal, so what the person says goes into its turn after it (trebellRefusal, REQUEST-REFUSE-01).
+const approval=(params,fields,answer)=>({method:"item/tool/requestApproval",params:{...place(params),trebellRefusal:["note","stop"],...fields},answer:result=>answer(decided(result),result)});
 // Each of these cards goes through approvalCard, as every harness's does.
 const asCard=request=>request?.method==="item/tool/requestApproval"?{...request,params:approvalCard(request.params)}:request;
 
