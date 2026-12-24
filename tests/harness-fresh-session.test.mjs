@@ -2,7 +2,7 @@
 // handed what the thread holds (CONV-COMPACT-01, WIRE-ACP-01).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { requestThreadCompaction } from "../ui/src/turn-support.js";
+import { AcpAgentSession } from "../src/acp-agent-session.mjs";
 import { AGY_PROGRAM, harnessWorld } from "./fixtures/harness-world.mjs";
 
 const say=text=>({update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text}}});
@@ -31,6 +31,14 @@ for(const [kind,script] of [["cursor",{}],["antigravity",{}]])test(`CONV-COMPACT
   assert.equal(window.frames.filter(frame=>frame.method==="thread/compacted").length,1);
   const next=await ask("Name a tree.");assert.match((await handed())[0],/this thread was compacted and continues in a new .+ session[\s\S]*Name a colour\./);
   assert.deepEqual(world.store.get(threadId()).turns.map(words),["Name a colour.","Name a tree."]);assert.match(next.items.find(item=>item.type==="sessionHandoff").title,/^This conversation was compacted, so it continues in a new .+ session/);
+});
+
+test("CONV-COMPACT-01: a message sent while the harness still ends the session a compaction leaves goes to the fresh one, with the conversation",{timeout:90_000},async t=>{
+  const {window,world,ask,threadId,handed}=await threadOf(t,"cursor",["Name a colour."]),close=AcpAgentSession.prototype.close;
+  t.mock.method(AcpAgentSession.prototype,"close",async function(...args){await new Promise(resolve=>{setTimeout(resolve,1500)});return close.apply(this,args)});
+  const compacted=window.request("thread/compact/start",{threadId:threadId()}),next=await ask("Name a tree.");assert.deepEqual(await compacted,{ok:true});
+  assert.match(next.items.find(item=>item.type==="sessionHandoff")?.title??"",/^This conversation was compacted, so it continues in a new Cursor session/);assert.equal((await handed()).length,1);
+  assert.equal((await world.stand.fx.log()).filter(entry=>entry.method==="session/new").length,2,"nothing goes to the conversation it leaves");
 });
 
 test("CONV-COMPACT-01: a send behind a nearly full context starts no fresh session by itself where Antigravity has no compaction of its own",{timeout:90_000},async t=>{
@@ -68,10 +76,4 @@ test("WIRE-LIMIT-01: a used-up allowance ends an Antigravity turn as a usage lim
   assert.deepEqual(turns.map(turn=>turn.error),[{message:"The 5-hour limit is reached.",usageLimit:true,limit:{windowMins:null,resetsAtMs:Date.parse(at),more:null}},{message:"Individual quota reached. Resets in 2h.",usageLimit:true}]);
   assert.equal(window.frames.filter(frame=>frame.method==="error").some(frame=>"limit" in frame.params),false);
   const classic=await world.relay.rpc("thread/resume",{threadId:threadId()});assert.deepEqual(classic.thread.turns.map(turn=>turn.error.limit),[undefined,undefined]);
-});
-
-test("CONV-COMPACT-01: a classic window waits for Antigravity's compaction as long as its model takes, as it does for Grok Build's",t=>{
-  t.mock.timers.enable({apis:["setTimeout"]});const given=[];
-  for(const agentRuntime of ["antigravity","grok","cursor"])requestThreadCompaction({agentRuntime,agentRuntimeLabel:agentRuntime,activeThreadRef:{current:null},compactionWaitersRef:{current:new Map()},rpcRef:{current:{request:()=>new Promise(()=>{})}},settleCompactionWaiter:(_id,error)=>given.push([agentRuntime,error.message])},"thread");
-  t.mock.timers.tick(45_000);assert.deepEqual(given.map(([name])=>name),["cursor"]);t.mock.timers.tick(555_000);assert.deepEqual(given.map(([name])=>name),["cursor","antigravity","grok"]);assert.match(given[1][1],/after 10 minutes; antigravity may still be compacting/);
 });

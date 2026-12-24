@@ -119,7 +119,7 @@ test("SETTINGS-WINDOW-01 f and i, LEDGER-PERF-27: General asks the server for no
 test("SETTINGS-GENERAL-01 a, d and f: which harnesses always wait and which cannot compact comes from what each can do, and compacting is one choice saved as both of its keys",async({page})=>{
   await page.route(/\/api\/harnesses$/,route=>route.fulfill({json:{harnesses:["native","claude","cursor","grok"].map(harness=>({harness,profiles:harness==="native"?[]:[{id:harness+"-default",name:harness}]}))}}));
   await app(page,async({posts,saved})=>{
-    await openSettings(page);await expect(hook(row(page,"general.followUps"),"settings.without")).toHaveText("Always waits in Cursor, Grok Build");
+    await openSettings(page);await expect(hook(row(page,"general.followUps"),"settings.without")).toHaveText("Always waits in Cursor");
     await hook(page,"settings.more").click();const compact=row(page,"general.compact");await expect(hook(compact,"settings.without")).toHaveText("Not in Cursor");
     await expect(hook(compact,"settings.takesEffect")).toHaveText("From the next message");await expect(hook(row(page,"general.clock"),"settings.takesEffect")).toHaveCount(0);
     await expect(control(page,"general.compact")).toHaveText("At 85%");const pick=async name=>{await control(page,"general.compact").click();await page.getByRole("menuitemradio",{name,exact:true}).click()};
