@@ -1152,11 +1152,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   }
   async function localVisualizationRoots(workspaceRoot){
     const roots=[resolve(workspaceRoot||process.cwd()),join(codexHome(env),"visualizations")];
-    const active=agentRuntimes.activeInstance();
-    if(active?.kind==="codex"){
-      for(const candidate of [active.homePath,active.shadowHomePath]){
-        const expanded=expandLocalHomePath(candidate);if(expanded)roots.push(join(expanded,"visualizations"));
-      }
+    // A Codex thread runs in a profile of its own, whichever harness the app has active, and Codex keeps its charts in that one's home.
+    for(const {homePath,shadowHomePath} of agentRuntimes.instances().filter(instance=>instance.kind==="codex"))for(const candidate of [homePath,shadowHomePath]){
+      const expanded=expandLocalHomePath(candidate);if(expanded)roots.push(join(expanded,"visualizations"));
     }
     return [...new Set(roots.map(root=>resolve(root)))];
   }
