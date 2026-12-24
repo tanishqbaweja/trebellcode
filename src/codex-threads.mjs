@@ -5,6 +5,7 @@ import { ensureRuntimeProject, normalizedPath } from "./codex-projects.mjs";
 import { codexDenial, codexUnanswered, codexWindowRequest } from "./codex-requests.mjs";
 import { codexItem, codexTurn, createCodexTimeline, withNotices } from "./codex-timeline.mjs";
 import { guardianDeniedEvent } from "./guardian-denied-event.mjs";
+import { CARRY_ON_TRIGGER } from "./restart-continuation.mjs";
 import { compactThreadSnapshot } from "./thread-snapshot.mjs";
 import { turnInput } from "./turn-start-params.mjs";
 
@@ -329,7 +330,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       // Codex takes a turn/start in a running turn as a message into it. A resume can start what waits in Codex's own queue.
       if(made.timeline.running()!==null)throw fault("Codex is already at work in this thread. Queue the message, or send it into the running turn.");
       const level=permissionProfile||metaOf(threadId).permissionProfile||"supervised",typed=(params.input||[]).find(part=>part?.type==="text")?.text;
-      const go=target=>{target.timeline.expect({model:params.model||null,modelLabel:text(modelLabel)||null,permissionProfile:level,message:true});
+      const go=target=>{target.timeline.expect({model:params.model||metaOf(threadId).codexSettings?.model||null,modelLabel:text(modelLabel)||null,permissionProfile:level,message:Boolean(params.input?.length)});
         // A turn Codex starts by itself later takes nothing of one it refused.
         return call(target,"turn/start",{threadId,...params,...(clientId?{clientUserMessageId:clientId}:{}),_trebellPermissionMode:level},{timeoutMs:START_MS}).catch(error=>{target.timeline.expect({});throw error})};
       const kept=metaOf(threadId).threadSnapshot||{};if(!kept.name&&!kept.preview&&typed)snapshot(threadId,{preview:codexItem({type:"userMessage",id:"draft",content:[{type:"text",text:typed}]}).content[0]?.text||null});
@@ -342,6 +343,13 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       if(clientId)keepTaken(clientId,threadId,turnId);
       return {turn:{id:turnId,status:"inProgress"}};
     }finally{starting.delete(threadId);touch(threadId)}
+  }
+  /** trebell/turn/continue: Codex goes on in a turn of its own, which no message starts (WIRE-CONTINUE-01). */
+  async function carryOn(threadId,turnId){
+    const made=await follow(threadId),[last]=await using(made,()=>newestTurn(made));
+    if(text(last?.id)!==turnId)throw unreadable("This is not the thread's last turn, so it cannot go on.");
+    if(!["interrupted","failed"].includes(last.status)&&!(last.status==="inProgress"&&made.timeline.running()===null))throw unreadable("Only a turn that was stopped or failed can go on.");
+    return startTurn(threadId,{input:[],turnTrigger:CARRY_ON_TRIGGER});
   }
   // A message from the queue comes as the queue keeps every harness's: its files apart from its text. Codex opens a file its text names.
   async function queuedInput(input){
@@ -561,7 +569,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   },sweepMs);sweep.unref?.();
 
   return {
-    owns,record,view,turns,item,startThread,startTurn,steer,interrupt,forceStop,compact,rename,archive,remove,move,fork,refresh,refreshSoon,follow,modes,keepSettings,setProfile,feedback,delegate,
+    owns,record,view,turns,item,startThread,startTurn,carryOn,steer,interrupt,forceStop,compact,rename,archive,remove,move,fork,refresh,refreshSoon,follow,modes,keepSettings,setProfile,feedback,delegate,
     starting:threadId=>starting.has(threadId),
     /** Follows a thread whose turn the server saw start, so its state is known before a message goes to it. */
     async prepare(threadId){if(runs(threadId)||follows.has(threadId)||!metaOf(threadId).codexSettings)await follow(threadId)},

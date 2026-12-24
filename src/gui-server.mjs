@@ -72,7 +72,7 @@ import { codexStartingModel, withConfiguredCodexServiceTier } from "./codex-mode
 import { codexGoalObjectiveTooLong, codexGoalRecord, codexGoalSetParams, codexGoalStatus } from "./codex-goal.mjs";
 import { recordCodexBudgetEvidence, recordCodexChildAgentEvidence } from "./codex-budget-evidence.mjs";
 import { recordCodexRecoveryItemEvidence, staleCodexRecoveryState } from "./codex-recovery-evidence.mjs";
-import { RESTART_CONTINUATION_PROMPT, recentContinuations } from "./restart-continuation.mjs";
+import { CARRY_ON_PROMPT, CARRY_ON_TRIGGER, RESTART_CONTINUATION_PROMPT, recentContinuations } from "./restart-continuation.mjs";
 import { codexAppServerExitText, codexHookStopText, codexMcpStartFailureText, codexStopReason } from "./codex-stop-reason.mjs";
 import { withCodexContextPieces } from "./codex-additional-context.mjs";
 import { createCodexTurnUsage } from "./codex-turn-usage.mjs";
@@ -2093,6 +2093,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       // Codex's restart continuation is a turn with no message, which goes on from where the cut-off turn stopped: it is told the turn
       // was cut off and to check what its commands did before it repeats anything (restart-continuation.mjs).
       ...(params.turnTrigger==="trebell-restart-continuation"?{"trebell.restart_continuation":{kind:"application",value:RESTART_CONTINUATION_PROMPT}}:{}),
+      // So is the turn that goes on because the person asked it to, with no message of theirs (WIRE-CONTINUE-01).
+      ...(params.turnTrigger===CARRY_ON_TRIGGER?{"trebell.carry_on":{kind:"application",value:CARRY_ON_PROMPT}}:{}),
     };
     const goalContext=goalAdditionalContext(runtimeContext,durableCodexGoal(threadId));
     let additionalContext=continuityAdditionalContext(goalContext,durableCodexContinuity(threadId));

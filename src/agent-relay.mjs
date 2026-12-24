@@ -65,7 +65,7 @@ import { APPROVAL_CUT_OFF, APPROVAL_SESSION_CLOSED, APPROVAL_STOPPED, approvalHa
 import { compareSectionOrder, sectionMovePlacement, sectionRanks, threadSectionId, withSectionPlace } from "./thread-section-order.mjs";
 import { trebellHome } from "./paths.mjs";
 import { userResponseTimeout } from "./user-response-timeout.mjs";
-import { RESTART_CONTINUATION_PROMPT } from "./restart-continuation.mjs";
+import { CARRY_ON_PROMPT, RESTART_CONTINUATION_PROMPT } from "./restart-continuation.mjs";
 import { AGENT_SOCKET_FEATURES, answerHello, timelineRead, timelineTurnStatus, windowFrame } from "./window-hello.mjs";
 import { windowRequests } from "./window-requests.mjs";
 import { threadViewParams } from "./ui-protocol/timeline.mjs";
@@ -2374,6 +2374,55 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     wakeSettlements.set(session,settlePrompt({thread,turn,session,promptPromise,model:thread.model||null,context}));
   }
 
+  // Runs a turn again from where it was cut off, by a restart or by its end. words: what the harness is told; reopen(): opens the turn again.
+  async function runAgain(thread,context,{words,reopen,checkSelection=null}){
+    checkSelection?.();
+    const goal=assertGoalBudget(thread.id),session=await ensureSession(thread,context,{model:thread.model||null,freshIfLost:true,checkSelection});
+    checkSelection?.();
+    const turn=reopen(session);
+    if(!turn)throw new Error("Interrupted turn was not found");
+    if(session instanceof NativeAgentSession)session.__liveTurnId=turn.id;
+    session.__assistant="";session.__usage=null;emit("turn/started",{threadId:thread.id,turn});emit("thread/status/changed",{threadId:thread.id,status:{type:"active",activeFlags:[]}});
+    // A message the harness never took in (the turn's delivered) is sent again: asked to continue, the harness would go on from the
+    // message before it. It goes as the thread keeps it, not quite as it was sent: its text with any secret in it redacted, the files
+    // it went with and the thread's own context, but not the context the window sent with it. Nothing keeps that past a restart: the
+    // stored thread holds no secret, and the turn's live record holds only its reply so far. Any other turn is continued with words
+    // that say it was cut off part way (words). A conversation the harness lost goes on in a fresh session that is handed the interrupted
+    // turn's message too, unless that message is the request.
+    const unsent=turn.delivered===false?turn.items?.find(item=>item?.type==="userMessage"&&Array.isArray(item.content)&&item.content.length):null;
+    const input=unsent?unsent.content.map(part=>({...part})):[{type:"text",text:words}];
+    const durable=await withDurableContext(thread.id,{},textOfInput(input)),pending=pendingHistoryHandoff(thread.id,turn.id,unsent?{excludeTurnId:turn.id}:{});
+    const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{remote:threadRunsRemote(thread),home:documentHome});
+    const delivered=unsent?awaitDelivery(thread.id,turn.id):null;
+    const promptOptions={messageId:newId(),agent:thread.agent||null,...(thread.runtime==="native"?nativePromptBudgets(goal):{}),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
+    if(checkSelection)promptOptions.checkSelection=checkSelection;
+    settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:unsent?turn.id:null,delivered})});
+    return turn;
+  }
+  /**
+   * trebell/turn/continue: the person carries the thread's last turn on, which they stopped or which failed. It is the same turn, with no
+   * message added (WIRE-CONTINUE-01). A window presses it once, and nothing else may start in the thread meanwhile.
+   */
+  async function carryOn(context,params={}){
+    const threadId=String(params.threadId??""),thread=threadMetadata(threadId),last=thread&&lastTurnOf(threadId);
+    if(!last||String(last.id)!==String(params.turnId))throw Object.assign(new Error("This is not the thread's last turn, so it cannot go on."),{code:-32602});
+    if(!["cancelled","failed","interrupted"].includes(last.status))throw Object.assign(new Error("Only a turn that was stopped or failed can go on."),{code:-32602});
+    if(recoveryInFlight.has(threadId)||nativeQueueStarting.has(threadId)||submissions.underWay(threadId))throw new Error("Something of this thread is already on its way.");
+    recoveryInFlight.add(threadId);let turn=null;
+    try{
+      return {turn:{id:(await runAgain(thread,context,{words:CARRY_ON_PROMPT,checkSelection:thread.runtime!=="native"&&context?.hello?harnessSendCheck(thread,harnessReady):null,reopen(session){
+        // Nothing of the run before counts for this one: its Stop, its last phase and how far its text had come.
+        stoppedTurns.delete(session);forceEnded.delete(last.id);turnPhases.delete(threadId);session.__segments=null;
+        return turn=threadStore.reopenTurn(threadId,last.id);
+      }})).id,status:"inProgress"}};
+    }catch(error){
+      recoveryInFlight.delete(threadId);
+      // Opened again and not begun, it ends once more with why.
+      if(turn){const failed=finishTurn(threadId,last.id,{status:"failed",error:{message:error.message}});if(failed)emit("turn/completed",{threadId,turn:failed})}
+      throw error;
+    }
+  }
+
   async function recoverPending(context){
     if(!state?.settings?.().continueThreadsAfterRestart)return;
     for(const thread of threadStore.list()){
@@ -2384,27 +2433,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // including on a fork whose only stored profile is in providerMeta.
         const submitted=thread.runtime!=="native"&&threadStore.hasSubmittedTurn?.(thread.id,recovery.turnId);
         const checkSelection=submitted?harnessSendCheck(thread,harnessReady):null;
-        checkSelection?.();
-        const goal=assertGoalBudget(thread.id),session=await ensureSession(thread,context,{model:thread.model||null,freshIfLost:true,checkSelection});
-        checkSelection?.();
-        const turn=threadStore.restartTurn(thread.id,recovery.turnId);
-        if(!turn)throw new Error("Interrupted turn was not found");
-        if(session instanceof NativeAgentSession)session.__liveTurnId=turn.id;
-        session.__assistant="";session.__usage=null;emit("turn/started",{threadId:thread.id,turn});emit("thread/status/changed",{threadId:thread.id,status:{type:"active",activeFlags:[]}});
-        // A message the harness never took in (the turn's delivered) is sent again: asked to continue, the harness would go on from the
-        // message before it. It goes as the thread keeps it, not quite as it was sent: its text with any secret in it redacted, the files
-        // it went with and the thread's own context, but not the context the window sent with it. Nothing keeps that past a restart: the
-        // stored thread holds no secret, and the turn's live record holds only its reply so far. Any other turn is continued with words
-        // that say it was cut off part way (RESTART_CONTINUATION_PROMPT). A conversation the harness lost goes on in a fresh session that
-        // is handed the interrupted turn's message too, unless that message is the request.
-        const unsent=turn.delivered===false?turn.items?.find(item=>item?.type==="userMessage"&&Array.isArray(item.content)&&item.content.length):null;
-        const input=unsent?unsent.content.map(part=>({...part})):[{type:"text",text:RESTART_CONTINUATION_PROMPT}];
-        const durable=await withDurableContext(thread.id,{},textOfInput(input)),pending=pendingHistoryHandoff(thread.id,turn.id,unsent?{excludeTurnId:turn.id}:{});
-        const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{remote:threadRunsRemote(thread),home:documentHome});
-        const delivered=unsent?awaitDelivery(thread.id,turn.id):null;
-        const promptOptions={messageId:newId(),agent:thread.agent||null,...(thread.runtime==="native"?nativePromptBudgets(goal):{}),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
-        if(checkSelection)promptOptions.checkSelection=checkSelection;
-        settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:unsent?turn.id:null,delivered})});
+        await runAgain(thread,context,{words:RESTART_CONTINUATION_PROMPT,checkSelection,reopen:()=>threadStore.restartTurn(thread.id,recovery.turnId)});
       }catch(error){
         // The open window says what the turn stores, so the error reads the same live and after a reload.
         const message=`Could not continue after restart: ${error.message}`;
@@ -3106,7 +3135,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // Codex keeps them and the host follows them, so what a window asks of one goes there. Its queue is the relay's own, as for every harness.
   const CODEX_READS=new Set(["thread/turns/list","thread/read","trebell/item/read"]);
   const CODEX_REQUESTS=new Set([...CODEX_READS,"turn/start","turn/steer","turn/interrupt","turn/forceStop","thread/compact/start","thread/name/set","thread/settings/update","thread/runtimeInstance/set",
-    "thread/archive","thread/unarchive","thread/delete","thread/section/move","thread/fork","trebell/thread/feedback"]);
+    "thread/archive","thread/unarchive","thread/delete","thread/section/move","thread/fork","trebell/thread/feedback","trebell/turn/continue"]);
   const readsCodex=context=>isOpen(context)&&context.hello?.relayThreads?.includes("codex")===true;
   // A window reaches one only with the grant for it. What the server sends by itself (a submitted message, its queue) has been checked.
   const reachesCodex=(context,method,internal)=>internal.delegatedRuntime==="codex"||(CODEX_READS.has(method)?readsCodex(context):context?.hello?.harnessSends?.includes("codex")===true);
@@ -3129,6 +3158,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       case "thread/section/move":return codex.move(threadId,params.sectionId);
       case "thread/fork":return codex.fork(threadId);
       case "trebell/thread/feedback":return codex.feedback(threadId,params.reason);
+      case "trebell/turn/continue":codexSenders.set(threadId,()=>context);return codex.carryOn(threadId,String(params.turnId??""));
     }
     const sender=()=>internal.sender?.()??queuedWindows.get(internal.queuedSubmissionId)?.sender??context;
     if(sender())codexSenders.set(threadId,sender);
@@ -3280,6 +3310,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     // One item as it stands (WIRE-READ-01), only for a window whose hello switched itemRead on: to any other it is a method the server
     // does not have.
+    if(method==="trebell/turn/continue")return carryOn(context,params);
     if(method==="trebell/item/read"){
       if(!context?.hello?.features.has("itemRead"))throw Object.assign(new Error(`Unsupported external-agent RPC method: ${method}`),{code:-32601});
       return readItem(context,params);

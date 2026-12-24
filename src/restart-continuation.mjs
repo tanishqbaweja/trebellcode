@@ -5,6 +5,11 @@
 // read as an order to redo the last step. Codex gets the same words as the context of its own continuation turn.
 export const RESTART_CONTINUATION_PROMPT="Trebell Code restarted while you were working on this, so your last turn stopped part way. A command or tool call you started then may have finished or may still be running: check its effects before you repeat anything that changes files or other state, then continue where you left off.";
 
+// What the harness is told when the person carries a turn on that they stopped, or that failed (WIRE-CONTINUE-01).
+export const CARRY_ON_PROMPT="Your last turn stopped part way, and now I ask you to go on from there. A command or tool call you had started may have finished, or may have been cut off: check its effects before you repeat anything that changes files or other state. Then finish what was left.";
+/** What starts Codex's turn of that kind, which holds no message: its context carries the words above. */
+export const CARRY_ON_TRIGGER="trebell-carry-on";
+
 // A turn whose continuation keeps ending in another restart (Trebell crashing as the turn goes on) is continued at most
 // RESTART_LOOP_LIMIT times within RESTART_LOOP_WINDOW_MS; after that the restart leaves it to the person. The count is kept with the
 // thread, so it holds across the restarts it counts.

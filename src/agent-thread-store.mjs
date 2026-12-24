@@ -413,6 +413,15 @@ export class AgentThreadStore{
     if(thread.recovery)thread.recovery={...thread.recovery,pending:false,startedAt:Math.floor(Date.now()/1000),continuations:[...recentContinuations(thread.recovery.continuations),Date.now()]};
     thread.updatedAt=Math.floor(Date.now()/1000);this.#persistTurn(thread,turn);this.#cacheMetadata(thread);return clone(turn);
   }
+  // A turn that ended runs again, as the person carries it on. What it had answered by then stays in it as a reply of its own, apart from
+  // the one to come, and none of its text is the answer any more.
+  reopenTurn(threadId,turnId){
+    const found=this.#turnOf(threadId,turnId);if(!found)return null;
+    const turn=structuredClone(found.turn),answered=turn.items.find(item=>item?.type==="agentMessage"&&item.id===`assistant-${turn.id}`);
+    turn.items=turn.items.filter(item=>item!==answered).map(item=>isTextSegment(item)&&item.phase==="final"?{...item,phase:"commentary"}:item);
+    if(answered)keepCutReply(turn,{reply:answered.text});
+    this.#persistTurn(found.thread,turn);return this.restartTurn(threadId,turnId);
+  }
   // A running turn's live record: the reply its harness has written so far (reply), whether its harness took its message in (delivered)
   // and the items still open, with their start times. On restart, stored calls win over their live copies. A relay stretch
   // other than the whole reply after the user message also keeps its position and reply offset (reconcileRestart).

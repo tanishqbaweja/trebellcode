@@ -155,6 +155,15 @@ test("WIRE-SUBMIT-03, WIRE-PHASE-02: Stop ends a Codex turn before Codex began i
   assert.deepEqual(await window.request("turn/interrupt",{threadId,turnId:next.turnId}),{ok:true});
   const stopped=await w.ended(window,next.turnId);assert.deepEqual([stopped.status,texts(stopped).length],["cancelled",1],"what was written stays");
 });
+test("WIRE-CONTINUE-01 c: a Codex turn the person stopped goes on in a turn of Codex's own, with no message, the thread's own model and level, and the words that say so; one that completed does not",slow,async t=>{
+  const w=await world(t,{scripts:{Long:[{say:"First part",phase:"commentary"},{wait:"never"}]},steps:[{say:"And the rest."}]}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project,{text:"Long work",model:"gpt-5.6-sol",permissionMode:"edits"})),{threadId,turnId}=sent;
+  const go=id=>window.request("trebell/turn/continue",{threadId,turnId:id});await window.waitFor(frame=>frame.method==="item/agentMessage/delta");await assert.rejects(go(turnId),/stopped or failed/);
+  await window.request("turn/interrupt",{threadId,turnId});await w.ended(window,turnId);await assert.rejects(go("another"),/last turn/);
+  const {turn}=await go(turnId),next=await w.ended(window,turn.id);assert.notEqual(turn.id,turnId);
+  assert.deepEqual([next.status,next.items.map(item=>item.type),next.model,next.permissionProfile],["completed",["textSegment"],"gpt-5.6-sol","edits"]);
+  const {params}=(await w.requests("turn/start")).at(-1);assert.deepEqual(params.input,[]);assert.match(params.additionalContext["trebell.carry_on"].value,/go on from there/);
+  await assert.rejects(go(turn.id),/stopped or failed/);assert.equal((await w.requests("turn/start")).length,2);clean(window,frameIssues);
+});
 test("WIRE-PHASE-02: a Stop Codex leaves unanswered says so, and Force stop ends the turn here and lets the next message run",slow,async t=>{
   const w=await world(t,{scripts:{Hang:[{say:"Hanging",hold:"never"}]},steps:[{say:"Back."}],ignoresStop:true},{options:{stopConfirmMs:300}}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project,{text:"Hang on"})),{threadId,turnId}=sent;
   await window.waitFor(frame=>frame.method==="item/agentMessage/delta");

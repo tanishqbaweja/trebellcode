@@ -103,6 +103,9 @@ export const threadSettingsUpdated=z.object({threadId:id,model:nullableString,se
 // /feedback on a Codex thread: Codex sends OpenAI the thread and its logs, with the person's words (WIRE-CODEX-03).
 export const threadFeedbackParams=z.object({threadId:id,reason:nullableString.optional()});
 export const threadFeedbackResult=z.object({ok:z.literal(true)});
+// The person carries the thread's last turn on, which they stopped or which failed (WIRE-CONTINUE-01).
+export const turnContinueParams=z.object({threadId:id,turnId:id});
+export const turnContinueResult=z.object({turn:z.object({id,status:z.string()})});
 export const threadReadParams=z.object({threadId:id,includeTurns:z.boolean().optional()});
 export const threadReadResult=z.object({thread:timelineThread});
 export const resumeParams=z.object({threadId:id,excludeTurns:z.boolean().optional()});
