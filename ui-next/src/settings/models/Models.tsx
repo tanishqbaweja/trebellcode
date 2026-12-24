@@ -1,8 +1,8 @@
-import { useContext, useId, useLayoutEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useId, useLayoutEffect, useState, type ReactNode } from "react";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { useStore } from "zustand";
-import { useHarnessChoices } from "../../app/harness-choices";
+import { useKnownProfiles } from "../../app/harness-choices";
 import { useNativeModels } from "../../app/native-models";
 import { readProviderModels, useListOf } from "../../app/provider-models";
 import { pickProvider, providersRead, readProviders, removeKey, saveKey, testKey, type ProviderRow } from "../../app/providers";
@@ -77,10 +77,12 @@ const wayTo = (provider: string) => (): Way => ({ setting: "models.key", focus: 
 
 /** The harness profiles on a key, by their names: one of several of a harness with its own. */
 function useProfileNames(profiles: readonly string[]): string {
-  const choices = useHarnessChoices();
+  const known = useKnownProfiles();
   return profiles.map(id => {
-    const choice = choices.find(each => each.profiles.some(profile => profile.id === id)), profile = choice?.profiles.find(each => each.id === id);
-    return !choice || !profile ? id : choice.profiles.length > 1 ? t("start.harness.named", { harness: harnessWords(choice.harness), profile: profile.name }) : harnessWords(choice.harness);
+    const profile = known.find(each => each.id === id);
+    if (!profile) return id;
+    const harness = harnessWords(profile.harness);
+    return known.some(each => each !== profile && each.harness === profile.harness) ? t("start.harness.named", { harness, profile: profile.name }) : harness;
   }).join("; ");
 }
 
@@ -188,6 +190,11 @@ export function ModelsHead() {
   const read = useStore(providersRead);
   const provider = useStore(setup, state => state.provider);
   useRead(() => void readProviders(), read.readAtMs);
+  // One that was picked in another window shows here too.
+  useEffect(() => {
+    const { shown, saving } = settingsValues.store.getState();
+    if (provider !== null && shown !== null && saving["models.provider"] === undefined && pickedProvider(shown) !== provider) settingsValues.reading()({ ...shown, modelProvider: provider });
+  }, [provider]);
   const refresh = (): void => {
     void readProviders();
     // What shows is read again: how many models the picked one's key opens, and the lists that are open.

@@ -770,7 +770,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       enabled:profile?.enabled!==false,
     }:{id:null,name:"Local machine",type:"local"},effectiveSettings:state.projectSettings(project.path,project.environmentId).effective};
   }
-  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{}),nativeState:()=>({ready:providerReady(),provider:selectedProvider})});
+  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{}),nativeState:()=>({ready:providerReady(),provider:selectedProvider,refused:nativeRefusal()})});
   // Settings' Antigravity sign-in that runs, whichever window asked: one at a time (/api/agent-runtime-auth).
   let antigravitySignIn=null;
   const codexThreadModels=new Map();
@@ -788,6 +788,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   let selectedAgentRuntime=normalizeAgentRuntime(state.settings().agentRuntime);
   if(state.settings().agentRuntime!==selectedAgentRuntime) state.updateSettings({agentRuntime:selectedAgentRuntime,agentRuntimeInstanceId:`${selectedAgentRuntime}-default`});
   let selectedProvider=normalizeProviderId(state.settings().modelProvider);
+  // What the provider picked for Trebell Native said as it refused the saved key, or null. A window that asked for harnesses is told as that,
+  // the provider or whether there is a key changes (WIRE-HARNESS-01).
+  function nativeRefusal(){const test=providers.keyTest(selectedProvider);return test?.ok===false?test.reason||`HTTP ${test.status}`:null}
+  const nativeStands=()=>JSON.stringify([selectedProvider,providerReady(),nativeRefusal()]);
+  let nativeTold=nativeStands();
+  function tellNative(){const now=nativeStands();if(now===nativeTold)return;nativeTold=now;agentRuntimes.nativeChanged()}
+  providers.onKey=tellNative;
   if(state.settings().modelProvider!==selectedProvider) state.updateSettings({modelProvider:selectedProvider});
   // A model whose list names no window is not asked again before each of its turns (native-context-windows.mjs).
   const nativeWindows=nativeContextWindows({models:provider=>mock?{metadata:[]}:providers.models(provider)});
@@ -2236,7 +2243,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(turns.size)return;
     codexRunningTurns.delete(id);
     // An app-server whose release waited for this turn stops now, unless a turn of another thread still runs on it.
-    const key=codexThreadServerKeys.get(id);if(key&&codexHeldReleases.has(key))void releaseCodexServerKey(key).catch(()=>{});
+    // The thread's next message waits for that and goes to another (codexThreadReleases).
+    const key=codexThreadServerKeys.get(id);if(key&&codexHeldReleases.has(key))void releaseCodexThreadServer(id).catch(()=>{});
   }
   // A turn runs in the thread now, in any window: a relay harness's (Trebell Native, Claude Code, the ACP harnesses) or a Codex turn
   // that runs or whose start is on its way.
@@ -2643,7 +2651,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           const next=state.updateSettings(patch);
           if("harnessesOff" in patch||"agentRuntimeInstances" in patch)agentRuntimes.harnessesChanged();
           if("modelProvider" in patch && patch.modelProvider!==previous){
-            selectedProvider=patch.modelProvider;
+            selectedProvider=patch.modelProvider;tellNative();
           }
           if(runtimeSelection?.runtime==="codex"&&(previousAgentRuntime!=="codex"||previousAgentInstanceId!==runtimeSelection.instance.id))await restartAppServer({keepFollowed:true});
           return json(res,200,next);
@@ -2875,7 +2883,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           const changed=provider!==selectedProvider&&body.select!==false&&body.test!==true,picked=changed?pickOfProvider(state.settings(),provider):null;
           if(changed){
             state.updateSettings(picked);
-            selectedProvider=provider;
+            selectedProvider=provider;tellNative();
           }
           // For the new UI: the named provider's state and its models, whichever harness is active, and no harness is asked.
           if(forNative){

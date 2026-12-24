@@ -1,7 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import { confirmNativeProvider, resetNativeModels } from "../app/native-models";
 import type { ProviderRow } from "../app/providers";
-import { learnStatus } from "../harness/status";
+import { learnStatus, type HarnessStatus } from "../harness/status";
 import { trebellStore } from "../store/store";
 
 interface Setup {
@@ -106,6 +106,15 @@ async function fetchBootstrap(signal?: AbortSignal) {
 
 function keepVersion(version: unknown): void {
   if (typeof version === "string" && trebellStore.getState().connection.serverVersion === null) trebellStore.getState().patchConnection({ serverVersion: version });
+}
+
+// This window's own requests for another provider or key of Trebell Native. What they answer is taken as it is, so what the server tells of it
+// meanwhile is no news here.
+export const nativeAsks = new Set<unknown>();
+/** Trebell Native's status, as the server tells it: another window picked another provider, or its key came or went (WIRE-HARNESS-01). */
+export function followNative({ provider, state }: HarnessStatus): void {
+  const shown = setup.getState();
+  if (nativeAsks.size === 0 && (provider !== shown.provider || (state === "no-key") !== shown.needsKey)) void readBootstrap();
 }
 
 /** Returning from the classic UI or reconnecting can bring a new key or a newly available harness. Keep the last answer during a drop. */

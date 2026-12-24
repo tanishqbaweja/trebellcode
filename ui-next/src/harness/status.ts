@@ -42,11 +42,12 @@ export function learnStatus(value: unknown): HarnessStatus | null {
   useKnown.setState(({ of }) => ({ of: { ...of, [status.id]: status } }));
   return status;
 }
-/** Takes what the server says by itself of a harness, or of the list. */
-export function harnessChanged(params: unknown): void {
+/** Takes what the server says by itself of a harness, or of the list, and gives back the status it learned. */
+export function harnessChanged(params: unknown): HarnessStatus | null {
   const { status, list } = (params ?? {}) as { readonly status?: unknown; readonly list?: unknown };
-  if (list === true) useKnown.setState(({ lists }) => ({ lists: lists + 1 }));
-  else learnStatus(status);
+  if (list !== true) return learnStatus(status);
+  useKnown.setState(({ lists }) => ({ lists: lists + 1 }));
+  return null;
 }
 export const useStatus = (profile: string | null | undefined): HarnessStatus | null => useKnown(({ of }) => (profile ? (of[profile] ?? null) : null));
 /** Whether a status says that the harness cannot be used as it is, which its sentence explains. */

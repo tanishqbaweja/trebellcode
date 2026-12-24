@@ -22,15 +22,23 @@ const everyHarness = HARNESS_SENDERS as readonly ComposerRuntime[];
 const EVERY: readonly HarnessChoice[] = everyHarness.map(harness => ({ harness, profiles: [] }));
 /** The lists read so far, by the project they are of. */
 const useChoices = create<Readonly<Record<string, readonly HarnessChoice[]>>>(() => ({}));
+/** Every profile there is, offered for new threads or not, for what names one by its id. */
+interface Profile {
+  readonly id: string;
+  readonly harness: string;
+  readonly name: string;
+}
+const useProfiles = create<{ readonly known: readonly Profile[] }>(() => ({ known: [] }));
 const sends = (harness: unknown): harness is ComposerRuntime => (everyHarness as readonly unknown[]).includes(harness);
 
 export async function readHarnessChoices(place: Place = null): Promise<void> {
   const query = place ? `?${new URLSearchParams({ path: place.path, ...(place.environmentId === null ? {} : { environmentId: place.environmentId }) }).toString()}` : "";
   try {
     const response = await fetch(`/api/harnesses${query}`, { cache: "no-store", headers: { accept: "application/json" } });
-    const answer = await response.json() as { harnesses?: HarnessChoice[] };
+    const answer = await response.json() as { harnesses?: HarnessChoice[]; known?: Profile[] };
     const choices = response.ok && Array.isArray(answer.harnesses) ? answer.harnesses.filter(item => sends(item?.harness) && Array.isArray(item.profiles)) : [];
     if (choices.length > 0) useChoices.setState({ [keyOf(place)]: choices });
+    if (Array.isArray(answer.known)) useProfiles.setState({ known: answer.known });
   } catch {
     // The names alone are enough to start in a harness's own profile. The next opening of the list reads again.
   }
@@ -44,6 +52,11 @@ export function useHarnessChoices(place: Place = null): readonly HarnessChoice[]
   const known = useChoices(state => state[key]);
   const others = useChoices(state => state[""]);
   return useMemo(() => known ?? EVERY.map(choice => others?.find(({ harness }) => harness === choice.harness) ?? choice), [known, others]);
+}
+/** Every profile there is, once the server has said. */
+export function useKnownProfiles(): readonly Profile[] {
+  useHarnessChoices();
+  return useProfiles(state => state.known);
 }
 /** Whether the server has said which harnesses and profiles there are for it. */
 export const useChoicesRead = (place: Place = null): boolean => useChoices(state => state[keyOf(place)] !== undefined);

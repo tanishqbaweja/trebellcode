@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (S3-4): WIRE-HARNESS-01: Trebell Native's status is told as its provider, that one's key or the provider's last word on it changes, and a window that asked for such a change itself goes by the answer.
 - 2026-12-25 (S3-3): WIRE-JOB-01: built, with its schemas (`src/ui-protocol/jobs.mjs`).
 - 2026-12-25 (S2-claude): WIRE-RETRY-01: `connection`, a wait for the harness's connection.
 - 2026-12-25 (S2-claude): New: WIRE-OPENCODE-01, what OpenCode does by itself is a turn of its own, its work in the background goes on as a running step, its commands run, and a turn outlasts a lost connection.
@@ -935,6 +936,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Rules:**
   - The window keeps, for each profile, the status with the later `checkedAtMs`: an answer to a read that was sent before never undoes a newer one.
   - After `{"list":true}` the window reads the list again when it shows it, and at the latest when it needs it next. After a reconnect it reads it once.
+  - Trebell Native's status is told as another provider is picked for it, as that one's key comes or goes, and as the provider refuses the key or takes it again. A window whose own setup reads otherwise reads the app's start again. One that asked for the change goes by the answer alone, whichever of the two comes first.
   - Nothing of a sign-in's page, code or key is in either.
   - A window that did not take `harnesses` gets neither.
 - **Example:**

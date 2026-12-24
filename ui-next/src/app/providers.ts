@@ -1,6 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import { nativeModelsOf } from "../composer/catalog";
-import { setup } from "../socket/bootstrap";
+import { nativeAsks, setup } from "../socket/bootstrap";
 import { appSavedPicks } from "./app-settings";
 import { takeNativeModels, useCatalog } from "./native-models";
 import { dropList, keepList } from "./provider-models";
@@ -81,10 +81,10 @@ export class ProviderRefusal extends Error {
 
 /** Takes what the server answered: the provider's row, its models, and for the one picked the app's own state of Trebell Native. */
 function take(id: string, answer: Readonly<Record<string, unknown>>, tested: boolean): void {
-  const row = answer["provider"] as ProviderRow, models = { ...nativeModelsOf({ ...answer, provider: id, agentRuntime: "native" }, true), provider: id };
+  const row = answer["provider"] as ProviderRow, usable = answer["ready"] === true;
+  const models = { ...nativeModelsOf(usable ? { ...answer, agentRuntime: "native" } : null, true), provider: id };
   const before = setup.getState(), selected = typeof answer["selected"] === "string" ? answer["selected"] : before.provider;
   const providers = (before.providers ?? []).map(each => (each.id === id ? row : { ...each, usedBy: { ...each.usedBy, native: each.id === selected } }));
-  const usable = answer["ready"] === true;
   // Threads on the provider picked before go on with the list the window has of it.
   const { models: native } = useCatalog.getState();
   if (selected === id && before.provider !== null && before.provider !== id && native.state.state === "ready") keepList(before.provider, native);
@@ -100,6 +100,14 @@ function take(id: string, answer: Readonly<Record<string, unknown>>, tested: boo
 
 /** Asks the server for a pick, a key or a test of one provider. It throws a ProviderRefusal when nothing was done. */
 async function ask(id: string, body: Readonly<Record<string, unknown>>): Promise<void> {
+  nativeAsks.add(body);
+  try {
+    await send(id, body);
+  } finally {
+    nativeAsks.delete(body);
+  }
+}
+async function send(id: string, body: Readonly<Record<string, unknown>>): Promise<void> {
   const response = await fetch("/api/providers", { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify({ provider: id, answer: "native", ...body }) });
   const answer: unknown = await response.json().catch(() => null);
   if (!response.ok || !isRecord(answer) || !isRecord(answer["provider"])) {

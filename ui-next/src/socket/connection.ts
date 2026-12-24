@@ -6,7 +6,7 @@ import { windowTools } from "../requests/window-tools";
 import { harnessChanged } from "../harness/status";
 import { followAttention } from "../shell/attention";
 import { trebellStore } from "../store/store";
-import { readBootstrap } from "./bootstrap";
+import { followNative, readBootstrap } from "./bootstrap";
 import { AgentSocket, ANSWERED_REQUESTS, HELLO_FEATURES, RpcUnansweredError } from "./agent-socket";
 
 // The app's connection to Trebell's server: the agent socket, opened on the page's own origin whatever the active harness is (M1,
@@ -77,7 +77,10 @@ export function startConnection(): () => void {
     },
     onNotification: message => {
       if (message.method === "serverRequest/resolved") tools.resolved(message.params);
-      else if (message.method === "trebell/harness/changed") harnessChanged(message.params);
+      else if (message.method === "trebell/harness/changed") {
+        const status = harnessChanged(message.params);
+        if (status?.kind === "native") followNative(status);
+      }
       adapter.receive(message);
     },
   });

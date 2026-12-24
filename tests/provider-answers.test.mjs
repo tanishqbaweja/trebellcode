@@ -85,3 +85,18 @@ test("LEDGER-NATIVE-14: a server started for tests saves a key without asking an
   const {post,standIn}=await world(t,{mock:true}),saved=await post({provider:"meta",apiKey:"anything",select:false});
   assert.deepEqual([saved.status,saved.body.provider.hasKey,saved.body.provider.test.ok,standIn.asked.length],[200,true,true,0]);assert.ok(saved.body.models.length>0);
 });
+
+test("PROVIDER-KEY-01 i, WIRE-HARNESS-01, HARNESS-STATE-01: every window hears of Trebell Native's provider, its key and what the provider said as it refused one, and of another provider's key nothing",async t=>{
+  const {post,open,standIn,ask}=await world(t,{settings:{modelProvider:"anthropic"}}),window=await open();
+  const told=()=>window.frames.filter(frame=>frame.method==="trebell/harness/changed"&&frame.params.status?.kind==="native").map(({params:{status}})=>[status.provider,status.state,status.said]);
+  const hears=async expected=>{await window.waitFor(()=>JSON.stringify(told().at(-1))===JSON.stringify(expected.at(-1)));assert.deepEqual(told(),expected)};
+  const heard=[];const next=async status=>{heard.push(status);await hears(heard)};
+  await post({provider:"xai",apiKey:"xai-good",select:false});await post({provider:"anthropic",apiKey:"anthropic-wrong",select:false});
+  await post({provider:"anthropic",apiKey:"anthropic-good",select:false});await next(["anthropic","ready",null]);
+  await post({provider:"anthropic",test:true});standIn.answers.anthropic=()=>standIn.json({error:{message:"This key was revoked."}},401);
+  await post({provider:"anthropic",test:true});await next(["anthropic","key-refused","This key was revoked."]);
+  const {harnessStatus,providerReady}=(await ask("/api/bootstrap")).body;assert.deepEqual([harnessStatus.state,harnessStatus.said,providerReady],["key-refused","This key was revoked.",true]);
+  delete standIn.answers.anthropic;await post({provider:"anthropic",test:true});await next(["anthropic","ready",null]);
+  await post({provider:"xai"});await next(["xai","ready",null]);await post({provider:"xai",apiKey:"",select:false});await next(["xai","no-key",null]);
+  assert.doesNotMatch(JSON.stringify(window.frames),/-(?:good|wrong)\b/,"no key goes to a window");
+});

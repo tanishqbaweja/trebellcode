@@ -705,6 +705,8 @@ export class ProviderManager {
     this.keyChecks=new Map();
     // How the key in use did last (keyTest), by the provider.
     this.keyTests=new Map();
+    // Called with a provider's id as its key is saved or removed, and as the provider takes or refuses it (keyTest).
+    this.onKey=null;
     // "<provider>\0<model>" of a stateless provider that refused include for that model, for this server run.
     this.statelessIncludeRefusals=new Set();
     // "<provider>\0<model>" -> the model's own output limit, from the provider's model list (Anthropic's max_tokens), for this server run.
@@ -923,6 +925,7 @@ export class ProviderManager {
     else delete this.secrets[provider.id];
     this.keyChecks.delete(provider.id);if(previousKey!==key)this.keyTests.delete(provider.id);
     this.#save();
+    if(previousKey!==key)queueMicrotask(()=>this.onKey?.(provider.id));
     if(provider.id==="openai"&&previousKey!==key){try{this.openAiResponsesWebSocket?.close?.()}catch{}this.openAiResponsesWebSocket=null;this.openAiResponsesWebSocketDisabledUntil=0;this.openAiResponsesWebSocketPermanentlyDisabled=false;this.openAiResponsesWebSocketTransientFailures=0;this.openAiResponseContinuations.clear();this.openAiWebSocketResponseOrigins.clear()}
     return { provider: provider.id, hasKey: Boolean(key) };
   }
@@ -1002,6 +1005,7 @@ export class ProviderManager {
     // Another key took its place meanwhile.
     if(this.key(provider.id)!==key)return;
     const status=error?Number(error.status)||null:200,untold=error!==null&&saysNothingOfKey(provider,status);
+    queueMicrotask(()=>this.onKey?.(provider.id));
     this.keyTests.set(provider.id,{ok:error?untold?null:false:true,atMs:Number(this.nowFn()),status,reason:error&&!(untold&&provider.staticModels&&(status===404||status===405))?this.#keyReason(key,error):null});
   }
   // The provider's own words, or what kept it from answering: one sentence, never a part of a key.
