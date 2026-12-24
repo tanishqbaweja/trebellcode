@@ -34,7 +34,7 @@ test("PROVIDER-CHOOSE-01 a and b, LEDGER-NATIVE-13, LEDGER-PERF-29: the nine pro
     await expect(row(page,"models.key")).toContainText("Anthropic API key");await expect(row(page,"models.key")).toContainText("It goes to Anthropic and nowhere else.");await state(key(page,"anthropic"),"saved");
     await expect(list(page,"anthropic")).toHaveText("2 models with this key");await expect(hook(page,"sidebar.harness")).toContainText("Anthropic API");expect(saves()).toEqual([{provider:"anthropic",answer:"native"}]);
     await page.keyboard.press("Escape");await hook(page,"composer.model").click();await expect(hook(page,"composer.model.option")).toHaveText(["Claude Opus 5.5","Claude Haiku 5.5"]);
-    expect(asked.filter(({url})=>/^\/api\/(models|bootstrap|settings|providers)/.test(url)).map(({method,url})=>method+" "+url)).toEqual(["POST /api/providers"]);expect((await settings()).modelProvider).toBe("anthropic");
+    expect(asked.filter(({url})=>/^\/api\/(models|bootstrap|settings)/.test(url)).map(({method,url})=>method+" "+url)).toEqual([]);expect((await settings()).modelProvider).toBe("anthropic");
   },{env:{GOOGLE_API_KEY:"gemini-good"},secrets:{openai:"openai-good",anthropic:"anthropic-good"}});
 });
 

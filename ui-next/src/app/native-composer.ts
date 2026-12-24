@@ -4,10 +4,9 @@ import type { NativeModels } from "../composer/catalog";
 import type { NativeSide } from "../composer/Composer";
 import type { ComposerSession } from "../composer/session";
 import { threadProvider } from "../composer/thread-picks";
-import { nameOf, PROVIDER_NAMES } from "../format/names";
-import { setup } from "../socket/bootstrap";
+import { providerWords } from "../format/names";
+import { readKeys, setup } from "../socket/bootstrap";
 import { useTrebell } from "../store/store";
-import { t } from "../strings/strings";
 import { readProviderModels, useOtherLists, useProviderModels } from "./provider-models";
 import { useSendsTo } from "./shown-harness";
 
@@ -30,8 +29,8 @@ export function useNativeComposer(session: ComposerSession, draftKey: string, th
   const provider = chosen ?? own ?? (threadId !== null || lacks(last) ? picked : last);
   const models = useProviderModels(provider, draftKey, wanted);
   const others = useOtherLists(providers ?? NO_ROWS, provider);
-  const name = nameOf(PROVIDER_NAMES, provider), keyless = lacks(provider) ? (name === null ? provider : t(name)) : null;
+  const keyless = provider !== null && lacks(provider) ? providerWords(provider) : null;
   useSendsTo(wanted ? "native" : null, false, provider, lacks(provider));
-  const native = useMemo(() => ({ provider, picked, keyless, others, onRead: (id: string) => void readProviderModels(id) }), [provider, picked, keyless, others]);
+  const native = useMemo(() => ({ provider, picked, keyless, others, onOpen: () => void readKeys(), onRead: (id: string) => void readProviderModels(id) }), [provider, picked, keyless, others]);
   return { models, native };
 }

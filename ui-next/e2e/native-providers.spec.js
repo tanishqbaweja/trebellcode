@@ -66,6 +66,8 @@ test("PROVIDER-START-01, WIRE-COEXIST-01: a new draft of Trebell Native starts w
     await start();await picker(page).click();await line(page,"xai").click();await models(page).filter({hasText:"grok-4.5"}).click();await expect(picker(page)).toContainText("grok-4.5");await say(page,"Hello.");
     const kept=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("trebell-next:composer")));expect(await kept()).toMatchObject({lastModel:{"native:xai":"grok-4.5"},lastNative:{provider:"xai",picked:"anthropic"}});
     await page.goto(new URL("/next/",page.url()).href);await expect(picker(page)).toContainText("grok-4.5");await provider({provider:"openai"});await expect(picker(page)).toContainText("gpt-6-luna");expect(standIn.of("openai","turn")).toEqual([]);
+    // A key saved in another window has its line the next time the list opens.
+    await picker(page).click();await expect(line(page,"meta")).toHaveCount(0);await page.keyboard.press("Escape");await provider({provider:"meta",apiKey:"meta-good",select:false});await picker(page).click();await expect(line(page,"meta")).toHaveText("Meta");await page.keyboard.press("Escape");
     // One whose key is gone is no place to start either.
     await provider({provider:"anthropic"});await expect(picker(page)).toContainText("grok-4.5");await provider({provider:"xai",apiKey:"",select:false});await page.reload();await expect(picker(page)).toContainText("Choose a model");
   });

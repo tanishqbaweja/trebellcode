@@ -112,8 +112,9 @@ export interface NativeSide {
   readonly picked: string | null;
   /** The name of the first where it has no key. */
   readonly keyless: string | null;
-  /** The other providers with a key. */
+  /** The other providers with a key, which are looked up again as the picker opens. */
   readonly others: readonly OtherProvider[];
+  readonly onOpen: () => void;
   readonly onRead: (provider: string) => void;
 }
 
@@ -654,7 +655,7 @@ export function Composer(props: ComposerProps) {
               </span>
             </>
           ) : <>
-            <ModelPicker models={models} others={native?.others} onRead={native?.onRead} keyless={native?.keyless} choice={model} harness={harness} asking={asking} open={openPicker === "model"} onOpen={openPickerOf("model")} onPick={pickModel} />
+            <ModelPicker models={models} others={native?.others} onLook={native?.onOpen} onRead={native?.onRead} keyless={native?.keyless} choice={model} harness={harness} asking={asking} open={openPicker === "model"} onOpen={openPickerOf("model")} onPick={pickModel} />
             {thinking !== null && shownModel !== null && (
               <ThinkingPicker choice={thinking} open={openPicker === "thinking"} onOpen={openPickerOf("thinking")} onPick={level => {
                 savedSource.saveThinking(provider, shownModel.id, level || null, runtime);

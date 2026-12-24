@@ -62,9 +62,11 @@ async function get(url: string, signal?: AbortSignal): Promise<Record<string, un
 
 /** Provider definitions supply the display name, not a second opinion about the active harness or its readiness. */
 async function readProviderName(provider: string | null, requested: number): Promise<void> {
+  const known = setup.getState().providers;
   try {
     const { selected, providers } = await get("/api/providers");
-    if (requested !== generation || !Array.isArray(providers)) return;
+    // What this window learned meanwhile, from a key it saved or a pick, is newer.
+    if (requested !== generation || !Array.isArray(providers) || setup.getState().providers !== known) return;
     const id = provider ?? text(selected);
     const match = providers.find(item => record(item).id === id);
     setup.setState({ providerName: text(record(match).name) ?? id, providers: providers as ProviderRow[] });
@@ -72,6 +74,9 @@ async function readProviderName(provider: string | null, requested: number): Pro
     // Keep the provider id if the list cannot be read. A later bootstrap will try again.
   }
 }
+
+/** Which providers have a key now, as the server knows it, whichever window saved or removed one. No provider is asked. */
+export const readKeys = (): Promise<void> => readProviderName(setup.getState().provider, generation);
 
 function applyBootstrap(data: Record<string, unknown>): void {
   const { agentRuntimeStatus: detail } = data;

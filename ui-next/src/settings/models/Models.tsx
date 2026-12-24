@@ -7,6 +7,7 @@ import { useNativeModels } from "../../app/native-models";
 import { readProviderModels, useListOf } from "../../app/provider-models";
 import { pickProvider, providersRead, removeKey, saveKey, testKey, type ProviderRow } from "../../app/providers";
 import { Picker, type PickerOption } from "../../composer/Picker";
+import { providerWords } from "../../format/names";
 import { pressOnce } from "../../press/press-once";
 import { harnessWords } from "../../sidebar/rows";
 import { setup } from "../../socket/bootstrap";
@@ -19,7 +20,7 @@ import { ReadLine } from "../ReadLine";
 import { useReads, type Reads } from "../reads";
 import { savers, settingsValues } from "../values";
 import { ModelsLine, openLists } from "./List";
-import { pickedProvider, providerName } from "./table";
+import { pickedProvider } from "./table";
 import body from "../SettingsBody.module.css";
 import styles from "./Models.module.css";
 
@@ -60,7 +61,7 @@ function ProviderPick({ value, off, labelledBy, describedBy, onChange }: PickCon
       options={all.filter(row => row.official).map(option)}
       after={[{ name: t("models.provider.others"), heading: <>{t("models.provider.others")}<small className={body.means}>{t("models.provider.others.about")}</small></>, options: all.filter(row => !row.official).map(option) }]}
       onPick={next => { onChange(next); return false; }}>
-      <span id={`${labelledBy}v`} data-tb-data="">{rows?.find(row => row.id === value)?.name ?? providerName(String(value))}</span>
+      <span id={`${labelledBy}v`} data-tb-data="">{rows?.find(row => row.id === value)?.name ?? providerWords(String(value))}</span>
       <CaretDownIcon aria-hidden="true" focusable="false" />
     </Picker>
   );
@@ -104,7 +105,7 @@ function Stops({ row }: { readonly row: ProviderRow }) {
   if (row.variableBehind !== null) return <p>{t("models.key.remove.variable", { name: row.variableBehind })}</p>;
   return (
     <>
-      <p>{t("models.key.remove.native", { provider: providerName(row.id) })}</p>
+      <p>{t("models.key.remove.native", { provider: providerWords(row.id) })}</p>
       {profiles.length > 0 && <p>{t("models.key.remove.harnesses", { names })}</p>}
       {shortTexts && <p>{t("models.key.remove.texts")}</p>}
       {threads > 0 && <p>{t("harnesses.key.stops", { count: threads })}</p>}
@@ -114,7 +115,7 @@ function Stops({ row }: { readonly row: ProviderRow }) {
 
 function ProviderKey({ row, labelledBy, describedBy, off }: OwnControl & { readonly row: ProviderRow }) {
   const unreadable = useStore(providersRead.store, ({ answer }) => answer?.unreadable ?? null);
-  const provider = providerName(row.id);
+  const provider = providerWords(row.id);
   return (
     <Key id={row.id} service={provider} held={heldOf(row, unreadable)} way={wayTo(row.id)} name={() => ({ id: "harnesses.key", values: { provider } })} data={{ "data-tb-provider": row.id }}
       labelledBy={labelledBy} describedBy={describedBy} off={off} onSave={key => saveKey(row.id, key)} onTest={() => testKey(row.id)} onAsk={() => void providersRead.read()} onRemove={() => removeKey(row.id)}
@@ -178,7 +179,7 @@ function OtherKey({ row }: { readonly row: ProviderRow }) {
   const listed = useListOf(row.id).models.state.state !== "loading";
   return (
     <li className={styles.other} data-tb-setting="models.key" data-tb-provider={row.id} data-tb-marked={marked || undefined}>
-      <p id={words}>{t("harnesses.key", { provider: providerName(row.id) })}</p>
+      <p id={words}>{t("harnesses.key", { provider: providerWords(row.id) })}</p>
       <UsedBy row={row} />
       <ProviderKey row={row} labelledBy={words} off={false} />
       {listed && <ModelsLine row={row} />}

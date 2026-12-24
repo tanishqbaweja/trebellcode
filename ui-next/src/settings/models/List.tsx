@@ -7,13 +7,12 @@ import { supportedModelServiceTiers } from "../../../../src/model-service-tier.m
 import { readProviderModels, useListOf } from "../../app/provider-models";
 import type { ProviderRow } from "../../app/providers";
 import type { NativeModel } from "../../composer/catalog";
-import { LEVEL_NAMES, nameOf } from "../../format/names";
+import { LEVEL_NAMES, nameOf, providerWords } from "../../format/names";
 import { useTimes } from "../../format/times";
 import { formatTokens } from "../../format/tokens";
 import { pressOnce } from "../../press/press-once";
 import { t } from "../../strings/strings";
 import { ReadFailed, useSlow } from "../read";
-import { providerName } from "./table";
 import body from "../SettingsBody.module.css";
 import styles from "./Models.module.css";
 
@@ -35,7 +34,7 @@ export function ModelsLine({ row }: { readonly row: ProviderRow }) {
     openLists.add(row.id);
     return () => void openLists.delete(row.id);
   }, [open, row.id]);
-  const name = providerName(row.id), count = models.models.length;
+  const name = providerWords(row.id), count = models.models.length;
   const shows = !row.hasKey ? null : state === "loading" ? "reading" : state === "failed" ? "failed" : state === "empty" ? "empty" : row.fixedModels && count === 1 ? "fixed" : "listed";
   // The key's row says already that the provider refused the key.
   if (shows === null || (shows === "failed" && row.test?.ok === false)) return null;

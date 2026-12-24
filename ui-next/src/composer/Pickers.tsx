@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
-import { ACCESS_NAMES, LEVEL_NAMES, nameOf, PROVIDER_NAMES } from "../format/names";
+import { ACCESS_NAMES, LEVEL_NAMES, nameOf, PROVIDER_NAMES, providerWords } from "../format/names";
 import { useCommandKey } from "../keys/commands";
 import { TipKey, TipLine, useTooltip } from "../sidebar/Tooltip";
 import { t, type StringId } from "../strings/strings";
@@ -43,6 +43,8 @@ export interface OtherProvider {
 export interface ModelPickerProps extends PickerState {
   readonly models: NativeModels;
   readonly others?: readonly OtherProvider[];
+  /** The list opened: which providers have a key may have changed since. */
+  readonly onLook?: () => void;
   /** Reads another provider's models, again where a read of them failed. */
   readonly onRead?: (provider: string) => void;
   /** The provider the composer runs on has no key: its name. */
@@ -94,13 +96,16 @@ function ProviderLine({ name, models }: { readonly name: string; readonly models
   );
 }
 
-export function ModelPicker({ models, others = [], onRead, keyless = null, choice, harness, asking, open, onOpen, onPick }: ModelPickerProps) {
+export function ModelPicker({ models, others = [], onLook, onRead, keyless = null, choice, harness, asking, open, onOpen, onPick }: ModelPickerProps) {
   const none = modelsOff(models, harness, keyless);
   // The models of another provider can be picked although the one in use has none.
   const off = others.length > 0 && models.state.state !== "loading" ? null : none;
   // Which providers' lines are open: none each time the list opens.
   const [opened, setOpened] = useState<readonly string[]>([]);
-  useEffect(() => { if (!open) setOpened([]); }, [open]);
+  useEffect(() => {
+    if (open) onLook?.();
+    else setOpened([]);
+  }, [open, onLook]);
   // The harness and the model; a question while none is chosen; the harness alone while the list is not read, or the thread not yet,
   // and no model is known.
   const words = choice.id !== null && choice.label !== null ? t("composer.model.label", { harness, model: choice.label }) : off === null && choice.source !== "opening" ? t("composer.model.choose") : harness;
@@ -129,7 +134,7 @@ export function ModelPicker({ models, others = [], onRead, keyless = null, choic
   });
   const options = models.models.map(model => option(model));
   const lines = others.flatMap(({ id, models: theirs }): readonly PickerOption[] => {
-    const shows = opened.includes(id), named = nameOf(PROVIDER_NAMES, id), name = named === null ? id : t(named);
+    const shows = opened.includes(id), name = providerWords(id);
     const state = !shows ? "closed" : { loading: "reading", ready: "open", failed: "failed", empty: "failed" }[theirs.state.state];
     const line: PickerOption = {
       value: id, checked: false, hook: "composer.model.provider", data: { "data-tb-provider": id, "data-tb-state": state }, expanded: shows,
