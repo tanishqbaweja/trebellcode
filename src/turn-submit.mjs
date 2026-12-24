@@ -204,10 +204,12 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
   const draftPaths=draft=>draft.attachments.map(file=>file.path);
   // Codex opens a file from the line of the message that names it, a document's with the file its text was put in (the file check's answer).
   // Every other harness gets an item for each file, and so does a queue, which keeps a message as every harness's is kept.
-  function messageInput({asked:{harness,draft},texts},{queued=false}={}){
-    if(harness!=="codex"||queued)return turnInput(queued?"queue":harness,draft.text,draftPaths(draft));
+  // skill: the one of Codex's the message starts with, which Codex reads as `$name` in the words with the skill beside them.
+  function messageInput({asked:{harness,draft},texts,skill=null},{queued=false}={}){
+    const words=skill?`$${skill.name}${skill.rest}`:draft.text;
+    if(harness!=="codex"||queued)return turnInput(queued?"queue":harness,words,draftPaths(draft));
     const names=new Map(draft.attachments.map(file=>[file.path,attachmentName(file.name.trim()||file.path)]));
-    return turnInput(harness,draft.text,draftPaths(draft),{displayName:path=>names.get(path)??attachmentName(path),textPath:path=>texts.get(path)??null});
+    return [...turnInput(harness,words,draftPaths(draft),{displayName:path=>names.get(path)??attachmentName(path),textPath:path=>texts.get(path)??null}),...(skill?[{type:"skill",name:skill.name,path:skill.path}]:[])];
   }
   // The level and tier a Codex turn names. Codex goes on with those of the turn before, so a level nobody picked is said too: the thread's
   // own while it stays on its model, else the model's. A tier nobody picked is the thread's, or the person's Codex settings', to say.
@@ -585,6 +587,10 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       if(!record.profile)return refuse(record,"profile-unavailable",`${name} has no profile turned on${asked.profile?" under that name":""}. Turn one on in Settings, then send the message again.`);
     }
     checkRuntime(record,environmentId);
+    if(asked.harness==="codex"&&services.codexSkill){
+      record.skill=await untilCancelled(record,Promise.resolve(services.codexSkill({text:asked.draft.text,folder:thread?.cwd??cwd??null})).catch(()=>null));
+      checkRuntime(record,environmentId);
+    }
     if(thread){
       // A running turn's follow-up takes the thread's settings, not the submit's model. It does check its files. If the turn
       // ends during that check it goes as an ordinary turn, and a steer never goes into a different turn: it waits behind that one.

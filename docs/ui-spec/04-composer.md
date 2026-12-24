@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 - 2026-12-24 (M3-spec): COMPOSER-HARNESS-02 and COMPOSER-PICKS-01: a draft starts as "New threads start with" in Settings says, for its project too, or on the second choice while a plan is used up; harnesses that are switched off are not offered, and a profile shows its colour. The classic UI's Default model counts in the classic UI alone. COMPOSER-HARNESS-03: the picker is named Profile, as a profile is not an account, and serves Codex too. COMPOSER-MODEL-01: the picker of a Trebell Native thread lists the models of the thread's own provider, then opens those of every other provider with a key; a model the installed version of a harness does not know stands last with the version it needs, and a project's own models are listed. COMPOSER-SEND-01 and COMPOSER-SLASH-01: Configure and `/model` open Settings at the provider's key or the harness's row, and a skill that is switched off is not in the menu. COMPOSER-CONTEXT-01: the meter's tooltip says what the turn and the thread cost. COMPOSER-DRAFT-01: a draft keeps the servers and skills switched for it. Reason: 10-usage (USAGE-COUNT-01), 17-harnesses, 18-connections (CONNECT-SKILLS-01, CONNECT-SCOPE-01) and 19-providers.
 - 2026-12-24 (S2-flow): COMPOSER-SEND-01: behind a turn that ended with a proposed plan the empty composer's button is Carry it out (CONV-PROPOSAL-01).
+- 2026-12-24 (S2-acp2): COMPOSER-SLASH-01: the skills of Codex, Cursor and Antigravity are in the menu (check h).
 - 2026-12-24 (S2-acp2): COMPOSER-SLASH-01: Compact runs in every harness (check g).
 - 2026-12-24 (S2-acp2): COMPOSER-FOLLOW-01: Grok Build and Antigravity take a message into their running turn (check e), and one an agent takes in as its turn ends stands in that turn (check c).
 - 2026-12-24 (S2-flow): COMPOSER-CONTINUE-01: a stopped or failed turn goes on without a message.
@@ -236,6 +237,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A command that runs leaves no message in the thread; `/plan` leaves the plan request in the draft.
   - A command that reaches the server and fails says so in the note line, and the draft is kept.
   - Each name shows once. Where Trebell and the harness both have a command of a name that can run here, Trebell's runs. A harness Trebell cannot compact keeps its own `/compact`, if it lists one.
+  - The skills an agent finds for the project, in the person's own folders and in its plugins are commands of the harness's too, by their names. Claude Code, OpenCode, Muse Code and Grok Build list them themselves. Codex is asked for its own (`skills/list`), and gets a message that starts with one as Codex names it, `$triage`, with the skill beside it. For Cursor and Antigravity the server reads the folders their makers name, where their session does not list them. They are read once the person types a slash, for a project on this computer.
   - A harness's command is its own message: picking it completes the word, what follows is its argument, and it goes as typed. Typed out in full, Enter sends it.
   - A skill that is off for the thread or the draft is not in the menu, and is there again as soon as it is switched on (CONNECT-SKILLS-01, M3).
 - **Checks:**
@@ -246,6 +248,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - e. Given the menu open, when the person presses Escape and moves the caret with Home and End, then the menu stays shut; typing a letter opens it again.
   - f. Given Claude Code listing `review`, `compact` and `release-notes`, then the menu offers Trebell's commands, then `review` and `release-notes`; "rev" and Enter completes "/review ", and "/review the parser" and Enter sends exactly that.
   - g. Given a Cursor thread, when its session lists `deploy`, then the open menu offers `deploy` in place of the earlier list, and `/compact` runs.
+  - h. Given a Codex thread whose project has the skill `triage`, when the person types "/tri" and Enter, then the draft reads "/triage ", and "/triage the last run" reaches Codex as that skill with those words.
 - **Test hooks:** `data-tb="composer.menu"` with `data-tb-kind="command"`; `data-tb="composer.menu.item"` with `data-tb-command`.
 - **Sources:** `ui/src/App.jsx:765-785`, `:1006-1013`, `:1046-1064`; `ui/src/turn-support.js:322-340`; LEDGER-COMP-5, LEDGER-COMP-6, LEDGER-COMP-7, LEDGER-COMP-37, LEDGER-COMP-59, LEDGER-COMP-176, LEDGER-COMP-181.
 
