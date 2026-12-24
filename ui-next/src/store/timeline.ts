@@ -236,6 +236,7 @@ export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTu
   const phase = ended ? null : "phase" in turn && turn.phase !== undefined ? turn.phase : (held?.phase ?? null);
   // A phase the frame or read names afresh is taken in as a phase frame would be; one it leaves as it was keeps what the turn kept of it.
   const phases = phase === null || phase !== held?.phase ? phaseFields(held, phase) : { phase, callPhase: held.callPhase, workPhase: held.workPhase, stopStartedAtMs: held.stopStartedAtMs };
+  const removed = turn.stepsRemoved?.atMs === held?.stepsRemoved?.atMs ? held?.stepsRemoved : (turn.stepsRemoved ?? held?.stepsRemoved);
   return placeTurn(state, {
     id: turn.id,
     threadId,
@@ -254,6 +255,7 @@ export function withTurnRecord(state: Slices, threadId: string, turn: TimelineTu
     plan: laterPlan(held?.plan, turn.plan),
     retries: laterRetries(held?.retries, turn.retries ?? []),
     ...(turn.wentOn ? { wentOn: true } : {}),
+    ...(removed ? { stepsRemoved: removed } : {}),
     changes: ownChanges(held?.changes, turn.changes),
   });
 }

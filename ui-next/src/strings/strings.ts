@@ -486,6 +486,7 @@ const STRINGS = {
   "conv.fold.failedUnderSecondNoSteps": "Failed in under 1s",
   "conv.fold.show": "Show the turn's work",
   "conv.fold.hide": "Hide the turn's work",
+  "conv.steps.removed": { one: "Its {count} step was deleted on {date} to save space.", other: "Its {count} steps were deleted on {date} to save space." },
 
   "composer.connecting": "Connecting",
   "composer.send": "Send",
