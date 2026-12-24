@@ -99,6 +99,16 @@ test("COMPOSER-FOLLOW-01, COMPOSER-QUEUE-01, CONV-STOP-01, LEDGER-COMP-69: behin
   });
 });
 
+test("COMPOSER-CONTINUE-01, WIRE-CONTINUE-01 c: Continue in the empty composer carries a stopped Codex turn on with no message, once, also after a reload, and gives way to what is typed",async({page})=>{
+  await app(page,{scripts:{"Fix the parser":[{say:"Half of it.",phase:"commentary"},{wait:"never"}]},steps:[{say:"The other half."}]},async w=>{
+    const go=hook(page,"turn.continue");await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Half of it.");await expect(go).toHaveCount(0);
+    await hook(page,"turn.stop").click();await expect(go).toHaveText("Continue");await expect(go).toHaveAttribute("title","Go on from where the last turn stopped, without a message");
+    await input(page).fill("Wait");await expect(send(page)).toHaveAttribute("data-tb-mode","send");await expect(go).toHaveCount(0);await input(page).fill("");await expect(go).toHaveCount(1);
+    await input(page).press("Enter");await expect(go).toHaveAttribute("data-tb-state","offered");await page.reload();await go.dblclick();await expect(final(page)).toHaveText("The other half.");await expect(go).toHaveCount(0);await expect(input(page)).toBeFocused();
+    await expect(item(page,"userMessage")).toHaveCount(1);await tidy(page);expect((await w.requests("turn/start")).map(({params})=>params.input.length)).toEqual([1,0]);expect(w.sent("trebell/turn/continue")).toHaveLength(1);
+  });
+});
+
 test("COMPOSER-FOLLOW-01 c: a message sent into a Codex turn that ends at that very moment starts the next turn by itself, once",async({page})=>{
   await app(page,{endsAtSteer:true,steps:[{say:"Working on it.",phase:"commentary"},{wait:"steer"},{say:"Done."}],scripts:{"And the docs":[{say:"The docs match."}]}},async w=>{
     await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Working on it.");

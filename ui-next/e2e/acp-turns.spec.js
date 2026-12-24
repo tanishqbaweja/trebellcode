@@ -88,6 +88,17 @@ test("CONV-STEP-03, CONV-STOP-01, LEDGER-CONV-51: a Cursor edit still waiting to
   });
 });
 
+test("COMPOSER-CONTINUE-01, WIRE-CONTINUE-01 a and b: Continue carries a stopped Cursor turn on as the same turn, which keeps what it had said, and one that fails says why and can go on again",async({page})=>{
+  await onHarness(page,"cursor",{cancels:true,prompts:[reply(say("Read the lexer."),{waitForRelease:true}),{error:{code:-32603,message:"The provider is busy"}},reply(say("The parser is planned."))]},async({thread,open,say:type,rows,ended,reload})=>{
+    const go=hook(page,"turn.continue"),line=hook(page,"turn.working"),said=page.locator('[data-tb="turn.item"][data-tb-kind="textSegment"]');
+    await open(thread());await type("Plan the parser rework");await expect(said).toHaveText("Read the lexer.");await hook(page,"turn.stop").click();await ended("stopped");const key=await line.getAttribute("data-tb-key");
+    await go.click();await expect(rows.error).toContainText("The provider is busy");await expect(go).toHaveText("Continue");await expect(line).toHaveCount(1);
+    await go.click();await ended("finished");await expect(rows.answer).toHaveText("The parser is planned.");await expect(rows.error).toHaveCount(0);await expect(go).toHaveCount(0);
+    await expect(line).toHaveCount(1);await expect(line).toHaveAttribute("data-tb-key",key);await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]')).toHaveCount(1);
+    await reload();await expect(rows.answer).toHaveText("The parser is planned.");await line.click();await expect(said).toHaveText(["Read the lexer.","The parser is planned."]);await expect(go).toHaveCount(0);
+  });
+});
+
 test("CONV-STEP-03, LEDGER-CONV-51: calls an earlier build left waiting read stopped where the person or a restart of Trebell cut their turn off, and not run where the turn ended by itself",async({page})=>{
   await onHarness(page,"cursor",{},async({thread,store,open,rows,unfold,reload,turns})=>{
     const id=thread("Earlier calls"),command=(callId,words,status,output=null)=>({type:"commandExecution",id:callId,command:words,cwd:"",status,aggregatedOutput:output,exitCode:null,durationMs:null});

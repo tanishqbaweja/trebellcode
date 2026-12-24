@@ -69,7 +69,7 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
   const project = recordFolder(useTrebell(state => state.threads.byId[threadId]));
   const session = appComposerSession();
   const draftKey = threadDraftKey(threadId);
-  const { send, stop, compact } = threadActions(threadId, session, harness);
+  const { send, stop, compact, carryOn } = threadActions(threadId, session, harness);
   const codex = harness === "codex";
   const commands = useMemo(() => codex
     ? { ...appComposerCommands, feedback: async (reason: string) => { await appTimeline()?.sendFeedback(threadId, reason); } }
@@ -111,6 +111,7 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
         followUpMode="queue"
         onSend={send}
         onStop={stop}
+        onContinue={carryOn}
         onCompact={canCompact(harness) ? compact : null}
         onConfigure={openSettings}
         onReadThread={id => { appTimeline()?.showThread(id); }}

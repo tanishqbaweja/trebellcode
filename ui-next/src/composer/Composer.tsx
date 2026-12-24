@@ -34,7 +34,7 @@ import { agentCommandIn, commandToken, type ComposerCommands } from "./slash";
 import { useComposerInput } from "./use-composer-input";
 import { threadAccess, threadAgent, threadLevels, threadMode, threadModel, threadModelLabel, threadProvider, threadReadState, type ThreadReadState } from "./thread-picks";
 import { bindStop } from "./turn-commands";
-import { composerCompacting, composerCompaction, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId } from "./turn-state";
+import { composerCompacting, composerCompaction, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId, turnToContinue } from "./turn-state";
 import styles from "./Composer.module.css";
 
 // The composer (04-composer): the text box and its keys (COMPOSER-TEXT-01, COMPOSER-KEYS-01), the thread's own draft (COMPOSER-DRAFT-01),
@@ -141,6 +141,8 @@ export interface ComposerProps {
   };
   readonly onSend: (send: ComposerSend) => void;
   readonly onStop: (stop: ComposerStop) => void;
+  /** Carries the thread's last turn on, one that was stopped or failed; refused with why it cannot. A new draft has none. */
+  readonly onContinue?: ((turnId: string) => Promise<void>) | null;
   /** Bind to the timeline adapter's Compact only where the thread supports it. A new draft has none. */
   readonly onCompact?: ((threadId: string) => boolean) | null;
   /** Configure, for models the composer cannot use: LAYOUT-MODAL-01's dialog in M1. */
@@ -297,8 +299,23 @@ export function Composer(props: ComposerProps) {
 
   const attaching = draft.files.find(file => file.state === "attaching");
   const uploading = draft.files.reduce((count, file) => file.state === "uploading" ? count + 1 : count, 0);
+  // The last turn when it was stopped or failed, and whether Continue was pressed for it. The press is over once the server took or refused it.
+  const stoppedTurn = useTrebellStore(store, state => (props.onContinue ? turnToContinue(state, threadId) : null));
+  const [carriedOn, setCarriedOn] = useState<string | null>(null);
+  const carryOn = (): void => {
+    const { onContinue } = props;
+    if (!onContinue || stoppedTurn === null || carriedOn === stoppedTurn) return;
+    setCarriedOn(stoppedTurn);
+    session.drafts.update(draftKey, held => (held.note?.kind === "command" ? { ...held, note: null } : held));
+    // The button becomes Stop: the keyboard goes to the text box, where the next message is typed.
+    input.current?.focus();
+    onContinue(stoppedTurn).catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      session.drafts.update(draftKey, held => ({ ...held, note: { kind: "command", lines: [{ id: "composer.continue.failed", reason }] } }));
+    }).finally(() => { setCarriedOn(null); });
+  };
   const button = composerButton(
-    { connected, sending, sendingMode: sendMode, turn, compacting: compaction !== null, followUpMode, setupBlock: props.setupBlock, models: modelsState, thread: threadState },
+    { connected, sending, sendingMode: sendMode, turn, compacting: compaction !== null, carryOn: stoppedTurn === null ? null : carriedOn === stoppedTurn ? "pressed" : "offered", followUpMode, setupBlock: props.setupBlock, models: modelsState, thread: threadState },
     // The command that runs stays in the text box until it ends, and is no message.
     { length: draft.text.length, blank: !/\S/.test(draft.text) || (compaction !== null && draft.text.trim() === commandToken("compact")), files: draft.files.length, uploading,
       command: props.relay !== undefined && agentCommandIn(draft.text, { plans: props.relay.plans, listed: models.commands ?? [] }) !== null },
@@ -600,12 +617,12 @@ export function Composer(props: ComposerProps) {
             <span className={styles.end}>
               <ContextMeter threadId={props.onCompact ? threadId : null} usage={usage} compacting={compacting} onCompact={editor.compact} />
               <SendButton
-                target={button.kind === "stop" ? stopKeys.at(-1) : turnId ?? draftKey}
+                target={button.kind === "stop" ? stopKeys.at(-1) : button.kind === "continue" ? stoppedTurn ?? undefined : turnId ?? draftKey}
                 draft={draft}
                 checkingTurn={checkingTurn}
                 button={waiting && button.kind === "send" ? { ...button, state: "waiting" as const } : button}
                 attaching={attaching?.mention} overBy={overBy} harness={harness} models={modelsState}
-                onPress={() => { if (button.kind === "stop") stop(); else if (!waiting && button.state === "ready") editor.pressSend(); }}
+                onPress={() => { if (button.kind === "stop") stop(); else if (button.kind === "continue") carryOn(); else if (!waiting && button.state === "ready") editor.pressSend(); }}
               />
             </span>
           </>}
@@ -734,10 +751,10 @@ function SendButton({ button, target, draft, checkingTurn, attaching, overBy, ha
 }) {
   // The same focused button can become Send after a refusal or Stop for a different turn between down and click.
   // Keep the original action, not its handler: a press still has to pass the current dispatch checks.
-  const action = button.kind === "stop" ? "stop" : button.mode;
+  const action = button.kind === "send" ? button.mode : button.kind;
   const held = useRef<{ action: string; target?: string; draft: Draft; enabled: boolean } | null>(null);
   const begin = () => {
-    held.current = { action, target, draft, enabled: button.kind === "stop" ? !button.stopping && !checkingTurn : button.state === "ready" };
+    held.current = { action, target, draft, enabled: button.kind === "stop" ? !button.stopping && !checkingTurn : button.kind === "continue" ? !button.pressed : button.state === "ready" };
   };
   const press = {
     onPointerDown: begin,
@@ -765,6 +782,14 @@ function SendButton({ button, target, draft, checkingTurn, attaching, overBy, ha
         {...press}
       >
         {t(button.stopping ? "conv.stopping" : "conv.stop")}
+      </button>
+    );
+  }
+  if (button.kind === "continue") {
+    return (
+      <button type="button" className={styles.send} data-tb="turn.continue" data-tb-state={button.pressed ? "pressed" : "offered"} aria-disabled={button.pressed ? true : undefined}
+        title={button.pressed ? undefined : t("composer.continue.tooltip")} {...press}>
+        {t(button.pressed ? "composer.continuing" : "composer.continue")}
       </button>
     );
   }

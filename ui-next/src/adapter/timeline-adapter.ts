@@ -965,6 +965,11 @@ export class TimelineAdapter {
     return asRecord(answer)?.["changed"] === true;
   }
 
+  /** Carries the thread's last turn on, which was stopped or failed, with no message (WIRE-CONTINUE-01). The server says why it cannot. */
+  async continueTurn(threadId: string, turnId: string): Promise<void> {
+    await this.#request("trebell/turn/continue", { threadId, turnId });
+  }
+
   /** /feedback on a Codex thread: Codex sends OpenAI the thread and its logs, with the person's words. */
   async sendFeedback(threadId: string, reason: string): Promise<void> {
     await this.#request("trebell/thread/feedback", { threadId, reason: reason || null });

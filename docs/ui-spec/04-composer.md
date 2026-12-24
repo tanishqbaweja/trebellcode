@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): COMPOSER-CONTINUE-01: a stopped or failed turn goes on without a message.
 - 2026-12-24 (S2-flow): COMPOSER-FOLLOW-01: a message that just missed its turn goes next (check c), and a command of the agent's is queued during a turn (check f).
 - 2026-12-24 (S2-codex): COMPOSER-HARNESS-01 takes Codex in: its thread's own level and speed, which Codex keeps, and its speeds by Codex's names.
 - 2026-12-24 (S2-rows): COMPOSER-MODEL-01: what a harness says of a model shows under its name. COMPOSER-SLASH-01: a command's description takes one line, whole in its tooltip. COMPOSER-CONTEXT-01: a thread opened again shows its newest reading at once. COMPOSER-QUEUE-01: a queued message whose start failed says why until it goes, and a note about a message goes with it.
@@ -434,6 +435,24 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - f. Given `followUpMode` `steer`, a running Claude Code turn and Claude's command "/review", then "/review the parser" reads "Queue" and is queued, "Look at /review" reads "Steer", and the queued command's Send now is off with "/review runs as a turn of its own, once this one ends."
 - **Test hooks:** `data-tb="composer.send"` with `data-tb-mode="send|queue|steer"`.
 - **Sources:** `ui/src/App.jsx:1119`, `:4577`; `src/trebell-state.mjs:23`; WIRE-SUBMIT-01; WIRE-SUBMIT-04; CONV-STOP-01; LEDGER-COMP-2, LEDGER-COMP-41, LEDGER-COMP-49, LEDGER-COMP-50.
+
+### COMPOSER-CONTINUE-01 Carrying a stopped turn on
+
+- **Milestone:** M2.
+- **What the person sees:** once a turn was stopped or failed, a usage limit's end included, the empty composer's button reads "Continue". A press carries that turn on from where it stopped: the agent goes on, no message is added to the thread, and the thread keeps its model and access level. With anything typed or attached the button is Send again.
+- **States:** offered / pressed ("Continuing", off) / refused (the note line says why, and the button is back).
+- **Data:** `trebell/turn/continue` (WIRE-CONTINUE-01); the thread's last turn in the store.
+- **Rules:**
+  - Only the thread's last turn can go on, with no message of the person's on its way behind it. A turn read from another app's history, and one that was only a compaction, offer nothing.
+  - Enter in the empty text box does nothing: only the button starts work.
+  - A press counts once. The keyboard goes to the text box, and the button is Stop once the turn runs.
+  - A turn that goes on and fails again says why at its end, and can be carried on once more.
+- **Checks:**
+  - a. Given a turn the person stopped, when they press Continue, then the turn goes on, the thread shows the same messages as before, and what the agent had written stays above what it writes now.
+  - b. Given the same, when they type, then the button reads Send; with the text gone it reads Continue.
+  - c. Given a Continue the server refuses, then the note line says "The turn could not go on." with the reason.
+- **Test hooks:** `data-tb="turn.continue"` with `data-tb-state="offered|pressed"`.
+- **Sources:** `src/agent-relay.mjs` (`carryOn`), `src/restart-continuation.mjs`; WIRE-CONTINUE-01; CONV-STOP-01; CONV-LIMIT-01.
 
 ### COMPOSER-QUEUE-01 The queued follow-ups
 

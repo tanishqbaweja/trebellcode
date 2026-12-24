@@ -18,7 +18,7 @@ import {
 } from "../store/timeline";
 import { DraftStore } from "./drafts";
 import { ComposerSession } from "./session";
-import { composerCompacting, composerSendId, composerSending, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId, sendStopKey, turnStopKey } from "./turn-state";
+import { composerCompacting, composerSendId, composerSending, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId, sendStopKey, turnStopKey, turnToContinue } from "./turn-state";
 
 // What the composer reads of a thread from the store (CONV-STOP-01, COMPOSER-SEND-01, COMPOSER-CONTEXT-01): whether its turn runs or
 // stops, whether a send of this window to it is on its way before its turn starts, and whether its context is being compacted.
@@ -234,6 +234,26 @@ test("CONV-STOP-01, COMPOSER-SEND-01: a send is on its way no more once its turn
   state = apply(state, withItems(state, "th-a", "tu-1", [{ type: "notice", id: "n-1", title: "A tool did not start.", tone: "warning" }, message("tu-1", "c-1")], "insert"));
   assert.equal(composerSendId(asState(state), "th-a"), null);
   assert.equal(composerTurnSendId(asState(state), "th-a"), "c-1");
+});
+
+test("COMPOSER-CONTINUE-01: only the thread's last turn can go on, once it was stopped or failed, with no message on its way behind it", () => {
+  let state = emptyTimeline();
+  const ending = (id: string, status: "completed" | "cancelled" | "failed", item: TimelineItem = message(id, "c-" + id)) => {
+    state = apply(state, withTurnRecord(state, "th-a", { id, status: "inProgress", items: [] }));
+    state = apply(state, withItems(state, "th-a", id, [item], "insert"));
+    state = apply(state, withTurnRecord(state, "th-a", { id, status, items: [] }, { ended: true }));
+    return turnToContinue(asState(state), "th-a");
+  };
+  assert.equal(turnToContinue(asState(state), "th-a"), null);
+  assert.equal(ending("tu-1", "cancelled"), "tu-1");
+  assert.equal(ending("tu-2", "failed"), "tu-2");
+  assert.equal(ending("tu-3", "completed"), null);
+  assert.equal(ending("tu-4", "cancelled", { type: "contextCompaction", id: "k" } as TimelineItem), null, "a compaction alone");
+  assert.equal(ending("import-5", "cancelled"), null);
+  assert.equal(ending("tu-6", "cancelled"), "tu-6");
+  state = apply(state, withSendStarted(state, send("c-next", "th-a")));
+  assert.equal(turnToContinue(asState(state), "th-a"), null);
+  assert.equal(turnToContinue(asState(state), null), null);
 });
 
 test("COMPOSER-FOLLOW-01 c: a steer that missed its turn is an ordinary send from the moment the server says so: on its way as Send until the turn it starts is there", () => {

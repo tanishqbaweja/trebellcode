@@ -9,6 +9,7 @@ import type { ComposerSession } from "../composer/session";
 import { composerSendId, composerTurnId } from "../composer/turn-state";
 import { appTimeline } from "../socket/connection";
 import { trebellStore } from "../store/store";
+import { t } from "../strings/strings";
 
 /** What a composer offers for a harness besides its models; nothing more for Trebell Native, whose composer is the plain one. */
 export function relayOf(harness: ComposerRuntime): ComposerProps["relay"] {
@@ -41,6 +42,12 @@ export function threadActions(threadId: string, session: ComposerSession, harnes
       if (!(sendId ? adapter?.cancelSend(sendId, release) : adapter?.stopCompaction(threadId, release))) release();
     },
     compact: (): boolean => appTimeline()?.compact(threadId) === true,
+    // The last turn goes on with no message (COMPOSER-CONTINUE-01).
+    carryOn: async (turnId: string): Promise<void> => {
+      const adapter = appTimeline();
+      if (!adapter) throw new Error(t("composer.off.connecting"));
+      await adapter.continueTurn(threadId, turnId);
+    },
   };
 }
 

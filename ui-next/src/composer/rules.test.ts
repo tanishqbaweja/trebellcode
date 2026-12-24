@@ -108,6 +108,17 @@ test("CONV-STOP-01: while a turn runs, or a send is on its way, and the draft is
   assert.deepEqual(composerButton({ ...READY, turn: "running", connected: false }, draft("")), { kind: "stop", stopping: false }, "Stop shows while the connection is down");
 });
 
+test("COMPOSER-CONTINUE-01: behind a turn that was stopped or failed the empty composer's button is Continue, which gives way to a draft, a running turn, a lost connection and a thread still opening", () => {
+  const stopped = { ...READY, carryOn: "offered" as const };
+  assert.deepEqual(composerButton(stopped, draft("")), { kind: "continue", pressed: false });
+  assert.deepEqual(composerButton({ ...stopped, carryOn: "pressed" }, draft("")), { kind: "continue", pressed: true });
+  assert.deepEqual(composerButton(stopped, draft("And the docs")), { kind: "send", mode: "send", state: "ready", reason: null });
+  assert.equal(composerButton(stopped, draft("", 1)).kind, "send", "a file is a message too");
+  assert.equal(composerButton({ ...stopped, turn: "running" }, draft("")).kind, "stop");
+  assert.equal(composerButton({ ...stopped, sending: true }, draft("")).kind, "stop");
+  for (const [status, reason] of [[{ ...stopped, connected: false }, "connecting"], [{ ...stopped, thread: "opening" as const }, "empty"], [{ ...stopped, setupBlock: "checking" as const }, "empty"]] as const) assert.equal(composerButton(status, draft("")).reason, reason);
+});
+
 test("COMPOSER-FOLLOW-01's button: with a draft while the turn runs the button is Queue or Steer by the setting, and a follow-up needs no model list", () => {
   const text = draft("Then run the tests");
   assert.deepEqual(composerButton({ ...READY, turn: "running" }, text), { kind: "send", mode: "queue", state: "ready", reason: null });

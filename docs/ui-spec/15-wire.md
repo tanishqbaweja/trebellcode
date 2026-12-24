@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): WIRE-CONTINUE-01: a stopped or failed turn goes on without a message.
 - 2026-12-24 (S2-flow): WIRE-SUBMIT-02: a `steer` step that is skipped, for a message whose turn was over. WIRE-SUBMIT-04: `steer-refused` is for a turn the person stopped or that failed.
 - 2026-12-24 (S2-codex): Codex's threads come to the new UI on the agent socket, in the timeline every harness's come in: WIRE-CODEX-01 (reading and following them), WIRE-CODEX-02 (Codex's requests) and WIRE-CODEX-03 (sharing a thread with a classic window). WIRE-SOCKET-01 and WIRE-HELLO-02: the new UI never opens the Codex socket. WIRE-HELLO-01, WIRE-RESUME-01, WIRE-SUBMIT-01 and WIRE-COEXIST-03 take Codex in. WIRE-SHAPE-02: a running MCP call's `progress`. Reason: a second socket would have needed a second protocol, a second way to send and a second state machine in the window, while the server needs the thread's state to send anyway.
 - 2026-12-24 (S2-rows): WIRE-RETRY-01: a turn keeps the requests its harness sends again by itself, sent as `trebell/turn/retry` and read as the turn's `retries`. WIRE-SHAPE-02: the `notice` item, what a harness itself tells the person, which other windows get as the finished call it was; a to-do list an earlier build stored as a file change is no item; and `runsPastTurn`, work that goes on past its turn. WIRE-SHAPE-01: a usage limit's mark on a turn's error. WIRE-SUBMIT-01: a harness's thread takes a message after a failed turn. WIRE-SUBMIT-06: a window that opens a thread while a message is on its way to it reads that message and hears of the rest. WIRE-USAGE-01: the answer that opens a thread carries its newest reading. WIRE-SUBMIT-01: `thread/queue/list` says why a message's last start failed.
@@ -590,6 +591,25 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - c. Given a double press on Stop, then one `turn/interrupt` is sent.
 - **Test hooks:** schema `turnPhase`; `data-tb="turn.stop"`, `data-tb="turn.forceStop"` (CONV-STOP-01).
 - **Sources:** `src/agent-relay.mjs:877-881`, `:2798-2829`; LEDGER-CONV-32, LEDGER-CONV-35.
+
+### WIRE-CONTINUE-01 `trebell/turn/continue`
+
+- **Milestone:** M2.
+- **What is sent, and when:** `{threadId, turnId}`, as the person carries the thread's last turn on, which they stopped or which failed. The answer is `{turn:{id, status}}`, the turn that runs from here on.
+  - In Trebell Native and the harnesses the relay runs, it is the same turn: `turn/started` comes again under its id, with the items it has. What it had answered stays as a reply of its own, and none of its earlier text is `final` any more.
+  - In Codex it is a turn of Codex's own, which no message starts.
+- **States:** taken / refused.
+- **Data:** `runAgain` in `src/agent-relay.mjs`, which a restart's continuation uses too; `reopenTurn` in `src/agent-thread-store.mjs`; `carryOn` in `src/codex-threads.mjs`.
+- **Rules:**
+  - The harness is told in Trebell's words that its turn stopped part way, that it should check what a cut-off command did before it repeats anything, and to finish what was left (`CARRY_ON_PROMPT`). A message it never took in is sent again instead, with its files.
+  - Refused with `-32602` for any turn but the last one, and for one that runs or completed. Refused too while something else of the thread is on its way. Two requests at once start it once.
+  - One that cannot begin, once opened again, ends failed with why.
+- **Checks:**
+  - a. Given a stopped Cursor turn, when it is continued twice at once, then it runs again once, under the same id, with the same one message, both replies kept apart.
+  - b. Given a turn that failed, when it is continued and fails again, then it ends with the new reason and can be continued once more.
+  - c. Given a stopped Codex turn, then Codex starts a turn with no input, the words in its context, and the thread's own model and level.
+- **Test hooks:** schemas `turnContinueParams` and `turnContinueResult`; `tests/turn-continue.test.mjs`, `tests/codex-threads.test.mjs`.
+- **Sources:** `src/restart-continuation.mjs`; LEDGER-REC-9, LEDGER-CONV-106.
 
 ### WIRE-PLAN-01 A turn's plan
 

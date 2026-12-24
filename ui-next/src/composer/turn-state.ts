@@ -30,6 +30,20 @@ export function composerTurn(state: TrebellState, threadId: string | null): "non
   return stopping ? "stopping" : "running";
 }
 
+/**
+ * The id of the thread's last turn when the person can carry it on (COMPOSER-CONTINUE-01), or null: it was stopped or failed, no send of
+ * theirs waits behind it, and it was more than a compaction of its harness's own. A turn read from another app's history has nothing here to
+ * go on with.
+ */
+export function turnToContinue(state: TrebellState, threadId: string | null): string | null {
+  const tKey = threadId === null ? undefined : state.turns.byThread[threadId]?.at(-1);
+  const turn = tKey === undefined ? undefined : state.turns.byKey[tKey];
+  if (!turn || tKey === undefined || (turn.status !== "cancelled" && turn.status !== "failed") || turn.id.startsWith("import-")) return null;
+  const { keys, byKey } = turnItems(state, tKey);
+  if (keys.length > 0 && keys.every(key => byKey[key]?.type === "contextCompaction")) return null;
+  return composerSendId(state, threadId) === null ? turn.id : null;
+}
+
 /** The id of the thread's running turn, or null: a Stop pressed is the Stop of that turn. */
 export function composerTurnId(state: TrebellState, threadId: string | null): string | null {
   return runningTurn(state, threadId)?.id ?? null;

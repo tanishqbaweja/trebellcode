@@ -6,7 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
-- 2026-12-24 (S2-flow): `queue.sendNow.command`, for a queued command of the agent's.
+- 2026-12-24 (S2-flow): `composer.continue` and its three, for COMPOSER-CONTINUE-01; `queue.sendNow.command`, for a queued command of the agent's.
 - 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start.
 - 2026-12-24 (S2-plans): CONV-PLAN-01's words.
 - 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
@@ -573,6 +573,10 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | Id | Text | Where it shows |
 |---|---|---|
 | `composer.hint` | Type a message, / for commands, @ for files | The empty text box (COMPOSER-TEXT-01) |
+| `composer.continue` | Continue | The button with nothing typed behind a turn that was stopped or failed (COMPOSER-CONTINUE-01) |
+| `composer.continue.tooltip` | Go on from where the last turn stopped, without a message | Its tooltip |
+| `composer.continuing` | Continuing | The same button once pressed, until the turn runs |
+| `composer.continue.failed` | The turn could not go on. | The note line when the server refused it, followed by the reason |
 | `composer.queue` | Queue | The button with a draft while a turn runs, by the setting (COMPOSER-FOLLOW-01) |
 | `composer.queue.tooltip` | Send after this turn completes | Its tooltip |
 | `composer.steer` | Steer | The same button, by the setting |
