@@ -164,9 +164,9 @@ export interface HostNoteRow {
 /** Whether a turn is a compaction's own: every step of it is one, and its message, if it has any, is a harness's own /compact (CONV-COMPACT-01). */
 const compactsOnly = (items: readonly ItemRecord[]): boolean => {
   const steps = items.filter(item => item.type !== "userMessage");
-  return steps.length > 0 && steps.every(item => item.type === "contextCompaction") &&
-    items.every(item => item.type !== "userMessage" || (isUserMessageItem(item) && item.content.map(part => ("text" in part ? part.text : "")).join("").trim() === "/compact"));
+  return steps.length > 0 && steps.every(item => item.type === "contextCompaction") && items.every(item => item.type !== "userMessage" || asksToCompact(item));
 };
+const asksToCompact = (item: ItemRecord): boolean => isUserMessageItem(item) && item.content.map(part => ("text" in part ? part.text : "")).join("").trim() === "/compact";
 
 /** How a turn that has no answer ended: its error, a usage limit of its harness's (CONV-LIMIT-01), what stopped it when the person did not, or that it finished without a reply (CONV-ERROR-01). */
 export interface EndRow {
@@ -759,6 +759,10 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
     const after = new Map<string | null, CompactionRow[]>();
     const nextDividers = new Map<string, CompactionRow>();
     for (const record of records) {
+      // One a send waits for that its harness makes in a turn of its own (Grok Build) is that turn's, which shows it.
+      const next = record.submissionId === null ? undefined : order[record.afterTurnId === null ? 0 : order.indexOf(turnKey(threadId, record.afterTurnId)) + 1];
+      const items = next === undefined ? [] : (turns.get(next)?.items ?? []);
+      if (items.some(asksToCompact) && items.some(item => item.type === "contextCompaction")) continue;
       const made = compactionRow(threadId, record);
       const held = dividers.get(made.key);
       const row = held && sameRow(held, made) ? held : made;

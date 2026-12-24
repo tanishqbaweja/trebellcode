@@ -4,7 +4,7 @@ import { TimelineAdapter } from "../adapter/timeline-adapter";
 import type { ServerMessage } from "../adapter/timeline-adapter";
 import type { TimelineItem, TimelineTurn, TurnRetry } from "../protocol/wire";
 import { createTrebellStore, turnItemList, turnItems, turnKey, type TrebellStore } from "../store/store";
-import { withItems, withSendAnswered, withSendStarted, withSubmissionPhase, withThread, withTurnRecord } from "../store/timeline";
+import { withItems, withSendAnswered, withSendCompaction, withSendStarted, withSubmissionPhase, withThread, withTurnRecord } from "../store/timeline";
 import { liveLine } from "./lines";
 import { rowKey, threadRowsSelector, type ConversationRow } from "./rows";
 import { stepStatus, type ToolItem } from "./steps";
@@ -220,4 +220,21 @@ test("CONV-CHOICE-01: a line before the message that went to another model or Th
   turn("f", { model: "claude-haiku-5-5", modelLabel: null, effort: "low" }, null, [{ type: "notice", id: "rerouted-f", title: "Codex moved this turn.", tone: "info" }]);
   turn("g", { model: "org/claude-sonnet-5", modelLabel: null, effort: "low" });
   assert.deepEqual(lines(), [["Claude Opus 5.5", "high", "message"], [null, "low", "message"], ["claude-sonnet-5", null, "message"]]);
+});
+
+test("CONV-COMPACT-01: a compaction a send waits for, which its harness makes in a turn of its own, has one divider, that turn's, while it runs and once it is done", () => {
+  const store = threadWith({ status: "completed", items: [ask, said("done", "Checked.", "final")] }, "grok");
+  const dividers = () => rowsOf(store).flatMap(row => (row.kind === "compaction" ? [[row.state, row.itemKey !== null]] : []));
+  const step = (state: string) => store.setState(withSendCompaction(store.getState(), "sub-1", THREAD, { state, atMs: 5 }));
+  step("running");
+  assert.deepEqual(dividers(), [["running", false]], "until its harness has begun");
+  const compact = (status: "inProgress" | "completed") => {
+    store.setState(withTurnRecord(store.getState(), THREAD, { id: "two", status, items: [] }, status === "completed" ? { ended: true, whole: true } : {}));
+    store.setState(withItems(store.getState(), THREAD, "two", [{ type: "userMessage", id: "own", content: [{ type: "text", text: "/compact" }] }, { type: "contextCompaction", id: "c", status }] as TimelineItem[], "replace"));
+  };
+  compact("inProgress");
+  assert.deepEqual(dividers(), [["running", true]]);
+  compact("completed");
+  step("done");
+  assert.deepEqual(dividers(), [["done", true]]);
 });
