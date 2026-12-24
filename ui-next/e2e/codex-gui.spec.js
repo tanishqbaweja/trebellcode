@@ -244,10 +244,10 @@ test("CONV-ERROR-01 e, CONV-LIMIT-01, CONV-NOTICE-01, LEDGER-CONV-62, LEDGER-CON
 });
 
 test("CONV-RETRY-01 e, WIRE-LIMIT-01 a: a Codex model with no room is waited for in the open, with a clock and Stop, and the turn goes on by itself",async({page})=>{
-  const busy={fail:"Selected model is at capacity. Please try a different model.",info:"serverOverloaded"};
+  const busy={fail:"No room on this model right now.",info:"serverOverloaded"};
   await app(page,{scripts:{"Fix the parser":[{say:"Half of it.",phase:"commentary"},busy]},goesOn:[[{say:"The other half."}]]},async w=>{
     const live=hook(page,"turn.live"),lines=hook(page,"turn.working");await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");
-    await expect(hook(page,"turn.retry")).toHaveText("Retrying. Selected model is at capacity. Please try a different model. Codex goes on by itself, try 1 of 2.");
+    await expect(hook(page,"turn.retry")).toHaveText("Retrying. No room on this model right now. Codex goes on by itself, try 1 of 2.");
     await expect(live).toHaveAttribute("data-tb-state","retry");await expect(live).toContainText("Waiting to send the request again");await expect(live.locator("[data-tb-clock]")).toBeVisible();await expect(hook(page,"turn.stop")).toBeVisible();
     const check=async()=>{await expect(final(page)).toHaveText("The other half.");await expect(lines).toHaveCount(2);await expect(page.locator('[data-tb="turn.end"],[data-tb="turn.error"],[data-tb="turn.continue"]')).toHaveCount(0);await expect(item(page,"userMessage")).toHaveCount(1);await tidy(page)};
     await check();await page.reload();await check();await lines.first().click();await expect(hook(page,"turn.retry")).toContainText("Recovered after a retry");await expect(item(page,"textSegment","commentary")).toHaveText("Half of it.");

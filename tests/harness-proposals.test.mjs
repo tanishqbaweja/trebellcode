@@ -18,7 +18,7 @@ const PROPOSES={
     // Claude Code asks about a tool once its words before the call have gone out.
     await new Promise(resolve=>setTimeout(resolve,20));
     const {interrupt}=await options.canUseTool("ExitPlanMode",{plan:PLAN},{toolUseID:"plan-1"});assert.equal(interrupt,true);
-    emit({...claudeResult(message),subtype:"error_during_execution",is_error:true,terminal_reason:"aborted_tools",result:undefined,errors:["[Request interrupted by user for tool use]"]});
+    emit({...claudeResult(message),subtype:"error_during_execution",is_error:true,terminal_reason:"aborted_tools",result:undefined,errors:[]});
   }},
 };
 async function turnOf(t,kind,script){

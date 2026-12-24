@@ -7,13 +7,13 @@ import { frameIssues } from "../src/ui-protocol/index.mjs";
 
 const world=(t,scenario,busyWaitsMs)=>codexWorld(end=>t.after(end),scenario,{options:{busyWaitsMs}}),slow={timeout:90_000};
 const stored=async(window,threadId)=>(await window.request("thread/turns/list",{threadId,limit:10,sortDirection:"asc",itemsView:"full"})).data;
-const BUSY={fail:"Selected model is at capacity. Please try a different model.",info:"serverOverloaded"},HALF={say:"Half of it.",phase:"commentary"};
+const BUSY={fail:"No room on this model right now.",info:"serverOverloaded"},HALF={say:"Half of it.",phase:"commentary"};
 const brief=turn=>[turn.status,turn.wentOn===true,turn.error?.message??null,(turn.retries||[]).map(retry=>[retry.state,/try (\d of \d)/.exec(retry.message)?.[1]]),texts(turn).map(([,words])=>words)];
 const waiting=window=>window.waitFor(frame=>frame.method==="trebell/turn/retry"&&frame.params.retry.state==="running").then(frame=>frame.params.retry);
 
 test("CONV-RETRY-01, WIRE-LIMIT-01 a: a Codex turn whose model has no room waits, says so and until when, and goes on by itself without a message of the person's, live and read back",slow,async t=>{
   const w=await world(t,{steps:[HALF,BUSY],goesOn:[[BUSY],[{say:"The other half."}]]},[40,40,40]),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project)),{threadId}=sent;
-  const wait=await waiting(window);assert.match(wait.message,/^Selected model is at capacity\. Please try a different model\. Codex goes on by itself, try 1 of 3\.$/);assert.ok(wait.retryAtMs>=wait.startedAtMs);
+  const wait=await waiting(window);assert.match(wait.message,/^No room on this model right now\. Codex goes on by itself, try 1 of 3\.$/);assert.ok(wait.retryAtMs>=wait.startedAtMs);
   await window.waitFor(frame=>frame.method==="turn/completed"&&!frame.params.turn.wentOn);
   const ends=window.frames.filter(frame=>frame.method==="turn/completed").map(frame=>frame.params.turn),wanted=[["completed",true,null,[["recovered","1 of 3"]],["Half of it."]],["completed",true,null,[["recovered","2 of 3"]],[]],["completed",false,null,[],["The other half."]]];
   assert.deepEqual(ends.map(brief),wanted);assert.equal(ends[0].id,sent.turnId);assert.deepEqual((await stored(window,threadId)).map(brief),wanted);
@@ -26,7 +26,7 @@ test("CONV-RETRY-01, WIRE-LIMIT-01 a: a Codex turn whose model has no room waits
 test("WIRE-LIMIT-01 b: it gives up after its tries in a row, and a turn that got some work done starts the count afresh",slow,async t=>{
   const w=await world(t,{steps:[BUSY],goesOn:[[HALF,BUSY],[BUSY],[BUSY]]},[30,30]),window=await w.open(),{threadId}=await w.send(window,w.draft("m-1",w.project));
   const last=await window.waitFor(frame=>frame.method==="turn/completed"&&frame.params.turn.status==="failed").then(frame=>frame.params.turn);
-  assert.deepEqual([last.error,last.wentOn],[{message:"Selected model is at capacity. Please try a different model."},undefined]);
+  assert.deepEqual([last.error,last.wentOn],[{message:"No room on this model right now."},undefined]);
   const turns=await stored(window,threadId);assert.deepEqual(turns.map(turn=>turn.status),["completed","completed","completed","failed"]);assert.deepEqual(turns.map(turn=>brief(turn)[3][0]?.[1]??null),["1 of 2","1 of 2","2 of 2",null]);
   assert.equal((await w.requests("turn/start")).length,4);clean(window,frameIssues);
 });
@@ -59,6 +59,6 @@ test("WIRE-LIMIT-01 d: a turn a used-up allowance ended names it and when it com
 test("WIRE-LIMIT-01, WIRE-CODEX-01: a wait ends with its app-server, and the turn fails as Codex said",slow,async t=>{
   const w=await world(t,{steps:[BUSY]},[60_000]),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project));await waiting(window);
   process.kill((await w.requests("turn/start")).at(-1).pid);
-  const turn=await w.ended(window,sent.turnId);assert.deepEqual([turn.status,turn.error.message],["failed","Selected model is at capacity. Please try a different model."]);
+  const turn=await w.ended(window,sent.turnId);assert.deepEqual([turn.status,turn.error.message],["failed","No room on this model right now."]);
   await until(async()=>(await window.request("trebell/thread/view",{threadId:sent.threadId})).thread.status.type!=="active","the thread to rest");
 });

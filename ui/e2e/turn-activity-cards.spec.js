@@ -593,7 +593,7 @@ test("a goal going on in a turn of its own closes the previous card once and kee
 test("a turn Codex starts on its own leaves the previous turn's failure and diff with that turn",async({page})=>{
   test.setTimeout(90_000);
   const thread=codexThread("codex-own-turn-rows","Codex own turn rows");
-  const diff=(turn,{emit,threadId},file)=>emit({method:"turn/diff/updated",params:{threadId,turnId:turn.id,diff:`diff --git a/${file} b/${file}\n--- a/${file}\n+++ b/${file}\n@@ -1 +1 @@\n-old\n+new\n`}});
+  const diff=(turn,{emit,threadId},file)=>emit({method:"turn/diff/updated",params:{threadId,turnId:turn.id,diff:[`diff --git a/${file} b/${file}`,`--- a/${file}`,`+++ b/${file}`,"@@ -1 +1 @@","-old","+new",""].join("\n")}});
   const harness=await startCodexHarness(thread,[
     // The first turn runs its tests and changes a file, then fails; Codex goes on at once with a turn of its own, as a goal does,
     // while the first turn's diff still waits to show.

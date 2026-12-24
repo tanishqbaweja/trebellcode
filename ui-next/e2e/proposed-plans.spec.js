@@ -83,7 +83,7 @@ const PROPOSES={
     const words=text=>emit({type:"assistant",uuid:randomUUID(),parent_tool_use_id:null,message:{id:"msg-"+randomUUID(),content:[{type:"text",text}]}});
     if(index>0){words("The offsets count from zero.");return emit(claudeResult(message,{result:"The offsets count from zero."}))}
     words("I read the parser first.");await new Promise(resolve=>setTimeout(resolve,20));await options.canUseTool("ExitPlanMode",{plan:PLAN},{toolUseID:"plan-1"});
-    emit({...claudeResult(message),subtype:"error_during_execution",is_error:true,terminal_reason:"aborted_tools",result:undefined,errors:["[Request interrupted by user for tool use]"]});
+    emit({...claudeResult(message),subtype:"error_during_execution",is_error:true,terminal_reason:"aborted_tools",result:undefined,errors:[]});
   }},
   cursor:{prompts:[{steps:[say("I read the parser first."),asks("cursor/create_plan",{toolCallId:"plan-1",name:"Offsets",plan:PLAN}),say("Say what to change.")]},...done]},
   grok:{prompts:[{steps:[say("I read the parser first."),asks("_x.ai/exit_plan_mode",{planContent:PLAN}),say("Say what to change.")]},...done]},
