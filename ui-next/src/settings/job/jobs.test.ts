@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Job } from "../../protocol/wire";
 import { startJob, toJob } from "./actions";
+import { failedJobs } from "./failed";
 import { jobKey, jobRuns, jobs, learnFrom, readJobs, showJob } from "./jobs";
 
 // The slow actions as a window knows them (SETTINGS-JOB-01): which job a row shows, and which failure becomes a notice. The server is played.
@@ -10,7 +11,8 @@ const failed = (id: string, message = "The disk is full."): Job => job(id, { sta
 const KEY = jobKey("storage.clean");
 const known = () => jobs.getState().known[KEY];
 function fresh(t: { after(run: () => void): void }, answer: (url: string, body: unknown) => { status?: number; json: unknown } = () => ({ json: {} })) {
-  jobs.setState({ known: {}, refused: {}, unsaid: {} });
+  jobs.setState({ known: {}, refused: {} });
+  failedJobs.setState({}, true);
   const real = globalThis.fetch, asked: unknown[] = [];
   globalThis.fetch = (async (url: string, init?: { body?: string }) => {
     const body: unknown = init?.body === undefined ? null : JSON.parse(init.body);
@@ -41,12 +43,12 @@ test("SETTINGS-JOB-01: a row shows the newest job of its kind, nothing follows a
 
 test("SETTINGS-JOB-01 c: a failure is left to a notice only when this window saw the job run and no row shows it, until a row does or it is started again", t => {
   fresh(t);
-  const unsaid = () => Object.keys(jobs.getState().unsaid);
+  const unsaid = () => Object.keys(failedJobs.getState());
   learnFrom({ job: failed("job-0") });
   assert.deepEqual(unsaid(), [], "one that had failed before this window came is only said in its row");
   learnFrom({ job: job("job-1", { startedAtMs: 1_001 }) });
   learnFrom({ job: failed("job-1") });
-  assert.deepEqual(unsaid(), [KEY]);
+  assert.deepEqual(failedJobs.getState(), { [KEY]: { name: { id: "settings.job.name.clean" }, reason: "The disk is full.", setting: "storage.now" } });
   const leave = showJob(KEY);
   assert.deepEqual(unsaid(), []);
   learnFrom({ job: job("job-2", { startedAtMs: 1_002 }) });
@@ -75,7 +77,7 @@ test("SETTINGS-JOB-01, WIRE-JOB-01: a job is started through its chapter's route
   assert.equal(known()?.step, "Stopping");
   await toJob("job-1", "answer", "ABCD");
   await readJobs();
-  assert.deepEqual([known()?.state, Object.keys(jobs.getState().unsaid)], ["failed", [KEY]]);
+  assert.deepEqual([known()?.state, Object.keys(failedJobs.getState())], ["failed", [KEY]]);
   assert.deepEqual(asked, [
     ["/api/storage-cleanup", { job: true, do: "clean" }], ["/api/storage-cleanup", { job: true, do: "clean" }],
     ["/api/jobs", { action: "cancel", id: "job-1" }], ["/api/jobs", { action: "answer", id: "job-1", value: "ABCD" }], ["/api/jobs", null],

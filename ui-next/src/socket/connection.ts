@@ -4,7 +4,6 @@ import { followShownThread } from "../conversation/follow-shown-thread";
 import { RequestInbox } from "../requests/inbox";
 import { windowTools } from "../requests/window-tools";
 import { harnessChanged } from "../harness/status";
-import { learnFrom, readJobs } from "../settings/job/jobs";
 import { followAttention } from "../shell/attention";
 import { trebellStore } from "../store/store";
 import { followNative, readBootstrap } from "./bootstrap";
@@ -26,6 +25,9 @@ let appAdapter: TimelineAdapter | null = null;
 
 /** The app's timeline adapter, once the connection has started; null before and after. */
 export const appTimeline = (): TimelineAdapter | null => appAdapter;
+
+/** The slow actions' code comes once the window is connected. Where it cannot be had, Settings says so in the place of their rows. */
+const withJobs = (take: (jobs: typeof import("../settings/job/jobs")) => unknown): void => void import("../settings/job/jobs").then(take, () => {});
 
 /** Startup already read the setup. Refresh it only on focus or a reconnect. */
 export function startConnection(): () => void {
@@ -69,7 +71,7 @@ export function startConnection(): () => void {
       if (patch.status === "ready") {
         connected = true;
         adapter.connected(patch.features ?? []);
-        if (patch.features?.includes("jobs")) void readJobs();
+        if (patch.features?.includes("jobs")) withJobs(jobs => jobs.readJobs());
       }
       else if (patch.status === "dropped" || patch.status === "stopped") {
         tools.dropped();
@@ -83,7 +85,7 @@ export function startConnection(): () => void {
         const status = harnessChanged(message.params);
         if (status?.kind === "native") followNative(status);
       }
-      else if (message.method === "trebell/job/changed") learnFrom(message.params);
+      else if (message.method === "trebell/job/changed") withJobs(jobs => jobs.learnFrom(message.params));
       adapter.receive(message);
     },
   });

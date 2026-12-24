@@ -2,9 +2,10 @@ import { createStore } from "zustand/vanilla";
 import type { Job } from "../../protocol/wire";
 import type { Words } from "../table";
 import { askSettings } from "../values";
+import { failedJobs } from "./failed";
 
 // The slow actions the server runs, as this window knows them (SETTINGS-JOB-01, WIRE-JOB-01). The server gives those it has as a window comes or
-// comes back, and then sends each whole as it changes, to every window: all of them show the same.
+// comes back, and then sends each whole as it changes, to every window: all of them show the same. This comes after the app's first load.
 
 interface JobKind {
   /** What it is called while it goes, on its button and in a notice. */
@@ -26,22 +27,23 @@ export interface Jobs {
   readonly known: Readonly<Record<string, Job>>;
   /** Why one could not even start, until it is started again. */
   readonly refused: Readonly<Record<string, string>>;
-  /** Those that failed while no row showed them, for the notices. */
-  readonly unsaid: Readonly<Record<string, Job>>;
 }
-export const jobs = createStore<Jobs>(() => ({ known: {}, refused: {}, unsaid: {} }));
+export const jobs = createStore<Jobs>(() => ({ known: {}, refused: {} }));
 
 export const jobKey = (kind: string, target: Job["target"] = null): string =>
   JSON.stringify([kind, target !== null && typeof target === "object" ? Object.entries(target).sort(([a], [b]) => (a < b ? -1 : 1)) : target]);
 export const jobRuns = (job: Job | null | undefined): boolean => job?.endedAtMs === null;
 export const without = <Value,>(record: Readonly<Record<string, Value>>, key: string): Readonly<Record<string, Value>> => Object.fromEntries(Object.entries(record).filter(([name]) => name !== key));
 
+/** Takes back what the notices say of a job. */
+const unsay = (key: string): void => { if (failedJobs.getState()[key]) failedJobs.setState(without(failedJobs.getState(), key), true); };
+
 // How many rows on screen show each job. They say themselves how it ends.
 const rows = new Map<string, number>();
 /** A row shows this job, until the function it gives is called. */
 export function showJob(key: string): () => void {
   rows.set(key, (rows.get(key) ?? 0) + 1);
-  if (jobs.getState().unsaid[key]) jobs.setState(({ unsaid }) => ({ unsaid: without(unsaid, key) }));
+  unsay(key);
   return () => void rows.set(key, rows.get(key)! - 1);
 }
 
@@ -49,13 +51,11 @@ export function showJob(key: string): () => void {
 export function learnJob(job: Job): void {
   const key = jobKey(job.kind, job.target), held = jobs.getState().known[key];
   if (held && (held.id === job.id ? !jobRuns(held) : held.startedAtMs > job.startedAtMs)) return;
-  // One this window saw running, whose end no row says.
-  const missed = job.state === "failed" && held?.id === job.id && (rows.get(key) ?? 0) === 0;
-  jobs.setState(({ known, refused, unsaid }) => ({
-    known: { ...known, [key]: job },
-    refused: without(refused, key),
-    unsaid: missed ? { ...unsaid, [key]: job } : jobRuns(job) ? without(unsaid, key) : unsaid,
-  }));
+  jobs.setState(({ known, refused }) => ({ known: { ...known, [key]: job }, refused: without(refused, key) }));
+  if (jobRuns(job)) unsay(key);
+  // One this window saw running, whose end no row says, is the notices'.
+  const kind = kindOf(job.kind as string);
+  if (kind && job.state === "failed" && held?.id === job.id && (rows.get(key) ?? 0) === 0) failedJobs.setState({ [key]: { name: kind.name(job.target), reason: job.error?.message ?? "", setting: kind.setting(job.target) } });
 }
 /** Takes in what an answer or a frame gives as a job, if it is one. */
 export function learnFrom(answer: unknown): void {

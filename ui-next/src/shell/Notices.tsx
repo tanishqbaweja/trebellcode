@@ -5,7 +5,7 @@ import { useShownHarness } from "../app/shown-harness";
 import { HarnessAbout } from "../harness/about";
 import { notReady, useStatus } from "../harness/status";
 import { pressOnce } from "../press/press-once";
-import { jobs, kindOf } from "../settings/job/jobs";
+import { failedJobs } from "../settings/job/failed";
 import { openProvider, openSettings } from "../settings/open";
 import { unsaid } from "../settings/values";
 import { harnessWords } from "../sidebar/rows";
@@ -41,7 +41,7 @@ export function Notices() {
   const troubled = says !== null || (!ready && known?.state !== "ready" && known?.state !== "off");
   // A setting whose row is on screen says there how its save went.
   const failed = useStore(unsaid);
-  const failedJobs = useStore(jobs, state => state.unsaid);
+  const unfinished = useStore(failedJobs);
   const [waited, setWaited] = useState(false);
   const [connected, setConnected] = useState(false);
   const [catchingUp, setCatchingUp] = useState(false);
@@ -80,11 +80,8 @@ export function Notices() {
     lines.push({ kind: "save-failed", setting: id, key, words: failure.fails ? t(failure.fails.id, failure.fails.values) : t("notice.saveFailed", { setting: t(failure.name, failure.named) }), detail: failure.reason,
       actions: <button type="button" onClick={pressOnce(() => openSettings(id, place, provider))}>{t("action.open")}</button> });
   }
-  for (const [key, { kind, target, error }] of Object.entries(failedJobs)) {
-    const job = kindOf(kind);
-    if (!job) continue;
-    const name = job.name(target), setting = job.setting(target);
-    lines.push({ kind: "job-failed", setting, key, words: t("notice.jobFailed", { job: t(name.id, name.values) }), detail: error?.message,
+  for (const [key, { name, reason, setting }] of Object.entries(unfinished)) {
+    lines.push({ kind: "job-failed", setting, key, words: t("notice.jobFailed", { job: t(name.id, name.values) }), detail: reason,
       actions: <button type="button" onClick={pressOnce(() => openSettings(setting))}>{t("action.open")}</button> });
   }
   return (
