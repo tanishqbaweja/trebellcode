@@ -27,4 +27,7 @@ test("COMPOSER-HARNESS-02: a new thread can run in Trebell Native and in each ha
     {harness:"cursor",profiles:[{id:"second",name:"cursor"}]},
   ]);
   assert.deepEqual(harnessChoices({harnesses:HARNESS_SENDERS}),[{harness:"native",profiles:[]}]);
+  // Two Claude Code profiles on one config folder can go on with each other's threads. No other harness's can.
+  const both=harnessChoices({harnesses:HARNESS_SENDERS,instances:[...instances,profile("cursor","third")],compatible:item=>item.kind==="claude"?["claude-default","work"]:["second","third"]});
+  assert.deepEqual(both.flatMap(item=>item.profiles).map(item=>[item.id,item.continues]),[["claude-default",["work"]],["work",["claude-default"]],["second",undefined],["third",undefined]]);
 });

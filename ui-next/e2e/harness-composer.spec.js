@@ -1,117 +1,132 @@
 import { test, expect } from "@playwright/test";
-import { agentStandIn, feedRecord, standInFeed, storedThread, WITH_FEED } from "./agent-stand-in.js";
+import { agentStandIn, feedRecord, rpcError, standInFeed, storedThread, WITH_FEED } from "./agent-stand-in.js";
 import { hook } from "./helpers.js";
 
-const profile="cursor-default",threadId="review",model="parser-fast",key=`cursor:openai:${model}`;
-const active={agentRuntime:"cursor",agentRuntimeInstanceId:profile,agentRuntimeReady:true,provider:"openai",providerReady:true,activeEnvironment:null};
-const metadata={id:model,name:"Parser Fast",provider:"cursor",reasoningEfforts:["low","high"],serviceTiers:["fast"],modelOptions:[
+// A thread of another harness has the same composer as a Trebell Native one, in its own harness and profile, whichever harness the app has
+// active: here that is Codex throughout, which this window cannot send to. All API and socket answers come from this fixture.
+const names={claude:"Claude Code",cursor:"Cursor",grok:"Grok Build",opencode:"OpenCode",antigravity:"Antigravity",muse:"Muse Code"};
+const harnesses=Object.keys(names),senders=["native",...harnesses];
+const threadId="review",model="parser-fast",submit="trebell/turn/submit",features=[...WITH_FEED,"submit"];
+const active={agentRuntime:"codex",agentRuntimeInstanceId:"codex-default",agentRuntimeReady:true,provider:"openai",providerReady:true,activeEnvironment:null};
+const parser={id:model,name:"Parser Fast",reasoningEfforts:["low","high"],serviceTiers:["fast"],modelOptions:[
   {id:"context",label:"Context",type:"select",choices:[{value:"300k",label:"300K"},{value:"1m",label:"1M"}],defaultValue:"300k"},
   {id:"thinking",label:"Thinking switch",type:"boolean",defaultValue:"true"},
 ]};
-const catalog={agentRuntime:"cursor",ready:true,models:[model,"simple"],defaultModel:model,metadata:{agentRuntime:"cursor",provider:"cursor",models:[metadata,{id:"simple",name:"Simple"}]}};
-const reply=page=>page.getByRole("button",{name:"Reply in Cursor",exact:true});
+const listOf=(harness,extra={})=>({agentRuntime:harness,ready:true,models:[model,"simple"],defaultModel:model,metadata:{agentRuntime:harness,provider:harness,models:[parser,{id:"simple",name:"Simple"}]},...extra});
+const profilesOf=harness=>[{id:harness+"-default",name:names[harness]}];
 const input=page=>hook(page,"composer.input"),send=page=>hook(page,"composer.send");
-const submit="trebell/turn/submit";
-const listed=feedRecord(threadId,{harness:"cursor",runtimeInstanceId:profile,title:"Review parser"});
-const saved={agentRuntime:"cursor",agentRuntimeInstanceId:profile,modelProvider:"openai",defaultPermissionMode:"full",followUpMode:"steer",
-  modelReasoningEfforts:{[key]:"high",[`native:openai:${model}`]:"low"},modelServiceTiers:{[key]:"fast"},modelOptionValues:{[key]:{context:"1m",thinking:"false"}},
-};
-const record=storedThread(threadId,{runtime:"cursor",runtimeInstanceId:profile,model,providerMeta:{runtimeInstanceId:profile,environmentId:null,permissionProfile:"supervised"}});
-const features=[...WITH_FEED,"submit"];
+const option=(page,name)=>page.getByRole("menuitemradio",{name,exact:true});
+const focusWindow=page=>page.evaluate(()=>window.dispatchEvent(new Event("focus")));
 
-// A submitted turn never reaches a harness. All API and socket answers come from this fixture, including a
-// catalog with the same model id under Native. A read on its own never selects anything or sends a prompt.
-async function watch(page,{setup=()=>active,grants=()=>["cursor"],models=()=>catalog,read=()=>record,feed=listed,accepts=features,live=null,history=[]}={}){
-  const requests=[],writes=[],settings=structuredClone(saved);
-  const entries=standInFeed([feed]);
-  const socket=await agentStandIn(page,{features:accepts,relayThreads:()=>["cursor"],relaySubmit:grants,answer:async(method,params)=>{
+async function watch(page,{harness="cursor",setup=()=>active,grants=()=>senders,readers=()=>harnesses,models=({harness:asked})=>listOf(asked),read=thread=>thread,feed={},accepts=features,
+  live=null,history=[],queue=()=>[],settings={},choices=[{harness:"native",profiles:[]},...harnesses.map(kind=>({harness:kind,profiles:profilesOf(kind)}))],answer=()=>undefined,path=`/next/thread/${threadId}`,projects=[]}={}){
+  const key=`${harness}:openai:${model}`,profile=harness+"-default";
+  const saved={modelProvider:"openai",defaultPermissionMode:"full",followUpMode:"steer",modelReasoningEfforts:{[key]:"high",[`native:openai:${model}`]:"low"},modelServiceTiers:{[key]:"fast"},
+    modelOptionValues:{[key]:{context:"1m",thinking:"false"}},...settings};
+  const requests=[],writes=[],lists=[],record=storedThread(threadId,{runtime:harness,runtimeInstanceId:profile,model,providerMeta:{runtimeInstanceId:profile,environmentId:null,permissionProfile:"supervised"}});
+  const entries=standInFeed([feedRecord(threadId,{harness,runtimeInstanceId:profile,title:"Review parser",...feed})]);
+  const socket=await agentStandIn(page,{features:accepts,relayThreads:readers,harnessSends:grants,answer:async(method,params)=>{
+    const given=await answer(method,params);if(given!==undefined)return given;
     if(method==="trebell/threads/list")return entries.list(params);
-    if(method==="trebell/thread/view")return {thread:await read(),turnsBackwardsCursor:null,itemsBackwardsCursor:null,...(live?{liveTurn:live}:{})};
+    if(method==="trebell/thread/view")return {thread:await read(record),turnsBackwardsCursor:null,itemsBackwardsCursor:null,...(live?{liveTurn:live}:{})};
     if(method==="thread/turns/list")return {data:live?[live,...history]:history,nextCursor:null};
-    if(method==="thread/read")return {thread:await read()};
+    if(method==="thread/read")return {thread:await read(record)};
+    if(method==="thread/queue/list")return {data:queue(),nextCursor:null};
     if(method==="trebell/thread/seen")return {ok:true};
     if(method===submit)return {submissionId:"send-1"};
     if(method==="turn/interrupt")return {ok:true};
     return undefined;
   }});
   await page.route("**/api/**",async route=>{
-    const request=route.request(),path=new URL(request.url()).pathname;
-    requests.push(`${request.method()} ${path}`);
-    if(path==="/api/bootstrap")return route.fulfill({json:await setup()});
-    if(path==="/api/state")return route.fulfill({json:{projects:[],settings}});
-    if(path==="/api/models")return route.fulfill({json:await models()});
-    if(path==="/api/settings"){
+    const request=route.request(),url=new URL(request.url()),at=url.pathname;
+    requests.push(`${request.method()} ${at}`);
+    if(at==="/api/bootstrap")return route.fulfill({json:await setup()});
+    if(at==="/api/state")return route.fulfill({json:{projects,settings:saved}});
+    if(at==="/api/harnesses")return route.fulfill({json:{harnesses:choices}});
+    if(at==="/api/models"){const asked=Object.fromEntries(url.searchParams);lists.push(asked);return route.fulfill({json:await models(asked)})}
+    if(at==="/api/settings"){
       if(request.method()==="POST"){
         const body=request.postDataJSON(),changed=JSON.parse(decodeURIComponent(request.headers()["x-trebell-model-picks"]??"null"));
         writes.push({body,changed});
         const name=Object.keys(body)[0];
         for(const id of changed??[]){
           const source=typeof id==="string"?body[name]:body[name]?.[id.model];
-          const target=typeof id==="string"?settings[name]:settings[name][id.model];
+          const target=typeof id==="string"?saved[name]:saved[name][id.model];
           const field=typeof id==="string"?id:id.option;
           if(Object.hasOwn(source??{},field))target[field]=source[field];else delete target[field];
         }
       }
-      return route.fulfill({json:settings});
+      return route.fulfill({json:saved});
     }
-    if(path==="/api/projects")return route.fulfill({json:{projects:[]}});
-    if(path==="/api/health")return route.fulfill({json:{ok:true}});
+    if(at==="/api/projects")return route.fulfill({json:{projects}});
+    if(at==="/api/health")return route.fulfill({json:{ok:true}});
     return route.fulfill({json:{}});
   });
-  await page.goto(`/next/thread/${threadId}`);
+  await page.goto(path);
   await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+  // Opening, reading and typing start nothing and choose nothing for the app.
   const noSideEffects=()=>{
     expect(requests.filter(req=>req.startsWith("POST ")&&req!=="POST /api/settings")).toEqual([]);
-    for(const method of ["thread/resume","thread/start","turn/start","turn/steer","thread/queue/list","thread/queue/add","thread/compact/start"]){
-      expect(socket.sent(method),method).toEqual([]);
-    }
+    for(const method of ["thread/resume","thread/start","turn/start","turn/steer","thread/queue/add","thread/compact/start"])expect(socket.sent(method),method).toEqual([]);
   };
-  return {socket,noSideEffects,writes,settings};
+  return {socket,noSideEffects,writes,settings:saved,lists,key,profile,entries,requests};
 }
-
-async function openComposer(page){
-  await expect(input(page)).toHaveCount(0);
-  await reply(page).click();
+const composing=async(page,harness="cursor")=>{
   await expect(input(page)).toBeFocused();
-  await expect(hook(page,"composer.model")).toHaveAttribute("data-tb-model",model);
-}
+  await expect(hook(page,"composer.model")).toHaveText(`${names[harness]}, Parser Fast`);
+};
+const sentOnce=async(socket,count=1)=>{await expect.poll(()=>socket.sent(submit).length).toBe(count);return socket.sent(submit).at(-1).params};
+const running=(socket,clientId,text,turnId="running")=>{
+  const atMs=Date.now();
+  socket.frame("turn/started",{threadId,turn:{id:turnId,status:"inProgress",startedAtMs:atMs,startedAt:Math.floor(atMs/1000),model,permissionProfile:"supervised",items:[
+    {id:"user-"+turnId,type:"userMessage",clientId,content:[{type:"text",text}]}]}});
+  socket.frame("trebell/submission/phase",{submissionId:"send-1",threadId,turnId,step:"turn",state:"done",atMs});
+};
 
-test("COMPOSER-SEND-01: a deliberate reply to an existing Cursor thread uses only Cursor's scoped options and its actual access",async({page})=>{
-  const {socket,noSideEffects,writes}=await watch(page);
-  await openComposer(page);
+for(const harness of harnesses)test(`COMPOSER-HARNESS-01: a ${names[harness]} thread opens with its own composer, starts nothing, and its message goes in its own harness while Codex is the app's`,async({page})=>{
+  const {socket,noSideEffects,lists,profile}=await watch(page,{harness});
+  await composing(page,harness);
+  expect(lists.filter(asked=>asked.harness!=="native")).toEqual([{harness,profile}]);
   await expect(hook(page,"composer.access")).toHaveAttribute("data-tb-access","supervised");
-  await expect(hook(page,"composer.thinking")).toHaveAttribute("data-tb-level","high");
-  await expect(hook(page,"composer.speed")).toHaveAttribute("data-tb-speed","fast");
+  await expect(hook(page,"composer.mode")).toHaveCount(["claude","cursor"].includes(harness)?1:0);
+  await expect(hook(page,"composer.agent")).toHaveCount(0);
   expect(socket.sent(submit)).toHaveLength(0);
   await input(page).fill("Check the parser");await expect(send(page)).toHaveAttribute("data-tb-state","ready");
   await input(page).press("Enter");
-  await expect.poll(()=>socket.sent(submit).length).toBe(1);
-  const params=socket.sent(submit)[0].params;
-  expect(params).toMatchObject({target:{threadId},draft:{text:"Check the parser",attachments:[],contextChips:[]},harness:"cursor",model,provider:null,
-    thinking:"high",speed:"fast",modelOptions:{context:"1m",thinking:"false"},permissionMode:"supervised",workspaceMode:"current",providerAgent:null,goal:null,followUp:null});
-  expect(params.clientMessageId).toBeTruthy();expect(writes).toEqual([]);
+  const params=await sentOnce(socket);
+  expect(params).toMatchObject({target:{threadId},draft:{text:"Check the parser",attachments:[],contextChips:[]},harness,model,provider:null,
+    permissionMode:"supervised",workspaceMode:"current",providerAgent:null,goal:null,followUp:null,startupProgress:true});
+  expect(params.clientMessageId).toBeTruthy();expect(Object.hasOwn(params,"profile")).toBe(false);
+  // The working line names what the harness really does as it starts, and a refusal gives the message back.
+  const step=(state,startup)=>socket.frame("trebell/submission/phase",{submissionId:"send-1",threadId,step:"turn",state,atMs:Date.now(),...(startup?{detail:{startup}}:{})});
+  step("running","launch");await expect(hook(page,"turn.working")).toContainText(`Starting ${names[harness]}`);
+  step("running","load");await expect(hook(page,"turn.working")).toContainText("Loading the conversation");
   socket.frame("trebell/submission/failed",{submissionId:"send-1",threadId,reason:"refused",error:{code:"model-not-offered",message:"The model changed."},draft:params.draft});
-  await expect(input(page)).toHaveValue("Check the parser");
+  await expect(input(page)).toHaveValue("Check the parser");await expect(hook(page,"composer.note")).toContainText("The model changed.");
   expect(socket.sent("trebell/thread/view").map(call=>call.params)).toEqual([{threadId}]);
   expect(socket.sent(submit)).toHaveLength(1);noSideEffects();
 });
 
-test("COMPOSER-PICKS-01: a relay model switch removes the old model's levels, speed and additional options from the send",async({page})=>{
-  const {socket,noSideEffects}=await watch(page);
-  await openComposer(page);
+test("COMPOSER-SEND-01, LEDGER-COMP-121: a Cursor message goes with Cursor's own saved options, and another model leaves them behind",async({page})=>{
+  const {socket,noSideEffects,writes}=await watch(page);
+  await composing(page);
+  await expect(hook(page,"composer.thinking")).toHaveAttribute("data-tb-level","high");
+  await expect(hook(page,"composer.speed")).toHaveAttribute("data-tb-speed","fast");
+  await input(page).fill("Check the parser");await input(page).press("Enter");
+  expect(await sentOnce(socket)).toMatchObject({harness:"cursor",model,thinking:"high",speed:"fast",modelOptions:{context:"1m",thinking:"false"},collaborationMode:"default"});
+  socket.frame("trebell/submission/failed",{submissionId:"send-1",threadId,reason:"refused",error:{code:"error",message:"Try again."},draft:socket.sent(submit)[0].params.draft});
   await hook(page,"composer.model").click();
   await page.locator('[data-tb="composer.model.option"][data-tb-model="simple"]').click();
   await expect(hook(page,"composer.thinking")).toHaveCount(0);
   await expect(hook(page,"composer.speed")).toHaveCount(0);
-  await input(page).fill("Check this one");await input(page).press("Enter");
-  await expect.poll(()=>socket.sent(submit).length).toBe(1);
-  expect(socket.sent(submit)[0].params).toMatchObject({harness:"cursor",model:"simple",thinking:null,speed:null,modelOptions:{},provider:null});
-  noSideEffects();
+  await expect(send(page)).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");
+  expect(await sentOnce(socket,2)).toMatchObject({harness:"cursor",model:"simple",thinking:null,speed:null,modelOptions:{},provider:null});
+  expect(writes).toEqual([]);noSideEffects();
 });
 
 test("WIRE-COEXIST-02: changing Cursor's effort leaves the identically named Native model alone",async({page})=>{
-  const {settings,writes,noSideEffects}=await watch(page);
-  await openComposer(page);
+  const {settings,writes,noSideEffects,key}=await watch(page);
+  await composing(page);
   await expect(hook(page,"composer.thinking")).toHaveAttribute("data-tb-level","high");
   await hook(page,"composer.thinking").click();
   await page.locator('[data-tb="composer.thinking.option"][data-tb-level="low"]').click();
@@ -122,160 +137,151 @@ test("WIRE-COEXIST-02: changing Cursor's effort leaves the identically named Nat
   noSideEffects();
 });
 
+const away={project:{path:"H:/work/parser",environmentId:"away"}};
 for(const [name,options] of [
-  ["missing send support",{grants:()=>undefined}],
-  ["malformed send support",{grants:()=>"cursor"}],
-  ["a mixed owner list",{grants:()=>["cursor","native"]}],
-  ["a repeated owner",{grants:()=>["cursor","cursor"]}],
+  ["no send grant",{grants:()=>undefined}],
+  ["a malformed grant",{grants:()=>"cursor"}],
+  ["a grant with a harness this window does not know",{grants:()=>["cursor","other"]}],
+  ["a repeated harness",{grants:()=>["cursor","cursor"]}],
+  ["a grant for other harnesses",{grants:()=>["native","claude"]}],
+  ["a grant without the read of that harness",{grants:()=>["cursor","claude"],readers:()=>["cursor"]}],
   ["a hello without submit",{accepts:WITH_FEED}],
-  ["an unconfirmed profile",{setup:()=>({...active,agentRuntimeInstanceId:null})}],
-  ["a different profile",{setup:()=>({...active,agentRuntimeInstanceId:"work"})}],
-  ["a different environment",{setup:()=>({...active,activeEnvironment:{id:"away",type:"ssh"}})}],
-  ["a Native selection",{setup:()=>({...active,agentRuntime:"native",agentRuntimeInstanceId:"native-default"})}],
-  ["a conflicting owner in the saved thread",{read:()=>({...record,providerMeta:{...record.providerMeta,runtimeInstanceId:"other"}})}],
-])test(`WIRE-HELLO-01: ${name} keeps a Cursor viewer passive`,async({page})=>{
+  ["a thread in another environment",{feed:away,read:thread=>({...thread,providerMeta:{...thread.providerMeta,environmentId:"away"}})}],
+  ["a thread that never recorded where it runs while the app works elsewhere",{setup:()=>({...active,activeEnvironment:{id:"away",type:"ssh"}}),read:thread=>({...thread,providerMeta:{permissionProfile:"supervised"}})}],
+  ["an archived thread",{feed:{archived:true},read:thread=>({...thread,archived:true})}],
+])test(`WIRE-HELLO-01: ${name} leaves the thread open for reading only`,async({page})=>{
   const {socket,noSideEffects}=await watch(page,options);
   await expect.poll(()=>socket.sent("thread/turns/list").length).toBe(1);
   await expect(hook(page,"harness.relayThread")).toContainText("Cursor");
-  await expect(reply(page)).toHaveCount(0);await expect(input(page)).toHaveCount(0);
+  await expect(hook(page,"empty.backToClassic")).toHaveAttribute("href","/");
+  await expect(input(page)).toHaveCount(0);
   expect(socket.sent(submit)).toEqual([]);expect(socket.sent("turn/interrupt")).toEqual([]);noSideEffects();
 });
 
-test("WIRE-RESYNC-02: losing the send grant leaves the viewer open and keeps the parked draft for a deliberate later press",async({page})=>{
+test("COMPOSER-HARNESS-01: a thread from before Trebell kept its folder's environment is on this computer while the app is",async({page})=>{
+  await watch(page,{read:thread=>({...thread,providerMeta:{permissionProfile:"supervised"}})});
+  await composing(page);
+});
+
+test("WIRE-RESYNC-02: the composer keeps its draft and the keyboard through a drop, waits without a grant, and goes on when it is back",async({page})=>{
   let enabled=true;
-  const {socket,noSideEffects}=await watch(page,{grants:()=>enabled?["cursor"]:undefined});
-  await openComposer(page);await input(page).fill("Do not lose this");
-  enabled=false;await socket.sockets.at(-1).close();
+  const {socket,noSideEffects}=await watch(page,{grants:()=>enabled?senders:undefined});
+  await composing(page);await input(page).fill("Do not lose this");
+  const field=await input(page).elementHandle();
+  await socket.sockets.at(-1).close();
   await expect.poll(()=>socket.sent("trebell/thread/view").length).toBe(2);
-  await expect(input(page)).toHaveCount(0);await expect(reply(page)).toHaveCount(0);
+  await expect(send(page)).toHaveAttribute("data-tb-state","ready");
+  expect(await field.evaluate(node=>node===document.activeElement&&node.value)).toBe("Do not lose this");
+  enabled=false;await socket.sockets.at(-1).close();
+  await expect(hook(page,"harness.relayThread")).toContainText("Cursor");await expect(input(page)).toHaveCount(0);
   enabled=true;await socket.sockets.at(-1).close();
-  await expect.poll(()=>socket.sent("trebell/thread/view").length).toBe(3);
-  await openComposer(page);await expect(input(page)).toHaveValue("Do not lose this");
+  await expect(input(page)).toHaveValue("Do not lose this");
   expect(socket.sent(submit)).toEqual([]);expect(socket.sent("turn/interrupt")).toEqual([]);noSideEffects();
 });
 
-test("COMPOSER-SEND-01: a stale Cursor profile cannot send while the window is checking setup",async({page})=>{
+test("PRIN-NATIVE-01: what the app's own harness does holds up no other thread: a check that waits, fails or names another one leaves Send as it was",async({page})=>{
   let refresh=null;
-  const {socket,noSideEffects}=await watch(page,{setup:()=>refresh?.promise??active});
-  await openComposer(page);await input(page).fill("Read again");
+  const {socket,noSideEffects,lists}=await watch(page,{setup:()=>refresh?.promise??active});
+  await composing(page);await input(page).fill("Read again");
   refresh=Promise.withResolvers();
-  const request=page.waitForRequest("**/api/bootstrap");
-  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));await request;
+  const request=page.waitForRequest("**/api/bootstrap");await focusWindow(page);await request;
   try{
-    await input(page).press("Enter");
-    await expect(input(page)).toHaveValue("Read again");expect(socket.sent(submit)).toEqual([]);
-  }finally{refresh.resolve({...active,agentRuntimeInstanceId:"other"})}
-  await expect(input(page)).toHaveCount(0);await expect(reply(page)).toHaveCount(0);
-  expect(socket.sent(submit)).toEqual([]);noSideEffects();
+    await expect(send(page)).toHaveAttribute("data-tb-state","ready");
+    await input(page).press("Enter");expect(await sentOnce(socket)).toMatchObject({harness:"cursor",target:{threadId}});
+  }finally{refresh.resolve({...active,agentRuntime:"cursor",agentRuntimeInstanceId:"another"})}
+  await expect(hook(page,"sidebar.harness")).toContainText("Cursor");
+  expect(lists.filter(asked=>asked.harness==="cursor").every(asked=>asked.profile==="cursor-default")).toBe(true);
+  noSideEffects();
 });
 
-// The server grants replies only on this computer. A window can retain its earlier hello across an in-place selection change.
-for(const [name,options] of [
-  ["a named workspace even with matching ids",{
-    setup:()=>({...active,activeEnvironment:{id:"same",type:"ssh"}}),
-    read:()=>({...record,providerMeta:{...record.providerMeta,environmentId:"same"}}),
-    feed:{...listed,project:{...listed.project,environmentId:"same"}},
-  }],
-  ["a thread that never recorded where it runs",{read:()=>({...record,providerMeta:{runtimeInstanceId:profile,permissionProfile:"supervised"}})}],
-  ["a saved turn still awaiting restart recovery",{read:()=>({...record,recovery:{pending:true}})}],
-  ["a stored profile without an active setup",{setup:()=>({...active,agentRuntimeReady:false})}],
-  ["a message already starting in another window",{feed:{...listed,run:"starting"}}],
-  ["a model catalog with no confirmed settings provider",{setup:()=>({...active,provider:null})}],
-])test(`COMPOSER-SEND-01: no Cursor press for ${name}`,async({page})=>{
-  const {socket,noSideEffects}=await watch(page,options);
-  await expect.poll(()=>socket.sent("thread/turns/list").length).toBe(1);
-  await expect(hook(page,"harness.relayThread")).toContainText("Cursor");
-  await expect(reply(page)).toHaveCount(0);await expect(input(page)).toHaveCount(0);
-  expect(socket.sent(submit)).toEqual([]);noSideEffects();
-});
-
-test("WIRE-COEXIST-02: a Cursor reply asks for a catalog on its own profile, never a list from another window",async({page})=>{
-  const {socket,noSideEffects}=await watch(page);
-  const scopes=[];
-  page.on("request",request=>{
-    const url=new URL(request.url());
-    if(url.pathname==="/api/models")scopes.push(JSON.parse(url.searchParams.get("replyTo")??"null"));
-  });
-  await openComposer(page);await expect(hook(page,"composer.thinking")).toHaveAttribute("data-tb-level","high");
-  expect(scopes).toEqual([{agentRuntime:"cursor",agentRuntimeInstanceId:profile,environmentId:null,provider:"openai"}]);
-  expect(socket.sent(submit)).toEqual([]);noSideEffects();
-});
-
-test("COMPOSER-PICKS-01: Cursor Plan, option changes and reset use the displayed modes, not a Native text template",async({page})=>{
-  const {socket,writes,settings,noSideEffects}=await watch(page);
-  await openComposer(page);
-  const option=id=>page.locator(`[data-tb="composer.modelOption"][data-tb-option="${id}"]`);
-  await expect(option("context")).toContainText("1M");
-  await expect(option("thinking")).toContainText("Off");
+test("COMPOSER-PICKS-01, LEDGER-COMP-126: Cursor's Plan mode and options are picked and sent as Cursor's own",async({page})=>{
+  const {socket,writes,settings,noSideEffects,key}=await watch(page);
+  await composing(page);
+  const pick=id=>page.locator(`[data-tb="composer.modelOption"][data-tb-option="${id}"]`);
+  await expect(pick("context")).toContainText("1M");
+  await expect(pick("thinking")).toContainText("Off");
   await hook(page,"composer.mode").click();
-  await page.getByRole("menuitemradio",{name:"Plan",exact:true}).click();
-  await option("context").click();await page.getByRole("menuitemradio",{name:"300K",exact:true}).click();
+  await option(page,"Plan").click();
+  await pick("context").click();await option(page,"300K").click();
   await expect.poll(()=>writes.length).toBe(1);
   expect(writes[0]).toEqual({body:{modelOptionValues:{[key]:{context:"300k"}}},changed:[{model:key,option:"context"}]});
-  await option("thinking").click();await page.getByRole("menuitemradio",{name:"Default",exact:true}).click();
+  await pick("thinking").click();await option(page,"Default").click();
   await expect.poll(()=>writes.length).toBe(2);
   expect(writes[1]).toEqual({body:{modelOptionValues:{}},changed:[{model:key,option:"thinking"}]});
   expect(settings.modelOptionValues[key]).toEqual({context:"300k"});
   await input(page).fill("Plan the parser changes");await input(page).press("Enter");
-  await expect.poll(()=>socket.sent(submit).length).toBe(1);
-  expect(socket.sent(submit)[0].params).toMatchObject({target:{threadId},harness:"cursor",model,provider:null,collaborationMode:"plan",draft:{text:"Plan the parser changes"}});
-  expect(socket.sent(submit)[0].params.modelOptions).toEqual({context:"300k"});noSideEffects();
+  const params=await sentOnce(socket);
+  expect(params).toMatchObject({target:{threadId},harness:"cursor",model,provider:null,collaborationMode:"plan",draft:{text:"Plan the parser changes"}});
+  expect(params.modelOptions).toEqual({context:"300k"});noSideEffects();
 });
 
-test("COMPOSER-FOLLOW-01: an open Cursor composer keeps a new draft during the turn and stops only its exact running id",async({page})=>{
-  const {socket,noSideEffects}=await watch(page);
-  await openComposer(page);await input(page).fill("First");await expect(send(page)).toHaveAttribute("data-tb-state","ready");
-  await input(page).press("Enter");await expect.poll(()=>socket.sent(submit).length).toBe(1);
-  const {clientMessageId}=socket.sent(submit)[0].params,turnId="running",atMs=Date.now();
-  const turn={id:turnId,status:"inProgress",startedAtMs:atMs,startedAt:Math.floor(atMs/1000),model,permissionProfile:"supervised",items:[
-    {id:"user-"+turnId,type:"userMessage",clientId:clientMessageId,content:[{type:"text",text:"First"}]},
-  ]};
-  socket.frame("turn/started",{threadId,turn});
-  socket.frame("trebell/submission/phase",{submissionId:"send-1",threadId,turnId,step:"turn",state:"done",atMs});
-  await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-turn-id",turnId);
-  await input(page).fill("Not a follow-up");await expect(send(page)).toHaveAttribute("data-tb-mode","send");
-  await expect(send(page)).toHaveAttribute("data-tb-reason","turn-running");
-  await input(page).press("Enter");await expect(input(page)).toHaveValue("Not a follow-up");
-  expect(socket.sent(submit)).toHaveLength(1);expect(socket.sent("turn/interrupt")).toEqual([]);
-  await input(page).fill("");await hook(page,"turn.stop").dblclick();
-  await expect.poll(()=>socket.sent("turn/interrupt").map(call=>call.params)).toEqual([{threadId,turnId}]);
-  expect(socket.sent("trebell/submission/cancel")).toEqual([]);noSideEffects();
+test("COMPOSER-PICKS-01: a thread keeps its own Plan mode and agent across a reload, and an agent that is gone is not sent",async({page})=>{
+  let agents=["reviewer","writer"];
+  const read=thread=>({...thread,agent:"reviewer",settings:{collaborationMode:{mode:"plan",settings:{model}}}});
+  const {socket,noSideEffects}=await watch(page,{harness:"claude",read,models:({harness})=>listOf(harness,{inventory:{agents}})});
+  await composing(page,"claude");
+  await expect(hook(page,"composer.mode")).toHaveText("Mode Plan");await expect(hook(page,"composer.agent")).toHaveText("Agent reviewer");
+  await page.reload();
+  await expect(hook(page,"composer.mode")).toHaveText("Mode Plan");await expect(hook(page,"composer.agent")).toHaveText("Agent reviewer");
+  await hook(page,"composer.mode").click();await option(page,"Default").click();
+  await hook(page,"composer.agent").click();await option(page,"writer").click();
+  await input(page).fill("Go on");await input(page).press("Enter");
+  expect(await sentOnce(socket)).toMatchObject({harness:"claude",collaborationMode:"default",providerAgent:"writer"});
+  agents=["writer"];await page.reload();
+  await expect(hook(page,"composer.agent")).toHaveText("Agent Default");
+  await input(page).fill("Once more");await expect(send(page)).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");
+  expect(await sentOnce(socket,2)).toMatchObject({collaborationMode:"plan",providerAgent:null});noSideEffects();
 });
 
-for(const phase of ["waiting","failed"])test(`CONV-STOP-01: an exact Cursor Stop works while the setup refresh is ${phase}`,async({page})=>{
+for(const [harness,mode] of [["claude","steer"],["muse","steer"],["cursor","queue"],["grok","queue"]])test(`COMPOSER-FOLLOW-01: during a ${names[harness]} turn a message is ${mode==="steer"?"steered, as the setting says":"queued, since the harness cannot take it into the turn"}`,async({page})=>{
+  const rows=[],row=text=>({id:"row-"+text,clientMessageId:"queued-"+text,input:[{type:"text",text,textElements:[]}]});
+  const {socket,noSideEffects}=await watch(page,{harness,queue:()=>rows});
+  await composing(page,harness);await input(page).fill("First");await input(page).press("Enter");
+  const {clientMessageId}=await sentOnce(socket);running(socket,clientMessageId,"First");
+  await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-turn-id","running");
+  await expect(hook(page,"turn.meta")).toContainText(names[harness]);
+  await input(page).fill("And the docs");
+  await expect(send(page)).toHaveAttribute("data-tb-mode",mode);await expect(send(page)).toHaveAttribute("data-tb-state","ready");
+  await input(page).press("Enter");
+  expect(await sentOnce(socket,2)).toMatchObject({harness,target:{threadId},followUp:mode,draft:{text:"And the docs"}});
+  // Queued messages of any harness show in the same list. Only one that can join a running turn goes now.
+  rows.push(row("docs"));socket.frame("thread/queue/changed",{threadId});
+  const queued=hook(page,"queue.item");await expect(queued).toContainText("docs");
+  if(mode==="steer")await expect(hook(queued,"queue.sendNow")).toBeEnabled();else await expect(hook(queued,"queue.sendNow")).toBeDisabled();
+  await expect(hook(queued,"queue.edit")).toBeEnabled();
+  expect(socket.sent("turn/interrupt")).toEqual([]);noSideEffects();
+});
+
+for(const phase of ["waiting","failed"])test(`CONV-STOP-01: Stop ends exactly the running turn, once, while the setup check is ${phase}`,async({page})=>{
   let refresh=null;
   const {socket,noSideEffects}=await watch(page,{setup:()=>refresh?.promise??active});
-  await openComposer(page);await input(page).fill("Read this");await expect(send(page)).toHaveAttribute("data-tb-state","ready");
-  await input(page).press("Enter");await expect.poll(()=>socket.sent(submit).length).toBe(1);
-  const {clientMessageId}=socket.sent(submit)[0].params,turnId="mine",atMs=Date.now();
-  socket.frame("turn/started",{threadId,turn:{id:turnId,status:"inProgress",startedAt:Math.floor(atMs/1000),startedAtMs:atMs,model,
-    items:[{id:"user-"+turnId,type:"userMessage",clientId:clientMessageId,content:[{type:"text",text:"Read this"}]}]}});
-  socket.frame("trebell/submission/phase",{submissionId:"send-1",threadId,turnId,step:"turn",state:"done",atMs});
-  await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-turn-id",turnId);
+  await composing(page);await input(page).fill("Read this");await input(page).press("Enter");
+  const {clientMessageId}=await sentOnce(socket);running(socket,clientMessageId,"Read this","mine");
+  await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-turn-id","mine");
   refresh=Promise.withResolvers();const requested=page.waitForRequest("**/api/bootstrap");
-  await page.evaluate(()=>window.dispatchEvent(new Event("focus")));await requested;
+  await focusWindow(page);await requested;
   try{
     if(phase==="failed"){
       const response=page.waitForResponse("**/api/bootstrap");refresh.resolve({});await response;
       await expect(hook(page,"turn.stop")).toBeVisible();
     }
     const stop=hook(page,"turn.stop");await expect(stop).toBeEnabled();await stop.dblclick();
-    await expect.poll(()=>socket.sent("turn/interrupt").map(call=>call.params)).toEqual([{threadId,turnId}]);
+    await expect.poll(()=>socket.sent("turn/interrupt").map(call=>call.params)).toEqual([{threadId,turnId:"mine"}]);
     expect(socket.sent("trebell/submission/cancel")).toEqual([]);expect(socket.sent(submit)).toHaveLength(1);noSideEffects();
   }finally{refresh.resolve(active)}
 });
 
-for(const gesture of ["Space","mouse"])test(`COMPONENT-PRESS-01: releasing ${gesture} over a refused Cursor message cannot send it without its file`,async({page})=>{
-  const {socket,noSideEffects}=await watch(page);
+for(const gesture of ["Space","mouse"])test(`COMPONENT-PRESS-01: releasing ${gesture} over a refused message cannot send it without its file`,async({page})=>{
+  const {socket}=await watch(page);
   const file={name:"review.txt",path:"H:/fixture/review.txt",size:4,mime:"text/plain"};
   await page.route("**/api/attachments/blob",route=>route.fulfill({json:file}));
-  await openComposer(page);
+  await composing(page);
   await page.locator('[data-tb="composer"] input[type="file"]').setInputFiles({name:file.name,mimeType:file.mime,buffer:Buffer.from("data")});
   await expect(hook(page,"composer.chip")).toHaveAttribute("data-tb-state","attached");
   const text="Read the attached review";
   await input(page).fill(text);await expect(send(page)).toHaveAttribute("data-tb-state","ready");
-  await input(page).press("Enter");await expect.poll(()=>socket.sent(submit).length).toBe(1);
-  const draft=socket.sent(submit)[0].params.draft;expect(draft.attachments).toEqual([file]);
+  await input(page).press("Enter");
+  const {draft}=await sentOnce(socket);expect(draft.attachments).toEqual([file]);
   const stop=hook(page,"turn.stop");await expect(stop).toBeEnabled();
   if(gesture==="Space"){await stop.focus();await page.keyboard.down("Space")}
   else{await stop.hover();await page.mouse.down()}
@@ -290,31 +296,138 @@ for(const gesture of ["Space","mouse"])test(`COMPONENT-PRESS-01: releasing ${ges
   await expect(input(page)).toHaveValue(text);expect(socket.sent(submit)).toHaveLength(1);
   expect(socket.sent("trebell/submission/cancel")).toEqual([]);expect(socket.sent("turn/interrupt")).toEqual([]);
   // A new, deliberate press is a new action. It may use the restored text after the person reviews it.
-  await send(page).press("Space");await expect.poll(()=>socket.sent(submit).length).toBe(2);
-  expect(socket.sent(submit)[1].params.draft).toEqual({...draft,attachments:[]});noSideEffects();
+  await send(page).press("Space");
+  expect((await sentOnce(socket,2)).draft).toEqual({...draft,attachments:[]});
 });
 
-test("COMPOSER-PICKS-01: the thread's stored Plan choice survives a fresh page without rewriting slash text",async({page})=>{
-  const read=()=>({...record,settings:{collaborationMode:{mode:"plan",settings:{model}}}});
-  const {socket,noSideEffects}=await watch(page,{read});
-  await openComposer(page);await expect(hook(page,"composer.mode")).toHaveText("Plan");
-  await page.reload();await expect(reply(page)).toBeVisible();await expect(input(page)).toHaveCount(0);
-  await openComposer(page);await expect(hook(page,"composer.mode")).toHaveText("Plan");
-  await hook(page,"composer.mode").click();await page.getByRole("menuitemradio",{name:"Agent",exact:true}).click();
-  const text="/plan review only";await input(page).fill(text);await expect(send(page)).toHaveAttribute("data-tb-state","ready");
-  await input(page).press("Enter");await expect.poll(()=>socket.sent(submit).length).toBe(1);
-  expect(socket.sent(submit)[0].params).toMatchObject({target:{threadId},harness:"cursor",draft:{text},collaborationMode:"default",provider:null});
-  noSideEffects();
-});
-
-test("COMPOSER-ACCESS-01: the last Cursor turn's read-only level wins over both saved defaults and a broader thread record",async({page})=>{
+test("COMPOSER-ACCESS-01: the last turn's read-only level wins over both saved defaults and a broader thread record",async({page})=>{
   const previous={id:"review-start",status:"completed",model,permissionProfile:"read-only",items:[
     {id:"user-review-start",type:"userMessage",content:[{type:"text",text:"Explain"}]},
     {id:"assistant-review-start",type:"agentMessage",text:"Ready."},
   ]};
   const {socket,noSideEffects}=await watch(page,{history:[previous]});
-  await openComposer(page);await expect(hook(page,"composer.access")).toHaveAttribute("data-tb-access","read-only");
+  await composing(page);await expect(hook(page,"composer.access")).toHaveAttribute("data-tb-access","read-only");
   await input(page).fill("Review that again");await expect(send(page)).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");
-  await expect.poll(()=>socket.sent(submit).length).toBe(1);
-  expect(socket.sent(submit)[0].params).toMatchObject({target:{threadId},harness:"cursor",permissionMode:"read-only",followUp:null});noSideEffects();
+  expect(await sentOnce(socket)).toMatchObject({target:{threadId},harness:"cursor",permissionMode:"read-only",followUp:null});noSideEffects();
+});
+
+const commands=[{name:"review",description:"Review the changes\n on this branch"},{name:"compact",description:"Claude's own"},{name:"release-notes",description:null}];
+test("COMPOSER-SLASH-01, LEDGER-COMP-66, LEDGER-COMP-71: Claude Code's / menu offers Trebell's commands, then its own once each, and each does what it says",async({page})=>{
+  const {socket}=await watch(page,{harness:"claude",models:({harness})=>listOf(harness,{inventory:{commands}}),answer:method=>method==="thread/compact/start"?{}:undefined});
+  const item=name=>page.locator(`[data-tb="composer.menu.item"][data-tb-command="${name}"]`),items=()=>hook(page,"composer.menu.item").evaluateAll(all=>all.map(one=>one.dataset.tbCommand));
+  await composing(page,"claude");await page.keyboard.type("/");
+  await expect.poll(items).toEqual(["compact","plan","model","palette","new","review","release-notes"]);
+  await expect(item("review")).toContainText("Review the changes on this branch");
+  await expect(item("compact")).toContainText("Compact the thread's context");
+  await expect(item("model")).toContainText("Choose the model");
+  await page.keyboard.type("rev");await expect.poll(items).toEqual(["review"]);
+  // Enter completes the word, the rest is its argument, and the next Enter sends it as it stands.
+  await page.keyboard.press("Enter");await expect(input(page)).toHaveValue("/review ");await expect(hook(page,"composer.menu")).toHaveCount(0);
+  await page.keyboard.type("the parser");expect(socket.sent(submit)).toEqual([]);await page.keyboard.press("Enter");
+  expect(await sentOnce(socket)).toMatchObject({harness:"claude",draft:{text:"/review the parser"}});
+  socket.frame("trebell/submission/failed",{submissionId:"send-1",threadId,reason:"cancelled",error:{code:"cancelled",message:""},draft:{text:"",attachments:[],contextChips:[]}});
+  await input(page).fill("");await page.keyboard.type("/release-notes");await page.keyboard.press("Enter");
+  expect(await sentOnce(socket,2)).toMatchObject({draft:{text:"/release-notes"}});
+  socket.frame("trebell/submission/failed",{submissionId:"send-1",threadId,reason:"cancelled",error:{code:"cancelled",message:""},draft:{text:"",attachments:[],contextChips:[]}});
+  await input(page).fill("");await page.keyboard.type("/plan add tests");await page.keyboard.press("Enter");
+  await expect(hook(page,"composer.mode")).toHaveText("Mode Plan");await expect(input(page)).toHaveValue("add tests");
+  await input(page).fill("");await page.keyboard.type("/model");await page.keyboard.press("Enter");
+  await expect(page.locator('[data-tb="composer.model.option"][aria-checked="true"]')).toBeFocused();await page.keyboard.press("Escape");
+  await input(page).fill("");await input(page).focus();await page.keyboard.type("/compact");await page.keyboard.press("Enter");
+  await expect.poll(()=>socket.sent("thread/compact/start").map(call=>call.params.threadId)).toEqual([threadId]);
+  expect(socket.sent(submit)).toHaveLength(2);
+});
+
+test("COMPOSER-SLASH-01, LEDGER-COMP-79: a session's own commands take the place of the harness's list as they come, and a harness Trebell cannot compact offers no /compact",async({page})=>{
+  const {socket}=await watch(page,{models:({harness})=>listOf(harness,{inventory:{commands:["old"]}})});
+  const items=()=>hook(page,"composer.menu.item").evaluateAll(all=>all.map(one=>one.dataset.tbCommand));
+  await composing(page);await page.keyboard.type("/");
+  await expect.poll(items).toEqual(["plan","model","palette","new","old"]);
+  socket.frame("thread/providerMetadata/updated",{threadId,type:"available_commands_update",update:{commands:[{name:"deploy",description:"Ship it"}]}});
+  await expect.poll(items).toEqual(["plan","model","palette","new","deploy"]);
+  await page.keyboard.type("compact");await page.keyboard.press("Enter");
+  await expect(hook(page,"composer.note")).toContainText("Could not run /compact.");
+  await expect(input(page)).toHaveValue("/compact");expect(socket.sent(submit)).toEqual([]);
+});
+
+test("COMPOSER-MODEL-01, LEDGER-COMP-75: a list that comes late reaches the open composer, which keeps its model and what was typed, and only that harness is asked again",async({page})=>{
+  let listed=listOf("antigravity",{models:["stand-in"],defaultModel:"stand-in",metadata:{agentRuntime:"antigravity",provider:"antigravity",models:[{id:"stand-in",name:"Stand-in"}]}});
+  const {socket,lists}=await watch(page,{harness:"antigravity",models:()=>listed});
+  await expect(hook(page,"composer.note")).toContainText(`${model} is no longer offered`);
+  await input(page).fill("Keep this");
+  listed=listOf("antigravity");
+  const asked=()=>lists.filter(item=>item.harness==="antigravity").length,before=asked();
+  socket.frame("agentRuntime/models/updated",{runtime:"claude"});
+  socket.frame("agentRuntime/models/updated",{runtime:"antigravity"});
+  await expect(hook(page,"composer.model")).toHaveText("Antigravity, Parser Fast");
+  await expect(hook(page,"composer.note")).toHaveCount(0);await expect(input(page)).toHaveValue("Keep this");
+  expect(asked()).toBe(before+1);
+});
+
+const accounts=[{id:"claude-default",name:"Personal",continues:["work"]},{id:"work",name:"Work",continues:["claude-default"]},{id:"client",name:"Client folder"}];
+test("COMPOSER-HARNESS-03, LEDGER-COMP-91: a Claude Code thread goes on in another account that shares its folder, and a refusal keeps the thread, the draft and the reason",async({page})=>{
+  let refuse=true;
+  const {socket,lists}=await watch(page,{harness:"claude",choices:[{harness:"native",profiles:[]},{harness:"claude",profiles:accounts}],answer:method=>{
+    if(method!=="thread/runtimeInstance/set")return undefined;
+    if(refuse)throw rpcError("Sign in to the selected Claude profile before switching this thread.");
+    return {thread:storedThread(threadId)};
+  }});
+  await composing(page,"claude");await input(page).fill("Keep my words");
+  const account=hook(page,"composer.profile");await expect(account).toContainText("Personal");
+  await account.click();await expect(page.getByRole("menuitemradio")).toHaveText(["Personal","Work"]);
+  await option(page,"Work").click();
+  await expect(hook(page,"composer.note")).toHaveText("Could not switch to Work. Sign in to the selected Claude profile before switching this thread.");
+  await expect(account).toContainText("Personal");await expect(input(page)).toHaveValue("Keep my words");
+  refuse=false;await account.click();await option(page,"Work").click();
+  socket.frame("thread/runtimeInstance/updated",{threadId,runtimeInstanceId:"work",thread:{}});
+  await expect(account).toContainText("Work");await expect(hook(page,"composer.note")).toHaveCount(0);
+  expect(socket.sent("thread/runtimeInstance/set").map(call=>call.params)).toEqual([{threadId,instanceId:"work"},{threadId,instanceId:"work"}]);
+  await expect.poll(()=>lists.filter(asked=>asked.harness==="claude").map(asked=>asked.profile)).toEqual(["claude-default","work"]);
+});
+
+// ---- A new thread
+const home={path:"/next/",projects:[{id:"parser",name:"Parser tools",path:"H:/work/parser",environmentId:null,effectiveSettings:{}}]};
+const picker=page=>hook(page,"start.harnessPicker"),starts=(page,harness,profile)=>page.locator(`[data-tb="start.harness"][data-tb-harness="${harness}"]${profile?`[data-tb-profile="${profile}"]`:""}`);
+test("COMPOSER-HARNESS-02, PRIN-NATIVE-01: a new thread starts in the harness and account picked for it, which the next one remembers, and the app's own harness stays as it was",async({page})=>{
+  const choices=[{harness:"native",profiles:[]},{harness:"claude",profiles:accounts},{harness:"opencode",profiles:profilesOf("opencode")}];
+  const {socket,lists,requests,noSideEffects}=await watch(page,{...home,harness:"claude",choices});
+  await expect(picker(page)).toContainText("Trebell Native");await expect(input(page)).toBeFocused();
+  await input(page).fill("Fix the offsets");
+  await picker(page).click();
+  await expect(hook(page,"start.harness")).toHaveText(["Trebell Native","Claude CodePersonal","Claude CodeWork","Claude CodeClient folder","OpenCode"]);
+  await starts(page,"claude","work").click();
+  await expect(picker(page)).toContainText("Claude Code, Work");await expect(input(page)).toBeFocused();await expect(input(page)).toHaveValue("Fix the offsets");
+  await expect(hook(page,"composer.model")).toHaveText("Claude Code, Parser Fast");
+  expect(lists.filter(asked=>asked.harness==="claude")).toEqual([{harness:"claude",profile:"work"}]);
+  await hook(page,"composer.mode").click();await option(page,"Plan").click();
+  await input(page).press("Enter");
+  const params=await sentOnce(socket);
+  expect(params).toMatchObject({target:{project:{path:"H:/work/parser",environmentId:null}},harness:"claude",profile:"work",model,provider:null,permissionMode:"full",collaborationMode:"plan",startupProgress:true,draft:{text:"Fix the offsets"}});
+  // Until the thread exists the start screen shows the message and what the harness does with it.
+  const waiting=hook(page,"start.sending"),line=hook(waiting,"turn.working"),step=(name,state,startup)=>socket.frame("trebell/submission/phase",{submissionId:"send-1",threadId:null,step:name,state,atMs:Date.now(),...(startup?{detail:{startup}}:{})});
+  step("thread","running","launch");await expect(line).toContainText("Starting Claude Code");
+  await expect(line).toContainText("Claude Code, Parser Fast, Full access");await expect(waiting.locator('[data-tb-kind="userMessage"]')).toContainText("Fix the offsets");
+  step("thread","running","create");await expect(line).toContainText("Starting a new session");
+  await expect(picker(page)).toHaveCount(0);
+  socket.frame("trebell/submission/failed",{submissionId:"send-1",threadId:null,reason:"refused",error:{code:"thread-not-started",message:"Claude Code is not signed in."},draft:params.draft});
+  await expect(input(page)).toHaveValue("Fix the offsets");await expect(hook(page,"composer.note")).toContainText("Claude Code is not signed in.");await expect(waiting).toHaveCount(0);
+  await expect(picker(page)).toContainText("Claude Code, Work");
+  await page.reload();await expect(picker(page)).toContainText("Claude Code, Work");
+  expect(lists.filter(asked=>asked.harness==="native").length,"Native's list is not read again for a draft that goes elsewhere").toBe(1);
+  await picker(page).click();await starts(page,"native").click();await expect(hook(page,"composer.mode")).toHaveCount(0);
+  expect(requests.filter(req=>req.includes("agent-runtimes"))).toEqual([]);noSideEffects();
+});
+
+test("COMPOSER-HARNESS-02: a first new thread takes the app's own harness, and a harness that cannot run says why and keeps the draft",async({page})=>{
+  const {socket}=await watch(page,{...home,setup:()=>({...active,agentRuntime:"opencode",agentRuntimeInstanceId:"opencode-default"}),
+    models:({harness})=>harness==="muse"?{agentRuntime:"muse",ready:false,models:[],error:"Muse Code is not installed."}:listOf(harness,{inventory:{agents:["build","plan"]}})});
+  await expect(picker(page)).toContainText("OpenCode");await expect(hook(page,"composer.agent")).toHaveText("Agent Default");
+  await input(page).fill("Read this");await hook(page,"composer.agent").click();await option(page,"plan").click();
+  await picker(page).click();await starts(page,"muse").click();
+  await expect(hook(page,"composer.note")).toContainText("Could not load the models of Muse Code. Muse Code is not installed.");
+  await expect(send(page)).toHaveAttribute("data-tb-state","off");await input(page).press("Enter");await expect(input(page)).toHaveValue("Read this");
+  expect(socket.sent(submit)).toEqual([]);
+  // The agent picked for OpenCode was OpenCode's.
+  await picker(page).click();await starts(page,"opencode").click();await expect(hook(page,"composer.agent")).toHaveText("Agent Default");
+  await input(page).press("Enter");expect(await sentOnce(socket)).toMatchObject({harness:"opencode",providerAgent:null,draft:{text:"Read this"}});
 });

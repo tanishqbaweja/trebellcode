@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ClipboardEvent, type DragEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 import { ClipboardTextIcon } from "@phosphor-icons/react/dist/csr/ClipboardText";
 import { FileIcon } from "@phosphor-icons/react/dist/csr/File";
 import { FileTextIcon } from "@phosphor-icons/react/dist/csr/FileText";
@@ -23,16 +23,16 @@ import { MAX_DRAFT_CHARS } from "./limits";
 import { sameProject, type ComposerProject } from "./mentions";
 import { onModelPickerCommand } from "./model-picker-command";
 import { pasteRoute } from "./paste";
-import type { DraftPicks } from "./picks";
+import type { DraftPicks, TurnMode } from "./picks";
 import { AccessPicker, ModelPicker, SpeedPicker, ThinkingPicker } from "./Pickers";
-import { RelayOptions, relayOptionsOf } from "./RelayOptions";
-import type { SavedPicks, SavedPicksSource } from "./saved-picks";
+import { HarnessOptions, harnessOptionsOf } from "./HarnessOptions";
+import type { ComposerRuntime, SavedPicks, SavedPicksSource } from "./saved-picks";
 import { composerButton, sendReasonText, type ComposerButton, type ComposerStatus, type ModelsState } from "./send-state";
 import { submitDraftOf } from "./sent-drafts";
 import type { ComposerSession } from "./session";
 import type { ComposerCommands } from "./slash";
 import { useComposerInput } from "./use-composer-input";
-import { threadAccess, threadModel, threadModelLabel, threadProvider, threadReadState, type ThreadReadState } from "./thread-picks";
+import { threadAccess, threadAgent, threadMode, threadModel, threadModelLabel, threadProvider, threadReadState, type ThreadReadState } from "./thread-picks";
 import { bindStop } from "./turn-commands";
 import { composerCompacting, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId } from "./turn-state";
 import styles from "./Composer.module.css";
@@ -67,7 +67,10 @@ export interface SendPicks {
   /** The Speed; null is Standard. */
   readonly speed: string | null;
   readonly permissionMode: AccessLevel;
+  /** For another harness than Trebell Native: its model's own options, how it works on the message, and its agent ("" for its default). */
   readonly modelOptions?: Readonly<Record<string, string>>;
+  readonly mode?: TurnMode | null;
+  readonly agent?: string;
 }
 
 /**
@@ -105,14 +108,14 @@ export interface ComposerProps {
   readonly commands?: ComposerCommands;
   /** The harness's name, as the model picker and Send's reasons name it. */
   readonly harness: string;
-  /** An explicitly enabled, existing-thread reply, never a Native follow-up. */
-  readonly relay?: { readonly runtime: "cursor"; readonly plan: boolean; readonly setPlan: (plan: boolean) => void };
+  /** More pickers the screen has for the thread, after the composer's own. */
+  readonly pickers?: ReactNode;
+  /** Another harness than Trebell Native: which one, and whether it has a Plan mode and can take a message into its running turn. */
+  readonly relay?: { readonly runtime: ComposerRuntime; readonly plans: boolean; readonly steers: boolean };
   /** The current harness's catalog. */
   readonly models: NativeModels;
   /** The settings' saved picks: the Thinking levels and Speeds kept for each model, and the default model and access level. */
   readonly saved: SavedPicksSource;
-  /** The harness is being switched. */
-  readonly switching: boolean;
   /** A model list alone cannot confirm the active harness or provider. */
   readonly setupBlock?: ComposerStatus["setupBlock"];
   /** How a message sent during a turn goes: queued after it, or steered into it (followUpMode, COMPOSER-FOLLOW-01). */
@@ -179,21 +182,24 @@ function useSaved(source: SavedPicksSource): SavedPicks {
 const LOADING: ModelsState = Object.freeze({ state: "loading", reason: null });
 
 /** Which of the footer's pickers is open; one at a time. */
-type OpenPicker = "model" | "thinking" | "speed" | "access" | "mode" | `option:${string}` | null;
+type OpenPicker = "model" | "thinking" | "speed" | "access" | "mode" | "agent" | `option:${string}` | null;
 
 export function Composer(props: ComposerProps) {
-  const { session: owner, editing, store, draftKey, threadId, place, inProject, harness, models, saved: savedSource, switching, onSend, onStop, onConfigure, onReadThread = null, onDraw = countComposer } = props;
+  const { session: owner, editing, store, draftKey, threadId, place, inProject, harness, models, saved: savedSource, onSend, onStop, onConfigure, onReadThread = null, onDraw = countComposer } = props;
   const session = editing?.session ?? owner;
   const draft = useDraft(session, draftKey);
   const picks = useDraftPicks(owner, draftKey);
   const runtime = props.relay?.runtime ?? "native";
   const lastModel = useLastModel(owner, runtime);
   const saved = useSaved(savedSource);
-  const followUpMode = saved.followUpMode ?? props.followUpMode;
+  // A harness that cannot take a message into its running turn queues it, whatever the setting says.
+  const followUpMode = props.relay && !props.relay.steers ? "queue" : saved.followUpMode ?? props.followUpMode;
   const ownModel = useTrebellStore(store, state => (threadId === null ? null : threadModel(state, threadId)));
   const ownModelLabel = useTrebellStore(store, state => (threadId === null ? null : threadModelLabel(state, threadId)));
   const ownAccess = useTrebellStore(store, state => (threadId === null ? null : threadAccess(state, threadId)));
   const ownProvider = useTrebellStore(store, state => (threadId === null ? null : threadProvider(state, threadId)));
+  const ownMode = useTrebellStore(store, state => (threadId === null ? null : threadMode(state, threadId)));
+  const ownAgent = useTrebellStore(store, state => (threadId === null ? null : threadAgent(state, threadId)));
   const readState = useTrebellStore(store, (state): ThreadReadState => (threadId === null ? "read" : threadReadState(state, threadId)));
   const connected = useTrebellStore(store, state => state.connection.status === "ready");
   const turn = useTrebellStore(store, state => composerTurn(state, threadId));
@@ -237,6 +243,11 @@ export function Composer(props: ComposerProps) {
   const provider = props.relay ? models.provider : models.provider ?? ownProvider;
   const model = modelChoice({ catalog: models, picked: picks.model, thread: ownModel === null ? null : { id: ownModel, label: ownModelLabel }, last: lastModel, fallback: props.relay ? null : saved.defaultModel, opening: threadState !== "read" });
   const shownModel = model.id === null ? null : (models.models.find(item => item.id === model.id) ?? null);
+  // The working mode and the agent are the harness's own. An agent it no longer lists is not sent to it.
+  const mode = props.relay?.plans ? picks.mode ?? ownMode ?? "default" : null;
+  const agents = models.agents ?? [];
+  const wanted = picks.agent ?? ownAgent ?? "";
+  const agent = agents.some(item => item.name === wanted) ? wanted : "";
   const thinking = thinkingChoice(saved, provider, shownModel, runtime);
   const speed = speedChoice(saved, provider, shownModel, runtime);
   const access = accessChoice({ picked: picks.access, thread: threadId === null ? null : { access: ownAccess }, defaultAccess: saved.defaultAccess });
@@ -253,7 +264,7 @@ export function Composer(props: ComposerProps) {
       onModelPickerCommand(() => {
         setAsking(false);
         setOpenPicker(open => (open === "model" ? null : modelsReady ? "model" : open));
-      }),
+      }, modelsReady),
     [modelsReady],
   );
   // The keyboard goes where a chip's removal sent it, once the chip is gone.
@@ -272,7 +283,7 @@ export function Composer(props: ComposerProps) {
   const attaching = draft.files.find(file => file.state === "attaching");
   const uploading = draft.files.reduce((count, file) => file.state === "uploading" ? count + 1 : count, 0);
   const button = composerButton(
-    { connected, sending, sendingMode: sendMode, turn, followUpMode, switching, setupBlock: props.setupBlock, models: modelsState, thread: threadState, idleOnly: !!props.relay },
+    { connected, sending, sendingMode: sendMode, turn, followUpMode, setupBlock: props.setupBlock, models: modelsState, thread: threadState },
     { length: draft.text.length, blank: !/\S/.test(draft.text), files: draft.files.length, uploading },
     stopPressed,
   );
@@ -289,7 +300,7 @@ export function Composer(props: ComposerProps) {
     const level = thinkingChoice(saved, provider, chosen, runtime)?.level ?? "";
     const tier = speedChoice(saved, provider, chosen, runtime)?.tier ?? "";
     return { model: chosen?.id ?? null, modelLabel: chosen?.label ?? null, provider, thinking: level || null, speed: tier || null, permissionMode: access,
-      ...(props.relay && chosen ? { modelOptions: relayOptionsOf(saved, provider, chosen) } : {}) };
+      ...(props.relay ? { modelOptions: chosen ? harnessOptionsOf(saved, runtime, provider, chosen) : {}, mode, agent } : {}) };
   };
   /**
    * Sends the draft, as Send would: with the model shown, or the one just picked from the list a send opened. A send that starts a turn
@@ -366,7 +377,7 @@ export function Composer(props: ComposerProps) {
     return undefined;
   });
 
-  const editor = useComposerInput(editing ? { ...props, session } : props, draft, input, send, openPicker !== null);
+  const editor = useComposerInput(editing ? { ...props, session } : props, draft, input, send, { open: openPicker !== null, showModels: () => setOpenPicker("model") });
   // A pending press belongs only to the text and files that were there at that press. An edit, a cancellation, a failed import or a
   // different destination ends it. Re-enter the ordinary send path with the current guard, never an earlier render's permission level.
   useLayoutEffect(() => {
@@ -476,7 +487,7 @@ export function Composer(props: ComposerProps) {
           data-tb="composer.input"
           dir="auto"
           rows={1}
-          placeholder={t(props.relay ? "composer.relayHint" : "composer.hint")}
+          placeholder={t("composer.hint")}
           value={draft.text}
           {...editor.input}
           onPaste={onPaste}
@@ -542,7 +553,9 @@ export function Composer(props: ComposerProps) {
             {speed !== null && shownModel !== null && (
               <SpeedPicker choice={speed} open={openPicker === "speed"} onOpen={openPickerOf("speed")} onPick={tier => savedSource.saveSpeed(provider, shownModel.id, tier || null, runtime)} />
             )}
-            {props.relay && <RelayOptions relay={props.relay} model={shownModel} provider={provider} source={savedSource} saved={saved} open={openPicker} show={setOpenPicker} />}
+            {props.relay && <HarnessOptions runtime={runtime} mode={mode} onMode={value => owner.picks.pickMode(draftKey, value)} agents={agents} agent={agent} onAgent={value => owner.picks.pickAgent(draftKey, value)}
+              model={shownModel} provider={provider} source={savedSource} saved={saved} open={openPicker} show={setOpenPicker} />}
+            {props.pickers}
             <AccessPicker access={access} open={openPicker === "access"} onOpen={openPickerOf("access")} onPick={level => session.picks.pickAccess(draftKey, level)} />
             {inProject && (
               <span className={styles.workspace} data-tb="composer.workspace">

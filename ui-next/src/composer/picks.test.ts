@@ -55,3 +55,29 @@ test("COMPOSER-PICKS-01 c: the last model picked or sent with is kept in trebell
   assert.equal(new PickStore(memoryStorage({ [KEY]: "{not json" })).lastModel("native"), null);
   assert.equal(new PickStore(memoryStorage({ [KEY]: JSON.stringify({ lastModel: { native: 5 } }) })).lastModel("native"), null);
 });
+
+test("COMPOSER-PICKS-01, COMPOSER-HARNESS-02: the working mode, the agent and where a new thread runs are picks as the model is; another harness takes back the picks made for the last one, and is where the next draft starts", () => {
+  const storage = memoryStorage({ [KEY]: JSON.stringify({ lastModel: { claude: "opus" }, other: 1 }) });
+  const picks = new PickStore(storage);
+  assert.equal(picks.lastStart, null);
+  picks.pickAccess(NEW_DRAFT_KEY, "full");
+  picks.pickModel(NEW_DRAFT_KEY, "claude", "opus");
+  picks.pickMode(NEW_DRAFT_KEY, "plan");
+  picks.pickAgent(NEW_DRAFT_KEY, "reviewer");
+  assert.deepEqual(picks.get(NEW_DRAFT_KEY), { model: "opus", access: "full", mode: "plan", agent: "reviewer" });
+  const start = { harness: "opencode", profile: "work" } as const;
+  picks.pickStart(NEW_DRAFT_KEY, start);
+  assert.deepEqual(picks.get(NEW_DRAFT_KEY), { model: null, access: "full", startIn: start }, "the access level is the person's own, whatever runs");
+  assert.deepEqual(JSON.parse(storage.values.get(KEY) ?? "{}"), { lastModel: { claude: "opus" }, other: 1, lastStart: start });
+  assert.deepEqual(new PickStore(storage).lastStart, start);
+  // Parking a draft keeps where it goes, and a thread made from it takes only what was picked after the message was sent.
+  picks.move(NEW_DRAFT_KEY, "parked");
+  assert.deepEqual(picks.get("parked").startIn, start);
+  assert.equal(picks.get(NEW_DRAFT_KEY), NO_PICKS);
+  picks.move("parked", NEW_DRAFT_KEY);
+  const sentAt = picks.revision;
+  picks.pickMode(NEW_DRAFT_KEY, "default");
+  picks.move(NEW_DRAFT_KEY, threadDraftKey("th-a"), sentAt);
+  assert.deepEqual(picks.get(threadDraftKey("th-a")), { model: null, access: null, mode: "default" });
+  for (const bad of ["opencode", { harness: 5 }, null]) assert.equal(new PickStore(memoryStorage({ [KEY]: JSON.stringify({ lastStart: bad }) })).lastStart, null);
+});

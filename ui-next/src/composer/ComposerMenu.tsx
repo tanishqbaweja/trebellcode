@@ -1,12 +1,14 @@
 import { useLayoutEffect, useRef } from "react";
 import { pressOnce } from "../press/press-once";
 import { t } from "../strings/strings";
+import type { HarnessEntry } from "./catalog";
 import type { ProjectFile } from "./mentions";
-import { commandDescriptions, commandToken, type SlashCommand } from "./slash";
+import { commandToken, commandWords, type HarnessCommands, type SlashCommand } from "./slash";
 import styles from "./Menu.module.css";
 
-export type MenuItem = SlashCommand | ProjectFile;
-export const itemKey = (item: MenuItem) => typeof item === "string" ? item : item.path;
+/** A command of Trebell's, one the harness lists, or a file. */
+export type MenuItem = SlashCommand | HarnessEntry | ProjectFile;
+export const itemKey = (item: MenuItem) => typeof item === "string" ? item : "path" in item ? item.path : `/${item.name}`;
 export interface MenuFailure {
   readonly message: string;
   readonly reason: string | null;
@@ -19,11 +21,12 @@ interface MenuProps {
   readonly selected: number;
   readonly loading: boolean;
   readonly failure: MenuFailure | null;
+  readonly harness?: HarnessCommands;
   readonly onPick: (item: MenuItem) => void;
 }
 
 /** Focus stays in the text box. Only the active option scrolls, inside the menu, never the conversation under it. */
-export function ComposerMenu({ id, kind, items, selected, loading, failure, onPick }: MenuProps) {
+export function ComposerMenu({ id, kind, items, selected, loading, failure, harness, onPick }: MenuProps) {
   const list = useRef<HTMLDivElement>(null);
   const active = useRef<HTMLButtonElement>(null);
   const label = t(kind === "mention" ? "composer.mention.label" : "composer.slash.label");
@@ -50,11 +53,13 @@ export function ComposerMenu({ id, kind, items, selected, loading, failure, onPi
             <button
               type="button" role="option" key={itemKey(item)} id={`${id}-${index}`} tabIndex={-1}
               className={styles.option} ref={index === selected ? active : null} aria-selected={index === selected}
-              data-tb="composer.menu.item" data-tb-path={typeof item === "string" ? undefined : item.relativePath}
-              data-tb-command={typeof item === "string" ? item : undefined} onClick={pressOnce(() => onPick(item))}
+              data-tb="composer.menu.item" data-tb-path={typeof item !== "string" && "path" in item ? item.relativePath : undefined}
+              data-tb-command={typeof item === "string" ? item : "path" in item ? undefined : item.name} onClick={pressOnce(() => onPick(item))}
             >
               {typeof item === "string" ? (
-                <><span data-tb-data="">{commandToken(item)}</span><span className={styles.detail}>{t(commandDescriptions[item])}</span></>
+                <><span data-tb-data="">{commandToken(item)}</span><span className={styles.detail}>{t(commandWords(item, harness))}</span></>
+              ) : !("path" in item) ? (
+                <><span data-tb-data="">{itemKey(item)}</span>{item.description && <span className={styles.detail} data-tb-data="" title={item.description}>{item.description}</span>}</>
               ) : <span className={styles.path} data-tb-data="" title={item.relativePath}>{item.relativePath}</span>}
             </button>
           ))}

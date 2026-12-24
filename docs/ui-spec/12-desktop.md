@@ -35,7 +35,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 ### DESKTOP-BACK-01 The way back to the classic UI
 
 - **Milestone:** M1.
-- **What the person sees:** every "Back to classic" of the new UI takes the person to the classic UI at once: the error screen's (LAYOUT-ERROR-01), the startup failure's (LAYOUT-ERROR-02), the version notice's (LAYOUT-NOTICES-01), the lane's note for another harness or a harness that is not Trebell Native (PRIN-NATIVE-01), "Open the classic UI" in the Settings dialog (LAYOUT-MODAL-01) and the palette's (PALETTE-RUN-01). In the desktop app it makes the classic UI the kept choice and loads it in the same window, so the next start opens it too; in a browser tab it goes to `/`.
+- **What the person sees:** every "Back to classic" of the new UI takes the person to the classic UI at once: the error screen's (LAYOUT-ERROR-01), the startup failure's (LAYOUT-ERROR-02), the version notice's (LAYOUT-NOTICES-01), the lane's note for a thread this window cannot send to (PRIN-NATIVE-01), "Open the classic UI" in the Settings dialog (LAYOUT-MODAL-01) and the palette's (PALETTE-RUN-01). In the desktop app it makes the classic UI the kept choice and loads it in the same window, so the next start opens it too; in a browser tab it goes to `/`.
 - **States:** none of its own.
 - **Data:** the bridge's `ui.useClassic()` (S1-14), which the main process answers by keeping the classic as the choice and loading `/` in the window; a page with no bridge goes to `/` itself.
 - **Rules:**

@@ -1,5 +1,4 @@
 import { lazy, Suspense, useEffect } from "react";
-import { useStore } from "zustand";
 import { startWindowKeys } from "../keys/window-keys";
 import { Palette } from "../palette/Palette";
 import { togglePanel } from "../shell/panel";
@@ -10,7 +9,6 @@ import type { Route } from "../router/routes";
 import { Home } from "../screens/Home";
 import { Shell } from "../shell/Shell";
 import { appSidebarSource, startSeenMarks } from "../sidebar/app-source";
-import { setup } from "../socket/bootstrap";
 import { appTimeline } from "../socket/connection";
 import { selectConnectionStatus, selectPanel, useTrebell } from "../store/store";
 import { readAppSettings } from "./app-settings";
@@ -44,7 +42,6 @@ export function App() {
  * connection's state every few seconds.
  */
 function AppShell({ route }: { readonly route: Exclude<Route, { readonly name: "gallery" }> }) {
-  const native = useStore(setup, state => state.harness === "native");
   const panel = useTrebell(selectPanel);
   const connection = useTrebell(selectConnectionStatus);
   useEffect(() => {
@@ -64,7 +61,7 @@ function AppShell({ route }: { readonly route: Exclude<Route, { readonly name: "
     if (!threadShown) appTimeline()?.showThread(null);
   }, [threadShown]);
   return (
-    <Shell panel={panel} connection={connection} onTogglePanel={togglePanel} screen={threadShown || native ? "conversation" : "page"}>
+    <Shell panel={panel} connection={connection} onTogglePanel={togglePanel} screen="conversation">
       <Suspense fallback={route.name === "thread" ? <ThreadRequests threadId={route.threadId} /> : null}>
         {route.name === "thread" ? <ThreadScreen threadId={route.threadId} /> : <Home />}
         {route.name === "thread" && <DraftArrival threadId={route.threadId} />}

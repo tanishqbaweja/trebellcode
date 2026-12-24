@@ -3863,7 +3863,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         return json(res,200,await validateAttachmentsFor(await readJsonBody(req,512*1024)));
       }catch(error){return json(res,400,{error:error.message,...(error.missingPaths?{missing:error.missingPaths,...(error.missingIn?{missingIn:error.missingIn}:{})}:{})});}
     }
-    if(url.pathname==="/api/harnesses"&&req.method==="GET")return json(res,200,{harnesses:harnessChoices({harnesses:HARNESS_SENDERS,instances:agentRuntimes.instances(),settings:state.settings()})});
+    if(url.pathname==="/api/harnesses"&&req.method==="GET")return json(res,200,{harnesses:harnessChoices({harnesses:HARNESS_SENDERS,instances:agentRuntimes.instances(),settings:state.settings(),compatible:item=>agentRuntimes.compatibleInstanceIds(item)})});
     if(url.pathname==="/api/models"){
       // harness, with its profile or Native's provider, asks for that one's own list. Without it the list is the active harness's.
       const harness=url.searchParams.get("harness");

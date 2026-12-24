@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (S2-sends): CONV-LIVE-01: every harness's start names its real steps, also while a new thread is made.
 - 2026-12-22 (U2-4): CONV-MSG-01 keeps a reported delivery failure visible after Stop, Force stop and reload. Only the sender can get its draft back.
 - 2026-12-22 (U2-consent): CONV-REQ-01 keeps a permission-only question with the forms and names the scope of an Allow.
 - 2026-12-22 (S2-1): CONV-LIVE-01 follows the actual start of a submitted Cursor session on the same working line before a turn exists.
@@ -372,7 +373,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Rules:**
   - The line shows in the first frame after the press, and keeps one key from the press until it is the fold line (PRIN-CALM-01).
   - Every step it names is one the server sent; a step not sent (a General chat has no checkpoint) is never named.
-  - A submitted Cursor turn with startup progress enabled names the current operation while it waits: checking and launching the harness, connecting, signing in only if asked, loading, resuming or starting a conversation and setting the model. Reuse the send's one line and keep it untimed. A reused session has no invented launch. Unrecognised details leave the ordinary step label alone.
+  - A message to another harness than Trebell Native asks for its startup progress, and the line names the operation that runs while it waits: checking and launching the harness, connecting, signing in only if asked, loading, resuming or starting a conversation and setting the model. For a new thread these come with the thread's step, for an open one with its turn's. Reuse the send's one line and keep it untimed. A reused session has no invented launch. Unrecognised details leave the ordinary step label alone.
   - The clock counts from the turn's `startedAtMs` and never from the press: before the turn exists there is no clock. It reads in the running form (PRIN-VOICE-02).
   - The working mark pulses while the turn works, stepped and paused off screen (PRIN-MOTION-01); it rests while the person is waited on.
   - The model reads as the turn's `modelLabel`, else the last part of its `model`; the access level by its name ("Supervised", "Auto-accept edits", "Auto", "Full access", "Read only"); a fact the turn does not carry is left out, never guessed. A turn with a known access level but no model name still shows the harness and access level.

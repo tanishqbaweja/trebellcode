@@ -901,7 +901,7 @@ test("COMPOSER-PICKS-01: a failed project scope stays closed to sends until Retr
   try{
     const bridge=await bridgeToRelay(page,harness);
     await nativePage(page,[{id:"safe",name:"Inspection",environmentId:null,path:harness.repo}]);
-    await page.route(/\/api\/models$/,route=>route.fulfill({json:{...NATIVE_CATALOG,models:["gpt-5.6","gpt-6-luna"]}}));
+    await page.route(/\/api\/models(\?|$)/,route=>route.fulfill({json:{...NATIVE_CATALOG,models:["gpt-5.6","gpt-6-luna"]}}));
     let reads=0;
     await page.route(/\/api\/scoped-settings\?projectId=safe$/,async route=>{
       if(++reads===1)return route.fulfill({status:400,json:{error:"Project unavailable"}});

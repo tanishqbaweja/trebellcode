@@ -1,7 +1,7 @@
 import { reasoningEffortPicker, supportedReasoningEfforts } from "../../../src/model-reasoning-effort.mjs";
 import { configuredModelServiceTier, supportedModelServiceTiers } from "../../../src/model-service-tier.mjs";
 import type { NativeModel, NativeModels } from "./catalog";
-import type { AccessLevel, SavedLevels } from "./saved-picks";
+import type { AccessLevel, ComposerRuntime, SavedLevels } from "./saved-picks";
 export { ACCESS_LEVELS, isAccessLevel, savedKey, type AccessLevel, type SavedLevels } from "./saved-picks";
 
 // What the composer's pickers show, and so what a send goes with (COMPOSER-PICKS-01, COMPOSER-MODEL-01, COMPOSER-EFFORT-01,
@@ -79,7 +79,7 @@ export interface ThinkingChoice {
 }
 
 /** Thinking for a model (COMPOSER-EFFORT-01), or null for none: no model chosen, or one that takes no level, which shows no Thinking. */
-export function thinkingChoice(saved: SavedLevels, provider: string | null, model: NativeModel | null, runtime: "native" | "cursor" = "native"): ThinkingChoice | null {
+export function thinkingChoice(saved: SavedLevels, provider: string | null, model: NativeModel | null, runtime: ComposerRuntime = "native"): ThinkingChoice | null {
   if (model === null) return null;
   const levels = supportedReasoningEfforts(runtime, provider, model.id, model.row) as string[];
   if (levels.length === 0) return null;
@@ -96,7 +96,7 @@ export interface SpeedChoice {
 }
 
 /** Speed for a model (COMPOSER-EFFORT-01), or null for none: no model chosen, or one with no faster speed, which shows no Speed. */
-export function speedChoice(saved: SavedLevels, provider: string | null, model: NativeModel | null, runtime: "native" | "cursor" = "native"): SpeedChoice | null {
+export function speedChoice(saved: SavedLevels, provider: string | null, model: NativeModel | null, runtime: ComposerRuntime = "native"): SpeedChoice | null {
   if (model === null) return null;
   const tiers = supportedModelServiceTiers(runtime, provider, model.id, model.row) as string[];
   if (tiers.length === 0) return null;

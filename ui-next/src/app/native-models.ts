@@ -1,9 +1,10 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { LOADING_MODELS, nativeModelsOf, type NativeModels } from "../composer/catalog";
-import { discardStartupModels, workspaceFetch } from "./startup-reads";
+import { discardStartupModels, NATIVE_MODELS, workspaceFetch } from "./startup-reads";
 
-// A ready catalog belongs to one harness and provider. A failed read can be tried again when another composer opens.
+// Trebell Native's catalog, whichever harness the app has active. A ready one belongs to one provider. A failed read can be tried again
+// when another composer opens.
 const useCatalog = create(() => ({
   models: LOADING_MODELS, revision: 0, reading: false, available: true, provider: null as string | null, mismatched: false,
 }));
@@ -14,11 +15,10 @@ function forProvider(models: NativeModels, provider: string | null): NativeModel
   return models.provider ? null : { ...models, provider };
 }
 
-/** A selection carries its own catalog. A read started before it must not replace it, even if it answers last. */
-export function resetNativeModels(available: boolean, catalog?: unknown, provider: string | null = null): void {
+/** Another provider, or a key that came or went. A read started before it must not replace the new list, even if it answers last. */
+export function resetNativeModels(available: boolean, provider: string | null): void {
   discardStartupModels();
-  const inline = available && catalog ? forProvider(nativeModelsOf(catalog, true), provider) : null;
-  const models = available ? inline ?? LOADING_MODELS : nativeModelsOf(null, true);
+  const models = available ? LOADING_MODELS : nativeModelsOf(null, true);
   useCatalog.setState(state => ({ models, available, provider, revision: state.revision + 1, reading: false, mismatched: false }));
 }
 
@@ -26,7 +26,7 @@ export function resetNativeModels(available: boolean, catalog?: unknown, provide
 export function confirmNativeProvider(provider: string | null): void {
   const state = useCatalog.getState();
   const models = forProvider(state.models, provider);
-  if (state.mismatched || !models) resetNativeModels(state.available, undefined, provider);
+  if (state.mismatched || !models) resetNativeModels(state.available, provider);
   else if (state.provider !== provider) useCatalog.setState({ provider, models });
 }
 
@@ -36,7 +36,7 @@ async function readNativeModels(): Promise<void> {
   useCatalog.setState({ reading: true });
   let models: NativeModels;
   try {
-    const response = await workspaceFetch("/api/models", { headers: { accept: "application/json" } });
+    const response = await workspaceFetch(NATIVE_MODELS, { headers: { accept: "application/json" } });
     models = nativeModelsOf(await response.json().catch(() => null), response.ok);
   } catch (error) {
     models = nativeModelsOf({ error: error instanceof Error ? error.message : null }, false);
@@ -47,13 +47,9 @@ async function readNativeModels(): Promise<void> {
   useCatalog.setState({ models: scoped ?? nativeModelsOf(null, true), reading: false, mismatched: scoped === null });
 }
 
-/** The palette can follow a composer's pending catalog without starting a read of its own. */
-export function useModelsReady(): boolean {
-  return useCatalog(state => state.models.state.state === "ready");
-}
-
-export function useNativeModels(threadId: string): NativeModels {
+/** The list for a composer. A new draft that goes to another harness reads none until the person picks Trebell Native for it. */
+export function useNativeModels(key: string, wanted = true): NativeModels {
   const revision = useCatalog(state => state.revision);
-  useEffect(() => { void readNativeModels(); }, [threadId, revision]);
+  useEffect(() => { if (wanted) void readNativeModels(); }, [key, revision, wanted]);
   return useCatalog(state => state.models);
 }

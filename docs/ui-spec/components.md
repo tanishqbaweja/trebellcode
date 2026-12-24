@@ -111,7 +111,7 @@ Each part, what it is, the items that describe it and its hooks. A hook with a s
 | Notices lane | Notices about the app or the thread | LAYOUT-NOTICES-01 | `notices`, `notice`, `notices.more` |
 | Right panel | Its tabs, Maximize and Close | LAYOUT-PANEL-01 | `panel.tab`, `panel.maximize`, `panel.close` |
 | Home and the start screen | A new draft with its project picker | LAYOUT-HOME-01, LAYOUT-START-01 | `home`, `start`, `start.heading`, `start.projectPicker`, `start.project`, `start.openFolder`, `start.general`, `start.projectsLoading`, `start.projectsFailed`, `start.projectsRetry` |
-| Empty state | A region with nothing to show | LAYOUT-EMPTY-01, PRIN-NATIVE-01 | `empty`, `harness.notNative`, `harness.switchNative`, `harness.otherThread` |
+| Empty state | A region with nothing to show | LAYOUT-EMPTY-01, PRIN-NATIVE-01 | `empty`, `harness.otherThread` |
 | Loading and failed lane | A thread opening or failed to open | LAYOUT-LOADING-01 | `lane.opening`, `lane.openFailed`, `lane.retry` |
 | Error screen | The whole window when the new UI breaks | LAYOUT-ERROR-01 | `error.screen`, `error.backToClassic`, `error.copy`, `error.reload`, `error.report` |
 | Startup failure | The server's state cannot load | LAYOUT-ERROR-02 | `startup.failure`, `startup.retry` |

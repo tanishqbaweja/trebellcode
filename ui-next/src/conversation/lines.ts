@@ -174,7 +174,9 @@ export function sendLine(state: Pick<TrebellState, "threads" | "feed" | "submiss
   const meta = turnMeta(state, threadId, { model: send.model, modelLabel: send.modelLabel, permissionProfile: send.permissionMode }, harness);
   if (!named || !words) return { state: "sending", step: null, outcome: null, words: t("conv.working.sending"), clockFrom: null, pulsing: true, meta };
   const startup = named.detail?.startup;
-  const operation = named.step === "turn" && named.state === "running" && send.harness === "cursor" && submission?.threadId === threadId &&
+  // A new thread's harness starts with the thread, before the window knows the thread's id; an existing one's starts with its turn.
+  const starts = named.state === "running" && send.harness !== "native" && (named.step === "thread" || (named.step === "turn" && submission?.threadId === threadId));
+  const operation = starts &&
     typeof startup === "string" && Object.hasOwn(STARTUP_WORDS, startup) ? STARTUP_WORDS[startup as keyof typeof STARTUP_WORDS] : null;
   return { state: "preparing", step: named.step, outcome: null, words: operation ? t(operation, { harness }) : t(words), clockFrom: null, pulsing: true, meta };
 }

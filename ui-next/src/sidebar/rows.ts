@@ -1,5 +1,5 @@
 import type { ThreadFeedRecord } from "../protocol/wire";
-import type { StringId, StringValues } from "../strings/strings";
+import { t, type StringId, type StringValues } from "../strings/strings";
 
 // What a thread's row shows (SIDEBAR-ROW-01, SIDEBAR-STATUS-01), worked out from its feed record alone: the sidebar never works a status
 // out from the frames it saw or from its own clock (PRIN-THIN-01). Only the age is the window's, as it reads the server's time against
@@ -109,6 +109,11 @@ export const harnessName = (harness: string): Shown => {
   if (!harness) return { id: "sidebar.harness.agent" };
   const id = Object.hasOwn(HARNESS_NAMES, harness) ? HARNESS_NAMES[harness] : undefined;
   return id ? { id } : { data: harness };
+};
+/** The same name as words, for a sentence or a label that holds it. */
+export const harnessWords = (harness: string): string => {
+  const name = harnessName(harness);
+  return "data" in name ? name.data : t(name.id);
 };
 
 /** Whether a thread runs on another harness than Trebell Native, which its row names in a chip. */

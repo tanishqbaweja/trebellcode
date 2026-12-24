@@ -57,7 +57,7 @@ test("COMPOSER-PASTE-01: a copy from an office suite, its text, its HTML and a p
   assert.equal(pasteRoute({ files: 1, plain: "z".repeat(40_000), html }, 0, 0), "attach");
 });
 
-const READY: ComposerStatus = { connected: true, sending: false, sendingMode: null, turn: "none", followUpMode: "queue", switching: false, models: { state: "ready", reason: null }, thread: "read" };
+const READY: ComposerStatus = { connected: true, sending: false, sendingMode: null, turn: "none", followUpMode: "queue", models: { state: "ready", reason: null }, thread: "read" };
 const draft = (text: string, files = 0, uploading = 0): DraftMeasure => ({ length: text.length, blank: text.trim() === "", files, uploading });
 
 test("COMPOSER-SEND-01: Send is ready for a draft with text or a file, and off, with its reason, while the draft is empty, over the limit or its files upload", () => {
@@ -69,19 +69,12 @@ test("COMPOSER-SEND-01: Send is ready for a draft with text or a file, and off, 
   assert.deepEqual(composerButton(READY, draft("Notes", 1, 1)), { kind: "send", mode: "send", state: "off", reason: "uploading" });
 });
 
-test("COMPOSER-FOLLOW-01: an ordinary relay send grant never offers Queue or Steer during the turn", () => {
-  for (const followUpMode of ["queue", "steer"] as const) {
-    const running = { ...READY, followUpMode, turn: "running" as const, idleOnly: true };
-    assert.deepEqual(composerButton(running, draft("Next")), { kind: "send", mode: "send", state: "off", reason: "turn-running" });
-    assert.deepEqual(composerButton(running, draft("")), { kind: "stop", stopping: false });
-  }
-});
-
-test("COMPOSER-SEND-01: Send waits for the connection first, then a send on its way, a harness switch and the models, each with its reason", () => {
+test("COMPOSER-SEND-01: Send waits for the connection first, then a send on its way, a setup being checked and the models, each with its reason", () => {
   const text = draft("Fix the offsets");
   assert.equal(composerButton({ ...READY, connected: false }, text).reason, "connecting");
   assert.deepEqual(composerButton({ ...READY, sending: true }, text), { kind: "send", mode: "send", state: "sending", reason: "sending" });
-  assert.equal(composerButton({ ...READY, switching: true }, text).reason, "switching");
+  assert.equal(composerButton({ ...READY, setupBlock: "checking" }, text).reason, "checking");
+  assert.equal(composerButton({ ...READY, setupBlock: "unconfirmed" }, text).reason, "unconfirmed");
   assert.equal(composerButton({ ...READY, models: { state: "loading", reason: null } }, text).reason, "models-loading");
   assert.equal(composerButton({ ...READY, models: { state: "failed", reason: "401" } }, text).reason, "no-models");
   assert.equal(composerButton({ ...READY, models: { state: "empty", reason: null } }, text).reason, "no-models");
@@ -99,7 +92,7 @@ test("COMPOSER-SEND-01, COMPOSER-PICKS-01: until its thread is read every press 
   assert.deepEqual(composerButton({ ...READY, thread: "failed", turn: "running" }, text), { kind: "send", mode: "queue", state: "off", reason: "open-failed" });
   assert.equal(composerButton({ ...opening, models: { state: "loading", reason: null } }, text).reason, "opening", "the thread's own reason, not the models'");
   assert.equal(composerButton({ ...opening, connected: false }, text).reason, "connecting");
-  assert.equal(composerButton({ ...opening, switching: true }, text).reason, "switching");
+  assert.equal(composerButton({ ...opening, setupBlock: "checking" }, text).reason, "checking");
   assert.equal(composerButton(opening, draft("")).reason, "empty");
   assert.deepEqual(composerButton({ ...opening, turn: "running" }, draft("")), { kind: "stop", stopping: false });
   assert.equal(sendReasonText("opening", 0, "Trebell Native", { state: "ready", reason: null }), "Opening the thread");
@@ -142,7 +135,7 @@ test("COMPOSER-SEND-01: each reason reads as strings.md words it", () => {
   assert.equal(sendReasonText("too-long", 1, harness, models("ready")), "The message is 1 character over the limit of 200,000. Shorten it or attach it as a file.");
   assert.equal(sendReasonText("too-long", 1234, harness, models("ready")), "The message is 1,234 characters over the limit of 200,000. Shorten it or attach it as a file.");
   assert.equal(sendReasonText("uploading", 0, harness, models("ready")), "Waiting for the attached files to upload");
-  assert.equal(sendReasonText("switching", 0, harness, models("ready")), "Switching the harness");
+  assert.equal(sendReasonText("unconfirmed", 0, harness, models("ready")), "Could not confirm the active harness and provider.");
   assert.equal(sendReasonText("models-loading", 0, harness, models("loading")), "Loading the models");
   assert.equal(sendReasonText("no-models", 0, harness, models("empty")), "Trebell Native has no models to offer.");
   assert.equal(sendReasonText("no-models", 0, harness, models("failed")), "Could not load the models of Trebell Native.");

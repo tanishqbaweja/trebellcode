@@ -4,6 +4,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 **Changelog.**
 
+- 2026-12-24 (S2-sends): PRIN-NATIVE-01: every thread runs in its own harness and profile, and a window can work in all of them at once. The active harness is only the app's default, which a first new thread starts from. Reply in Cursor and Switch to Trebell Native are gone: a thread's composer is there when it opens. Reason: the goal's step 2, one way of working for every harness.
 - 2026-12-22 (U2-3): PRIN-NATIVE-01 keeps reading a thread separate from the deliberate press to reply on its selected Cursor profile.
 
 - 2026-12-21 (U2-1): PRIN-NATIVE-01 separates watching a supported relay thread from choosing a harness or sending a message.
@@ -20,27 +21,26 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 ### PRIN-NATIVE-01 Trebell Native first
 
-- **Milestone:** M1 (the new UI runs Native threads; Native first in the model picker; the missing key notice), M2 (view supported relay threads), M3 (Settings and Welcome start with Native).
-- **What the person sees:** Trebell Native is the product's own agent, and it comes first wherever a harness or a model is chosen. The model picker lists Native's models first, grouped by provider. When Native has no usable API key, the notices lane says so and how to add one. In M1 the new UI runs Trebell Native threads: when another harness is the active one, the conversation lane says that this version of the new UI runs Trebell Native threads and offers "Switch to Trebell Native" and "Back to classic", and a thread of another harness, picked in the sidebar, says which harness it runs on, that it opens in the classic UI, and offers "Back to classic".
-- **States:** Native active and ready / Native active without a usable key / another harness active / a thread of another harness picked.
+- **Milestone:** M1 (Native threads; Native first in the model picker; the missing key notice), M2 (every harness's threads, each in its own harness), M3 (Settings and Welcome start with Native).
+- **What the person sees:** Trebell Native is the product's own agent, and it comes first wherever a harness or a model is chosen. A new thread runs in Trebell Native or in any other harness the person picks for it (COMPOSER-HARNESS-02), and from then on every message of that thread goes there, whatever other threads or the app's default do. When Native has no usable API key, the notices lane says so and how to add one. A thread this window can only read, because the server did not let it send there, the thread works in another environment, or it is archived, shows a strip with its harness's name and "Back to classic" in the composer's place.
+- **States:** a thread this window can send to / one it can only read / one it cannot read (its harness's name and "Back to classic") / Native without a usable key.
 - **Data:** the active harness and whether Native's provider has a key: `agentRuntime` and `providerReady` in `/api/bootstrap` (`src/gui-server.mjs:1499`, `:1505`); a fresh install's active harness is Codex (`src/trebell-state.mjs:53`); Native's providers (`src/provider-manager.mjs:17-125`); the models offered (`GET /api/models`, `src/gui-server.mjs:3759`); a harness made active (`POST /api/agent-runtimes` with `action:"select"`, `src/gui-server.mjs:2398-2408`); the harness of each thread in the feed (WIRE-FEED-03, S1-11).
 - **Rules:**
   - Native is first in every list of harnesses, models and setup steps.
   - Native is named "Trebell Native", and each harness by the name the classic UI gives it (`ui/src/App.jsx:391`).
-  - The new UI never changes the active harness by itself, only on the person's press.
-  - In M2 a thread whose owner the agent socket lists in `relayThreads` opens for viewing, even under a different active harness. Show its saved and live items in the same conversation, with the owner's name and "Back to classic" in place of a composer until sending is supported. A waiting question or approval can be answered in its row. Never offer Stop, a queue, an account action or a harness change for this read.
+  - The app's active harness is a default: where a person's first new thread starts, and what classic windows follow. The new UI never changes it to open, read or send to a thread, and a thread never waits for it.
+  - A thread whose harness the agent socket lists in `relayThreads` shows its saved and live items in the same conversation, and one whose harness it lists in `harnessSends` too gets its composer with it (COMPOSER-HARNESS-01). Opening either starts nothing. Each grant belongs to the socket that gave it: a window whose new hello leaves one out goes back to reading, with the draft kept.
   - Use the owner in the feed or the thread's own record. Missing ownership does not mean Native, and missing access does not mean Full access. Do not infer either from a model list.
-  - Reply in Cursor appears for an idle existing thread only with this socket's separate `relaySubmit` grant, a confirmed settings provider and matching active profile. Both the selected workspace and the thread must be explicitly on this computer. A recoverable interrupted turn is not idle. The press opens the composer without sending. A loss of support returns to viewing, keeping the draft. Never change the harness to make a reply possible.
-  - A model list cannot confirm a selection. A Native thread opened while a different harness is active keeps its own draft and offers Switch to Trebell Native. Send stays off until the server confirms the switch. A refresh during selection must be applied before enabling the composer.
+  - A model list belongs to one harness and one profile, or one of Native's providers, and is never used for another. Native's own list and key are what the server reports for Native, whichever harness is the default.
   - What the new UI sends for a Native turn is what the classic UI sends for the same input (the shared parameter modules of S1-4a and S1-4b; `tests/native-one-config-parity.test.mjs` keeps the benchmark runner's requests unchanged).
 - **Checks:**
-  - a. Given Codex is the active harness, when `/next/` opens, then the conversation lane says the new UI runs Trebell Native threads in this version, shows "Switch to Trebell Native" and "Back to classic", and shows no composer.
-  - b. Given that screen, when the person presses "Switch to Trebell Native", then the server is asked once to make Native the active harness, and the start screen shows once it is.
+  - a. Given Codex is the app's default harness, when `/next/` opens, then the start screen offers a new thread in Trebell Native with its composer ready, and nothing is sent to change the default.
+  - b. Given that screen, when the person sends a message, and another in an open Native thread, then both run in Trebell Native and the footer still names Codex.
   - c. Given Native is active and `providerReady` is false, when `/next/` opens, then the notices lane shows the missing key notice.
-  - d. Given a Claude Code thread in the sidebar in M1, when the person picks it, then the lane names Claude Code and offers "Back to classic", and no `thread/resume` is sent for it.
+  - d. Given a Claude Code thread, when the person opens it and sends, then no `thread/resume` is sent, and one submit goes to Claude Code in the profile the thread keeps.
   - e. Given providers A and B offering the same model id, if the active provider changes to B during a drop, Enter while the new setup is being read sends nothing. After the read, the next message uses B. A failed read offers Retry, not A.
-  - f. Given a listed relay owner while Native is active, opening the thread shows that owner's work, its name and "Back to classic", with no composer or selection change. With no grant it shows the M1 note instead.
-- **Test hooks:** `data-tb="harness.notNative"`, `data-tb="harness.switchNative"`, `data-tb="harness.otherThread"`, `data-tb="harness.relayThread"`, `data-tb="notice"` with `data-tb-kind="native-key"`.
+  - f. Given a harness this socket can read but not send to, opening the thread shows that harness's work, its name and "Back to classic", with no composer.
+- **Test hooks:** `data-tb="harness.otherThread"`, `data-tb="harness.relayThread"`, `data-tb="notice"` with `data-tb-kind="native-key"`.
 - **Sources:** `src/gui-server.mjs:1486-1517`; `src/trebell-state.mjs:53`; `src/runtime-capabilities.mjs:35-37`; LAYOUT-EMPTY-01; LAYOUT-NOTICES-01.
 
 ### PRIN-LIVE-01 The model's work, shown as it happens and in order

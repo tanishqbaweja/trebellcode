@@ -1,20 +1,34 @@
 import { nextKey, readJson, writeNextJson, type StorageLike } from "../storage/next-storage";
 import { isAccessLevel, type AccessLevel } from "./choices";
+import type { ComposerRuntime } from "./saved-picks";
 
-// The person's picks in each composer (COMPOSER-PICKS-01): the model and the access level picked for a thread's next message, or for a
-// new draft's, each kept for the page's life under its draft's key, so each thread keeps its own as the person switches between them. A
-// pick is the person's own: no answer that comes after it (the model list, the settings, the thread's own) takes it back, and it changes
-// only what that thread's next message is sent with. A thread with no pick shows its own model and access level, those its last turn ran
+// The person's picks in each composer (COMPOSER-PICKS-01): the model, the access level and, for a harness that has them, the working mode
+// and the agent, picked for a thread's next message, or for a new draft's with the harness its thread runs in. Each is kept for the
+// page's life under its draft's key, so each thread keeps its own as the person switches between them. A pick is the person's own: no
+// answer that comes after it (the model list, the settings, the thread's own) takes it back, and it changes only what that thread's next
+// message is sent with. A thread with no pick shows its own model and access level, those its last turn ran
 // with, which after a reload are those of the message last sent.
 //
-// The last model the person picked or sent with, for each harness, is kept in the browser under the new UI's own key,
-// trebell-next:composer, and a new draft starts from it after a reload, where the list offers it (the classic keeps its own,
+// The last model the person picked or sent with, for each harness, and the harness last picked for a new thread are kept in the browser
+// under the new UI's own key, trebell-next:composer, and a new draft starts from them after a reload, where the list offers them (the classic keeps its own,
 // trebell-last-model:<harness>, which the new UI never writes, WIRE-COEXIST-01).
 
 /** What the person picked in one composer; null for what they did not pick. */
 export interface DraftPicks {
   readonly model: string | null;
   readonly access: AccessLevel | null;
+  /** How the harness works on the message, where it has the two (Claude Code, Cursor); left out while not picked. */
+  readonly mode?: TurnMode;
+  /** The harness's own agent, where it lists some; "" is its default one. Left out while not picked. */
+  readonly agent?: string;
+  /** For a new draft, where its thread runs. Left out while not picked. */
+  readonly startIn?: StartIn;
+}
+export type TurnMode = "default" | "plan";
+/** The harness a new thread runs in, and the profile of it; null for the harness's own. */
+export interface StartIn {
+  readonly harness: ComposerRuntime;
+  readonly profile: string | null;
 }
 
 /** No pick: one object, so a composer with none draws from the same one. */
@@ -30,13 +44,21 @@ function storedLast(storage: StorageLike | null): Readonly<Record<string, string
   return Object.fromEntries(Object.entries(last).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""));
 }
 
-// Track the two picks separately. Picking a value again after Send is still a choice for the next message.
+// Track each pick separately. Picking a value again after Send is still a choice for the next message.
+const FIELDS = ["model", "access", "mode", "agent", "startIn"] as const;
+type Field = (typeof FIELDS)[number];
 interface PicksAt {
   readonly value: DraftPicks;
-  readonly modelAt: number;
-  readonly accessAt: number;
+  readonly at: Readonly<Partial<Record<Field, number>>>;
 }
-const NONE: PicksAt = { value: NO_PICKS, modelAt: 0, accessAt: 0 };
+const NONE: PicksAt = { value: NO_PICKS, at: Object.freeze({}) };
+
+function storedStart(storage: StorageLike | null): StartIn | null {
+  const kept = readJson(storage, KEY);
+  const start = isRecord(kept) ? kept["lastStart"] : null;
+  if (!isRecord(start) || typeof start["harness"] !== "string") return null;
+  return { harness: start["harness"] as ComposerRuntime, profile: typeof start["profile"] === "string" && start["profile"] ? start["profile"] : null };
+}
 
 export class PickStore {
   readonly #storage: StorageLike | null;
@@ -45,11 +67,13 @@ export class PickStore {
   readonly #listeners = new Map<string, Set<() => void>>();
   readonly #lastListeners = new Set<() => void>();
   #last: Readonly<Record<string, string>>;
+  #lastStart: StartIn | null;
 
   /** storage: the browser's local storage, or null where there is none. */
   constructor(storage: StorageLike | null) {
     this.#storage = storage;
     this.#last = storedLast(storage);
+    this.#lastStart = storedStart(storage);
   }
 
   /** The picks under a draft's key, or NO_PICKS. */
@@ -66,11 +90,11 @@ export class PickStore {
     const source = this.#picks.get(from);
     if (!source) return;
     const held = this.#picks.get(to) ?? NONE;
-    const model = source.modelAt > Math.max(after, held.modelAt) ? source : held;
-    const access = source.accessAt > Math.max(after, held.accessAt) ? source : held;
+    const newer = FIELDS.filter(field => (source.at[field] ?? 0) > Math.max(after, held.at[field] ?? 0));
     this.clear(from);
-    if (model !== held || access !== held) {
-      this.#set(to, { model: model.value.model, access: access.value.access }, model.modelAt, access.accessAt);
+    if (newer.length > 0) {
+      const taken = Object.fromEntries(newer.map(field => [field, source.value[field]]));
+      this.#set(to, { ...held.value, ...taken }, { ...held.at, ...Object.fromEntries(newer.map(field => [field, source.at[field]])) });
     }
   }
 
@@ -95,16 +119,42 @@ export class PickStore {
 
   /** The person picked a model in the composer under key: it is that composer's, and the harness's last model. */
   pickModel(key: string, harness: string, model: string): void {
-    const held = this.#picks.get(key) ?? NONE;
-    this.#set(key, { ...held.value, model }, ++this.#revision, held.accessAt);
+    this.#pick(key, { model });
     this.used(harness, model);
   }
 
   /** The person picked an access level in the composer under key. */
   pickAccess(key: string, access: AccessLevel): void {
-    if (!isAccessLevel(access)) return;
+    if (isAccessLevel(access)) this.#pick(key, { access });
+  }
+
+  /** The person picked where a new draft's thread runs. The model, the working mode and the agent picked before it were the other harness's. */
+  pickStart(key: string, startIn: StartIn): void {
     const held = this.#picks.get(key) ?? NONE;
-    this.#set(key, { ...held.value, access }, held.modelAt, ++this.#revision);
+    const at = ++this.#revision;
+    this.#set(key, { model: null, access: held.value.access, startIn }, { ...held.at, model: at, mode: at, agent: at, startIn: at });
+    this.#lastStart = startIn;
+    const stored = readJson(this.#storage, KEY);
+    writeNextJson(this.#storage, "composer", { ...(isRecord(stored) ? stored : {}), lastStart: startIn });
+  }
+
+  /** The harness last picked for a new thread, as this page or the browser last kept it. The caller checks that it is still offered. */
+  get lastStart(): StartIn | null {
+    return this.#lastStart;
+  }
+
+  /** The person picked Plan or Agent, or one of the harness's agents, in the composer under key. */
+  pickMode(key: string, mode: TurnMode): void {
+    this.#pick(key, { mode });
+  }
+  pickAgent(key: string, agent: string): void {
+    this.#pick(key, { agent });
+  }
+
+  #pick(key: string, pick: Partial<DraftPicks>): void {
+    const held = this.#picks.get(key) ?? NONE;
+    const at = ++this.#revision;
+    this.#set(key, { ...held.value, ...pick }, { ...held.at, ...Object.fromEntries(Object.keys(pick).map(field => [field, at])) });
   }
 
   /** The last model the person picked or sent with for a harness, as this page or the browser last kept it. */
@@ -131,10 +181,10 @@ export class PickStore {
     if (changed) for (const listener of [...this.#lastListeners]) listener();
   }
 
-  #set(key: string, next: DraftPicks, modelAt: number, accessAt: number): void {
+  #set(key: string, next: DraftPicks, at: PicksAt["at"]): void {
     const held = this.get(key);
-    const same = next.model === held.model && next.access === held.access;
-    this.#picks.set(key, { value: same ? held : next, modelAt, accessAt });
+    const same = FIELDS.every(field => next[field] === held[field]);
+    this.#picks.set(key, { value: same ? held : next, at });
     if (same) return;
     for (const listener of [...(this.#listeners.get(key) ?? [])]) listener();
   }

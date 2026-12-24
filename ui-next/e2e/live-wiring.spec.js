@@ -170,7 +170,7 @@ test("PRIN-NATIVE-01 (DECISIONS, U1-11 review): a thread the list leaves out is 
 test("COMPOSER-SEND-01 (DECISIONS, U1-11 review): Trebell Native's model list that failed to load is read again as another thread opens from the sidebar, and Send is ready once the list names a model; a list that is ready is not read again",async({page})=>{
   let reads=0;
   await routeNativeModels(page);
-  await page.route(/\/api\/models$/,route=>{
+  await page.route(/\/api\/models(\?|$)/,route=>{
     reads+=1;
     if(reads>1)return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(NATIVE_CATALOG)});
     return route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({provider:"agentrouter",agentRuntime:"native",ready:false,models:[],defaultModel:null,error:"The provider did not answer."})});

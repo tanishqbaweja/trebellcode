@@ -38,8 +38,8 @@ export interface ConnectionState {
   readonly features: readonly string[];
   /** Owners of existing threads this socket can read without starting their harness. */
   readonly relayThreads: readonly string[];
-  /** Existing-thread send grants, valid only for the socket that supplied them. */
-  readonly relaySubmit: readonly string[];
+  /** The harnesses this window can send to, each thread in its own whichever one is active. Valid only for the socket that granted them. */
+  readonly harnessSends: readonly string[];
   readonly serverProtocols: readonly number[];
   /** The server's version, from /api/bootstrap as the app starts and from the hello's answer, kept for the error screen's report. */
   readonly serverVersion: string | null;
@@ -214,6 +214,8 @@ export interface TrebellState {
   readonly cache: CacheState;
   readonly history: HistoryState;
   readonly threadList: ThreadListState;
+  /** How many times each harness said its model list changed since the page read it. */
+  readonly modelChanges: Readonly<Record<string, number>>;
   readonly layout: LayoutState;
   readonly view: ViewState;
   patchConnection(patch: Partial<ConnectionState>): void;
@@ -239,7 +241,7 @@ export interface TrebellState {
 }
 
 /** The slices that hold what the server reports, with the sends the window made, which the timeline adapter writes and replaces. */
-export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "sends" | "requests" | "compactions" | "cache" | "history" | "threadList">;
+export type TimelineSlices = Pick<TrebellState, "threads" | "turns" | "items" | "feed" | "sync" | "usage" | "submissions" | "sends" | "requests" | "compactions" | "cache" | "history" | "threadList" | "modelChanges">;
 
 /** The key of a turn in the store: its thread's id with its own. */
 export const turnKey = (threadId: string, turnId: string): string => JSON.stringify([threadId, turnId]);
@@ -253,7 +255,7 @@ export const INITIAL_CONNECTION: ConnectionState = Object.freeze({
   protocol: null,
   features: Object.freeze([]),
   relayThreads: Object.freeze([]),
-  relaySubmit: Object.freeze([]),
+  harnessSends: Object.freeze([]),
   serverProtocols: Object.freeze([]),
   serverVersion: null,
   clockOffsetMs: null,
@@ -297,6 +299,7 @@ export function emptyTimeline(): TimelineSlices {
     cache: { opened: [], touched: [] },
     history: { byThread: {} },
     threadList: { listed: false, reading: false, failed: false, reason: null },
+    modelChanges: {},
   };
 }
 

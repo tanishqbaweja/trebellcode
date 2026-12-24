@@ -1,4 +1,5 @@
 import { newestFirst, type CatalogRow } from "./model-order";
+import type { ComposerRuntime } from "./saved-picks";
 import type { ModelsState } from "./send-state";
 
 // Trebell Native's models as the composer offers them (COMPOSER-MODEL-01): the list the server answers GET /api/models with, the active
@@ -15,11 +16,20 @@ export interface NativeModel {
   readonly row: Readonly<Record<string, unknown>>;
 }
 
+/** An agent or a command a harness lists: its name, and what it says it does, on one line. */
+export interface HarnessEntry {
+  readonly name: string;
+  readonly description: string | null;
+}
+
 /** Trebell Native's models: their state for Send's reasons, the provider they are of, the list newest first, and the list's default. */
 export interface NativeModels {
   readonly state: ModelsState;
-  /** On a relay, the settings provider is not the owner of the catalog. */
+  /** Another harness's list. The settings' provider is not the owner of it. */
   readonly relay?: boolean;
+  /** The harness's own agents and commands, where it lists some. */
+  readonly agents?: readonly HarnessEntry[];
+  readonly commands?: readonly HarnessEntry[];
   /** The id of the provider Trebell Native calls (openai, anthropic), whose models these are; null when the server named none. */
   readonly provider: string | null;
   readonly models: readonly NativeModel[];
@@ -37,11 +47,37 @@ const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
 const text = (value: unknown): string | null => (typeof value === "string" && value.trim() ? value.trim() : null);
 const NO_ROW: Readonly<Record<string, unknown>> = Object.freeze({});
 
+/** The named entries of a harness's list, each once: it gives plain names, or records with a name (or an id) and a description. */
+function entriesOf(value: unknown): readonly HarnessEntry[] {
+  const entries = new Map<string, HarnessEntry>();
+  for (const item of Array.isArray(value) ? value : []) {
+    const record = isRecord(item) ? item : {};
+    const name = (text(item) ?? text(record["name"]) ?? text(record["id"]))?.replace(/^\//, "");
+    if (name && !entries.has(name)) entries.set(name, { name, description: text(record["description"])?.replace(/\s+/g, " ") ?? null });
+  }
+  return [...entries.values()];
+}
+
+/**
+ * What a composer offers for an open thread: the harness's lists with what the thread's own session listed over them, since a session
+ * knows its folder's commands and agents too. The kinds are the ones the server keeps with the thread, the later over the earlier.
+ */
+export function withSessionLists(models: NativeModels, providerMeta: unknown): NativeModels {
+  const meta = isRecord(providerMeta) ? providerMeta : {};
+  const said: Record<string, unknown> = {};
+  for (const kind of ["available_commands_update", "config_option_update", "session_info_update"]) if (isRecord(meta[kind])) Object.assign(said, meta[kind]);
+  return {
+    ...models,
+    ...(Array.isArray(said["commands"]) ? { commands: entriesOf(said["commands"]) } : {}),
+    ...(Array.isArray(said["agents"]) ? { agents: entriesOf(said["agents"]) } : {}),
+  };
+}
+
 /**
  * Trebell Native's models from the server's answer to GET /api/models: ok is whether it answered with success. A failed answer gives the
  * server's reason; a list of another harness's, or an empty one, gives none to use (with the server's reason when it named one).
  */
-export function nativeModelsOf(answer: unknown, ok: boolean, relay?: { runtime: "cursor"; provider: string | null }): NativeModels {
+export function nativeModelsOf(answer: unknown, ok: boolean, relay?: { runtime: ComposerRuntime; provider: string | null }): NativeModels {
   const body = isRecord(answer) ? answer : {};
   const metadata = isRecord(body["metadata"]) ? body["metadata"] : {};
   const reason = text(body["error"]);
@@ -59,5 +95,7 @@ export function nativeModelsOf(answer: unknown, ok: boolean, relay?: { runtime: 
     return { id, label: text(row["name"]) ?? text(row["display_name"]) ?? id, row };
   });
   const defaultModel = text(body["defaultModel"]);
-  return { state: { state: "ready", reason: null }, provider, models, ...(relay ? { relay: true } : {}), defaultModel: defaultModel !== null && listed.includes(defaultModel) ? defaultModel : null };
+  const inventory = isRecord(body["inventory"]) ? body["inventory"] : {};
+  return { state: { state: "ready", reason: null }, provider, models,
+    ...(relay ? { relay: true, agents: entriesOf(inventory["agents"]), commands: entriesOf(inventory["commands"]) } : {}), defaultModel: defaultModel !== null && listed.includes(defaultModel) ? defaultModel : null };
 }

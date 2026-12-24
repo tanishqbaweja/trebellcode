@@ -3,7 +3,7 @@ import { useStore } from "zustand";
 import { backToClassic } from "../app/desktop-ui";
 import { pressOnce } from "../press/press-once";
 import { openSettings } from "../sidebar/actions";
-import { harnessName } from "../sidebar/rows";
+import { harnessWords } from "../sidebar/rows";
 import { readBootstrap, setup } from "../socket/bootstrap";
 import { useTrebell } from "../store/store";
 import { t } from "../strings/strings";
@@ -51,12 +51,9 @@ export function Notices() {
   }
   if (online && refresh === "failed") lines.push({ kind: "setup-unconfirmed", words: t("notice.setupUnconfirmed"),
     actions: <button type="button" data-tb="notice.setupRetry" onClick={pressOnce(() => void readBootstrap())}>{t("action.retry")}</button> });
-  if (needsKey) lines.push({ kind: "native-key", words: t("notice.nativeKey"), actions: <button type="button" onClick={pressOnce(openSettings)}>{t("notice.nativeKey.action")}</button> });
-  if (harness && !ready) {
-    const name = harnessName(harness);
-    lines.push({ kind: "harness-not-ready", words: t("notice.harnessNotReady", { harness: "data" in name ? name.data : t(name.id) }), detail,
-      actions: <button type="button" onClick={pressOnce(openSettings)}>{t("sidebar.settings")}</button> });
-  }
+  if (needsKey && harness === "native") lines.push({ kind: "native-key", words: t("notice.nativeKey"), actions: <button type="button" onClick={pressOnce(openSettings)}>{t("notice.nativeKey.action")}</button> });
+  if (harness && !ready) lines.push({ kind: "harness-not-ready", words: t("notice.harnessNotReady", { harness: harnessWords(harness) }), detail,
+    actions: <button type="button" onClick={pressOnce(openSettings)}>{t("sidebar.settings")}</button> });
   return (
     <div className={styles.lane} data-tb="notices" role="status">
       {(expanded ? lines : lines.slice(0, 2)).map(line => (

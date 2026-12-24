@@ -160,8 +160,6 @@ export interface ComposerDriver {
   palettes(): number;
   newProject(path: string): void;
   failCompact(threadId: string, reason: string): void;
-  /** Whether the harness is being switched. */
-  switching(on: boolean): void;
   /** The setting for messages sent during a turn. */
   followUp(mode: "queue" | "steer"): void;
   /** A running turn starts in the thread, as another window sent it. */
@@ -243,7 +241,6 @@ export function ComposerGalleryPage() {
   // The list the page offers once ready, and the models as the composer sees them: that list, or a state with none to offer.
   const listed = useRef<NativeModels>(nativeModelsOf(CATALOG, true));
   const [models, setModels] = useState<NativeModels>(listed.current);
-  const [switching, setSwitching] = useState(false);
   const [followUpMode, setFollowUpMode] = useState<"queue" | "steer">("queue");
   const [inBrowser, setInBrowser] = useState(false);
   const handle = useRef<VirtualListHandle | null>(null);
@@ -289,7 +286,6 @@ export function ComposerGalleryPage() {
       palettes: () => palettes.current,
       newProject: setNewProject,
       failCompact: (threadId, reason) => server.failNextCompact(threadId, reason),
-      switching: on => setSwitching(on),
       followUp: mode => setFollowUpMode(mode),
       turn: threadId => {
         server.startTurn(threadId, "Read every part of the parser");
@@ -366,7 +362,6 @@ export function ComposerGalleryPage() {
             harness={t("harness.native")}
             models={models}
             saved={session.settings}
-            switching={switching}
             followUpMode={followUpMode}
             onSend={send}
             onStop={stop}

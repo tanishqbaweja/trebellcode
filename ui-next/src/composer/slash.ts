@@ -1,4 +1,6 @@
 import type { TrebellStore } from "../store/store";
+import type { StringId } from "../strings/strings";
+import type { HarnessEntry } from "./catalog";
 import type { DraftStore } from "./drafts";
 import { composerCompacting } from "./turn-state";
 
@@ -25,8 +27,29 @@ export function commandAt(text: string) {
   return { name: text.slice(1, end < 0 ? undefined : end).toLowerCase(), rest: end < 0 ? "" : text.slice(end).trimStart() };
 }
 
+/** Another harness than Trebell Native, as far as its commands go: what it lists, and whether /plan can turn on a Plan mode of its own. */
+export interface HarnessCommands {
+  readonly plans: boolean;
+  readonly listed: readonly HarnessEntry[];
+}
+
+/** Trebell's own commands that can run here. */
 export function commandOptions(prefix: string, compact: boolean, page: ComposerCommands): SlashCommand[] {
   return COMMANDS.filter(name => name.startsWith(prefix) && (name !== "compact" || compact) && (name !== "palette" || page.commandPalette) && (name !== "new" || page.newChat));
+}
+
+/** The harness's commands beside them. Where both have one of the same name, Trebell's runs, as it does everywhere in the app. */
+export function harnessOptions(prefix: string, ours: readonly SlashCommand[], harness: HarnessCommands | undefined): HarnessEntry[] {
+  return (harness?.listed ?? []).filter(entry => {
+    const name = entry.name.toLowerCase();
+    return name.startsWith(prefix) && !(ours as readonly string[]).includes(name);
+  });
+}
+
+/** What a command of Trebell's does here. On another harness /model opens its model list and /plan its Plan mode. */
+export function commandWords(name: SlashCommand, harness: HarnessCommands | undefined): StringId {
+  if (harness && name === "model") return "composer.slash.pickModel";
+  return harness?.plans && name === "plan" ? "composer.slash.planMode" : commandDescriptions[name];
 }
 
 export function knownCommand(name: string): name is SlashCommand {

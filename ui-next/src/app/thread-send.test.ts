@@ -51,3 +51,16 @@ test("COMPOSER-EFFORT-01 d, COMPOSER-FOLLOW-01: Default and Standard send no lev
   const followUp = threadSubmit("c-2", { draftKey: "thread:th-a", threadId: "th-a", draft, followUp: "queue", picks: { ...picks, model: null, modelLabel: null, thinking: null, speed: null, permissionMode: "supervised" } });
   assert.deepEqual([followUp.model, followUp.thinking, followUp.speed, followUp.permissionMode, followUp.followUp, followUp.workspaceMode], [null, null, null, "supervised", "queue", "current"]);
 });
+
+test("WIRE-SUBMIT-01, COMPOSER-HARNESS-01: another harness's message carries its own options, working mode and agent, no provider of Trebell's, and asks to hear how the harness starts", () => {
+  const send = { draftKey: "thread:th-a", threadId: "th-a", draft, followUp: null, picks: { ...picks, modelOptions: { context: "1m" }, mode: "plan", agent: "reviewer" } } as const;
+  const params = threadSubmit("c-3", send, "claude");
+  assert.deepEqual([params.harness, params.provider, params.modelOptions, params.collaborationMode, params.providerAgent, params.startupProgress], ["claude", null, { context: "1m" }, "plan", "reviewer", true]);
+  assert.equal(Object.hasOwn(params, "profile"), false, "an open thread keeps its own profile");
+  const plain = threadSubmit("c-4", { ...send, picks: { ...picks, mode: null, agent: "" } }, "grok");
+  assert.deepEqual([plain.modelOptions, plain.collaborationMode, plain.providerAgent], [{}, null, null], "a harness with neither is sent neither");
+  const project = { project: { path: "H:/parser", environmentId: null } };
+  const started = composerSubmit("c-5", { ...send, threadId: null }, project, "claude", "work");
+  assert.deepEqual([started.target, started.harness, started.profile], [project, "claude", "work"]);
+  assert.equal(Object.hasOwn(composerSubmit("c-6", { ...send, threadId: null }, project, "claude", null), "profile"), false);
+});

@@ -4,6 +4,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 **Changelog.**
 
+- 2026-12-24 (S2-sends): LAYOUT-START-01 gains the harness picker and shows the message on its way when a harness takes time to start. LAYOUT-EMPTY-01 loses the note for a harness that is not Native, since Home always offers a new thread.
 - 2026-12-21 (M1 integration): LAYOUT-ERROR-02 distinguishes a slow harness from an unreachable server. LAYOUT-NOTICES-01 covers a later setup read failing without losing the draft.
 
 - 2026-12-14 (R1-4): LAYOUT-START-01's project picker says it is loading the projects until they come, and that it could not load them, with the reason and Retry, when the read fails; it shows the no-projects state only for a list it has read. Reason: LEDGER-PROJ-9, which 02-sidebar's coverage table gives to this item.
@@ -271,13 +272,14 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 ### LAYOUT-START-01 The start screen
 
 - **Milestone:** M1.
-- **What the person sees:** a new draft shows its composer in the middle of the main column, under a heading: "What do you want to build?" in a project, and "What do you want to think through?" in a General chat. Under the heading, the project picker: the projects opened most recently, "Open a folder" (the desktop's folder picker, or a path field in a browser tab), and "General chat" (no project). The first send turns the draft into a thread: the composer moves to its docked place at the speed of the panel animation setting (at once by default), the person's message shows at the top of the conversation, and the working line under it.
+- **What the person sees:** a new draft shows its composer in the middle of the main column, under a heading: "What do you want to build?" in a project, and "What do you want to think through?" in a General chat. Under the heading, the project picker: the projects opened most recently, "Open a folder" (the desktop's folder picker, or a path field in a browser tab), and "General chat" (no project). Beside it, the harness picker (COMPOSER-HARNESS-02). The first send turns the draft into a thread: the composer moves to its docked place at the speed of the panel animation setting (at once by default), the person's message shows at the top of the conversation, and the working line under it. When the harness takes longer than 300 ms to start the thread, the message and its working line show here already, over the composer, in place of the heading and the pickers, as the conversation will show them (CONV-LIVE-01).
 - **States:** a project picked / General chat / no projects / the projects loading / the projects failed to load / sending / failed before the thread existed (the draft back, with the reason).
 - **Data:** the projects (`GET /api/projects`, `src/gui-server.mjs:2747`); a folder opened as a project (`POST /api/projects`, the same route; the desktop's folder picker, `pickDirectory`, `desktop/preload.cjs:21`); the General chat's folder (`POST /api/general-workspace`, `src/gui-server.mjs:2389`), which the submit asks for itself; the submit with a new-thread target (WIRE-SUBMIT-01); `panelAnimationMs` (`src/trebell-state.mjs:40`).
 - **Rules:**
   - The start screen sends as a thread's composer does: one submit.
   - A submit that fails before its thread exists leaves the screen as it was, with the draft and the reason; one that fails after shows the new thread with the draft back in its composer (WIRE-SUBMIT-04).
   - The composer keeps the keyboard while it moves.
+  - The project and the harness belong to the draft. A thread keeps both for good, so its composer offers neither.
   - The screen fits the room the window leaves, nothing cut (LEDGER-WELCOME-9).
   - The picker never says there are no projects when it does not know: until the projects come it reads "Loading projects", and a read that fails reads "Could not load the projects." with the reason and Retry, which reads them again. The no-projects state shows only for a list it has read.
 - **Checks:**
@@ -286,7 +288,8 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - c. Given a draft in "parser", when the person sends, then one `trebell/turn/submit` names that project as its target, the composer moves to its docked place and the message shows at the top of the conversation.
   - d. Given the desktop's folder picker answering a folder's path, when the person picks Open a folder, then the folder is added as a project and the picker names it.
   - e. Given `GET /api/projects` scripted to fail, then the picker reads "Could not load the projects." with the reason and Retry, and not that there are no projects; Retry reads them again and the picker lists them.
-- **Test hooks:** `data-tb="start"`, `data-tb="start.heading"`, `data-tb="start.projectPicker"`, `data-tb="start.project"` with `data-tb-project`, `data-tb="start.openFolder"`, `data-tb="start.general"`, `data-tb="start.projectsLoading"`, `data-tb="start.projectsFailed"` with `data-tb="start.projectsRetry"`.
+  - f. Given a harness that reports it is starting for two seconds before the thread exists, then the start screen shows the message with "Starting Claude Code" under it; a refusal then brings back the heading, the pickers and the draft, with the reason.
+- **Test hooks:** `data-tb="start"`, `data-tb="start.heading"`, `data-tb="start.projectPicker"`, `data-tb="start.project"` with `data-tb-project`, `data-tb="start.openFolder"`, `data-tb="start.general"`, `data-tb="start.projectsLoading"`, `data-tb="start.projectsFailed"` with `data-tb="start.projectsRetry"`. Also `data-tb="start.harnessPicker"`, `data-tb="start.harness"` (COMPOSER-HARNESS-02) and `data-tb="start.sending"`.
 - **Sources:** `ui/src/App.jsx:5593-5598` (the classic's empty thread and its headings); LEDGER-WELCOME-9, LEDGER-PROJ-9.
 
 ### LAYOUT-MODAL-01 Settings and Usage
@@ -311,21 +314,20 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 - **Milestone:** M1.
 - **What the person sees:** a region with nothing to show says what it would show and how to get there, with Trebell's mascot small where a whole region is empty:
-  - the active harness is not Trebell Native (M1): the conversation lane, as PRIN-NATIVE-01 says;
-  - a thread of another harness picked in M1: the lane names its harness and says the thread opens in the classic UI, with "Back to classic";
+  - a thread this window cannot read: the lane names its harness and says the thread opens in the classic UI, with "Back to classic" (PRIN-NATIVE-01);
   - the right panel with no thread open: "Open a thread to see its details here";
   - a thread with no turn yet (a send stopped before its turn started): the start screen's heading over its centred composer, with the draft;
   - the sidebar's own empty states are 02-sidebar's.
 - **States:** one per region and case above.
-- **Data:** the active harness (`/api/bootstrap`, `src/gui-server.mjs:1499`); each thread's harness and turn count from the feed and its pages (WIRE-FEED-03, WIRE-HISTORY-01).
+- **Data:** each thread's harness and turn count from the feed and its pages (WIRE-FEED-03, WIRE-HISTORY-01); what this socket can read and send to (WIRE-HELLO-01).
 - **Rules:**
   - An empty state never stands for a load that failed (LAYOUT-LOADING-01, LAYOUT-ERROR-02).
   - Each empty state has one action that gets the person somewhere, or none when nothing applies.
 - **Checks:**
   - a. Given no thread open, when the person opens the right panel, then it shows its empty text.
-  - b. Given M1 and a Claude Code thread picked, then the lane names Claude Code and shows "Back to classic", and no composer.
+  - b. Given a Claude Code thread and a server that does not let this window read it, then the lane names Claude Code and shows "Back to classic", and no composer.
   - c. Given a send stopped before its turn started in a new thread, then that thread shows the start screen's heading over its composer, which holds the draft.
-- **Test hooks:** `data-tb="empty"` with `data-tb-kind="not-native|other-harness|panel-no-thread|no-turns"`.
+- **Test hooks:** `data-tb="empty"` with `data-tb-kind="other-harness|panel-no-thread|no-turns"`.
 - **Sources:** PRIN-NATIVE-01; WIRE-SUBMIT-04.
 
 ### LAYOUT-LOADING-01 Loading states

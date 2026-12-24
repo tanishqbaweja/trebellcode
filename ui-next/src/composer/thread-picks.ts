@@ -1,5 +1,6 @@
 import type { TrebellState } from "../store/store";
 import { isAccessLevel, type AccessLevel } from "./choices";
+import type { TurnMode } from "./picks";
 
 // A thread's own model and access level, which its composer shows while the person has picked none (COMPOSER-PICKS-01): those its newest
 // turn ran with, else those its record keeps, which the thread started with; and the model provider its record keeps. Each is a plain
@@ -46,6 +47,18 @@ export function threadModelLabel(state: Pick<TrebellState, "turns" | "threads">,
 export function threadAccess(state: Pick<TrebellState, "turns" | "threads">, threadId: string): AccessLevel | null {
   const profile = newestTurnWith(state, threadId, turn => text(turn.permissionProfile)) ?? text(metaOf(state, threadId)["permissionProfile"]);
   return isAccessLevel(profile) ? profile : null;
+}
+
+/** How the thread's last message was worked on, for a harness with a Plan mode; null while the thread names none. */
+export function threadMode(state: Pick<TrebellState, "threads">, threadId: string): TurnMode | null {
+  const settings = state.threads.byId[threadId]?.settings as { collaborationMode?: { mode?: unknown } | null } | null | undefined;
+  const mode = settings?.collaborationMode?.mode;
+  return mode === "plan" || mode === "default" ? mode : null;
+}
+
+/** The harness's agent the thread runs; null for the harness's default one, or while the thread is not read. */
+export function threadAgent(state: Pick<TrebellState, "threads">, threadId: string): string | null {
+  return text((state.threads.byId[threadId] as { agent?: unknown } | undefined)?.agent);
 }
 
 /** Whether the window has read what the thread's own model and access level are: its record, or a turn of it that names its level. */

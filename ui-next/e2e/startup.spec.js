@@ -29,6 +29,8 @@ async function offline(page,reply){
   page.on("console",message=>{if(message.text().includes("private-field"))leaks.push(message.type())});
   await page.route("**/api/**",async route=>{
     const request=route.request(),name=new URL(request.url()).pathname.slice(5);
+    // The start screen asks for its harnesses once it shows, after these reads. It never holds up the workspace.
+    if(name==="harnesses"&&await page.evaluate(()=>window.workspaceSeen).catch(()=>false))return route.fulfill({json:{harnesses:[]}});
     if(request.method()!=="GET"||!Object.hasOwn(answers,name)){unexpected.push(name);return route.abort()}
     reads[name]=(reads[name]??0)+1;
     const response=await reply(name,reads[name]);
@@ -184,7 +186,7 @@ test("LEDGER-PERF-25: launch the independent reads with the core pair, but use o
     if(name==="bootstrap"&&n===2)await second.at();
     if(name==="settings"&&n===1)return {json:{appearanceMode:"dark"}};
     if(name==="projects"&&n===1)return {json:{projects:[{...project,name:"private-field"}]}};
-    if(name==="models"&&n===1)return {json:{agentRuntime:"codex",models:[]}};
+    if(name==="models"&&n===1)return {json:{...NATIVE_CATALOG,models:["private-field"],defaultModel:null}};
   });
   await page.emulateMedia({colorScheme:"light"});
   try{

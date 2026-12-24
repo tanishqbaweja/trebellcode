@@ -9,11 +9,12 @@ const { version }=JSON.parse(readFileSync(new URL("../../package.json",import.me
 const box=async locator=>{const value=await locator.boundingBox();expect(value,"the element has a box").not.toBeNull();return value};
 const LANE_REM=44;
 
-test("LAYOUT-SHELL-01 a, LAYOUT-SIZE-01 a, LAYOUT-LANE-01 a, LAYOUT-TERMINAL-01 a: /next/ shows the shell's regions, empty, at the tokens' sizes, with Home's empty state",async({page})=>{
+test("LAYOUT-SHELL-01 a, LAYOUT-SIZE-01 a, LAYOUT-LANE-01 a, LAYOUT-TERMINAL-01 a: /next/ shows the shell's regions at the tokens' sizes with the start screen in the middle, and an empty page keeps the composer's place docked",async({page})=>{
   await page.goto("/next/");
   for(const name of ["layout.shell","layout.sidebar","layout.header","layout.lane","home"])await expect(hook(page,name)).toBeVisible();
   await expect(hook(page,"layout.notices")).toBeAttached();
-  await expect(hook(page,"layout.composer")).toHaveAttribute("data-tb-state","docked");
+  await expect(hook(page,"start.projectPicker")).toBeVisible();
+  await expect(hook(page,"layout.composer")).toHaveAttribute("data-tb-state","centred");
   await expect(hook(page,"layout.sidebar")).toHaveAttribute("data-tb-state","docked");
   await expect(hook(page,"layout.lane")).toHaveAttribute("data-tb-width","reading");
   await expect(hook(page,"layout.panel")).toHaveAttribute("data-tb-state","closed");
@@ -22,8 +23,7 @@ test("LAYOUT-SHELL-01 a, LAYOUT-SIZE-01 a, LAYOUT-LANE-01 a, LAYOUT-TERMINAL-01 
   await expect(hook(page,"layout.terminal")).toHaveAttribute("data-tb-state","closed");
   await expect(hook(page,"layout.terminal")).toBeHidden();
   await expect(hook(page,"header.terminalToggle")).toHaveCount(0);
-  for(const [name,area] of [["layout.sidebar","sidebar"],["layout.composer","composer"],["layout.panel","panel"],["layout.terminal","terminal"]])await expect(hook(page,name)).toHaveAttribute("data-tb-area",area);
-  await expect(page.locator('[data-tb-area="conversation"]')).toHaveCount(1);
+  for(const [name,area] of [["layout.sidebar","sidebar"],["composer","composer"],["layout.panel","panel"],["layout.terminal","terminal"]])await expect(hook(page,name)).toHaveAttribute("data-tb-area",area);
   await expect(page.locator("html")).toHaveAttribute("data-tb-theme",/^(dark|light)$/);
   await expect(page.locator("html")).toHaveAttribute("data-tb-density","comfortable");
 
@@ -37,12 +37,22 @@ test("LAYOUT-SHELL-01 a, LAYOUT-SIZE-01 a, LAYOUT-LANE-01 a, LAYOUT-TERMINAL-01 
   expect(lane.width).toBeCloseTo(LANE_REM*rem,0);
   expect(lane.x+lane.width/2).toBeCloseTo(264+(1600-264)/2,0);
   expect(lane.y).toBeGreaterThanOrEqual(header.y+header.height);
-  // The composer's place shares the lane's edges, docked under it, 12 px above the window's foot.
-  expect(composer.x).toBeCloseTo(lane.x,0);
-  expect(composer.width).toBeCloseTo(lane.width,0);
+  // The composer shares the lane's middle and stands under it, and the two are centred together in the main column.
+  expect(composer.x+composer.width/2).toBeCloseTo(lane.x+lane.width/2,0);
   expect(composer.y).toBeGreaterThanOrEqual(lane.y+lane.height-0.5);
-  expect(980-(composer.y+composer.height)).toBeCloseTo(12,0);
+  expect(Math.abs((lane.y+composer.y+composer.height)/2-(48+980)/2)).toBeLessThanOrEqual(24);
   expect(overlapping({sidebar,header,notices,lane,composer})).toEqual([]);
+  expect(await pageScrolls(page)).toBe(false);
+  // On an empty page the composer's place shares the lane's edges, docked under it, 12 px above the window's foot.
+  await page.goto("/next/gallery/shell");
+  await expect(hook(page,"layout.composer")).toHaveAttribute("data-tb-state","docked");
+  await expect(hook(page,"layout.composer")).toHaveAttribute("data-tb-area","composer");
+  await expect(page.locator('[data-tb-area="conversation"]')).toHaveCount(1);
+  const [above,docked]=[await box(hook(page,"layout.lane")),await box(hook(page,"layout.composer"))];
+  expect(docked.x).toBeCloseTo(above.x,0);
+  expect(docked.width).toBeCloseTo(above.width,0);
+  expect(docked.y).toBeGreaterThanOrEqual(above.y+above.height-0.5);
+  expect(980-(docked.y+docked.height)).toBeCloseTo(12,0);
   expect(await pageScrolls(page)).toBe(false);
   await expect(page).toHaveTitle("Trebell Code");
 });
@@ -57,9 +67,8 @@ test("LAYOUT-PANEL-01, LAYOUT-EMPTY-01 a, LAYOUT-LANE-01 b: the right panel open
   await expect(panel).toBeVisible();
   await expect(toggle).toHaveAttribute("aria-expanded","true");
   await expect(panel.locator('[data-tb="empty"][data-tb-kind="panel-no-thread"]')).toBeVisible();
-  // The panel can open before the catalog answers. Measure the finished non-Native layout, not the draft it replaces.
-  await expect(hook(page,"harness.notNative")).toBeVisible();
-  await expect(hook(page,"layout.composer")).toHaveAttribute("data-tb-state","docked");
+  // The panel can open before the projects answer. Measure the finished start screen.
+  await expect(hook(page,"start.projectPicker")).toBeVisible();
   const [sidebar,header,notices,lane,composer,docked]=await Promise.all(["layout.sidebar","layout.header","layout.notices","layout.lane","layout.composer","layout.panel"].map(name=>box(hook(page,name))));
   const rem=await page.evaluate(()=>parseFloat(getComputedStyle(document.documentElement).fontSize));
   expect(docked.width).toBe(440);
@@ -85,8 +94,6 @@ test("LAYOUT-SHELL-01 d: a thread's address shows the same screen after a reload
   await page.goto("/next/no-such-screen/here");
   await expect(hook(page,"home")).toBeVisible();
   expect(new URL(page.url()).pathname).toBe("/next/");
-  // Back to classic from a region's empty state is the server's root, the classic UI.
-  await expect(hook(page,"empty.backToClassic")).toHaveAttribute("href","/");
   await page.goto("/next");
   await expect(hook(page,"home")).toBeVisible();
 });
@@ -157,8 +164,9 @@ test("WIRE-SOCKET-01 b: the page opens the agent socket on its own origin, sends
   expect(first.url).toBe(baseURL.replace(/^http/,"ws")+"/api/agent/ws");
   expect(first.messages.map(message=>message.method)).toEqual(["initialize","trebell/hello","initialized"]);
   expect(first.messages[0].params.clientInfo).toEqual({name:"trebell-code-next",title:"Trebell Code",version});
-  // The app handles approvals, questions and tool calls and gives a form an explicit refusal.
-  expect(first.messages[1].params).toEqual({protocol:1,accepts:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],answers:["item/tool/requestApproval","item/tool/requestUserInput","mcpServer/elicitation/request","item/tool/call"]});
+  // The app handles approvals, questions and tool calls, gives a form an explicit refusal, and can send in each of these harnesses.
+  expect(first.messages[1].params).toEqual({protocol:1,accepts:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],answers:["item/tool/requestApproval","item/tool/requestUserInput","mcpServer/elicitation/request","item/tool/call"],
+    harnessSends:["native","claude","cursor","grok","opencode","antigravity","muse"]});
   // A drop is seen in the store, and the page connects again and says hello again.
   await page.evaluate(()=>{
     window.__connection=[];const shellElement=document.querySelector('[data-tb="layout.shell"]');

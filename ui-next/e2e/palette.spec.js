@@ -37,7 +37,7 @@ async function workspace(page, { home = false, models, answerProjects, settings 
   await page.route(/\/api\/bootstrap$/, route => route.fulfill({ json: { agentRuntime: "native", agentRuntimeReady: true, providerReady: true } }));
   await page.route(/\/api\/settings$/, route => route.fulfill({ json: settings }));
   await page.route(/\/api\/thread-meta$/, route => route.fulfill({ json: {} }));
-  await page.route(/\/api\/models$/, async route => { if (models) await models.at(); await route.fulfill({ json: NATIVE_CATALOG }); });
+  await page.route(/\/api\/models(\?|$)/, async route => { if (models) await models.at(); await route.fulfill({ json: NATIVE_CATALOG }); });
   await page.route(/\/api\/projects$/, async route => {
     reads++;
     const answer = await answerProjects?.(reads);

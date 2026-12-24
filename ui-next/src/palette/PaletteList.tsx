@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { useStore } from "zustand";
 import { backToClassic } from "../app/desktop-ui";
-import { useModelsReady } from "../app/native-models";
+import { useModelPickerReady } from "../composer/model-picker-command";
 import { useFolderPickerReady } from "../app/new-draft";
 import { adoptProjects, fetchProjects, useProjects, type ProjectList } from "../app/projects";
 import { useCommandKey, type CommandId } from "../keys/commands";
@@ -13,7 +12,6 @@ import { useSidebarShown } from "../sidebar/layout";
 import { ageOf } from "../sidebar/rows";
 import { containsWords, listEntries, projectName, sidebarSections, wordsOf } from "../sidebar/sections";
 import { TipKey } from "../sidebar/Tooltip";
-import { setup } from "../socket/bootstrap";
 import { selectFeedRecords, selectPanel, selectThreadOrder, useTrebell } from "../store/store";
 import { t, type StringId } from "../strings/strings";
 import styles from "./PaletteList.module.css";
@@ -56,8 +54,7 @@ function useEntries(query: string, list: ProjectList) {
   const running = useTrebell(state => turnRunsIn(state, current));
   const sidebar = useSidebarShown(source.store);
   const panel = useTrebell(selectPanel);
-  const canDraft = useStore(setup, state => state.harness === "native");
-  const modelsReady = useModelsReady();
+  const modelsReady = useModelPickerReady();
   const pickerReady = useFolderPickerReady();
   const cached = useProjects();
   const projects = list.state === "ready" ? list.projects : cached.state === "ready" ? cached.projects : [];
@@ -69,11 +66,9 @@ function useEntries(query: string, list: ProjectList) {
     if (containsWords(label, words)) commands.push({ command, label, action, shortcut });
   };
   const key = (id: keyof typeof actions, label: StringId): void => offer(id, label, actions[id], id);
-  if (canDraft) {
-    key("newChat", "palette.cmd.newThread");
-    offer("newGeneral", "palette.cmd.newGeneral", () => source.newThread(null));
-    if (current || pickerReady) offer("openFolder", "palette.cmd.openFolder", () => source.newThread("openFolder"));
-  }
+  key("newChat", "palette.cmd.newThread");
+  offer("newGeneral", "palette.cmd.newGeneral", () => source.newThread(null));
+  if (current || pickerReady) offer("openFolder", "palette.cmd.openFolder", () => source.newThread("openFolder"));
   if (row?.harness === "native") {
     if (running && row.run !== "stopping") key("threadStop", "palette.cmd.stop");
     key("threadPin", row.section.kind === "pinned" ? "palette.cmd.unpin" : "palette.cmd.pin");
@@ -88,7 +83,7 @@ function useEntries(query: string, list: ProjectList) {
   key("rightPanelToggle", panel === "closed" ? "palette.cmd.showPanel" : "palette.cmd.hidePanel");
   key("cycleAppearance", document.documentElement.dataset.theme === "dark" ? "palette.cmd.light" : "palette.cmd.dark");
   key("projectSearch", "palette.cmd.searchThreads");
-  if (modelsReady && (current ? row?.harness === "native" : canDraft)) key("modelPicker", "palette.cmd.model");
+  if (modelsReady) key("modelPicker", "palette.cmd.model");
   key("settings", "palette.cmd.settings");
   offer("usage", "palette.cmd.usage", actions.settings);
   offer("backToClassic", "palette.cmd.backToClassic", backToClassic);
@@ -103,7 +98,7 @@ function useEntries(query: string, list: ProjectList) {
     return { threadId, label: titleOf(record), project: projectName(record, projects), age: "data" in age ? age.data : t(age.id, age.values),
       action: () => source.openThread(threadId) };
   });
-  const drafts: Entry[] = canDraft && list.state === "ready" ? list.projects
+  const drafts: Entry[] = list.state === "ready" ? list.projects
     .filter(project => containsWords(`${project.name} ${project.path}`, words))
     .map(project => ({ projectId: project.id, label: t("palette.project", { project: project.name }), action: () => {
       adoptProjects(list.projects);

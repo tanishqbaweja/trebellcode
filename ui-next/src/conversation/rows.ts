@@ -445,7 +445,7 @@ function waitingSends(threadId: string, state: TrebellState, turnOfClientId: Rea
  * The rows of a send whose turn has not started: the message as the person sent it and its working line, under the keys its turn's
  * message and line take once the turn starts, then the notices of its steps so far. Its work shows unless the person folded the line.
  */
-function sendRows(threadId: string, send: SendRecord, state: TrebellState, choices: TurnPlace["choices"]): ConversationRow[] {
+export function sendRows(threadId: string, send: SendRecord, state: TrebellState, choices: TurnPlace["choices"]): ConversationRow[] {
   const clientId = send.clientMessageId;
   const line = turnLineKey(threadId, "", clientId);
   const submission = send.submissionId === null ? undefined : state.submissions.byId[send.submissionId];

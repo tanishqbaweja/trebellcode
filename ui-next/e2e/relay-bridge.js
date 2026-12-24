@@ -97,5 +97,5 @@ export async function bridgeToRelay(page,harness,{answer=null}={}){
 /** The scripted relay runs Native, so the page's active harness and its model list must agree. */
 export async function routeNativeModels(page,catalog=NATIVE_CATALOG){
   await page.route(/\/api\/bootstrap$/,route=>route.fulfill({json:{agentRuntime:"native",agentRuntimeReady:true,provider:catalog.provider,providerReady:true}}));
-  await page.route(/\/api\/models$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(catalog)}));
+  await page.route(/\/api\/models(\?|$)/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify(catalog)}));
 }

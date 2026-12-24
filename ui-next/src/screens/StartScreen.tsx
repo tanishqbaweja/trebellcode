@@ -1,10 +1,12 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import { appComposerCommands, appComposerSession, startAppComposer } from "../app/app-composer";
 import { appSavedPicks, panelAnimationMs, readAppSettings } from "../app/app-settings";
 import { dockDraft } from "../app/draft-arrival";
 import { draftProject, locationOf } from "../app/draft-project";
 import { followDraftSend, restorePrevious, usePreviousDraft } from "../app/draft-send";
+import { startOf, useHarnessChoices } from "../app/harness-choices";
+import { useHarnessModels } from "../app/harness-models";
 import { useNativeModels } from "../app/native-models";
 import { recordFolder, selectDraftTarget, type DraftRequest } from "../app/new-draft";
 import { useProjectPicks } from "../app/project-picks";
@@ -18,12 +20,18 @@ import { composerSendId } from "../composer/turn-state";
 import { pressOnce } from "../press/press-once";
 import { currentRoute } from "../router/router";
 import { openSettings } from "../sidebar/actions";
+import { harnessWords } from "../sidebar/rows";
 import { canSendNative, nativeSendBlock, setup } from "../socket/bootstrap";
 import { appTimeline } from "../socket/connection";
 import { trebellStore, useTrebell } from "../store/store";
 import { t } from "../strings/strings";
+import { HarnessPicker } from "./HarnessPicker";
 import { ProjectPicker } from "./ProjectPicker";
 import styles from "./Start.module.css";
+import { relayOf } from "./thread-composer-parts";
+
+// The conversation's rows come with the thread's own code, which a send needs next anyway.
+const PendingStart = lazy(() => import("../conversation/PendingStart"));
 
 /** A direct address may have no row. Join its record read or start one after the list answers, without opening any session. */
 function useOrigin(request: DraftRequest) {
@@ -53,11 +61,25 @@ function useOrigin(request: DraftRequest) {
 export default function StartScreen({ request }: { readonly request: DraftRequest }) {
   const start = useRef<HTMLElement>(null);
   const session = appComposerSession();
-  const models = useNativeModels(NEW_DRAFT_KEY);
-  const switching = useStore(setup, state => state.switching);
+  // The harness belongs to the draft, as its project does. Picking one changes neither the app's default nor any other thread.
+  const choices = useHarnessChoices();
+  const picked = useSyncExternalStore(listener => session.picks.subscribe(NEW_DRAFT_KEY, listener), () => session.picks.get(NEW_DRAFT_KEY).startIn);
+  const active = useStore(setup, state => state.harness);
+  const runsIn = startOf(choices, picked, session.picks.lastStart, active);
+  const native = runsIn.harness === "native";
+  const nativeModels = useNativeModels(NEW_DRAFT_KEY, native);
+  const harnessModels = useHarnessModels(runsIn.harness, runsIn.profile);
   const setupBlock = useStore(setup, nativeSendBlock);
   const projects = useProjects();
   const sendId = useTrebell(state => composerSendId(state, null));
+  // Trebell Native makes its thread at once. Another harness can take seconds: then the message and what the harness does show here
+  // as the conversation will show them, in place of the choices that no longer apply.
+  const [slow, setSlow] = useState<string | null>(null);
+  useEffect(() => {
+    if (sendId === null) return undefined;
+    const timer = setTimeout(() => setSlow(sendId), 300);
+    return () => clearTimeout(timer);
+  }, [sendId]);
   const previous = usePreviousDraft(session.drafts);
   const [opening, setOpening] = useState(false);
   const origin = useOrigin(request);
@@ -94,8 +116,8 @@ export default function StartScreen({ request }: { readonly request: DraftReques
   const send = (sent: ComposerSend): void => {
     const id = newClientMessageId();
     const target = project && locationOf(project);
-    if (target !== undefined && scope.saved.get().state !== "loading" && canSendNative(sent.picks.provider)) {
-      const submit = composerSubmit(id, sent, target ? { project: target } : { general: true });
+    if (target !== undefined && scope.saved.get().state !== "loading" && (!native || canSendNative(sent.picks.provider))) {
+      const submit = composerSubmit(id, sent, target ? { project: target } : { general: true }, runsIn.harness, runsIn.profile);
       if (appTimeline()?.submit(submit, sent.picks.modelLabel)) {
         followDraftSend(trebellStore, session, id, target, threadId => {
           // A new draft on the same route has its own mounted screen. Neither it nor a thread opened since belongs to this send.
@@ -117,26 +139,32 @@ export default function StartScreen({ request }: { readonly request: DraftReques
     else scope.retry();
   };
 
+  const lane = (
+    <div className={styles.lane} data-tb="layout.lane" data-tb-width="reading">
+      {projects.state === "ready" && (project !== undefined || origin.error !== undefined || target === "choose") && (
+        <>
+          {project !== undefined && <h1 className={styles.heading} data-tb="start.heading">{t(project ? "start.heading.project" : "start.heading.general")}</h1>}
+          <div className={styles.where}>
+            <ProjectPicker projects={projects.projects} selected={project} sending={sendId !== null} opening={opening} onOpening={setOpening} onPick={pick} />
+            <HarnessPicker choices={choices} start={runsIn} sending={sendId !== null} onPick={next => { session.picks.pickStart(NEW_DRAFT_KEY, next); focus(); }} />
+          </div>
+          {previous && project !== undefined && !sendId && !opening && (
+            <button className={styles.action} type="button" data-tb="start.restore" onClick={pressOnce(restore)}>{t("start.restore")}</button>
+          )}
+        </>
+      )}
+      {error !== undefined ? (
+        <div role="alert" data-tb="start.projectsFailed">
+          {t(projects.state !== "failed" && origin.error !== undefined ? "composer.off.openFailed" : "projects.failed")} <span data-tb-data="">{error}</span>{" "}
+          <button className={styles.action} type="button" data-tb="start.projectsRetry" onClick={pressOnce(retry)}>{t("action.retry")}</button>
+        </div>
+      ) : ((project === undefined && target !== "choose") || scope.waiting) && <div role="status" data-tb="start.projectsLoading">{t("projects.loading")}</div>}
+    </div>
+  );
   return (
     <section ref={start} className={styles.home} data-tb="home">
       <div className={styles.start} data-tb="start">
-        <div className={styles.lane} data-tb="layout.lane" data-tb-width="reading">
-          {projects.state === "ready" && (project !== undefined || origin.error !== undefined || target === "choose") && (
-            <>
-              {project !== undefined && <h1 className={styles.heading} data-tb="start.heading">{t(project ? "start.heading.project" : "start.heading.general")}</h1>}
-              <ProjectPicker projects={projects.projects} selected={project} sending={sendId !== null} opening={opening} onOpening={setOpening} onPick={pick} />
-              {previous && project !== undefined && !sendId && !opening && (
-                <button className={styles.action} type="button" data-tb="start.restore" onClick={pressOnce(restore)}>{t("start.restore")}</button>
-              )}
-            </>
-          )}
-          {error !== undefined ? (
-            <div role="alert" data-tb="start.projectsFailed">
-              {t(projects.state !== "failed" && origin.error !== undefined ? "composer.off.openFailed" : "projects.failed")} <span data-tb-data="">{error}</span>{" "}
-              <button className={styles.action} type="button" data-tb="start.projectsRetry" onClick={pressOnce(retry)}>{t("action.retry")}</button>
-            </div>
-          ) : ((project === undefined && target !== "choose") || scope.waiting) && <div role="status" data-tb="start.projectsLoading">{t("projects.loading")}</div>}
-        </div>
+        {sendId !== null && slow === sendId ? <Suspense fallback={lane}><div role="status" data-tb="start.sending"><PendingStart sendId={sendId} /></div></Suspense> : lane}
         <Composer
           session={session}
           store={trebellStore}
@@ -146,11 +174,11 @@ export default function StartScreen({ request }: { readonly request: DraftReques
           inProject={project != null}
           project={project ?? null}
           commands={appComposerCommands}
-          harness={t("harness.native")}
-          models={models}
+          harness={harnessWords(runsIn.harness)}
+          relay={relayOf(runsIn.harness)}
+          models={native ? nativeModels : harnessModels}
           saved={scope.saved}
-          switching={switching}
-          setupBlock={setupBlock}
+          setupBlock={native ? setupBlock : null}
           followUpMode="queue"
           onSend={send}
           onStop={stop}

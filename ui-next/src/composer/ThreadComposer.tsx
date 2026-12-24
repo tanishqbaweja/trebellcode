@@ -18,7 +18,7 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
   const [queue] = useState(() => queueFor(threadId, session));
   const { items, busy, sending, readError, note, edit, ready } = useStore(queue.view);
   const current = useTrebell(state => state.connection.status === "ready" && !state.sync.holdingFrames && state.sync.byThread[threadId] === "current" &&
-    state.connection.features.includes("submit") && (state.feed.records[threadId]?.harness === "native" || composerTurn(state, threadId) !== "none"));
+    state.connection.features.includes("submit") && (state.feed.records[threadId]?.harness === "native" || !!props.relay || composerTurn(state, threadId) !== "none"));
   const environment = props.project?.environmentId ?? null;
   const stopping = useTrebell(state => composerTurn(state, threadId) === "stopping");
   // The list names a claimed row, even if another window chose a later one. The feed can arrive before that list.
@@ -33,12 +33,13 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
     const adapter = appTimeline();
     return current && adapter ? queue.watch(adapter, environment) : undefined;
   }, [current, queue, environment]);
-  const off = !current || !ready || !!busy || !!claimed || starting || props.switching || !!props.setupBlock;
+  const joins = useTrebell(state => !props.relay || props.relay.steers || composerTurn(state, threadId) === "none");
+  const off = !current || !ready || !!busy || !!claimed || starting || !!props.setupBlock;
   const first = items[0];
   useLayoutEffect(() => {
     if (!first) return undefined;
-    return bindSendNow(threadId, () => { if (!off && !stopping) queue.sendNow(first); });
-  }, [threadId, first, queue, off, stopping]);
+    return bindSendNow(threadId, () => { if (!off && !stopping && joins) queue.sendNow(first); });
+  }, [threadId, first, queue, off, stopping, joins]);
   const previous = useRef(edit?.session);
   useLayoutEffect(() => {
     if (previous.current === edit?.session) return;
@@ -63,7 +64,7 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
                   <li key={item.id} data-tb="queue.item" data-tb-queue-id={item.id} data-tb-state={onWay ? "sending" : editing ? "editing" : "waiting"}>
                     <span className={styles.text} data-tb-data="" title={draft.text} dir="auto">{draft.text}</span>
                     {draft.attachments.length > 0 && <span>{t("queue.files", { count: draft.attachments.length })}</span>}
-                    <button type="button" disabled={off || editing || stopping || (!draft.text.trim() && !draft.attachments.length)} data-tb="queue.sendNow" onClick={pressOnce(() => queue.sendNow(item))}>
+                    <button type="button" disabled={off || editing || stopping || !joins || (!draft.text.trim() && !draft.attachments.length)} data-tb="queue.sendNow" onClick={pressOnce(() => queue.sendNow(item))}>
                       {t(onWay ? "queue.sending" : "queue.sendNow")}
                     </button>
                     <button type="button" disabled={off || !!edit} data-tb="queue.edit" onClick={pressOnce(() => queue.edit(item))}>{t("queue.edit")}</button>

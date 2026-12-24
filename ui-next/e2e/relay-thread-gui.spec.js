@@ -50,8 +50,10 @@ test("WIRE-RESUME-01: the GUI advertises its live readers, masks text across a t
       await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
       const hello=received.filter(frame=>frame.result?.protocol===1).at(-1);
       expect(hello?.result.relayThreads).toEqual(["claude","cursor","grok","opencode","antigravity","muse"]);
-      await expect(hook(page,"harness.relayThread")).toContainText("Cursor");
-      await expect(hook(page,"composer.input")).toHaveCount(0);
+      expect(hello?.result.harnessSends).toEqual(["native","claude","cursor","grok","opencode","antigravity","muse"]);
+      // The thread can take a message here, and opening it still sends none.
+      await expect(hook(page,"composer.model")).toContainText("Cursor");
+      await expect(hook(page,"composer.input")).toBeVisible();
     };
     await ready();
     const {turn:{id:turnId}}=await classic.request("turn/start",{threadId,input:[{type:"text",text:"Show the sample."}]});

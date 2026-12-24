@@ -1,0 +1,57 @@
+import { useEffect, useMemo } from "react";
+import { create, useStore } from "zustand";
+import { LOADING_MODELS, nativeModelsOf, type NativeModels } from "../composer/catalog";
+import type { ComposerRuntime } from "../composer/saved-picks";
+import { setup } from "../socket/bootstrap";
+import { useTrebell } from "../store/store";
+
+// The models, agents and commands of each harness profile the page has shown a composer for (COMPOSER-MODEL-01). A list belongs to one
+// harness and one profile, whichever harness the app has active, so a switch in another window changes none of them. Reading one can start
+// the harness's own tool, so it is read when a composer first needs it, kept for the page, and read again behind the person's back once it
+// is old or the harness says it changed (Antigravity names its account's models once a session has started). A list that could not be read
+// again leaves the one in use.
+const KEEP_MS = 5 * 60_000;
+interface Listed {
+  readonly models: NativeModels;
+  readonly readAtMs: number;
+  /** How many times the harness had said its list changed when this read began. */
+  readonly change: number;
+}
+const useLists = create<Readonly<Record<string, Listed>>>(() => ({}));
+const reading = new Set<string>();
+const keyOf = (harness: ComposerRuntime, profile: string | null | undefined): string => `${harness} ${profile ?? ""}`;
+
+async function readHarnessModels(harness: ComposerRuntime, profile: string | null, change: number): Promise<void> {
+  const key = keyOf(harness, profile);
+  const held = useLists.getState()[key];
+  const ready = held?.models.state.state === "ready";
+  if (reading.has(key) || (ready && held.change === change && Date.now() - held.readAtMs < KEEP_MS)) return;
+  reading.add(key);
+  const of = { runtime: harness, provider: null };
+  let models: NativeModels;
+  try {
+    const query = new URLSearchParams({ harness, ...(profile ? { profile } : {}) });
+    const response = await fetch(`/api/models?${query.toString()}`, { cache: "no-store", headers: { accept: "application/json" } });
+    models = nativeModelsOf(await response.json().catch(() => null), response.ok, of);
+  } catch (error) {
+    models = nativeModelsOf({ error: error instanceof Error ? error.message : null }, false, of);
+  } finally {
+    reading.delete(key);
+  }
+  useLists.setState({ [key]: { models: ready && models.state.state !== "ready" ? held.models : models, readAtMs: Date.now(), change } });
+}
+
+/**
+ * The list for a composer that shows this harness and profile. A failed one is tried again once the app has checked its setup again.
+ * profile: null for the harness's own, undefined while the thread's is not known yet, so no other profile is asked in its place.
+ */
+export function useHarnessModels(harness: ComposerRuntime, profile: string | null | undefined): NativeModels {
+  const refresh = useStore(setup, state => state.refresh);
+  // The settings keep each model's Thinking, Speed and options under Native's provider too, as the classic UI does.
+  const provider = useStore(setup, state => state.provider);
+  const change = useTrebell(state => state.modelChanges[harness] ?? 0);
+  const wanted = harness !== "native" && profile !== undefined && refresh !== "checking";
+  useEffect(() => { if (wanted) void readHarnessModels(harness, profile, change); }, [wanted, harness, profile, refresh, change]);
+  const models = useLists(state => state[keyOf(harness, profile)]?.models ?? LOADING_MODELS);
+  return useMemo(() => ({ ...models, provider }), [models, provider]);
+}

@@ -566,11 +566,6 @@ test("COMPOSER-SEND-01: Send is off with its reason for an empty draft and while
   await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
   await expect(sendButton(page)).not.toHaveAttribute("title");
   await expect(sendButton(page)).toHaveAccessibleName("Send");
-  await driver(page,"switching",true);
-  await expect(sendButton(page)).toHaveAttribute("data-tb-reason","switching");
-  await expect(sendButton(page)).toHaveAttribute("title","Switching the harness");
-  await driver(page,"switching",false);
-  await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
 });
 
 test("CONV-STOP-01 (the composer's button): with a turn running and the draft empty the button is Stop; a draft makes it Queue, or Steer by the setting; a double click on Stop stops once and it reads Stopping until the turn ends",async({page})=>{

@@ -5,7 +5,7 @@ import { DraftStore, EMPTY_DRAFT } from "./drafts";
 import * as sentDrafts from "./sent-drafts";
 import { historyMove } from "./history";
 import { fileOptions, insertMention, mentionAt, searchProject, type ProjectFile } from "./mentions";
-import { commandAt, commandOptions } from "./slash";
+import { commandAt, commandOptions, commandWords, harnessOptions } from "./slash";
 
 const file = (relativePath: string): ProjectFile => ({ relativePath, path: `H:/work/${relativePath}` });
 const log = file("src/login.js");
@@ -257,4 +257,17 @@ test("COMPOSER-SLASH-01: only a leading slash opens commands. The offered comman
   assert.deepEqual(commandOptions("p", true, { commandPalette: () => undefined }), ["plan", "palette"]);
   assert.deepEqual(commandOptions("com", true, {}), ["compact"]);
   assert.deepEqual(commandOptions("com", false, {}), []);
+});
+
+test("COMPOSER-SLASH-01, LEDGER-COMP-66, LEDGER-COMP-71: a harness's own commands follow Trebell's, which win a name both have, and /model and /plan say what they do there", () => {
+  const listed = [{ name: "review", description: "Review the changes" }, { name: "compact", description: "The harness's own" }, { name: "Plan", description: null }, { name: "retry", description: null }];
+  const harness = { plans: true, listed };
+  const names = (prefix: string, compact: boolean) => harnessOptions(prefix, commandOptions(prefix, compact, {}), harness).map(entry => entry.name);
+  assert.deepEqual(names("", true), ["review", "retry"]);
+  assert.deepEqual(names("", false), ["review", "compact", "retry"], "a harness Trebell cannot compact keeps its own command");
+  assert.deepEqual(names("re", true), ["review", "retry"]);
+  assert.deepEqual(names("rev", true), ["review"]);
+  assert.deepEqual(harnessOptions("", ["plan"], undefined), []);
+  assert.deepEqual([commandWords("model", undefined), commandWords("model", harness)], ["composer.slash.model", "composer.slash.pickModel"]);
+  assert.deepEqual([undefined, { ...harness, plans: false }, harness].map(item => commandWords("plan", item)), ["composer.slash.plan", "composer.slash.plan", "composer.slash.planMode"]);
 });

@@ -449,7 +449,7 @@ export class TimelineAdapter {
     for (const [clientMessageId, held] of this.#unanswered) {
       if (held.sending) continue;
       // A server that no longer takes the submit cannot be asked again: the window stops waiting for the send, whose turn may have started.
-      if (!this.#can("submit") || (held.params.harness !== "native" && !this.#store.getState().connection.relaySubmit.includes(held.params.harness))) {
+      if (!this.#can("submit") || (held.params.harness !== "native" && !this.#store.getState().connection.harnessSends.includes(held.params.harness))) {
         this.#unanswered.delete(clientMessageId);
         held.stop?.();
         this.#write(state => withSendUnanswered(state, clientMessageId));
@@ -690,11 +690,11 @@ export class TimelineAdapter {
     const sync = this.#store.getState().sync;
     const current = threadId === null ? undefined : sync.byThread[threadId];
     if (threadId !== null && (sync.holdingFrames || (current !== undefined && current !== "current"))) return false;
+    // Another harness takes a message only on the socket that granted it, and only for a thread of its own that is on screen and current.
     if (params.harness !== "native") {
       const state = this.#store.getState();
-      if (!threadId || current !== "current" || params.followUp !== null || params.harness !== "cursor" ||
-          !state.connection.relaySubmit.includes(params.harness) || !state.connection.relayThreads.includes(params.harness) ||
-          threadOwner(state, threadId) !== params.harness || state.threads.byId[threadId]?.status.type !== "idle") return false;
+      if (!state.connection.harnessSends.includes(params.harness) ||
+          (threadId !== null && (current !== "current" || threadOwner(state, threadId) !== params.harness))) return false;
     }
     this.#write(state =>
       withSendStarted(state, {
@@ -907,6 +907,11 @@ export class TimelineAdapter {
   /** A title follows the feed, not this request's answer. A late answer must never rename the thread opened next. */
   async rename(threadId: string, name: string): Promise<void> {
     await this.#request("thread/name/set", { threadId, name });
+  }
+
+  /** Goes on with a thread in another profile of its harness. The server checks that one first and says why it cannot be used. */
+  async switchProfile(threadId: string, instanceId: string): Promise<void> {
+    await this.#request("thread/runtimeInstance/set", { threadId, instanceId });
   }
 
   /** Fork from the source's stored settings, never the draft's choices. Reading the record starts no session. */
@@ -1324,6 +1329,23 @@ export class TimelineAdapter {
       case "thread/name/updated": {
         const named = params as ThreadNameUpdatedParams | null;
         if (isId(named?.threadId)) this.#write(state => withThreadPatch(state, named.threadId, { name: named.name }));
+        return;
+      }
+      case "thread/providerMetadata/updated": {
+        // What a harness says of its open session, such as the commands and agents it takes now. The server keeps it with the thread
+        // under the same name, so a window that opens the thread later reads the same.
+        const { threadId, type } = params ?? {};
+        if (isId(threadId) && isId(type)) this.#write(state => withThreadPatch(state, threadId, { providerMeta: { ...asRecord(state.threads.byId[threadId]?.providerMeta), [type]: params?.["update"] } }));
+        return;
+      }
+      case "thread/runtimeInstance/updated": {
+        const { threadId, runtimeInstanceId } = params ?? {};
+        if (isId(threadId) && isId(runtimeInstanceId)) this.#write(state => withThreadPatch(state, threadId, { runtimeInstanceId }));
+        return;
+      }
+      case "agentRuntime/models/updated": {
+        const runtime = params?.["runtime"];
+        if (isId(runtime)) this.#write(state => ({ modelChanges: { ...state.modelChanges, [runtime]: (state.modelChanges[runtime] ?? 0) + 1 } }));
         return;
       }
       case "trebell/turn/phase": {
@@ -1928,8 +1950,8 @@ export class TimelineAdapter {
     // A retry read holds no frames. A later phase or failure takes precedence over the snapshot it returns.
     const snapshot = this.#store.getState();
     const previous = snapshot.submissions.byId[submissionId];
-    // The receipt id reads the outcome. Only the returning sender can also follow a live relay startup.
-    const owner = Object.values(snapshot.sends.byClientId).find(send => send.submissionId === submissionId && send.harness === "cursor" && !send.followUp);
+    // The receipt id reads the outcome. Only the returning sender can also follow another harness's start as it goes on.
+    const owner = Object.values(snapshot.sends.byClientId).find(send => send.submissionId === submissionId && send.harness !== "native" && !send.followUp);
     const unchanged = (): boolean => this.#store.getState().submissions.byId[submissionId] === previous;
     const failed = (): void => { if (unchanged()) this.#write(state => withSubmissionUnknown(state, submissionId)); };
     return {

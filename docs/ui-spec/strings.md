@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
 - 2026-12-22 (S2-1): CONV-LIVE-01 names the startup operation reported by the harness, without repeating process output or a sign-in address.
 - 2026-12-22 (U2-3): Record the deliberate relay reply, mode picker and reason a second turn cannot start.
 - 2026-12-22 (M2 integration): `conv.turn.metaNoModel` keeps a known access level visible when the harness does not name a model.
@@ -99,14 +100,16 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 | Id | Text | Where it shows |
 |---|---|---|
-| `harness.notNative` | In this version the new UI runs Trebell Native threads. The active harness is {harness}. | The lane while another harness is active |
-| `harness.switchNative` | Switch to Trebell Native | Its action |
-| `harness.reply` | Reply in {harness} | Opens the composer on a supported existing thread without changing the harness |
-| `composer.relayHint` | Type a message, @ for files | A reply in the relay's own conversation |
-| `composer.mode` | Working mode | Agent or Plan for a Cursor turn |
-| `composer.mode.default` | Agent | Cursor's ordinary working mode |
-| `composer.mode.plan` | Plan | Cursor's planning mode |
-| `composer.off.turnRunning` | Wait for the current turn to finish | The server only accepts idle replies |
+| `harness.elsewhere` | This {harness} thread works in another environment. Continue it in the classic UI. | The strip of a thread this window can only read |
+| `composer.mode` | Mode | The working mode picker of a harness with a Plan mode (COMPOSER-HARNESS-01) |
+| `composer.mode.default` | Default | The harness's ordinary way of working |
+| `composer.mode.plan` | Plan | Its Plan mode |
+| `composer.agent` | Agent | The picker of the agents a harness lists |
+| `composer.agent.default` | Default | The harness's own default agent |
+| `composer.profile` | Account | The accounts a Claude Code thread can go on with (COMPOSER-HARNESS-03) |
+| `composer.profile.running` | Stop the running turn before switching the account | Why the picker is off |
+| `composer.profile.switching` | Checking the account | The same, while the server checks the picked one |
+| `composer.profile.failed` | Could not switch to {profile}. | The note line, followed by the reason |
 | `harness.otherThread` | This thread runs on {harness}, so it opens in the classic UI. | The lane for a thread of another harness, with Back to classic |
 | `panel.noThread` | Open a thread to see its details here | The right panel with no thread open |
 | `lane.opening` | Opening thread | The lane while a thread not in the cache opens, from 200 ms |
@@ -121,6 +124,8 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `start.heading.project` | What do you want to build? | The start screen's heading in a project |
 | `start.heading.general` | What do you want to think through? | The start screen's heading in a General chat |
 | `start.picker` | Project | The project picker's name |
+| `start.harness` | Harness | The harness picker's name (COMPOSER-HARNESS-02) |
+| `start.harness.named` | {harness}, {profile} | The same, with one of the harness's profiles picked |
 | `start.openFolder` | Open a folder | The picker's entry for a new folder |
 | `start.general` | General chat | The picker's entry for no project |
 | `start.path` | Folder path | The path field that stands for the folder picker in a browser tab |
@@ -554,7 +559,6 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.off.empty` | Type a message or attach a file to send | The same |
 | `composer.off.tooLong` | one: The message is 1 character over the limit of 200,000. Shorten it or attach it as a file.; other: The message is {count} characters over the limit of 200,000. Shorten it or attach it as a file. | The same, and the note line (COMPOSER-TEXT-01) |
 | `composer.off.uploading` | Waiting for the attached files to upload | Send's tooltip while it is off |
-| `composer.off.switching` | Switching the harness | The same |
 | `composer.off.opening` | Opening the thread | Send, Queue or Steer while reading the thread or refreshing permissions (COMPOSER-SEND-01) |
 | `composer.off.openFailed` | Could not open this thread. | The failed read, with `action.retry` (COMPOSER-SEND-01) |
 | `composer.off.modelsLoading` | Loading the models | The same |
@@ -587,6 +591,8 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.slash.compact` | Compact the thread's context | `/compact` in the menu |
 | `composer.slash.plan` | Plan the work, then do it | `/plan` |
 | `composer.slash.model` | Choose Trebell Native's model provider | `/model` |
+| `composer.slash.pickModel` | Choose the model | `/model` on another harness |
+| `composer.slash.planMode` | Plan first, then ask before the work starts | `/plan` on a harness with a Plan mode |
 | `composer.slash.palette` | Open the command palette | `/palette` |
 | `composer.slash.new` | Start a new thread | `/new` |
 | `composer.plan.prompt` | Create a clear execution plan, then carry it out. | The words `/plan` puts in the draft |

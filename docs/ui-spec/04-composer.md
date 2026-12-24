@@ -2,12 +2,13 @@
 
 How the person writes and sends a message: the text box and its keys, earlier messages, drafts, files, the @ and / menus, the model, Thinking, Speed and access level pickers, Send and why it may be off, what happens after a send, follow-ups while a turn runs and the queue they wait in, and the context meter with Compact. The composer's place in the window is 01-layout's (LAYOUT-COMPOSER-01, LAYOUT-START-01); Stop is 03-conversation's (CONV-STOP-01); what a send does on the server is 15-wire's (WIRE-SUBMIT-01 to WIRE-SUBMIT-05). Its words are in `strings.md` under `composer.*`.
 
-In M1 the composer sends to Trebell Native, in a project's own folder or a General chat. Every send is one submit, and the server runs every step of it (PRIN-THIN-01): the composer keeps the draft, shows the picks, and says what the server answers.
+The composer sends to the thread's own harness, in a project's own folder or a General chat. Every send is one submit, and the server runs every step of it (PRIN-THIN-01): the composer keeps the draft, shows the picks, and says what the server answers.
 
 Lines in this chapter's data and sources lines are as of `land-218` at `d6177073`.
 
 **Changelog.**
 
+- 2026-12-24 (S2-sends): One composer for every harness. New: COMPOSER-HARNESS-01 (a harness's own models, options, working mode, agent and commands), COMPOSER-HARNESS-02 (where a new thread runs) and COMPOSER-HARNESS-03 (the account a thread goes on with). COMPOSER-SEND-01 loses the reasons of a harness switch. COMPOSER-SLASH-01, COMPOSER-FOLLOW-01 and COMPOSER-QUEUE-01 cover every harness. Replaces U2-3's reply step for Cursor alone.
 - 2026-12-22 (U2-3): COMPOSER-SEND-01 distinguishes a passive viewer from an existing Cursor thread the person chose to reply to. Its choices belong to its own harness, never to a matching Native model.
 - 2026-12-22 (M1 review): COMPOSER-SEND-01 keeps a held button press bound to the original action and target.
 
@@ -203,9 +204,12 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **What the person sees:** a draft that starts with / opens a menu of commands that can run where the person is, each with what it does:
   - `/compact`: compact the thread's context (a thread is open and its harness can compact; COMPOSER-CONTEXT-01);
   - `/plan`: put the plan request in the draft, "Create a clear execution plan, then carry it out.", followed by what was typed after `/plan`, ready to send;
-  - `/model`: Trebell Native's models come from its provider, so it opens the dialog that says Settings are in the classic UI in this version (LAYOUT-MODAL-01), and Settings' provider page from M3;
+  - `/model`: Trebell Native's models come from its provider, so it opens the dialog that says Settings are in the classic UI in this version (LAYOUT-MODAL-01), and Settings' provider page from M3. On another harness it opens the composer's model picker, and says it chooses the model; with no model listed it opens the same dialog;
+  - on a harness with a Plan mode, `/plan` turns that mode on for the next message and keeps what was typed after it;
   - `/palette`: open the command palette (08-palette-and-find);
   - `/new`: open a new draft (SIDEBAR-NEW-01).
+
+  After Trebell's commands come the harness's own, each with what the harness says it does on one line. The thread's own session's list takes the place of the harness's general one as soon as it comes.
 
   Typing narrows the menu; ArrowUp and ArrowDown move the highlight; Tab or Enter on a partial word completes the command; Enter on a command typed out in full runs it. Escape shuts the menu for the draft as it stands. A command the composer does not know is sent as a message.
 - **States:** shut / offering / no command matches.
@@ -216,12 +220,16 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A held Enter completes or runs once, and its repeats neither run again nor send.
   - A command that runs leaves no message in the thread; `/plan` leaves the plan request in the draft.
   - A command that reaches the server and fails says so in the note line, and the draft is kept.
+  - Each name shows once. Where Trebell and the harness both have a command of a name that can run here, Trebell's runs. A harness Trebell cannot compact keeps its own `/compact`, if it lists one.
+  - A harness's command is its own message: picking it completes the word, what follows is its argument, and it goes as typed. Typed out in full, Enter sends it.
 - **Checks:**
   - a. Given an open Native thread, when the person types "/", then the menu offers `/compact`, `/plan`, `/model`, `/palette` and `/new`; on the start screen it offers no `/compact`.
   - b. Given "/pl", when the person presses Enter, then the draft reads "/plan" and nothing runs; Enter again puts "Create a clear execution plan, then carry it out." in the draft.
   - c. Given "/plan add tests", when the person presses Enter, then the draft reads "Create a clear execution plan, then carry it out. add tests".
   - d. Given the models still loading, when the person types "/palette" and presses Enter, then the palette opens.
   - e. Given the menu open, when the person presses Escape and moves the caret with Home and End, then the menu stays shut; typing a letter opens it again.
+  - f. Given Claude Code listing `review`, `compact` and `release-notes`, then the menu offers Trebell's commands, then `review` and `release-notes`; "rev" and Enter completes "/review ", and "/review the parser" and Enter sends exactly that.
+  - g. Given a Cursor thread, when its session lists `deploy`, then the open menu offers `deploy` in place of the earlier list, and `/compact` says it could not run.
 - **Test hooks:** `data-tb="composer.menu"` with `data-tb-kind="command"`; `data-tb="composer.menu.item"` with `data-tb-command`.
 - **Sources:** `ui/src/App.jsx:765-785`, `:1006-1013`, `:1046-1064`; `ui/src/turn-support.js:322-340`; LEDGER-COMP-5, LEDGER-COMP-6, LEDGER-COMP-7, LEDGER-COMP-37, LEDGER-COMP-59, LEDGER-COMP-176, LEDGER-COMP-181.
 
@@ -282,6 +290,59 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Test hooks:** `data-tb="composer.access"` with `data-tb-access="supervised|edits|auto|full|read-only"`; `data-tb="composer.access.option"` with `data-tb-access` and `aria-checked`.
 - **Sources:** `ui/src/App.jsx:1242`; `ui/src/turn-outcome.js:7-11`; `src/agent-relay.mjs:2746`; `src/thread-start-params.mjs:24`; LEDGER-COMP-22, LEDGER-COMP-30, LEDGER-COMP-150.
 
+## Every harness
+
+### COMPOSER-HARNESS-01 A composer in each harness
+
+- **Milestone:** M2.
+- **What the person sees:** a thread of Claude Code, Cursor, Grok Build, OpenCode, Antigravity or Muse Code has the same composer as a Trebell Native one, there as soon as the thread opens: the text box, files, the queue, Send and Stop. The model picker names the harness and the model ("Claude Code, Opus 5"). Beside it show only the choices that harness and model have: Thinking, Speed, the model's own options (Cursor's context size), Mode (Default or Plan, where the harness has a Plan mode) and Agent (Default or one of the agents the harness lists).
+- **States:** as COMPOSER-PARTS-01's; the harness's models loading, failed to load (with the server's reason and Configure) or empty.
+- **Data:** the harness's models, agents and commands, `GET /api/models?harness=&profile=` (WIRE-COEXIST-02), with what the thread's session lists over them (`thread/providerMetadata/updated`); a list that changed, `agentRuntime/models/updated`; what each harness can do (`src/runtime-capabilities.mjs`); the thread's mode and agent, its record's `settings.collaborationMode` and `agent`; the submit's `harness`, `modelOptions`, `collaborationMode`, `providerAgent` and `startupProgress` (WIRE-SUBMIT-01).
+- **Rules:**
+  - Opening a thread, reading its lists and typing start no session and send no message.
+  - The list read is the thread's own profile's, asked for once that profile is known, kept for the page, and read again after 5 minutes or when the harness says it changed. A list that comes late keeps the model shown and the draft, and one that cannot be read again leaves the one in use.
+  - Mode and Agent are the thread's own until the person picks (COMPOSER-PICKS-01). An agent the harness no longer lists is shown and sent as Default.
+  - Thinking, Speed and options are kept for each harness and model apart: a pick for a Cursor model never changes a Native model of the same name.
+  - What the app's default harness is, does or fails to do changes nothing here (PRIN-NATIVE-01).
+- **Checks:**
+  - a. Given Codex as the app's default, for each of the six harnesses: when its thread opens, then its composer has the keyboard and names its model, its profile's list is asked for once, and a message goes as one submit with that harness, no provider and the thread's own access level.
+  - b. Given a Claude Code thread last sent in Plan mode with the agent `reviewer`, then after a reload both show, and the next message goes with them.
+  - c. Given Antigravity listing a stand-in model until its first session, when its real list comes, then the open composer shows the thread's model again and keeps the draft.
+  - d. Given a dropped connection, then the draft and the keyboard stay, and Send works again once the new socket grants the harness; without the grant the thread is open for reading.
+- **Test hooks:** `data-tb="composer.mode"`, `data-tb="composer.agent"`, `data-tb="composer.modelOption"` with `data-tb-option`.
+- **Sources:** `ui/src/harness-turn-options.js`; `ui/src/App.jsx:1242-1255`; `src/turn-start-params.mjs`; PRIN-NATIVE-01; LEDGER-COMP-63, LEDGER-COMP-70, LEDGER-COMP-75, LEDGER-COMP-78, LEDGER-COMP-82, LEDGER-COMP-90, LEDGER-COMP-121, LEDGER-COMP-126.
+
+### COMPOSER-HARNESS-02 Where a new thread runs
+
+- **Milestone:** M2.
+- **What the person sees:** the start screen names the harness the new thread will run in, beside its project: "Harness Trebell Native". It opens a list of Trebell Native first, then each harness with a profile that is turned on; a harness with several profiles has one entry for each, named under it, and reads "Claude Code, Work" once picked. A pick keeps the text, the files and the access level, and the composer's models, mode and agent become the picked harness's. The next new thread starts from the last pick.
+- **States:** Trebell Native / another harness / one of its profiles / off while the message is on its way.
+- **Data:** `GET /api/harnesses` (WIRE-COEXIST-02); the last pick, `lastStart` in `trebell-next:composer` (WIRE-COEXIST-01); the app's default harness (`agentRuntime` in `/api/bootstrap`); the submit's `harness` and `profile` (WIRE-SUBMIT-01).
+- **Rules:**
+  - Without a pick, a draft starts where the last one was picked in this browser, else in the app's default harness, else in Trebell Native, each only while the server offers it.
+  - Picking one changes neither the app's default nor any other thread, and starts nothing. A harness that cannot run says why in the note line, with the draft kept.
+  - A model, mode or agent picked for one harness is not carried to another.
+- **Checks:**
+  - a. Given Claude Code with the profiles Personal and Work, when the person picks Work and sends, then one submit names `claude` and that profile, and a reload starts the next draft in Claude Code, Work.
+  - b. Given OpenCode as the app's default and no earlier pick, then the first draft starts in OpenCode.
+  - c. Given Muse Code not installed, when the person picks it, then the note line gives the server's reason, Send is off and the text stays.
+- **Test hooks:** `data-tb="start.harnessPicker"` with `data-tb-harness`; `data-tb="start.harness"` with `data-tb-harness` and `data-tb-profile`.
+- **Sources:** `src/harness-profile.mjs`; LAYOUT-START-01; LEDGER-COMP-62, LEDGER-COMP-63.
+
+### COMPOSER-HARNESS-03 The account a thread goes on with
+
+- **Milestone:** M2.
+- **What the person sees:** a Claude Code thread whose profile shares its folder with another one shows an Account picker with both. Picking the other goes on with the same thread in that account from its next message. If that account cannot be used, the note line says why and the thread stays as it was.
+- **States:** one account (no picker) / several / checking the picked one / off while a turn runs.
+- **Data:** the profiles that can take a thread over (`continues` in `GET /api/harnesses`); `thread/runtimeInstance/set`, which checks the picked one, and `thread/runtimeInstance/updated`.
+- **Rules:**
+  - Only a press on an account switches it, never a refusal, a sign-out or a turned-off profile.
+  - A profile with a folder of its own is not offered, since it does not have the conversation.
+- **Checks:**
+  - a. Given Personal and Work on one folder and Client on its own, then the picker offers Personal and Work; when Work is signed out, picking it says so and keeps Personal and the draft.
+- **Test hooks:** `data-tb="composer.profile"` with `data-tb-profile`.
+- **Sources:** `src/agent-relay.mjs` (`thread/runtimeInstance/set`); LEDGER-COMP-91.
+
 ## Sending
 
 ### COMPOSER-SEND-01 Send, and why it is off
@@ -293,22 +354,21 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - the draft is empty and holds no file;
   - the draft is over the limit (COMPOSER-TEXT-01);
   - files are still uploading ("Waiting for the attached files to upload");
-  - the harness is being switched ("Switching the harness");
-  - setup is being checked, its read failed, or the active harness is not Native. Retry checks setup again; Switch to Trebell Native is a separate explicit action;
+  - for a Native thread, the provider's setup is being checked, or its check failed. Retry checks again. A thread of another harness never waits for it;
   - the thread is opening ("Opening the thread"), or its read failed ("Could not open this thread." and Retry);
   - the models are loading ("Loading the models"), or there is none to use: the list is empty or failed to load, said with the server's reason and Configure, which opens LAYOUT-MODAL-01's dialog in M1.
 
   A send pressed while a file picked from the @ menu attaches waits for it, and its tooltip says so. A command typed out in full runs whatever Send waits for (COMPOSER-SLASH-01).
 - **States:** ready / off (with its reason) / waiting for an attaching file / sending (until the submission's turn starts).
-- **Data:** the socket's state (WIRE-SOCKET-01); the models' answer (`ready`, `error`, COMPOSER-MODEL-01); a harness switch under way (WW-SEND-2); the classic's reasons, in Send's title and the status line (`ui/src/App.jsx:1184-1200`, `:1256`); the submission and its events (WIRE-SUBMIT-01, WIRE-SUBMIT-02).
+- **Data:** the socket's state (WIRE-SOCKET-01); the models' answer (`ready`, `error`, COMPOSER-MODEL-01); the classic's reasons, in Send's title and the status line (`ui/src/App.jsx:1184-1200`, `:1256`); the submission and its events (WIRE-SUBMIT-01, WIRE-SUBMIT-02).
 - **Rules:**
   - One press sends one submit; a double click, a second press while it is on its way, or a held Enter sends nothing more. If the button changes action while a pointer or Space is down, release it without acting. In particular, Stop cannot become Send after a refusal, a Stop cannot interrupt the next turn, and Queue cannot become an ordinary send.
   - A send never falls back to another way of sending: the submit is the only one (the classic's direct sends are not carried over).
   - A send while the connection is down is not lost: Send is off and the draft stays until the connection is back.
   - A socket handshake alone does not refresh permissions. Send, Queue and Steer wait for a known harness and the thread's own access (COMPOSER-ACCESS-01), including the resume and newest history after a reconnect. Keep the draft while they wait. A new Send also waits for the first settings read for Thinking and Speed. These waits do not block a Stop with a confirmed target.
   - A second thread's own resume cannot release a send while the reconnect still holds its newer permission frames. If a selection or refresh fails, keep the draft. A rejected model catalog cannot authorise a send merely because a model id matches.
-  - For a supported Cursor reply, use the thread's own access, its profile's models, and only the levels and options offered by the chosen model. Plan and Agent are turn modes, not text added to a message. Never send a Native provider or apply the last Native picks to a relay model. A changed setup, owner or send grant cannot redirect a pending press. Keep the local draft when delivery is refused.
-  - The initial Cursor grant allows only ordinary sends on an existing idle local thread. Its catalog read names the confirmed profile, provider and local workspace. A draft typed while a turn runs stays put: the button does not offer Queue or Steer. A setup recheck or a failed check blocks a new message, not Stop of the current turn. On reconnect, never retry an unanswered relay submit on a socket that no longer accepts it.
+  - A message to another harness uses the thread's own access, its own profile's models, and only the levels and options the picked model offers. The working mode is a pick, not text added to the message. Never send a Native provider or apply the last Native picks to another harness's model. A changed owner or send grant cannot redirect a pending press. Keep the local draft when delivery is refused.
+  - On reconnect, never retry an unanswered submit on a socket that no longer grants its harness.
   - Send's reason is in its tooltip and in its name for a screen reader.
 - **Checks:**
   - a. Given the socket not yet ready, then Send is off and its tooltip reads "Connecting to Trebell's server"; once it is ready and the reads have succeeded, Send is on for a valid draft.
@@ -316,7 +376,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given `/api/models` answering 503 with an error, then Send is off, and the note line gives the server's reason with Configure.
   - d. Given a draft, when the person double clicks Send, then one `trebell/turn/submit` is sent.
   - e. Given a failed thread read, Retry reads the same thread. No message leaves while it retries. If the harness is not yet known, read its record first without starting a harness.
-- **Test hooks:** `data-tb="composer.send"` with `data-tb-state="ready|off|waiting|sending"` and `data-tb-reason` (connecting, sending, empty, too-long, uploading, switching, checking, unconfirmed, inactive, opening, open-failed, models-loading, no-models); `data-tb="composer.configure"`; `data-tb="composer.note"` with `data-tb-kind="open-failed"` and `data-tb="composer.retry"`.
+- **Test hooks:** `data-tb="composer.send"` with `data-tb-state="ready|off|waiting|sending"` and `data-tb-reason` (connecting, sending, empty, too-long, uploading, checking, unconfirmed, opening, open-failed, models-loading, no-models); `data-tb="composer.configure"`; `data-tb="composer.note"` with `data-tb-kind="open-failed"` and `data-tb="composer.retry"`.
 - **Sources:** `ui/src/App.jsx:1184-1200`, `:1256`; WIRE-SUBMIT-01; LEDGER-COMP-16, LEDGER-COMP-36, LEDGER-COMP-57, LEDGER-COMP-174, LEDGER-COMP-180, LEDGER-REC-1.
 
 ### COMPOSER-SENT-01 After a send
@@ -350,12 +410,14 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - The button's word says what Enter will do; it changes with the setting, the draft and the turn's state, never while a press is on its way.
   - A follow-up is one submit with `followUp`; nothing else is sent for it.
+  - A harness that cannot take a message into its running turn (Cursor, Grok Build, Antigravity) queues it, whatever the setting says, and the button reads "Queue".
   - A `steer` the server refuses because the turn ended in between is not lost: it comes back to the composer with the reason, and the next press sends it as a new message.
 - **Checks:**
   - a. Given a running Native turn and `followUpMode` `queue`, when the person types "Then run the tests", then the button reads "Queue"; Enter sends a submit with `followUp` `queue`, and the follow-up shows in the queue.
   - b. Given `followUpMode` `steer`, then the button reads "Steer", and Enter sends `followUp` `steer`; the message shows inside the running turn.
   - c. Given a steer refused with `steer-refused`, then the draft is back, in front of what was typed since, with the reason in the note line.
   - d. Given a follow-up with a file, when it is steered in, then the file is named under its message.
+  - e. Given `followUpMode` `steer` and a running turn, then a Claude Code, OpenCode or Muse Code draft reads "Steer", and a Cursor, Grok Build or Antigravity one "Queue".
 - **Test hooks:** `data-tb="composer.send"` with `data-tb-mode="send|queue|steer"`.
 - **Sources:** `ui/src/App.jsx:1119`, `:4577`; `src/trebell-state.mjs:23`; WIRE-SUBMIT-01; WIRE-SUBMIT-04; CONV-STOP-01; LEDGER-COMP-2, LEDGER-COMP-41, LEDGER-COMP-49, LEDGER-COMP-50.
 
@@ -372,6 +434,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A follow-up the server starts by itself whose files are gone fails as its turn's error (CONV-ERROR-01).
   - The set-aside draft comes back after an edit with its text, files and chips, once each.
   - If another window changed, sent or removed the message being edited, offer Keep as draft instead of overwriting the queue. Refuse a stale press and read the list again. A missing last attachment never leaves a blank message to start.
+  - The queue is the server's for every harness. A queued message keeps the model, access level, mode and options it was queued with, and starts with them by itself once the turn completes.
+  - Send now is off while a turn runs that cannot take a message in. A message the harness cannot take now, since it was queued at an access level the running host does not have (Muse Code writing its report), stays queued and says so in the harness's words.
 - **Checks:**
   - a. Given two follow-ups queued behind a running turn, when the turn completes, then the first starts as a turn of its own, once, and leaves the list.
   - b. Given a follow-up queued, when the person presses Send now while the turn runs, then it leaves the queue and shows inside the running turn.
@@ -380,6 +444,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - e. Given a double click on the first follow-up's Remove, then only the first is removed.
   - f. Given a follow-up whose file was deleted, when the person presses Send now, then nothing is sent, the file is taken off the follow-up and the note line names it.
   - g. Given a follow-up queued in a classic window, then it shows in the new UI's list, and it starts once when the turn completes.
+  - h. Given a follow-up queued at Supervised behind a Muse Code report running at Full access, when the person presses Send now, then nothing reaches that host, the follow-up stays queued with the reason, and it runs at Supervised once the report ends.
 - **Test hooks:** `data-tb="queue"` with `data-tb-state="following|waiting"`; `data-tb="queue.item"` with `data-tb-queue-id` and `data-tb-state="waiting|editing|sending"`; `data-tb="queue.sendNow"`, `data-tb="queue.edit"`, `data-tb="queue.remove"`, `data-tb="queue.menu"`, `data-tb="queue.up"`, `data-tb="queue.down"`, `data-tb="queue.save"`; `data-tb="composer.editing"`.
 - **Sources:** `src/agent-relay.mjs:2629-2672`; `ui/src/turn-support.js:677-714`; `ui/src/keybindings.js:39`; WIRE-SUBMIT-01; WIRE-COEXIST-03; WW-QUEUE-19, WW-QUEUE-23; LEDGER-COMP-35, LEDGER-COMP-39, LEDGER-COMP-40, LEDGER-COMP-43, LEDGER-COMP-48, LEDGER-COMP-51, LEDGER-COMP-58, LEDGER-COMP-146, LEDGER-COMP-159, LEDGER-COMP-160, LEDGER-COMP-165, LEDGER-CONV-199.
 
@@ -402,7 +467,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ## Later
 
-- **M2:** follow-ups, queues and steering for every harness (S2-5); the harness's own commands and the project's recipes in the / menu; collaboration modes and provider agents; runtime profiles in the model picker; a harness chosen in the model picker.
+- **M2:** the project's recipes in the / menu; threads and projects in a named environment.
 - **M3:** the meter's cost and the context management settings, with Usage and Settings.
 - **M4:** New worktree, with its setup card; stash (Ctrl+S); dictation; screenshots, SnapShots and the Agent Browser's pictures into the draft; folders and files over the limits attached as paths; Cite; a background send (Ctrl+Enter) and a send to several models; threads in the @ menu.
 

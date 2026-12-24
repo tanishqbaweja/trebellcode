@@ -3,7 +3,7 @@ import test from "node:test";
 import { createTrebellStore, type TrebellState } from "../store/store";
 import { withItems, withPhase, withSync, withThread, withTurnRecord } from "../store/timeline";
 import { accessChoice } from "./choices";
-import { threadAccess, threadModel, threadModelLabel, threadProvider, threadReadState, threadSettingsRead } from "./thread-picks";
+import { threadAccess, threadAgent, threadMode, threadModel, threadModelLabel, threadProvider, threadReadState, threadSettingsRead } from "./thread-picks";
 
 // A thread's own model and access level, which its composer shows while the person has picked none (COMPOSER-PICKS-01 b): those its
 // newest turn ran with, else those its record keeps; and the model provider its record keeps.
@@ -82,4 +82,16 @@ test("COMPOSER-SEND-01: a thread is opening until it is read, and failed once th
   store.setState(withThread(state(), { id: "th-a", runtime: "native", model: "gpt-5.6", status: { type: "idle" }, providerMeta: { permissionProfile: "supervised" } }));
   assert.equal(threadReadState(state(), "th-a"), "read");
   assert.equal(threadReadState(state(), "th-new"), "opening", "a thread the window knows nothing of");
+});
+
+test("COMPOSER-PICKS-01, LEDGER-COMP-126: a harness thread's own working mode and agent are its record's, and one that names none has none", () => {
+  const store = createTrebellStore();
+  const state = (): TrebellState => store.getState();
+  const own = () => [threadMode(state(), "th-a"), threadAgent(state(), "th-a")];
+  assert.deepEqual(own(), [null, null]);
+  const record = { id: "th-a", runtime: "claude", status: { type: "idle" as const } };
+  store.setState(withThread(state(), { ...record, agent: "reviewer", settings: { collaborationMode: { mode: "plan", settings: { model: "opus" } } } }));
+  assert.deepEqual(own(), ["plan", "reviewer"]);
+  store.setState(withThread(state(), { ...record, agent: null, settings: { collaborationMode: { mode: "ultra" } } }));
+  assert.deepEqual(own(), [null, null]);
 });

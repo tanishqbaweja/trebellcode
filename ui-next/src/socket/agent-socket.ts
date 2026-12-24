@@ -8,7 +8,7 @@
 // one the app does not take is refused at once (WIRE-REQUEST-01). The client reports its state through onChange, which the app keeps in
 // its store.
 
-import { RELAY_THREAD_OWNERS, canViewRelayThreads } from "../../../src/relay-thread-view.mjs";
+import { HARNESS_SENDERS, RELAY_THREAD_OWNERS, canViewRelayThreads, harnessSendList } from "../../../src/relay-thread-view.mjs";
 import type { ConnectionState } from "../store/store";
 
 export const CLIENT_NAME = "trebell-code-next";
@@ -146,22 +146,26 @@ interface Pending {
   reject(error: Error): void;
 }
 
-type HelloPatch = Pick<ConnectionState, "hello" | "protocol" | "features" | "relayThreads" | "relaySubmit" | "serverProtocols" | "clockOffsetMs"> & { serverVersion?: string };
+type HelloPatch = Pick<ConnectionState, "hello" | "protocol" | "features" | "relayThreads" | "harnessSends" | "serverProtocols" | "clockOffsetMs"> & { serverVersion?: string };
 
 // This is a grant for this socket only. Never use part of a malformed grant or one with missing stream support.
 function relayReaders(protocol: unknown, features: readonly string[], owners: unknown): readonly string[] {
   if (!canViewRelayThreads(protocol, features) || !Array.isArray(owners) || new Set(owners).size !== owners.length) return [];
   return owners.every(owner => RELAY_THREAD_OWNERS.includes(owner)) ? owners : [];
 }
+function sendGrant(protocol: unknown, features: readonly string[], readers: readonly string[], harnesses: unknown): readonly string[] {
+  const granted: readonly string[] = harnessSendList(harnesses);
+  return protocol === 1 && features.includes("submit") && granted.every(harness => harness === "native" || readers.includes(harness)) ? granted : [];
+}
 
 // What a new socket holds of the hello before its own is answered: nothing, as a window that has not said hello (WIRE-HELLO-01). The
 // clock's offset stays, since the server's clock has not moved with the socket.
-const NOT_SAID_HELLO: Pick<ConnectionState, "hello" | "protocol" | "features" | "relayThreads" | "relaySubmit" | "serverProtocols"> = Object.freeze({
+const NOT_SAID_HELLO: Pick<ConnectionState, "hello" | "protocol" | "features" | "relayThreads" | "harnessSends" | "serverProtocols"> = Object.freeze({
   hello: "waiting",
   protocol: null,
   features: Object.freeze([]),
   relayThreads: Object.freeze([]),
-  relaySubmit: Object.freeze([]),
+  harnessSends: Object.freeze([]),
   serverProtocols: Object.freeze([]),
 });
 
@@ -211,7 +215,7 @@ export class AgentSocket {
     this.#retry = null;
     const socket = this.#socket;
     if (socket) socket.close();
-    else this.#options.onChange({ status: "stopped", relayThreads: [], relaySubmit: [] });
+    else this.#options.onChange({ status: "stopped", relayThreads: [], harnessSends: [] });
   }
 
   /** A request on the connected socket, answered with its result; it fails at once while the socket is not ready. */
@@ -304,29 +308,28 @@ export class AgentSocket {
 
   async #hello(socket: SocketLike): Promise<HelloPatch> {
     try {
-      const result = await this.#send(socket, "trebell/hello", { protocol: PROTOCOL_VERSION, accepts: [...this.#accepts], answers: [...this.#answers] });
+      const result = await this.#send(socket, "trebell/hello", { protocol: PROTOCOL_VERSION, accepts: [...this.#accepts], answers: [...this.#answers], harnessSends: [...HARNESS_SENDERS] });
       const answeredAt = this.#now();
-      const answer = (result ?? {}) as { protocol?: unknown; features?: unknown; relayThreads?: unknown; relaySubmit?: unknown; server?: { version?: unknown } | null; serverNowMs?: unknown };
+      const answer = (result ?? {}) as { protocol?: unknown; features?: unknown; relayThreads?: unknown; harnessSends?: unknown; server?: { version?: unknown } | null; serverNowMs?: unknown };
       const features = Array.isArray(answer.features) ? answer.features.filter((feature): feature is string => typeof feature === "string" && this.#accepts.includes(feature)) : [];
       const relayThreads = relayReaders(answer.protocol, features, answer.relayThreads);
-      const grant = answer.relaySubmit;
-      const relaySubmit = features.includes("submit") && relayThreads.includes("cursor") && Array.isArray(grant) && grant.length === 1 && grant[0] === "cursor" ? ["cursor"] : [];
+      const harnessSends = sendGrant(answer.protocol, features, relayThreads, answer.harnessSends);
       const patch: HelloPatch = {
         hello: "answered",
         protocol: typeof answer.protocol === "number" ? answer.protocol : null,
-        features, relayThreads, relaySubmit,
+        features, relayThreads, harnessSends,
         serverProtocols: [],
         clockOffsetMs: typeof answer.serverNowMs === "number" && Number.isFinite(answer.serverNowMs) ? answer.serverNowMs - answeredAt : null,
       };
       return typeof answer.server?.version === "string" ? { ...patch, serverVersion: answer.server.version } : patch;
     } catch (error) {
       if (error instanceof RpcAnswerError && error.code === METHOD_NOT_FOUND) {
-        return { hello: "noHello", protocol: null, features: [], relayThreads: [], relaySubmit: [], serverProtocols: [], clockOffsetMs: null };
+        return { hello: "noHello", protocol: null, features: [], relayThreads: [], harnessSends: [], serverProtocols: [], clockOffsetMs: null };
       }
       if (error instanceof RpcAnswerError && error.code === INVALID_PARAMS) {
         const spoken = (error.data as { protocols?: unknown } | null | undefined)?.protocols;
         const serverProtocols = Array.isArray(spoken) ? spoken.filter((version): version is number => typeof version === "number") : [];
-        return { hello: "otherVersion", protocol: null, features: [], relayThreads: [], relaySubmit: [], serverProtocols, clockOffsetMs: null };
+        return { hello: "otherVersion", protocol: null, features: [], relayThreads: [], harnessSends: [], serverProtocols, clockOffsetMs: null };
       }
       throw error;
     }
@@ -418,11 +421,11 @@ export class AgentSocket {
 
   #failed(error: unknown): void {
     if (this.#stopped) {
-      this.#options.onChange({ status: "stopped", relayThreads: [], relaySubmit: [] });
+      this.#options.onChange({ status: "stopped", relayThreads: [], harnessSends: [] });
       return;
     }
     this.#failures += 1;
-    this.#options.onChange({ status: "dropped", relayThreads: [], relaySubmit: [], attempt: this.#failures, ...(error ? { error: error instanceof Error ? error.message : String(error) } : {}) });
+    this.#options.onChange({ status: "dropped", relayThreads: [], harnessSends: [], attempt: this.#failures, ...(error ? { error: error instanceof Error ? error.message : String(error) } : {}) });
     this.#retry = this.#setTimer(() => this.#connect(), reconnectDelayMs(this.#failures));
   }
 }

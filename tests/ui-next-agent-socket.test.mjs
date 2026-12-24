@@ -10,6 +10,7 @@ import { attachAgentRelay } from "../src/agent-relay.mjs";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { ContextEngine } from "../src/context-engine.mjs";
+import { HARNESS_SENDERS, RELAY_THREAD_OWNERS } from "../src/relay-thread-view.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { AgentSocket, ANSWERED_REQUESTS, CLIENT_NAME, HELLO_FEATURES, OPEN_TIMEOUT_MS, reconnectDelayMs, requestTimeoutMs } from "../ui-next/src/socket/agent-socket.ts";
 import { INITIAL_CONNECTION } from "../ui-next/src/store/store.ts";
@@ -104,7 +105,8 @@ test("a fresh connection sends initialize, trebell/hello and initialized, each a
   assert.ok(initialized.at>=connection.answeredAt.get(hello.id),"initialized waits for the hello's answer");
   assert.equal(initialized.id,undefined,"initialized is a notification");
   // A bare socket without the app's handlers still advertises nothing. The app names the four requests it can answer.
-  assert.deepEqual(hello.params,{protocol:1,accepts:[...HELLO_FEATURES],answers:[]});
+  // It asks to send in every harness this build can drive. The server's answer decides, socket by socket.
+  assert.deepEqual(hello.params,{protocol:1,accepts:[...HELLO_FEATURES],answers:[],harnessSends:[...HARNESS_SENDERS]});
   assert.deepEqual(HELLO_FEATURES,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]);
   assert.deepEqual(ANSWERED_REQUESTS,["item/tool/requestApproval","item/tool/requestUserInput","mcpServer/elicitation/request","item/tool/call"]);
   assert.deepEqual(changes.map(change=>change.status).filter(Boolean),["connecting","initializing","hello","ready"]);
@@ -135,6 +137,30 @@ test("a hello the server answers switches on only the features the window accept
   await until(()=>state.status==="ready");
   assert.deepEqual({hello:state.hello,protocol:state.protocol,features:state.features,serverVersion:state.serverVersion},{hello:"answered",protocol:1,features:["timeline","threadFeed"],serverVersion:"2.1.6"});
   assert.ok(Math.abs(state.clockOffsetMs-5_000)<1_000,"the clock offset is the server's lead: "+state.clockOffsetMs);
+});
+
+test("WIRE-HELLO-01: a window can send only in the harnesses its own socket granted whole, and a drop takes the grant with it",async t=>{
+  const reads=["timeline","streamIdentity","segments","itemRead"],every=[...reads,"submit"],relays=RELAY_THREAD_OWNERS;
+  const given=(features,relayThreads,harnessSends)=>({result:{protocol:1,features,relayThreads,harnessSends,server:{version:"2.1.6"},serverNowMs:Date.now()}});
+  const answers=[
+    given(every,relays,[...HARNESS_SENDERS]),given(every,["claude"],["claude"]),given(every,relays,["native"]),
+    // Without the submit, without the read of a harness it names, with a harness this window does not know, twice the same, or no list.
+    given(reads,relays,["claude"]),given(every,["claude"],["claude","cursor"]),given(every,relays,["claude","other"]),
+    given(every,relays,["claude","claude"]),given(every,relays,"claude"),given(every,relays,undefined),
+  ];
+  const server=await standIn({answer:(message,connection)=>message.method==="trebell/hello"?answers[server.connections.indexOf(connection)]:{result:{}}});
+  t.after(()=>server.close());
+  const expected=[[...HARNESS_SENDERS],["claude"],["native"],[],[],[],[],[],[]];
+  for(const answer of answers){
+    const {socket,changes,state}=client(server.url),at=answers.indexOf(answer);socket.start();
+    await until(()=>state.status==="ready",10_000,"answer "+at);
+    assert.deepEqual(state.harnessSends,expected[at],"answer "+at);
+    if(at===0){
+      server.connections[0].socket.close();await until(()=>changes.some(change=>change.status==="dropped"));
+      assert.deepEqual(changes.find(change=>change.status==="dropped").harnessSends,[]);
+    }
+    socket.stop();await until(()=>state.status==="stopped");assert.deepEqual(state.harnessSends,[]);
+  }
 });
 
 test("a server that speaks none of the window's versions (-32602) is an answer too: the window is ready, with no features, and knows the versions the server speaks",async t=>{

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { nativeModelsOf } from "./catalog";
+import { nativeModelsOf, withSessionLists } from "./catalog";
 
 // Trebell Native's models as the composer offers them (COMPOSER-SEND-01, COMPOSER-MODEL-01): the list the server answers GET /api/models
 // with, the provider it is of, each model's name and its row of the provider's catalog, newest first, and the list's default.
@@ -86,4 +86,22 @@ test("COMPOSER-MODEL-01: the list names the provider Trebell Native calls, keeps
   // The provider comes from the catalog's metadata when the answer names none of its own, and a failed answer keeps it.
   assert.equal(nativeModelsOf({ ...CATALOG, provider: undefined }, true).provider, "agentrouter");
   assert.equal(nativeModelsOf({ provider: "openai", agentRuntime: "native", models: [], error: "No key for OpenAI." }, false).provider, "openai");
+});
+
+test("COMPOSER-HARNESS-01: a harness's agents and commands read as names with one-line descriptions, once each, and a thread's own session's lists come over them", () => {
+  const inventory = {
+    agents: ["build", { name: "plan", description: "Plans\n  before it works" }, { id: "review" }, "build", null, { description: "no name" }],
+    commands: [{ name: "/review", description: "Review the changes" }, { name: "init" }, "review"],
+  };
+  const answer = { ...CATALOG, agentRuntime: "opencode", inventory };
+  const listed = nativeModelsOf(answer, true, { runtime: "opencode", provider: "openai" });
+  assert.deepEqual(listed.agents, [{ name: "build", description: null }, { name: "plan", description: "Plans before it works" }, { name: "review", description: null }]);
+  assert.deepEqual(listed.commands, [{ name: "review", description: "Review the changes" }, { name: "init", description: null }]);
+  assert.equal(nativeModelsOf({ ...answer, agentRuntime: "native" }, true).commands, undefined, "Trebell Native has neither");
+  const session = withSessionLists(listed, { permissionProfile: "auto", available_commands_update: { commands: [{ name: "deploy" }] }, session_info_update: { agents: ["review"] } });
+  assert.deepEqual([session.commands, session.agents], [[{ name: "deploy", description: null }], [{ name: "review", description: null }]]);
+  const later = withSessionLists(listed, { available_commands_update: { commands: ["old"] }, session_info_update: { commands: ["new"] } });
+  assert.deepEqual(later.commands?.map(entry => entry.name), ["new"], "what the session said last of a kind the server keeps last");
+  assert.deepEqual(withSessionLists(listed, null).commands, listed.commands);
+  assert.deepEqual(withSessionLists(listed, { available_commands_update: { commands: [] } }).commands, [], "a session that takes none offers none");
 });

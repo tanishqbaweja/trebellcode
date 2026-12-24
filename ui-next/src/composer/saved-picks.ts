@@ -7,7 +7,7 @@ export const ACCESS_LEVELS: readonly AccessLevel[] = Object.freeze(["supervised"
 export const isAccessLevel = (value: unknown): value is AccessLevel => typeof value === "string" && (ACCESS_LEVELS as readonly string[]).includes(value);
 
 /** Settings keep one entry per harness, provider and model, as in the classic UI. */
-export type ComposerRuntime = "native" | "cursor";
+export type ComposerRuntime = "native" | "claude" | "cursor" | "grok" | "opencode" | "antigravity" | "muse";
 export const savedKey = (provider: string | null, model: string, runtime: ComposerRuntime = "native"): string => modelOptionKey(runtime, provider, model);
 export type OptionMap = Readonly<Record<string, Readonly<Record<string, string>>>>;
 export interface SavedLevels {

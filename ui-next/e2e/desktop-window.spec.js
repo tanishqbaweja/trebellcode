@@ -40,6 +40,14 @@ async function closeApp(app){
   }
 }
 
+// The way back to the classic UI that every screen has: Settings, until the new UI has its own.
+async function classicLink(page){
+  await hook(page,"sidebar.settings").click();
+  const link=hook(hook(page,"dialog.classicSettings"),"dialog.confirm");
+  await expect(link).toHaveAttribute("data-tb-action","backToClassic");
+  return link;
+}
+
 test("LAYOUT-SHELL-01 a, WIRE-SOCKET-01 a in the desktop app: /next/ shows the shell's regions in a hidden Electron window, and the page's agent socket opens on the app's own server",async()=>{
   test.skip(process.platform!=="win32","The desktop window checks target the Windows desktop build.");
   test.setTimeout(120_000);
@@ -58,7 +66,7 @@ test("LAYOUT-SHELL-01 a, WIRE-SOCKET-01 a in the desktop app: /next/ shows the s
     expect(origin).toBe(`http://127.0.0.1:${ports.gui}`);
     await window.goto(origin+"/next/");
     for(const name of ["layout.shell","layout.sidebar","layout.header","layout.lane","home"])await expect(hook(window,name)).toBeVisible();
-    await expect(hook(window,"layout.composer")).toHaveAttribute("data-tb-state","docked");
+    await expect(hook(window,"layout.composer")).toHaveAttribute("data-tb-state","centred");
     await expect(hook(window,"layout.panel")).toHaveAttribute("data-tb-state","closed");
     // The page's agent socket says hello to the app's own server and is ready (DECISIONS, U1-8 repair question and U1-11 review).
     await expect(hook(window,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
@@ -162,9 +170,7 @@ test("DESKTOP-WATCH-01 a,c: after two seconds with no frame the window loads cla
     await expect(hook(page,"layout.shell")).toBeVisible();
     expect((await record()).loads.map(load=>load.path)).toEqual(["/next/"]);
     expect((await record()).frames).toBe(1);
-    const back=hook(page,"empty.backToClassic");
-    await expect(back).toHaveAttribute("data-tb-action","backToClassic");
-    await back.click();
+    await (await classicLink(page)).click();
     await expect(page.locator("main")).toHaveText("Classic");
     expect(read().ui).toBe("classic");
   });
@@ -264,8 +270,6 @@ test("DESKTOP-BACK-01 a, LAYOUT-ERROR-01 e: a drawn error stops the watch, and B
 test("DESKTOP-BACK-01 b: a tab with no desktop bridge leaves for the root",async({page})=>{
   await page.goto("/next/");
   expect(await page.evaluate(()=>window.trebellDesktop)).toBeUndefined();
-  const back=hook(page,"empty.backToClassic");
-  await expect(back).toHaveAttribute("data-tb-action","backToClassic");
-  await back.click();
+  await (await classicLink(page)).click();
   await expect.poll(()=>new URL(page.url()).pathname).toBe("/");
 });

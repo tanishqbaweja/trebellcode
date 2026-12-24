@@ -1206,25 +1206,53 @@ const sendState = (store: TrebellStore, clientMessageId: string): string => {
   return send.refused ? `refused: ${String(send.reason)}` : send.unanswered ? "unanswered" : send.submissionId === null ? "waiting" : `answered ${send.submissionId}`;
 };
 
-test("WIRE-RESYNC-02: a relay reader cannot start a send or replay one after its per-socket send grant disappears", async () => {
+test("WIRE-SUBMIT-01, WIRE-RESYNC-02: a window sends in another harness only while its socket grants that one, to its own current threads and to new ones, and never replays a send once the grant is gone", async () => {
   const { store, adapter, of } = handSocket();
   const patch = store.getState().patchConnection;
   const thread = { id: THREAD, runtime: "cursor", status: { type: "idle" as const } };
   store.setState({ threads: { byId: { [THREAD]: thread }, order: [] }, sync: { byThread: { [THREAD]: "current" } } });
-  patch({ status: "ready", protocol: 1, features: SUBMIT_FEATURES, relayThreads: ["cursor"], relaySubmit: [] });
+  patch({ status: "ready", protocol: 1, features: SUBMIT_FEATURES, relayThreads: ["cursor", "claude"], harnessSends: [] });
   adapter.connected(SUBMIT_FEATURES);
   const params = { ...submitted("cursor-1"), harness: "cursor", provider: null };
   assert.equal(adapter.submit(params), false, "view only");
-  patch({ relaySubmit: ["cursor"] });
-  assert.equal(adapter.submit({ ...params, target: { general: true } }), false);
-  assert.equal(adapter.submit({ ...params, followUp: "queue" }), false);
-  assert.equal(adapter.submit({ ...params, followUp: "steer" }), false);
+  patch({ harnessSends: ["claude"] });
+  assert.equal(adapter.submit(params), false, "a grant for another harness");
+  assert.equal(adapter.submit({ ...params, harness: "claude" }), false, "a thread of another harness than the send names");
+  patch({ harnessSends: ["cursor", "claude"] });
+  store.setState({ sync: { byThread: { [THREAD]: "outOfDate" } } });
+  assert.equal(adapter.submit(params), false, "a copy of the thread that is out of date");
+  store.setState({ sync: { byThread: { [THREAD]: "current" } } });
+  const more = [{ ...params, clientMessageId: "new", harness: "claude", target: { general: true } }, { ...params, clientMessageId: "queued", followUp: "queue" }, { ...params, clientMessageId: "steered", followUp: "steer" }] as const;
+  for (const other of more) assert.equal(adapter.submit(other), true, other.clientMessageId);
   assert.equal(adapter.submit(params), true);
-  const first = of("trebell/turn/submit")[0];
-  first?.unanswered("closed");adapter.dropped();await settle();
-  patch({ relaySubmit: [] });adapter.connected(SUBMIT_FEATURES);await settle();
-  assert.deepEqual(of("trebell/turn/submit").map(call => call.params), [params]);
+  const sent = of("trebell/turn/submit");
+  assert.deepEqual(sent.map(call => call.params), [...more, params]);
+  for (const call of sent) call.unanswered("closed");
+  adapter.dropped();await settle();
+  patch({ harnessSends: ["claude"] });adapter.connected(SUBMIT_FEATURES);await settle();
+  assert.deepEqual(of("trebell/turn/submit").slice(4).map(call => call.params), [more[0]], "only the harness that is still granted is tried again");
   assert.equal(sendState(store, "cursor-1"), "unanswered");
+});
+
+test("COMPOSER-HARNESS-01: what a harness says of its session and its models reaches the thread and the lists it is about, and no other", () => {
+  const { store, adapter } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  const thread = (id: string) => ({ id, runtime: "claude", status: { type: "idle" as const }, providerMeta: { permissionProfile: "auto" } });
+  store.setState({ threads: { byId: { [THREAD]: thread(THREAD), other: thread("other") }, order: [] } });
+  const update = { commands: [{ name: "review", description: "Review it" }] };
+  adapter.receive({ method: "thread/providerMetadata/updated", params: { threadId: THREAD, type: "available_commands_update", update } });
+  adapter.receive({ method: "thread/providerMetadata/updated", params: { threadId: "never-opened", type: "available_commands_update", update } });
+  adapter.receive({ method: "thread/runtimeInstance/updated", params: { threadId: THREAD, runtimeInstanceId: "work" } });
+  const { byId } = store.getState().threads;
+  assert.deepEqual(byId[THREAD]?.providerMeta, { permissionProfile: "auto", available_commands_update: update });
+  assert.equal(byId[THREAD]?.runtimeInstanceId, "work");
+  assert.deepEqual(byId["other"], thread("other"));
+  assert.deepEqual(Object.keys(byId), [THREAD, "other"]);
+  assert.deepEqual(store.getState().modelChanges, {});
+  adapter.receive({ method: "agentRuntime/models/updated", params: { runtime: "antigravity" } });
+  adapter.receive({ method: "agentRuntime/models/updated", params: { runtime: "antigravity" } });
+  adapter.receive({ method: "agentRuntime/models/updated", params: {} });
+  assert.deepEqual(store.getState().modelChanges, { antigravity: 2 });
 });
 
 test("WIRE-SUBMIT-01 j, WIRE-RESYNC-02: a submit the drop left unanswered is sent again after the reconnect, as it was and under the same client id, and the window goes on from the answer", async () => {

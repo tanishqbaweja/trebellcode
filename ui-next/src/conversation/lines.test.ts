@@ -81,10 +81,10 @@ test("CONV-LIVE-01 b: before its turn exists, a send's working line reads Sendin
   });
 });
 
-test("CONV-LIVE-01: a submitted Cursor startup names only actual operations, without a turn clock or raw process text", () => {
+test("CONV-LIVE-01: a harness's start names only actual operations, with a new thread and with an open one's turn, without a turn clock or raw process text", () => {
   const state = createTrebellStore().getState();
   const send = { clientMessageId: "message", threadId: THREAD, draft: { text: "Check", attachments: [], contextChips: [] }, harness: "cursor", model: "parser-fast", modelLabel: "Parser Fast", permissionMode: "supervised", followUp: null, submissionId: "s", refused: false, reason: null, unanswered: false };
-  const line = (startup: unknown, harness = "cursor", step = "turn", status = "running", threadId = THREAD) => {
+  const line = (startup: unknown, harness = "cursor", step = "turn", status = "running", threadId: string | null = THREAD) => {
     const sub = { id: "s", threadId, turnId: null, state: "running" as const, steps: [{ step, state: status, detail: { startup } }], draft: null, failure: null };
     return sendLine({ ...state, submissions: { byId: { s: sub } } }, THREAD, { ...send, harness });
   };
@@ -97,6 +97,9 @@ test("CONV-LIVE-01: a submitted Cursor startup names only actual operations, wit
   for (const unknown of ["arbitrary process text", "constructor", "__proto__", null, { operation: "load" }, ["load"]]) {
     assert.equal(line(unknown).words, "Starting the turn");
   }
+  assert.equal(line("launch", "claude", "thread", "running", null).words, "Starting Claude Code", "a new thread has no id yet");
+  assert.equal(line("launch", "opencode").words, "Starting OpenCode");
+  assert.equal(line("launch", "native", "thread", "running", null).words, "Creating the thread");
   assert.equal(line("load", "native").words, "Starting the turn");
   assert.equal(line("load", "cursor", "context").words, "Reading the repository");
   assert.equal(line("load", "cursor", "turn", "done").words, "Starting the turn");
