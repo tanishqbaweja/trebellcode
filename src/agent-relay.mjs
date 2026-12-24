@@ -95,6 +95,9 @@ const HARNESS_TURN_LIMIT=1000;
 // for a send that failed: a steer in a mode Muse Code's host cannot take while Muse writes its report there. It is Trebell's own,
 // outside the JSON-RPC range of the harnesses' codes, which the relay passes on (Muse Code's own run from -32001 to -32057).
 const MESSAGE_NOT_SENT=-31000;
+// A request that would end what a harness still does in the background waits for the person's word: the same request with endWork. The
+// error's data names the work (backgroundWork).
+const ENDS_BACKGROUND_WORK=-31001;
 const EXPANDABLE_NATIVE_TOOL_NAMESPACES=new Set(["trebell_process","trebell_browser","trebell_computer","trebell_source_control","trebell_delegate"]);
 const RETIRED_NATIVE_TOOL_NAMESPACES=new Set(["trebell_device"]);
 // ACP harnesses, OpenCode and Muse Code run processes per thread; reopening one of their threads does not start them (see
@@ -2141,6 +2144,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(STOP_PHASES.has(phase.kind))threadFeed?.touch(id);
   }
   const phaseOf=(threadId,turnId)=>{const own=turnPhases.get(String(threadId));return own?.turnId===turnId?own.phase:null};
+  // A classic window cannot ask before a switch of profile ends background work (thread/runtimeInstance/set). It shows the refusal, which
+  // says what would end, and the same pick again is the person's yes: not one that carries on from the first press, nor one of later on.
+  const saidEnds=new Map();
+  function pickedAgain(threadId,instanceId,work){
+    const what=JSON.stringify([instanceId,...work]),told=saidEnds.get(threadId),since=told?.what===what?now()-told.atMs:0;
+    if(since>=1_000&&since<=120_000)return saidEnds.delete(threadId);
+    keepBounded(saidEnds,threadId,{what,atMs:now()});return false;
+  }
   // The model, the effort and the speed the person picked while a turn runs, where its harness takes them on the way (Claude Code): a model
   // it goes on with is the turn's and the thread's from here, and each window that has the turn is told. Says whether the turn took them.
   async function goOnWith(threadId,{model,modelLabel=null,effort,serviceTier}){
@@ -3007,6 +3018,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // Also before the thread's first turn, as during a session's start.
     if(draftType==="protocol_warning")return droppedAcpMessage(threadId,params.update);
     if(draftType==="user_message_read")return messageRead(threadId,`steer-${params.update.messageId}`);
+    if(draftType==="mcp_servers_starting"){
+      const turn=lastTurnOf(threadId),startedAtMs=turn?.status==="inProgress"?peekThread(threadId)?.turns?.at(-1)?.startedAtMs??now():null;
+      if(startedAtMs!==null)sendPhase(threadId,turn.id,{kind:"working",startedAtMs,...(params.update.servers.length?{servers:params.update.servers}:{})});
+      return;
+    }
     // A chunk needs only the last turn's id and status; reading the stored thread for each one read and parsed all of its history.
     const update=params?.update||{};const lastTurn=lastTurnOf(threadId);if(!lastTurn)return;
     const type=update.sessionUpdate;
@@ -3018,11 +3034,6 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(type==="tool_call"||type==="tool_call_update"){endReasoning(threadId);if(!SETTLED_TOOL_KINDS.has(update.kind)){const live=sessions.get(threadId);if(live)keepSession(live)}}
     if(type==="agent_message_chunk"){
       const session=sessions.get(threadId),said=update.content?.type==="text"?update.content.text||"":"",text=agentTextAfterToolCall(session,said);
-    if(draftType==="mcp_servers_starting"){
-      const turn=lastTurnOf(threadId),startedAtMs=turn?.status==="inProgress"?peekThread(threadId)?.turns?.at(-1)?.startedAtMs??now():null;
-      if(startedAtMs!==null)sendPhase(threadId,turn.id,{kind:"working",startedAtMs,...(params.update.servers.length?{servers:params.update.servers}:{})});
-      return;
-    }
       if(text)endReasoning(threadId);
       // The final reply after a shown draft sends only what the draft did not show, or clears the draft and sends it whole.
       const holder=source||session,draft=holder?.__nativeDraft?holder.__nativeDraft:null,shape=textShape(holder);
@@ -3526,7 +3537,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const environmentId=threadEnvironmentId(thread);
       const status=await runtimeManager.probe(target,{environmentId});if(!status.available)throw new Error(status.message||"The selected Claude profile is unavailable");
       if(status.authenticated===false)throw new Error("Sign in to the selected Claude profile before switching this thread.");
-      const existing=sessions.get(thread.id);if(existing){await closeThreadSession(existing,thread.id).catch(()=>{});sessions.delete(thread.id)}
+      const existing=sessions.get(thread.id),work=existing instanceof ClaudeAgentSession?existing.backgroundWork:[];
+      // The Claude Code that runs goes with the old profile, and with it what it still does in the background.
+      if(work.length&&params.endWork!==true&&!(context.hello===null&&pickedAgain(thread.id,target.id,work))){
+        const what=work.length>1?`${work.length} things in the background: ${work.join(", ")}. Switching the profile ends them.`:`${work[0]} in the background. Switching the profile ends it.`;
+        throw Object.assign(new Error(`Claude Code still runs ${what}${context.hello===null?" Pick it again to switch all the same.":""}`),{code:ENDS_BACKGROUND_WORK,rpcData:{backgroundWork:work}});
+      }
+      if(existing){await closeThreadSession(existing,thread.id).catch(()=>{});sessions.delete(thread.id)}
       const providerMeta={...(thread.providerMeta||{}),runtimeInstanceId:target.id};
       const updated=threadStore.update(thread.id,{runtimeInstanceId:target.id,providerMeta});
       emit("thread/runtimeInstance/updated",{threadId:thread.id,runtimeInstanceId:target.id,thread:updated});

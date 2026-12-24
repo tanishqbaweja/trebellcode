@@ -164,6 +164,9 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `composer.profile.running` | Stop the running turn before switching the profile | Why the picker is off; it names the account until then |
 | `composer.profile.switching` | Checking the profile | The same, while the server checks the picked one; it names the account until then |
 | `composer.profile.failed` | Could not switch to {profile}. | The note line, followed by the reason |
+| `composer.profile.endsWork` | Claude Code still runs {work} in the background. Switching to {profile} ends it. / Claude Code still runs {count} things in the background: {work}. Switching to {profile} ends them. | The question before a switch that would end background work; work: each by its name |
+| `composer.profile.endWork` | Switch and end it / Switch and end them | Its yes |
+| `composer.profile.keepWork` | Keep it running / Keep them running | Its no, which has the keyboard |
 | `harness.otherThread` | This thread runs on {harness}, so it opens in the classic UI. | The lane for a thread of another harness, with Back to classic |
 | `panel.noThread` | Open a thread to see its details here | The right panel with no thread open |
 | `lane.opening` | Opening thread | The lane while a thread not in the cache opens, from 200 ms |

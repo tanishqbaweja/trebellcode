@@ -143,6 +143,7 @@ const CLAUDE_NO_CONVERSATION=/No conversation found with session ID/i;
 // Claude Code's setting for whether its first request waits for the MCP servers it connects (#launchLive).
 const MCP_NONBLOCKING_VARIABLE="MCP_CONNECTION_NONBLOCKING";
 // Whether an environment names a variable, whatever the case of its name, as Windows compares names.
+const taskTitle=task=>task.description||task.task_type||"Background task";
 function hasVariable(env,name){return Object.keys(env||{}).some(key=>key.toUpperCase()===name)}
 
 function sdkPermissionMode(mode,collaborationMode="default"){
@@ -1298,21 +1299,21 @@ export class ClaudeAgentSession{
       proc.exit.then(()=>{clearTimeout(wait);settle(true)});
     });
   }
-  // Gives the running Claude Code the thread's MCP servers, Trebell's in-process ones among them, before its first prompt, so their
   // How long this session's Claude Code gives a server to start.
   #serverStartMs(){
     const name=Object.keys(this.env||{}).find(key=>key.toUpperCase()===MCP_TIMEOUT_VARIABLE),own=name===undefined?MCP_START_MS:Number(this.env[name]);
     return Number.isFinite(own)&&own>0?own:30_000;
   }
+  // Gives the running Claude Code the thread's MCP servers, Trebell's in-process ones among them, before its first prompt, so their
   // tools are there when the turn starts. The whole map goes each time, as setMcpServers replaces the set Claude Code has. Settles true
   // once Claude Code answers, whose turn names the servers it goes on without, or once its process ended first; false when neither came in
   // time (mcpBoundMs).
   #sendMcpServers(live,{ownServers=false}={}){
     const servers=Object.fromEntries(Object.entries(this.mcpServers).filter(([,server])=>!ownServers||isOwnServer(server))),startMs=this.#serverStartMs();
     if(Object.keys(servers).length===0)return Promise.resolve(true);
-    return new Promise(settle=>{
     const theirs=Object.keys(servers).filter(name=>!isOwnServer(servers[name]));let named=false;
     const naming=theirs.length?setTimeout(()=>{named=true;this.#emit({sessionUpdate:"mcp_servers_starting",servers:theirs})},MCP_SAID_MS):null;naming?.unref?.();
+    return new Promise(settle=>{
       const bound=setTimeout(()=>settle(false),mcpBoundMs(servers,startMs));bound.unref?.();
       const answered=answer=>{clearTimeout(bound);if(answer?.errors&&!live.closed){live.serverErrors={...answer.errors};this.#missesServers(live)}settle(true)};
       Promise.resolve().then(()=>live.query.setMcpServers(servers)).then(answered,()=>answered(null));
@@ -1592,8 +1593,8 @@ export class ClaudeAgentSession{
     const type=message.type,subtype=message.subtype,root=!message.parent_tool_use_id;
     if(type==="system"&&(subtype==="init"||subtype==="status")&&message.permissionMode)live.permissionMode=message.permissionMode;
     if(type==="system"&&subtype==="init"){
-      // Claude Code reports its mode at the start of every turn; the first report is the mode it opened in, which can be a fallback
       this.#missesServers(live,message.mcp_servers);
+      // Claude Code reports its mode at the start of every turn; the first report is the mode it opened in, which can be a fallback
       // from the one asked for.
       if(!live.sawInit&&message.permissionMode)live.openedPermissionMode=message.permissionMode;
       live.sawInit=true;this.sessionId=message.session_id||this.sessionId;this.startedOnce=true;
@@ -1889,11 +1890,13 @@ export class ClaudeAgentSession{
     const turn=this.#liveTurn(live);if(turn)turn.workEnded=true;
   }
   #taskRow(live,id,task,status){
-    const title=task.description||task.task_type||"Background task";
+    const title=taskTitle(task);
     this.#emit({sessionUpdate:"tool_call_update",toolCallId:id,title:status==="failed"?`${title}: ${CLAUDE_TASK_STOPPED}`:title,kind:"other",status,rawOutput:task,runsPastTurn:true},`${live.id}:${id}`);
   }
+  // backgroundWork: what this session's Claude Code still does in the background, each by its name; its end ends it.
   // Whether the row of that id is of a background task this session's Claude Code still runs, which a read of the thread says still
   // runs (agent-relay withLiveWork).
+  get backgroundWork(){const live=this.live;return live&&!live.closed?Array.from(live.backgroundTasks.values(),taskTitle):[]}
   followsWork(id){const live=this.live;return Boolean(live&&!live.closed&&live.backgroundTasks.has(String(id||"")))}
   // A rate_limit_event while a turn runs. A window Claude Code refused pauses the turn: the turn keeps it, by its type, as evidence
   // of a usage limit, and says so. Once that window lets requests through again, or the extra usage covers it, it no longer counts.

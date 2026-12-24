@@ -1053,6 +1053,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A message at rest brings another model, level or speed to the same Claude Code, whose background commands and agents go on. Another access level, Plan mode or another agent needs a new Claude Code, and so does one too old to be told. That is refused while background work runs, since it would end it.
   - A model the turn goes on with is the turn's and the thread's from there on: `trebell/turn/phase` names it (`model`, `modelLabel`), and the turn says "From here on Claude Code works with Claude Sonnet 5." A reply of the model before that was on its way is not called Claude Code's own choice.
   - Two picks in a row end as the last one.
+  - A Claude Code that starts gets the thread's MCP servers before its first message, and answers nothing else until each has started or failed. A server has 15 seconds for that (Claude Code's own `MCP_TIMEOUT`, 30 by default; one the person set for the profile holds), three local ones at a time. The turn's `working` phase names them from the first second on (`servers`). The turn then goes on with those that started, and a `notice` names the others, never with Claude Code's words for it, which can hold what is set for a server. When no answer comes in that time and one round of starts more, the conversation opens once more with Trebell's own servers alone, and the notice names the rest.
+  - `thread/runtimeInstance/set` ends the Claude Code that runs. While it still works in the background the request is refused with the code -31001 and `data.backgroundWork`, the name of each thing it does; the same request with `endWork: true`, the person's yes, goes through.
 - **Example:** another model picked while a turn runs:
 
   ```

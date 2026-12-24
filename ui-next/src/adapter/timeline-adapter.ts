@@ -985,9 +985,19 @@ export class TimelineAdapter {
     await this.#request("trebell/thread/feedback", { threadId, reason: reason || null });
   }
 
-  /** Goes on with a thread in another profile of its harness. The server checks that one first and says why it cannot be used. */
-  async switchProfile(threadId: string, instanceId: string): Promise<void> {
-    await this.#request("thread/runtimeInstance/set", { threadId, instanceId });
+  /**
+   * Goes on with a thread in another profile of its harness. The server checks that one first and says why it cannot be used. Null once it
+   * switched, else what the harness still does in the background, which the switch would end: endWork is the person's yes to that.
+   */
+  async switchProfile(threadId: string, instanceId: string, endWork = false): Promise<readonly string[] | null> {
+    try {
+      await this.#request("thread/runtimeInstance/set", { threadId, instanceId, ...(endWork ? { endWork } : {}) });
+      return null;
+    } catch (error) {
+      const work = asRecord(asRecord(error)?.["data"])?.["backgroundWork"];
+      if (Array.isArray(work) && work.length > 0) return work.map(String);
+      throw error;
+    }
   }
 
   /**

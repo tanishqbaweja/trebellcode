@@ -25,6 +25,34 @@ test("WIRE-CLAUDE-01, COMPOSER-HARNESS-01: a model picked while Claude Code work
   for(const frame of [...window.frames,...other.frames])assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame).slice(0,600));
 });
 
+test("CONV-NOTICE-01, WIRE-CLAUDE-01: while a Claude Code turn waits for its servers its phase names them, and it goes on with a notice of the one that did not start",slow,async t=>{
+  const gate=Promise.withResolvers(),servers=["docs","jira"].map(name=>({id:name,name,runtime:"claude",enabled:true,environmentId:null,command:process.execPath,args:["-v"],env:[]}));
+  const w=await harnessWorld(t,"claude",{settings:{mcpServers:servers},control:{setMcpServers:()=>gate.promise}}),window=await w.open(asking([w.kind])),sent=w.send(window,w.draft("m-1",w.project)),named=await window.waitFor(frame=>frame.method==="trebell/turn/phase"&&frame.params.phase.servers);
+  assert.deepEqual([named.params.phase.kind,named.params.phase.servers],["working",["docs","jira"]]);gate.resolve({added:["docs","jira"],removed:[],errors:{docs:"MCP server \"docs\" connection timed out after 15000ms"}});
+  const {turnId}=await sent,turn=await w.ended(window,turnId);assert.equal(turn.status,"completed");assert.deepEqual(window.frames.filter(frame=>frame.method==="trebell/turn/phase").map(({params})=>params.phase.servers),[["docs","jira"],undefined]);
+  assert.deepEqual(turn.items.filter(item=>item.type==="notice").map(item=>item.title),["Went without docs: it did not start within 15 seconds. MCP_TIMEOUT in the profile's environment variables gives a slow server longer."]);
+  for(const frame of window.frames)assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame).slice(0,600));
+});
+
+test("COMPOSER-HARNESS-03, WIRE-CLAUDE-01: a switch of profile that would end Claude Code's background work is refused with the name of each thing until the person says so, and one that ends nothing goes through",slow,async t=>{
+  const w=await harnessWorld(t,"claude",{shares:true}),window=await w.open(asking([w.kind])),{threadId,turnId}=await w.send(window,w.draft("m-1",w.project));await w.ended(window,turnId);
+  const tasks=[{task_id:"bg-1",description:"npm run dev"},{task_id:"bg-2",description:"Review the parser"}],set=(instanceId,more={})=>window.request("thread/runtimeInstance/set",{threadId,instanceId,...more}),own=()=>w.store.get(threadId).runtimeInstanceId;
+  w.stand.calls[0].emit({type:"system",subtype:"background_tasks_changed",tasks});await window.waitFor(frame=>frame.params?.item?.id==="bg-2");
+  await assert.rejects(set("claude-other"),error=>{assert.deepEqual([error.code,error.data],[-31001,{backgroundWork:["npm run dev","Review the parser"]}]);assert.equal(error.message,"Claude Code still runs 2 things in the background: npm run dev, Review the parser. Switching the profile ends them.");return true});
+  assert.deepEqual([own(),w.stand.calls[0].closed],[w.profile,false]);w.stand.calls[0].emit({type:"system",subtype:"background_tasks_changed",tasks:tasks.slice(0,1)});await window.waitFor(frame=>frame.params?.item?.id==="bg-2"&&frame.params.item.status==="completed");
+  await assert.rejects(set("claude-other"),/^Error: Claude Code still runs npm run dev in the background\. Switching the profile ends it\.$/);
+  await set("claude-other",{endWork:true});assert.deepEqual([own(),w.stand.calls[0].closed],["claude-other",true]);await set(w.profile);assert.equal(own(),w.profile,"with nothing running it asks nothing");
+});
+
+test("COMPOSER-HARNESS-03: a classic window is told what a switch of profile would end, and the same pick again is its yes, a double click's second press is not",slow,async t=>{
+  const w=await harnessWorld(t,"claude",{shares:true}),window=await w.open(asking([w.kind])),classic=await w.open(null),{threadId,turnId}=await w.send(window,w.draft("m-1",w.project));await w.ended(window,turnId);
+  w.stand.calls[0].emit({type:"system",subtype:"background_tasks_changed",tasks:[{task_id:"bg-1",description:"npm run dev"}]});await window.waitFor(frame=>frame.params?.item?.id==="bg-1");
+  const set=(from,more={})=>from.request("thread/runtimeInstance/set",{threadId,instanceId:"claude-other",...more}),own=()=>w.store.get(threadId).runtimeInstanceId,said=/^Error: Claude Code still runs npm run dev in the background\. Switching the profile ends it\. Pick it again to switch all the same\.$/;
+  await assert.rejects(set(classic),said);await assert.rejects(set(classic),said);assert.equal(own(),w.profile);await new Promise(resolve=>setTimeout(resolve,1_100));
+  // Picking it again is the classic's way alone: a window that asks says so itself.
+  await assert.rejects(set(window),/Switching the profile ends it\.$/);assert.equal(own(),w.profile);await set(classic);assert.deepEqual([own(),w.stand.calls[0].closed],["claude-other",true]);
+});
+
 test("WIRE-CLAUDE-01: a harness that takes no pick on its way answers that the turn goes on as it is, and its thread keeps its model",slow,async t=>{
   const w=await harnessWorld(t,"opencode",{hold:true}),window=await w.open(asking([w.kind])),{threadId,turnId}=await w.send(window,w.draft("m-1",w.project)),before=w.store.get(threadId).model;
   const answer=await window.request("thread/settings/update",{threadId,...pick});assert.equal(answer.changed,false);assert.equal(w.store.get(threadId).model,before);w.stand.release();await w.ended(window,turnId);

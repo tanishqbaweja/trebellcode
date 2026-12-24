@@ -87,10 +87,10 @@ for(const kind of ["cursor","grok","antigravity"])STANDS[kind]=async(t,{hold,pro
 /**
  * The relay with one harness's stand-in behind it and Trebell Native active.
  * hold: the first turn stays open until release(threadId). services: more of the submit's services. settings: more settings.
- * relayOptions: more of the relay's options. serverEnv: more of the server's own environment. What else is given goes to the stand-in
+ * shares: the harness's two profiles can go on with each other's threads. relayOptions: more of the relay's options. serverEnv: more of the server's own environment. What else is given goes to the stand-in
  * (STANDS).
  */
-export async function harnessWorld(t,kind,{hold=false,services={},settings={},prompts=null,environment={},harnessSends=HARNESS_SENDERS,relayOptions={},serverEnv={},...script}={}){
+export async function harnessWorld(t,kind,{hold=false,services={},settings={},prompts=null,environment={},harnessSends=HARNESS_SENDERS,relayOptions={},serverEnv={},shares=false,...script}={}){
   const root=await mkdtemp(join(tmpdir(),`trebell-sends-${kind}-`));
   onCleanup(t,()=>rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100}));
   const cwd=join(root,"parser project");await mkdir(cwd);await writeFile(join(cwd,"parser.js"),"export const offset=1;\n");
@@ -102,7 +102,7 @@ export async function harnessWorld(t,kind,{hold=false,services={},settings={},pr
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",activeEnvironmentId:null,continueThreadsAfterRestart:false,...settings});
   const launched=[],seen=[];
   const manager=stand.muse?.manager||{
-    instances:()=>profiles.map(item=>({...item})),activeInstance:()=>({...profiles.at(-1)}),activeRuntime:()=>state.settings().agentRuntime,compatibleInstanceIds:()=>[profile],
+    instances:()=>profiles.map(item=>({...item})),activeInstance:()=>({...profiles.at(-1)}),activeRuntime:()=>state.settings().agentRuntime,compatibleInstanceIds:()=>shares?profiles.filter(item=>item.kind===kind).map(item=>item.id):[profile],
     probe:async instance=>{launched.push(instance.id);return {id:instance.id,name:kind,available:true,authenticated:true,version:stand.version||"fixture"}},
     runtimeCwd:folder=>folder,processSpawner:()=>null,remoteIo:()=>null,childEnv:()=>({}),executable:()=>process.execPath,authMethod:()=>"sign-in",env:{TREBELL_HOME:join(root,"home"),...serverEnv},...stand.manager,
   };

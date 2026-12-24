@@ -412,6 +412,16 @@ test("COMPOSER-MODEL-01, LEDGER-COMP-75: a list that comes late reaches the open
 });
 
 const accounts=[{id:"claude-default",name:"Personal",continues:["work"]},{id:"work",name:"Work",continues:["claude-default"]},{id:"client",name:"Client folder"}];
+test("COMPOSER-HARNESS-03: a switch that would end Claude Code's background work asks first, with the keyboard on the no, and only a yes switches",async({page})=>{
+  const work=["npm run dev"],{socket}=await watch(page,{harness:"claude",choices:[{harness:"native",profiles:[]},{harness:"claude",profiles:accounts}],answer:(method,params)=>{
+    if(method!=="thread/runtimeInstance/set")return undefined;if(!params.endWork)throw rpcError("Claude Code still runs npm run dev in the background. Switching the profile ends it.",-31001,{backgroundWork:work});return {thread:storedThread(threadId)};
+  }}),asked=hook(page,"dialog.endsWork"),sent=()=>socket.sent("thread/runtimeInstance/set").map(call=>call.params);
+  await composing(page,"claude");await input(page).fill("Keep my words");const pick=async()=>{await hook(page,"composer.profile").click();await option(page,"Work").click();await expect(asked).toBeVisible()};
+  await pick();await expect(asked).toContainText("Claude Code still runs npm run dev in the background. Switching to Work ends it.");await expect(asked.getByRole("button")).toHaveText(["Keep it running","Switch and end it"]);await expect(hook(asked,"dialog.cancel")).toBeFocused();
+  await page.keyboard.press("Escape");await expect(asked).toHaveCount(0);await expect(input(page)).toHaveValue("Keep my words");await expect(hook(page,"composer.note")).toHaveCount(0);expect(sent()).toEqual([{threadId,instanceId:"work"}]);
+  work.push("Review the parser");await pick();await expect(asked).toContainText("Claude Code still runs 2 things in the background: npm run dev, Review the parser. Switching to Work ends them.");await hook(asked,"dialog.cancel").click();await expect(asked).toHaveCount(0);
+  await pick();await hook(asked,"dialog.confirm").click();await expect(asked).toHaveCount(0);await expect.poll(sent).toEqual([{threadId,instanceId:"work"},{threadId,instanceId:"work"},{threadId,instanceId:"work"},{threadId,instanceId:"work",endWork:true}]);
+});
 test("COMPOSER-HARNESS-03, LEDGER-COMP-91: a Claude Code thread goes on in another account that shares its folder, and a refusal keeps the thread, the draft and the reason",async({page})=>{
   let refuse=true;
   const {socket,lists}=await watch(page,{harness:"claude",choices:[{harness:"native",profiles:[]},{harness:"claude",profiles:accounts}],answer:method=>{

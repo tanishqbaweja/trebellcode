@@ -8,6 +8,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-claude): COMPOSER-HARNESS-03: a switch that would end Claude Code's background work asks first (check c).
+- 2026-12-24 (S2-claude): COMPOSER-FOLLOW-01: a message sent into a Claude Code turn no longer cuts off the command that runs (check g).
 - 2026-12-24 (S2-claude): COMPOSER-HARNESS-01: a model, level or speed picked while Claude Code works reaches the turn that runs, and no longer costs its background work (check f).
 - 2026-12-24 (M3-spec): COMPOSER-HARNESS-02 and COMPOSER-PICKS-01: a draft starts as "New threads start with" in Settings says, for its project too, or on the second choice while a plan is used up; harnesses that are switched off are not offered, and a profile shows its colour. The classic UI's Default model counts in the classic UI alone. COMPOSER-HARNESS-03: the picker is named Profile, as a profile is not an account, and serves Codex too. COMPOSER-MODEL-01: the picker of a Trebell Native thread lists the models of the thread's own provider, then opens those of every other provider with a key; a model the installed version of a harness does not know stands last with the version it needs, and a project's own models are listed. COMPOSER-SEND-01 and COMPOSER-SLASH-01: Configure and `/model` open Settings at the provider's key or the harness's row, and a skill that is switched off is not in the menu. COMPOSER-CONTEXT-01: the meter's tooltip says what the turn and the thread cost. COMPOSER-DRAFT-01: a draft keeps the servers and skills switched for it. Reason: 10-usage (USAGE-COUNT-01), 17-harnesses, 18-connections (CONNECT-SKILLS-01, CONNECT-SCOPE-01) and 19-providers.
 - 2026-12-24 (S2-flow): COMPOSER-SEND-01: behind a turn that ended with a proposed plan the empty composer's button is Carry it out (CONV-PROPOSAL-01).
@@ -370,12 +372,14 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Data:** the profiles that can take a thread over (`continues` in `GET /api/harnesses`); `thread/runtimeInstance/set`, which checks the picked one, and `thread/runtimeInstance/updated`.
 - **Rules:**
   - Only a press on a profile switches it, never a refusal, a sign-out or a turned-off profile.
+  - What Claude Code still does in the background ends with the switch, so the person is asked first: "Claude Code still runs npm run dev in the background. Switching to Work ends it.", with "Keep it running", which has the keyboard, and "Switch and end it". The classic has no question for it: it is refused with the same words, and picking the profile again, once a second has passed, is the yes.
   - A profile with a folder of its own is not offered, since it does not have the conversation.
   - For Codex the shared folder is the settings folder: each profile keeps a sign-in folder of its own (HARNESS-PROFILE-01).
 - **Checks:**
   - a. Given Personal and Work on one folder and Client on its own, then the picker offers Personal and Work; when Work is signed out, picking it says so and keeps Personal and the draft.
+  - c. Given a Claude Code thread with `npm run dev` still running in the background, when the person picks another profile, then nothing is switched until they say so; Escape or "Keep it running" leaves the thread, its work and its profile as they were.
   - b. Given two Codex profiles that share chats, when the person picks the other in an open thread, then its next message goes to the other account and its model list is that account's.
-- **Test hooks:** `data-tb="composer.profile"` with `data-tb-profile`; `data-tb="harness.colour"`.
+- **Test hooks:** `data-tb="composer.profile"` with `data-tb-profile`; `data-tb="dialog.endsWork"`; `data-tb="harness.colour"`.
 - **Sources:** `src/agent-relay.mjs` (`thread/runtimeInstance/set`); LEDGER-COMP-91.
 
 ## Sending
@@ -448,20 +452,20 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - The button's word says what Enter will do; it changes with the setting, the draft and the turn's state, never while a press is on its way.
   - A follow-up is one submit with `followUp`; nothing else is sent for it.
   - A harness that cannot take a message into its running turn (Cursor, Grok Build, Antigravity) queues it, whatever the setting says, and the button reads "Queue".
+  - A message sent into a turn never ends what the turn waits on. Claude Code moves a running command or subagent to the background first and reads the message at once; the command goes on as background work, with a row of its own until it is done.
   - A message sent into a turn that has just completed goes next by itself: it starts the thread's next turn, or waits in the queue when another turn runs by then. When the person stopped that turn, or it failed, nothing starts by itself, as with the queue: the message comes back to the composer with the reason, and the next press sends it as a new message.
   - A message that starts with a command of the agent's own runs as a turn of its own, so during a turn it is queued, whatever the setting says, and the button reads "Queue". Its Send now is off while the turn runs and says why.
 - **Checks:**
   - a. Given a running Native turn and `followUpMode` `queue`, when the person types "Then run the tests", then the button reads "Queue"; Enter sends a submit with `followUp` `queue`, and the follow-up shows in the queue.
-  - A message sent into a turn never ends what the turn waits on. Claude Code moves a running command or subagent to the background first and reads the message at once; the command goes on as background work, with a row of its own until it is done.
   - b. Given `followUpMode` `steer`, then the button reads "Steer", and Enter sends `followUp` `steer`; the message shows inside the running turn.
   - c. Given a message sent into a turn that completes at that moment, then it starts the next turn, once, and nothing comes back; given a turn the person stopped or that failed at that moment, then the draft is back, in front of what was typed since, with the reason in the note line.
   - d. Given a follow-up with a file, when it is steered in, then the file is named under its message.
   - e. Given `followUpMode` `steer` and a running turn, then a Claude Code, OpenCode or Muse Code draft reads "Steer", and a Cursor, Grok Build or Antigravity one "Queue".
+  - g. Given a Claude Code turn that waits on `npm test`, when "Use tabs" is sent into it, then `npm test` goes on in the background and Claude reads "Use tabs" at once.
   - f. Given `followUpMode` `steer`, a running Claude Code turn and Claude's command "/review", then "/review the parser" reads "Queue" and is queued, "Look at /review" reads "Steer", and the queued command's Send now is off with "/review runs as a turn of its own, once this one ends."
 - **Test hooks:** `data-tb="composer.send"` with `data-tb-mode="send|queue|steer"`.
 - **Sources:** `ui/src/App.jsx:1119`, `:4577`; `src/trebell-state.mjs:23`; WIRE-SUBMIT-01; WIRE-SUBMIT-04; CONV-STOP-01; LEDGER-COMP-2, LEDGER-COMP-41, LEDGER-COMP-49, LEDGER-COMP-50.
 
-  - g. Given a Claude Code turn that waits on `npm test`, when "Use tabs" is sent into it, then `npm test` goes on in the background and Claude reads "Use tabs" at once.
 ### COMPOSER-CONTINUE-01 Carrying a stopped turn on
 
 - **Milestone:** M2.
