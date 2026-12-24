@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (M3-spec): CONV-LIMIT-01: the line names the limit and when it resets from fields, stops saying so once that time has passed, and leads to Usage. CONV-NOTICE-01: a turn says which servers it went without, and why. CONV-VIS-01 and CONV-WIDTH-01: their settings are in Settings. CONV-SCROLL-04: a thread can open at the person's last message. CONV-FOLD-01 and CONV-HISTORY-01: what a turn says whose steps were deleted, and a chat that was brought in shortened. CONV-STREAM-01: with private details covered, the last word waits until it is whole. Reason: 09-settings, USAGE-LEFT-01 (S3-2) and CONNECT-REACH-01.
 - 2026-12-24 (S2-flow): CONV-PROPOSAL-01, new: a plan a harness proposes stands in a card of its own, to copy, save, add to the project, answer point by point and carry out.
 - 2026-12-24 (S2-flow): CONV-MSG-01: a message sent into a turn waits in view until its harness reads it, where the harness says so (check g). CONV-LIVE-02: the MCP servers a Codex turn still waits for are named (check j).
 - 2026-12-24 (S2-flow): CONV-LIMIT-01: a Codex limit is named, with the time it resets and what would help (check c). CONV-RETRY-01: a Codex turn whose model has no room waits and goes on by itself (check e).
@@ -381,17 +382,18 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 
 ### CONV-NOTICE-01 Notices in the turn
 
-- **Milestone:** M1 (the context packet, the send's notices, a session handoff), M2 (the notices of the other harnesses).
+- **Milestone:** M1 (the context packet, the send's notices, a session handoff), M2 (the notices of the other harnesses), M3 (a server the turn went without).
 - **What the person sees:** a notice is one quiet line in the turn, with a mark of its kind:
   - the repository context the message went with: "Trebell context, 14 files", with its size in tokens;
   - a step of the send that failed but let the turn go on, in the server's words ("Could not save a checkpoint, so this turn's file changes cannot be put back."), marked as a warning;
   - the thread moving to a new session or harness, in the server's words;
   - what a harness itself tells the person (M2): a hook's reason for dropping their message, a switch to another model, a usage limit the turn waits for, a skill it had to skip, what it warns of in its settings, a line one of the person's hooks printed. It shows whole, in the harness's words, marked as a warning when it holds the message or the turn up. What it says between two turns, as when its host ended by itself, stands under the last reply, in no turn, with what the next message does, until the next turn starts;
-  - that another model answered than the one the person picked, which one and why as far as the harness says, and that a turn they wanted fast ran at normal speed (M2).
+  - that another model answered than the one the person picked, which one and why as far as the harness says, and that a turn they wanted fast ran at normal speed (M2);
+  - a server the turn went without, with the reason: "Went without docs: it needs you to sign in." (M3, `conv.without.*`, CONNECT-REACH-01).
 
   Every notice stays in view after the turn folds, in its place (CONV-FOLD-02). A notice does not open, and but for a harness's own words it is one line.
 - **States:** information / warning.
-- **Data:** the `context` item with `files` and `tokens`, stored with its turn as the turn starts and only when the context added something (`trebellContextItem`, `src/agent-relay.mjs:436-442`, added at `:2783-2786`); the submission's `checkpoint` and `context` steps that failed, with `detail.notice` (WIRE-SUBMIT-02, S1-10b); the `sessionHandoff` item and its `title`, and the `notice` item with its `title` and `tone` (WIRE-SHAPE-02); between turns, an `error` notification whose `turnId` is null (`turnless`, `src/agent-relay.mjs`).
+- **Data:** the `context` item with `files` and `tokens`, stored with its turn as the turn starts and only when the context added something (`trebellContextItem`, `src/agent-relay.mjs:436-442`, added at `:2783-2786`); the submission's `checkpoint` and `context` steps that failed, with `detail.notice` (WIRE-SUBMIT-02, S1-10b); the `sessionHandoff` item and its `title`, and the `notice` item with its `title` and `tone`, and from M3 `without`, from which the UI writes its own words (WIRE-SHAPE-02, S3-41); between turns, an `error` notification whose `turnId` is null (`turnless`, `src/agent-relay.mjs`).
 - **Rules:**
   - The context line's words are the UI's, from the item's `files` and `tokens` (PRIN-VOICE-02); the item's own `title` is not shown. The item holds those two counts only (`files` is how many entries the packet held, `tokens` an estimate), so the line names no file.
   - A send's notice belongs to the turn the submission started and shows first among its items, under the working line. It is not stored: it shows in the window that sent, not after a reload or in another window.
@@ -401,6 +403,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - A harness's note about itself is never part of its reply. One that comes before the turn has begun stands first in it, and one in the middle of the reply after those words.
   - What holds for the whole thread shows once in it, not in each turn: a warning about the harness's settings, another model that goes on answering, a speed the account does not have. It shows again when it changes, or once it had stopped and begins anew.
   - Nothing is made up: a reason shows only when the harness gives one, and a turn whose harness does not say which model or speed it ran with has no such line.
+  - The same server and reason are said once in a thread, until the server has worked there again.
 - **Checks:**
   - a. Given a send in a project whose context step reports 14 files and 3,200 tokens, then the turn shows "Trebell context, 14 files" with "3.2k tokens" first among its items, live and after a reload.
   - b. Given a checkpoint step that fails with its notice, then the turn shows the notice as a warning, and it is still in view after the turn folds.
@@ -411,7 +414,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - g. Given a Claude Code thread on Claude Opus 5.5 with Fast, whose turn Claude Sonnet 5 answers at normal speed, then the turn says both, with Claude Code's reason for the speed, live and after a reload. The next turn, which goes the same way, says neither again.
   - h. Given a harness that speaks the Agent Client Protocol and sends a note as its session starts and one in the middle of its reply, then the first stands first in the turn, the second after the words it came in, and the reply holds neither.
   - i. Given a Codex thread whose Codex warns of a key in its settings with each start, and a hook that prints a line in color, then each shows once in the thread, as clean text, with the file and line of the setting.
-- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="context"`, `sessionHandoff` or `notice`; `data-tb="turn.notice"` with `data-tb-kind="checkpoint|context|form|harness|sessionHandoff"` and `data-tb-tone="info|warning"`.
+- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="context"`, `sessionHandoff` or `notice`; `data-tb="turn.notice"` with `data-tb-kind="checkpoint|context|form|harness|sessionHandoff|server"` and `data-tb-tone="info|warning"`, and on a server's `data-tb-server` and `data-tb-why`.
 - **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-57, LEDGER-CONV-61, LEDGER-CONV-76, LEDGER-CONV-90, LEDGER-CONV-91, LEDGER-CONV-183, LEDGER-CONV-218, LEDGER-CONV-258; `src/claude-notes.mjs`; `src/codex-notes.mjs`; `#note` in `src/acp-agent-session.mjs`; `#toldSpeed` in `src/native-agent-session.mjs`.
 
 ### CONV-ERROR-01 How a turn ends without an answer
@@ -460,11 +463,12 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-LIMIT-01 A usage limit and its reset time
 
 - **Milestone:** M2 (the harnesses that report a usage limit: Claude Code, OpenCode, Muse Code, Grok Build, Codex), M3 (the reset time as a field, S3-2).
-- **What the person sees:** a turn a harness's usage limit ended ends with a limit line instead of an error line: that the harness reached its usage limit, when it resets when that is known ("Resets at 14:30"), and the harness's own words. Trebell Native has no usage limit of its own: a provider out of credit fails the turn (CONV-ERROR-01), and a rate limit is a wait (CONV-RETRY-01).
-- **States:** the reset time known / not known.
-- **Data:** a turn a usage limit ended carries `usageLimit` on its error and on its `error` notification (`src/agent-relay.mjs:1975-1978`; Codex's, `src/gui-server.mjs:4024-4026`); the reset time is in the harness's own message today (Muse Code's, `src/muse-agent-session.mjs:1083-1094`) and is sent as a field from S3-2.
+- **What the person sees:** a turn a harness's usage limit ended ends with a limit line instead of an error line: that the harness reached its usage limit, and its own words; from M3 which limit is used up ("5-hour limit of Claude Code is used up."), or that the harness reached its usage limit when it does not say which; when it resets, when that is known ("Resets at 14:30", "Resets on Mon, 09:00"); and "Usage", which opens Usage at that account's card (USAGE-WINDOW-01). Trebell Native has no usage limit of its own: a provider out of credit fails the turn (CONV-ERROR-01), and a rate limit is a wait (CONV-RETRY-01).
+- **States:** the reset time known / not known / past.
+- **Data:** a turn a usage limit ended carries `usageLimit` on its error and on its `error` notification (`src/agent-relay.mjs:1975-1978`; Codex's, `src/gui-server.mjs:4024-4026`); which limit it was and when it resets are `error.limit` (S3-2, USAGE-LEFT-01), null when the harness does not say; today the time is in the harness's own message alone (Muse Code's, `src/muse-agent-session.mjs:1083-1094`).
 - **Rules:**
-  - Until the reset time comes as a field, the line shows the harness's message as it comes and no time of its own.
+  - The name and the time come from `error.limit` alone. Without it, as in a turn from before, the line shows the harness's message as it comes, and no name and no time of its own.
+  - (M3) Once the reset time has passed, by the window's minute, the line reads "5-hour limit of Claude Code was used up." with no time.
   - An empty balance never resets, so a turn it ended has an error line in the harness's words. Too many requests in a short time are no used-up limit either (CONV-RETRY-01).
   - What Codex says of its limits stands under its words in a smaller line: which one is used up ("The weekly limit is used up."), when it resets ("It resets at 14:30.", with the day when that is not today), and what would help: credits on the person's account, or the owner of their workspace. Of two that are used up it is the one that resets last. Nothing shows where Codex cannot say.
   - The time shows in the person's locale (PRIN-VOICE-02).
@@ -472,7 +476,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - a. Given (M2) a Claude Code turn that ends with `usageLimit` and the message "Claude usage limit reached. Resets at 2:30pm.", then the turn ends with the limit line holding that message, and no error line.
   - b. Given a Native turn its provider fails for lack of credit, then it ends with an error line, not a limit line.
   - c. Given a Codex turn its weekly limit ended, on an account without credits, then the limit line names the weekly limit, the day and time it resets and that credits would help, live and after a reload.
-- **Test hooks:** `data-tb="turn.limit"` with `data-tb-state="reset-known|reset-unknown"`.
+  - d. Given (M3) a Claude Code turn whose error has `limit` `five_hour` with a reset at 17:20, then the line reads "5-hour limit of Claude Code is used up." and "Resets at 17:20", and Usage opens at Claude Code's card; given 17:20 past, then "5-hour limit of Claude Code was used up." with no time.
+- **Test hooks:** `data-tb="turn.limit"` with `data-tb-state="reset-known|reset-unknown"`, `reset-past` from M3, and `data-tb-limit`; `data-tb="limit.usage"`.
 - **Sources:** `src/agent-relay.mjs:1975-1978`; `src/gui-server.mjs:4024-4026`; `src/muse-agent-session.mjs:1083-1094`; LEDGER-CONV-61, LEDGER-CONV-79, LEDGER-CONV-88.
 
 ### CONV-COMPACT-01 The compaction divider
@@ -666,6 +671,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - At every delta the text shows exactly as the whole text so far would.
   - A new block fades in once, over 200 ms; under reduced motion it does not (PRIN-MOTION-01).
   - The turn's end draws nothing again: no row jumps or flashes as the open text becomes the finished reply.
+  - While "Cover private details" is on, the last word of a growing text is not drawn until it is whole, so nothing shows before its bar (SETTINGS-PRIVATE-01, M3).
 - **Checks:**
   - a. Given a 40-turn thread at its end and a reply streaming 24 characters 32 times a second for 4 s, then no row above the streaming row changes its distance from the top of the conversation's content.
   - b. Given a reply of three paragraphs streamed, then each paragraph, once finished, keeps its element until the turn ends, and the fade ran once for each.
@@ -745,6 +751,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - The duration is the server's `durationMs` in the finished form (PRIN-VOICE-02). A turn with no measured duration (`durationMs` missing or 0, as an imported turn has) reads without a time: "Finished, 9 steps".
   - The step count counts the turn's tool steps of every status; text, reasoning, notices and waits are not steps. Failed steps are those that read failed (CONV-STEP-03): declined, not allowed and not run are not.
   - A later end of the same turn (the server ran it again after a restart) changes the line to that end; the same end come again changes nothing.
+  - A turn whose steps the rule of Storage deleted (`stepsRemoved`, WIRE-SHAPE-01) keeps its line with the count it had. Opened, it holds what is left and one line: "Its 9 steps were deleted on 24 Dec to save space." (SETTINGS-STORAGE-01, M3).
   - What stays in view under a folded line is CONV-FOLD-02's.
 - **Checks:**
   - a. Given a Native turn that completed in 184,310 ms with 9 steps, then its line reads "Finished in 3m 4s, 9 steps" and its steps are hidden; pressing the line shows them in order, and pressing it again hides them.
@@ -755,7 +762,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - f. Given a turn's end, then its fold line is the element that was its working line (the same `data-tb-key`).
   - g. Given a running turn whose working line the person presses, then the steps that come next come folded, and when the turn completes it stays folded; given a running turn the person folds and then opens again, when it completes, then it stays open.
   - h. Given a finished turn the person opened, when the person sends the thread's next message and that turn ends, then the earlier turn is still open.
-- **Test hooks:** `data-tb="turn.working"` with `data-tb-state="ended"`, `data-tb-outcome="finished|stopped|failed"`, `data-tb-steps`, `data-tb-failed` and `aria-expanded`.
+- **Test hooks:** `data-tb="turn.working"` with `data-tb-state="ended"`, `data-tb-outcome="finished|stopped|failed"`, `data-tb-steps`, `data-tb-failed` and `aria-expanded`; `data-tb="turn.stepsRemoved"`.
 - **Sources:** `src/agent-thread-store.mjs:13-17`, `:341-348`; `ui/src/turn-outcome.js:127-147`; `ui/src/turn-activity.js:117-131`; `ui/src/components/TurnActivityCard.jsx:11-31`; LEDGER-CONV-19, LEDGER-CONV-26, LEDGER-CONV-28, LEDGER-CONV-29, LEDGER-CONV-31, LEDGER-CONV-141, LEDGER-CONV-238, LEDGER-CONV-240, LEDGER-CONV-243, LEDGER-CONV-244, LEDGER-CONV-250, LEDGER-CONV-254.
 
 ### CONV-FOLD-02 What stays in view after the fold
@@ -830,7 +837,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 
   While the find bar is open (08-palette-and-find), rows the setting hides show again and folds holding a match open; when it closes, they hide again.
 - **States:** all / hideFinished / repliesOnly; find open.
-- **Data:** the setting `stepVisibility` in the new UI's own settings, `nextUi` (WIRE-COEXIST-02); find in thread (08-palette-and-find).
+- **Data:** the setting `stepVisibility` in the new UI's own settings, `nextUi` (WIRE-COEXIST-02), which is `general.steps` in Settings (SETTINGS-GENERAL-01); find in thread (08-palette-and-find).
 - **Rules:**
   - The setting only hides rows: it changes nothing the server sends or keeps, and no step count.
   - A change of the setting keeps the row being read in its place.
@@ -847,7 +854,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Milestone:** M1 (the reading width), M3 (Wide and Full, LAYOUT-LANE-01's setting).
 - **What the person sees:** the conversation fills the lane LAYOUT-LANE-01 gives it. Text wraps at the lane's width; a code block, a table or an opened step's output scrolls sideways inside itself, never the lane; the person's bubble keeps to about three quarters of the lane. A change of width keeps the row being read in its place.
 - **States:** reading / wide / full.
-- **Data:** LAYOUT-LANE-01; the setting `conversationWidth` in `nextUi` (WIRE-COEXIST-02).
+- **Data:** LAYOUT-LANE-01; the setting `conversationWidth` in `nextUi` (WIRE-COEXIST-02), which is `look.width` in Settings and the same one LAYOUT-LANE-01 follows: Reading is 44 rem, Wide 60 rem, Full the main column less its margins (SETTINGS-TYPE-01).
 - **Rules:**
   - Nothing in a row is wider than the lane.
   - The widths come from the tokens (PRIN-LOOK-01).
@@ -917,17 +924,19 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 
 ### CONV-SCROLL-04 Each thread's place and folds
 
-- **Milestone:** M1.
+- **Milestone:** M1, M3 (at the person's last message).
 - **What the person sees:** each thread comes back where the person left it: at its new end when it was at its end, else at the row they were reading, with each fold, step and group the person opened or closed as they left it. This holds for the 100 threads read last, while the page stays open; after a reload a thread opens at its end, its turns open or folded as CONV-FOLD-01 says for stored turns.
 - **States:** remembered / not remembered (it opens at its end).
 - **Data:** the classic keeps where each of the last 100 threads was read, in memory (`rememberThreadScrollPosition`, `ui/src/thread-scroll.js:36-44`); the view is the window's own and goes with the page (PRIN-THIN-01).
 - **Rules:**
   - The place kept is the row being read and its distance from the view's top, so rows added meanwhile do not move it.
   - The place and the open folds are back before the thread's first frame.
+  - With "A thread opens" at "At your last message" (`general.openAt`, SETTINGS-GENERAL-01, M3) a thread opens every time with the person's last message 16 px under the lane's top, also one left elsewhere, and one with no message of the person's at its end. Its folds are as they were left.
 - **Checks:**
   - a. Given thread A read at its tenth turn with one fold opened, when the person opens thread B and then A again, then A shows its tenth turn at the same place in its first frame, with that fold open.
   - b. Given thread A left at its end and a turn that ended in A while B showed, when A opens, then A shows its new end.
   - c. Given 101 threads read in turn, when the first one opens again, then it opens at its end.
+  - d. Given that value and a thread whose last answer is three views long, when it opens, then the person's last message is 16 px under the lane's top in the first frame, and rows that come later do not move it.
 - **Test hooks:** `data-tb-row-id`; `aria-expanded` on fold lines, steps and groups.
 - **Sources:** `ui/src/thread-scroll.js:1-44`; PRIN-THIN-01; LEDGER-CONV-223.
 
@@ -946,13 +955,15 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - A failed page keeps the conversation as it was; Retry asks for the same page once, and the keyboard stays on the line.
   - A cursor the server no longer knows makes the window read the thread again from its resume (WIRE-HISTORY-01).
   - A repeated cursor or pages that add no new turns cannot cause an endless read. Recover from an expired cursor once per automatic walk, then offer a manual Retry. After a drop, read back through missed turns to the last known one. Preserve the cursor for still older pages.
+  - A chat that was brought in shortened (`broughtIn.earlier`, WIRE-SHAPE-01) has, over its first message, once every turn is loaded: "The 214 earlier messages of this chat are with Claude Code." (SETTINGS-CHATS-01, M3).
+  - A message of it that was too long to be brought in whole (`cut`, WIRE-SHAPE-01) ends with "The rest of this message is with Claude Code." (M3)
 - **Checks:**
   - a. Given a thread of 45 turns, when it opens and the person scrolls to its start, then three pages load, each turn once, in order, and the line goes.
   - b. Given the person reading the top turn of the loaded turns, when the next page lands above, then that turn stays at the same place on screen in every frame.
   - c. Given a page that fails, then the line says so with the reason and Retry, in view, and Retry loads it.
   - d. Given the keyboard on "Load earlier messages", when the person presses Enter and the page lands, then the keyboard is still on the line, now above the page.
   - e. Given more than one page of missed turns and a failed continuation, Retry must place all recovered turns in server order, including a completion delivered while a newer live turn was being read.
-- **Test hooks:** `data-tb="history.more"` with `data-tb-state="idle|loading|failed"`; `data-tb="history.loadEarlier"`; `data-tb="history.retry"`.
+- **Test hooks:** `data-tb="history.more"` with `data-tb-state="idle|loading|failed"`; `data-tb="history.loadEarlier"`; `data-tb="history.retry"`; `data-tb="conv.broughtIn"` with `data-tb-count`, `data-tb="message.cut"`.
 - **Sources:** `ui/src/App.jsx:706`; `ui/src/thread-scroll.js:50-102`; `src/agent-relay.mjs:2394-2398`; WIRE-HISTORY-01; LEDGER-CONV-8, LEDGER-CONV-9, LEDGER-CONV-27, LEDGER-CONV-46, LEDGER-CONV-215, LEDGER-CONV-224, LEDGER-CONV-236, LEDGER-CONV-237, LEDGER-CONV-248.
 
 ### CONV-HISTORY-02 The cache of recent timelines

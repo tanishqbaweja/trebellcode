@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (M3-spec): KEYS-TABLE-01: a command can have several keys, and Settings writes them. KEYS-MATCH-01 and KEYS-LAYER-01: Ctrl+F in Settings is its search, no command runs while a key is recorded, and Settings and Usage are layers whose Escape takes one thing away at a time. Reason: SETTINGS-KEYS-01, SETTINGS-WINDOW-01.
 - 2026-12-21 (R1-6): KEYS-TABLE-01 makes an early Stop specific to a live turn. KEYS-LAYER-01 distinguishes a click outside a picker from returning to its opener, so focus does not jump away from the next task.
 
 ## The table
@@ -31,7 +32,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   | `rightPanelClose` | Mod+W | the desktop app, the panel open, no dialog | Closes the right panel | LAYOUT-PANEL-01 |
   | `rightPanelMaximize` | none | the panel open, no dialog | Maximizes or restores the panel | LAYOUT-PANEL-01 |
   | `projectSearch` | Mod+Shift+F | no dialog | Puts the keyboard in the sidebar's search | SIDEBAR-SEARCH-01 |
-  | `settings` | Ctrl+, | no dialog | Opens Settings (LAYOUT-MODAL-01's dialog in M1) | LAYOUT-MODAL-01 |
+  | `settings` | Ctrl+, | no dialog | Opens Settings (LAYOUT-MODAL-01's dialog in M1 and M2) | LAYOUT-MODAL-01, SETTINGS-WINDOW-01 |
   | `steerQueued` | Ctrl+Shift+Enter | a thread shows whose turn runs or whose queue waits, no dialog | Sends the oldest queued follow-up now | COMPOSER-QUEUE-01 |
   | `undoThreadAction` | Mod+Z | an Undo is offered, the keyboard is not in a text field, no dialog | Undoes the last thread action | SIDEBAR-UNDO-01 |
   | `modelPicker` | Mod+Shift+M | no dialog | Opens or closes the model picker | COMPOSER-MODEL-01 |
@@ -41,7 +42,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **States:** none of its own.
 - **Data:** the commands, their defaults and their conditions (`KEYBINDING_COMMANDS`, `ui/src/keybindings.js:1-47`); the person's rules, `keybindingRules`, and the older `keyboardShortcuts` (`src/trebell-state.mjs:48-49`), read together (`normalizeKeybindingRules`, `ui/src/keybindings.js:53-73`); the classic runs each command (`ui/src/App.jsx:3058-3156`), and while a thread opens it skips Stop, Settle and Pin (`openingPending`, `:3097-3101`) and steps previous and next from the thread being opened (`:3102-3103`).
 - **Rules:**
-  - The new UI reads the person's rules as the classic does, and never writes them in M1 (WIRE-COEXIST-02).
+  - The new UI reads the person's rules as the classic does, but every rule of a command and not the last alone, and from M3 Settings writes them, one command at a time (`POST /api/shortcuts`, S3-14). A command runs on every key its rules give, and where one key shows it is the first that works.
   - A command whose surface is not built in the new UI yet does nothing, and its key passes on as if it had no rule.
   - A thread command acts on the thread the header names: the one asked for last, also while it opens (SIDEBAR-OPEN-01). Settle and Pin act at once from its feed record. An early Stop during an explicit Native open uses the working record's `activeTurnId` once. A hover, a stale record during reconnect or a record without that id cannot authorise an interrupt: wait for a confirmed target, never guess or stop by thread alone (LEDGER-THREAD-25, restated). Previous and next step from the shown thread.
   - A held key runs its command once; only `threadPrevious` and `threadNext` go on while held.
@@ -66,6 +67,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - The conditions the new UI sets are the classic's names: `threadOpen`, `running`, `queueHeld`, `modalOpen`, `textInputFocus`, `chatFocus`, `rightPanelOpen`, `sidebarOpen`, `undoAvailable`, `modelPickerOpen`, `projectOpen` and `desktop`; in M1 `terminalFocus`, `terminalOpen`, `previewFocus`, `threadSearch`, `pullRequestOpen` and `codexRuntime` are false.
   - `modalOpen` holds while a dialog, the palette or a card's own question takes the keyboard (KEYS-LAYER-01).
   - A key that runs a command does nothing else: the browser's own use of it is stopped.
+  - While Settings is open, Ctrl+F (Mod+F) puts the keyboard in its search with the words selected, and the browser's own find does not open (SETTINGS-SEARCH-01, M3).
+  - While a shortcut is recorded no command runs and every key goes to the recording (SETTINGS-KEYS-01, M3).
 - **Checks:**
   - a. Given the default rules, when the person presses Ctrl+Alt+B, or Cmd+Alt+B, then `rightPanelToggle` runs (its key is Mod+Alt+B); when they press Ctrl+Shift+Alt+B, a modifier more, or Ctrl+Cmd+Alt+B, Ctrl and Cmd both, then nothing runs.
   - b. Given the keyboard in the composer, when the person presses "[", then the letter is typed and no command runs.
@@ -78,7 +81,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 ### KEYS-LAYER-01 Layers, and what Escape closes
 
 - **Milestone:** M1.
-- **What the person sees:** what opens over the window is a layer: a menu, a picker, the @ and / menus, the palette, a dialog (Delete, Snooze, the Settings dialog), the header's rename field while it is open, and the editing of a queued follow-up. Escape closes the top layer and nothing under it, and the keyboard goes back to where it was before that layer opened. While a dialog, the palette or the rename field has the keyboard, the window's commands wait, except the palette's own key; a turn behind goes on. With no layer open, Escape does nothing of the window's own.
+- **What the person sees:** what opens over the window is a layer: a menu, a picker, the @ and / menus, the palette, a dialog (Delete, Snooze, the Settings dialog, from M3 Settings and Usage), the header's rename field while it is open, and the editing of a queued follow-up. Escape closes the top layer and nothing under it, and the keyboard goes back to where it was before that layer opened. While a dialog, the palette or the rename field has the keyboard, the window's commands wait, except the palette's own key; a turn behind goes on. With no layer open, Escape does nothing of the window's own.
 - **States:** no layer / one or more layers open, the top one taking the keyboard.
 - **Data:** `modalOpen` and `textInputFocus` in the conditions (`ui/src/keybindings.js:114`); the classic closes a menu on Escape and gives the keyboard back to its button (`ui/src/components/ThreadSidebar.jsx:74-90`), keeps a question's Escape to itself (`ui/src/components/QuestionModal.jsx:8-11`), and keeps the palette's key from opening it over a question (`ui/src/App.jsx:3091-3093`).
 - **Rules:**
@@ -87,6 +90,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A layer that closes gives the keyboard back to the control that opened it, or to where the keyboard was when it opened by a key (LAYOUT-FOCUS-01).
   - A press outside a picker instead leaves the keyboard where the press put it. Opening a new menu or navigating to a panel dismisses the superseded menu. Cancelling the palette without choosing an action restores the underlying control.
   - A rename names the thread it started on: while the rename field has the keyboard, no command changes which thread shows.
+  - Settings and Usage hold what Escape takes away first (LAYOUT-MODAL-01), and while one is open the palette's key waits too (M3).
 - **Checks:**
   - a. Given the model picker open over the composer, when the person presses Escape, then the picker closes, the composer keeps its draft, and the keyboard is on the picker.
   - b. Given the Delete dialog open over a row's menu, when the person presses Escape twice quickly, then the dialog closes first, and the second Escape closes nothing it was not aimed at.
@@ -137,7 +141,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ## Later
 
-- **M3:** the Shortcuts page of Settings, which edits the rules, with its search and the key a person's keyboard layout gives (LEDGER-KEY-6, LEDGER-KEY-8, LEDGER-KEY-9).
+- **M3:** Shortcuts in Settings, which edits the rules, with its search and the key a person's keyboard layout gives: LEDGER-KEY-6, LEDGER-KEY-8 and LEDGER-KEY-9 are carried by SETTINGS-KEYS-01.
 - **M4:** the commands of the M4 surfaces and their keys (the terminal, the preview, find, back and forward, stash, the number keys for threads and models, the copy keys, the theme); the project actions' own keys (LEDGER-KEY-1 to LEDGER-KEY-5, LEDGER-KEY-7, LEDGER-KEY-10, LEDGER-KEY-11).
 - **M5:** where the keyboard goes after every action of every surface.
 

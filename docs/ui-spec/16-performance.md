@@ -4,6 +4,7 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
 
 **Changelog.**
 
+- 2026-12-24 (M3-spec): PERF-P6 covers Usage and Welcome too. Reason: USAGE-WINDOW-01, WELCOME-PAGE-01.
 - 2026-12-24 (S2-steps): PERF-BUDGET-02: code colouring is in, by the library and grammars Trebell has already, as a part of its own that the first opened step loads.
 - 2026-12-24 (S2-codex): PERF-BUDGET-01: of each icon the build keeps the weights the UI draws. PERF-BUDGET-02: the build people get holds no part of the gallery, as strings.md already said. Together they took 16 KB raw off the first load and 134 KB raw off what loads later, and the limit of the latter went down with them.
 - 2026-12-24 (M1-LEDGER): A table of the ledger's performance, recovery and Trebell Native rows of M1. PERF-P8's rows drawn and PERF-P5's reads alone at a start are held by tests.
@@ -183,8 +184,8 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
 
 ### PERF-P6 Nothing animates or asks at idle
 
-- **Milestone:** M1 (the chat, the start screen, the error screen), M3 (the Settings modal), M4 (the panels).
-- **What is measured:** on a chat after a finished turn, on the start screen, on the error screen and, from M3, with the Settings modal open: once the page has settled for 1.5 s with the pointer away, no animation with infinite iterations runs; then for 10 s, the page sends no HTTP request and no request on its sockets. What the server pushes does not count.
+- **Milestone:** M1 (the chat, the start screen, the error screen), M3 (Settings, Usage and Welcome), M4 (the panels).
+- **What is measured:** on a chat after a finished turn, on the start screen, on the error screen and, from M3, with Settings or Usage open and on Welcome: once the page has settled for 1.5 s with the pointer away, no animation with infinite iterations runs; then for 10 s, the page sends no HTTP request and no request on its sockets. What the server pushes does not count.
 - **States:** idle.
 - **Data:** the classic's B15 (`ui/e2e/perf-budgets.spec.js:16`, `:23-38`) and its polling budgets (`:114-155`); LEDGER-PERF-48; PRIN-MOTION-01.
 - **Rules:**
