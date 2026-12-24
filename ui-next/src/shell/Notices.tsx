@@ -63,9 +63,9 @@ export function Notices() {
   if (concerned && needsKey && harness === "native") lines.push({ kind: "native-key", words: t("notice.nativeKey"), actions: <button type="button" onClick={pressOnce(() => openSettings("models.key"))}>{t("notice.nativeKey.action")}</button> });
   if (concerned && harness && !ready) lines.push({ kind: "harness-not-ready", words: t("notice.harnessNotReady", { harness: harnessWords(harness) }), detail,
     actions: <button type="button" onClick={pressOnce(() => openSettings(`harnesses.${harness}`))}>{t("sidebar.settings")}</button> });
-  for (const [key, { id, place, failure }] of Object.entries(failed)) {
-    lines.push({ kind: "save-failed", about: id, key, words: t("notice.saveFailed", { setting: t(failure.name) }), detail: failure.reason,
-      actions: <button type="button" onClick={pressOnce(() => openSettings(id, place))}>{t("action.open")}</button> });
+  for (const [key, { id, place, provider, failure }] of Object.entries(failed)) {
+    lines.push({ kind: "save-failed", about: id, key, words: t("notice.saveFailed", { setting: t(failure.name, failure.named) }), detail: failure.reason,
+      actions: <button type="button" onClick={pressOnce(() => openSettings(id, place, provider))}>{t("action.open")}</button> });
   }
   return (
     <div className={styles.lane} data-tb="notices" role="status">

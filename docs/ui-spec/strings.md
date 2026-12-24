@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-25 (S3-4): `settings.key.cannotTell`, for a saved key whose test could not be made, and two of the gallery's page of Settings.
 - 2026-12-24 (S3-1): the strings General and the Settings window use are in the UI's own module, `ui-next/src/strings/settings.ts`, which the string module takes in. `settings.elsewhere`, `start.folderFailed`, `start.restore` and the gallery's page of Settings are new here, `dialog.classicSettings` says what is still in the classic UI, `settings.general.continue.classic` is gone, and five counted strings write their two forms as the others do. A test holds every string of the module to this file.
 - 2026-12-24 (M3-spec): The strings of step 3: a section each for 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers, and what they add to the shared actions, the notices, the start screen, the right panel, the numbers, the conversation, the sidebar, the composer and the palette. `composer.profile`, `composer.profile.running` and `composer.profile.switching` name a profile, no longer an account. `conv.retry.recovered` and `conv.retry.stopped`, which stood here twice, stand once. Reason: the spec of step 3.
 - 2026-12-24 (S2-flow): `conv.proposal` and its nine, and `composer.carryOut` and its two, for a plan the agent proposes (CONV-PROPOSAL-01).
@@ -1069,6 +1070,7 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `settings.key.refused` | {service} refused this key. | The same, followed by the service's own words |
 | `settings.key.keptOld` | The key saved before goes on working. | The same, when there is one |
 | `settings.key.notTested` | Could not test this key, so it was not saved. | The same, followed by the reason and Retry |
+| `settings.key.cannotTell` | Could not test this key now. | The same after Test, followed by the reason and Retry |
 | `settings.key.firstUse` | It cannot be tested here. The first use tells whether it works. | The same, for a service with no test |
 | `settings.address.covered` | Address covered | In place of an account's address (SETTINGS-ADDRESS-01) |
 | `settings.job.needsYou` | Finish signing in in your browser | A job that waits for the person (SETTINGS-JOB-01) |
@@ -3062,6 +3064,8 @@ The gallery (`/next/gallery`, U1-1) draws parts of the new UI for development an
 | `gallery.settings.with` | Only there while the switch is on |
 | `gallery.settings.own` | A control of its own |
 | `gallery.settings.press` | Press |
+| `gallery.settings.key` | A key |
+| `gallery.settings.service` | A service |
 | `gallery.conversation.reload` | Open it again after a reload |
 | `gallery.conversation.sequence.liveTurn` | A Native turn with its context, a warning, a steered message and its reply |
 | `gallery.conversation.sequence.storedTurns` | A thread opened again: imported replies, a reply a restart cut off and an unknown step |

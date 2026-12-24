@@ -24,7 +24,7 @@ const say = ({ id, values }: Words): string => t(id, values);
 const isWide = ({ control }: Setting): boolean => control.kind === "switches" || (control.kind === "text" && control.lines !== undefined) || (control.kind === "own" && control.wide === true);
 
 /** A failed save, with the reason and a way to send it again. */
-export function SaveFailed({ failure, onRetry }: { readonly failure: Failure; readonly onRetry: () => void }) {
+export function SaveFailed({ failure, onRetry }: { readonly failure: Pick<Failure, "reason">; readonly onRetry: () => void }) {
   return (
     <p className={styles.failure} role="alert" data-tb="settings.error">
       {t("settings.saveFailed")} <span data-tb-data="">{failure.reason}</span>{" "}

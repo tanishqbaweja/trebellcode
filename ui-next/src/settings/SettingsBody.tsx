@@ -135,6 +135,7 @@ export function SettingsList({ section, settings: all, go, Under }: {
 }
 
 export { ChangedFoot } from "./changed/Changed";
+export { Leave } from "./Leave";
 
 export function RailResults({ query, index, onIndex, enter, onEntered }: {
   readonly query: string;

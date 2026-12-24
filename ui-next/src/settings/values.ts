@@ -1,5 +1,5 @@
 import { createStore, useStore } from "zustand";
-import type { StringId } from "../strings/strings";
+import type { StringId, StringValues } from "../strings/strings";
 
 // Settings as this window shows them, and how a change of one is saved (SETTINGS-SAVE-01): the app's own, and those of a place, a project or
 // a system, that has values of its own (places.ts). A change shows at once, before the server has it. Each setting has one request on its way
@@ -26,8 +26,9 @@ export interface Transport {
 
 export interface Failure {
   readonly patch: Patch;
-  /** The setting's name, for a notice. */
+  /** The setting's name, for a notice, and what the name holds. */
   readonly name: StringId;
+  readonly named?: StringValues | undefined;
   readonly reason: string;
 }
 export interface SettingsValues {
@@ -61,6 +62,8 @@ export const together = (patches: readonly Patch[]): Patch =>
 export interface Unsaid {
   readonly id: string;
   readonly place: string | null;
+  /** Which provider's key it is about, among the keys of the others. */
+  readonly provider?: string | null;
   readonly failure: Failure;
 }
 export const unsaid = createStore<Readonly<Record<string, Unsaid>>>(() => ({}));
