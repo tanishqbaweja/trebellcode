@@ -563,6 +563,17 @@ export class TimelineAdapter {
   }
 
   /**
+   * The person comes back to the window. Meanwhile they may have gone on with the thread it shows in a terminal, which Claude Code allows
+   * (WIRE-CLAUDE-02): the server looks, and sends what was added there as frames.
+   */
+  comeBack(): void {
+    const threadId = this.#shown;
+    const state = this.#store.getState();
+    if (threadId === null || state.sync.byThread[threadId] !== "current" || threadOwner(state, threadId) !== "claude" || !this.#can("timeline")) return;
+    this.#request("trebell/thread/view", { threadId }).catch(() => {});
+  }
+
+  /**
    * Reads a thread ahead of its open, as the pointer rests on its row (CONV-HISTORY-02): one page of its newest turns, which starts nothing
    * on the server, never its resume. The thread is opened in the cache. Nothing is sent for a thread the cache holds in step or reads
    * already. Returns whether it sent the read.

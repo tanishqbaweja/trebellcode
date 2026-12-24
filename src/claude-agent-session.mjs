@@ -752,8 +752,8 @@ const INVENTORY_MACHINE=1,INVENTORY_WORKSPACE=2,INVENTORY_LIVE=3;
 export class ClaudeAgentSession{
   // Each rewind's pending fork, mapped to the conversation it left (restored when Claude Code rejects the fork).
   #rewindOrigins;
-  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onElicitation=null,onWakeTurn=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses,endProcess=pid=>process.kill(pid),treeDelayMs=CLAUDE_TREE_DELAY_MS,launchGate=null}={}){
-    this.command=command;this.cwd=cwd;this.env=env;this.permissionMode=normalizePermissionMode(mode);this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;this.onWakeTurn=onWakeTurn;this.version=version;this.spawnProcess=spawnProcess;
+  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onElicitation=null,onWakeTurn=null,onSent=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses,endProcess=pid=>process.kill(pid),treeDelayMs=CLAUDE_TREE_DELAY_MS,launchGate=null}={}){
+    this.command=command;this.cwd=cwd;this.env=env;this.permissionMode=normalizePermissionMode(mode);this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;this.onWakeTurn=onWakeTurn;this.onSent=onSent;this.version=version;this.spawnProcess=spawnProcess;
     // Who shows an MCP server's question to the person (#elicitation); without one, Claude Code declines every such question itself.
     // elicitationGrants: the questions the person allowed for the rest of this session, by server and words, for every process of it.
     this.onElicitation=typeof onElicitation==="function"?onElicitation:null;this.elicitationGrants=new Set();
@@ -877,6 +877,7 @@ export class ClaudeAgentSession{
       // A process that ended while it opened (it exited, or Stop or close ended it) ends the turn as its pump would have.
       if(live.closed){turn.cancelRequested=live.stopped;turn.queryError=live.failure;this.#finishTurn(turn);return turn.promise}
       live.input.push({type:"user",message:{role:"user",content},parent_tool_use_id:null,uuid:promptUuid});
+      this.onSent?.(promptUuid);
       if(live.sawInit)this.#delivered(turn);
       return turn.promise;
     }finally{if(this.opening===opening)this.opening=null}
@@ -1119,6 +1120,14 @@ export class ClaudeAgentSession{
     this.pendingFork={sourceSessionId,targetSessionId,resumeSessionAt:upToMessageId};
     this.#rewindOrigins.set(this.pendingFork,previous);
     return {sessionId:targetSessionId,lazyFork:{...this.pendingFork}};
+  }
+  /**
+   * Lets the Claude Code that rests between turns go, because its conversation went on elsewhere: the next message opens one that has all of it.
+   * Gives false while it works, in a turn or in the background.
+   */
+  async letGo(){
+    if(this.opening||(this.turn&&!this.turn.settled)||this.live?.backgroundTasks.size)return false;
+    clearTimeout(this.idleTimer);await this.#closeLive();return true;
   }
   async close(){
     if(this.closed)return;this.closed=true;clearTimeout(this.idleTimer);

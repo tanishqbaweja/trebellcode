@@ -27,7 +27,11 @@ export const appTimeline = (): TimelineAdapter | null => appAdapter;
 
 /** Startup already read the setup. Refresh it only on focus or a reconnect. */
 export function startConnection(): () => void {
-  window.addEventListener("focus", readBootstrap);
+  const focused = (): void => {
+    void readBootstrap();
+    adapter.comeBack();
+  };
+  window.addEventListener("focus", focused);
   let connected = false;
   // The development build checks every frame against the wire contract and logs what does not match. The production build reads
   // import.meta.env.DEV as false and drops the check, so it carries neither the contract's schemas nor zod.
@@ -83,7 +87,7 @@ export function startConnection(): () => void {
   return () => {
     stopAttention();
     inbox.dispose();
-    window.removeEventListener("focus", readBootstrap);
+    window.removeEventListener("focus", focused);
     stopFollowing();
     socket?.stop();
     adapter.dispose();

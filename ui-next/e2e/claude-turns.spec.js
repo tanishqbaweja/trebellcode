@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { claudeMessagesToTurns, importClaudeHistory } from "../../src/agent-history-import.mjs";
+import { claudeRecord } from "../../tests/fixtures/claude-record.mjs";
 import { claudeResult } from "../../tests/fixtures/scripted-claude-sdk.mjs";
 import { onHarness } from "./harness-page.js";
 import { hook } from "./helpers.js";
@@ -242,5 +243,22 @@ test("CONV-PLAN-01, WIRE-SHAPE-02, LEDGER-CONV-160: a to-do list an earlier buil
       await expect(rows.steps).toHaveCount(2);await expect(rows.step("Edited CHANGELOG.md")).toHaveAttribute("data-tb-state","done");
       await rows.step("To-do list").locator('[data-tb="step.toggle"]').click();await expect(rows.step("To-do list")).toContainText("InputValidationError");
     }
+  });
+});
+
+test("CONV-HISTORY-03, WIRE-CLAUDE-02: messages sent in a terminal show under the last turn as the person comes back to the window, the first with its line, and the message being written stays",async({page})=>{
+  const record=claudeRecord();
+  await onHarness(page,"claude",record.options,async w=>{
+    await record.keep(w);const {rows}=w,id=w.thread();await w.open(id);await w.say("Fix the offsets");await w.ended("finished");await rows.input.fill("Still being written");
+    await record.write(w.store.get(id).providerSessionId,[["user","And the docs?"],["assistant","The docs are done."],["user","Now the tests"],["assistant","The tests pass."]]);
+    await page.evaluate(()=>window.dispatchEvent(new Event("focus")));
+    for(const again of [false,true]){
+      if(again)await w.reload();
+      await expect(rows.messages).toHaveText([/Fix the offsets/,/And the docs\?/,/Now the tests/]);await expect(rows.answer).toHaveText(["Done 1.","The docs are done.","The tests pass."]);
+      await expect(rows.notice).toHaveText(["This message and the one after it were sent in Claude Code, outside Trebell Code."]);await expect(rows.input).toContainText("Still being written");
+    }
+    // The next message goes on from all of it, and a name given there is the thread's.
+    await rows.input.fill("");await w.say("Thanks");await w.ended("finished");await expect(rows.answer.last()).toHaveText("Done 2.");await expect(rows.answer).toHaveCount(4);
+    await record.name(w.store.get(id).providerSessionId,"Offsets and docs");await page.evaluate(()=>window.dispatchEvent(new Event("focus")));await expect(hook(page,"header.title")).toHaveText("Offsets and docs");
   });
 });

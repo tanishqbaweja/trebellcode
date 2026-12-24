@@ -465,4 +465,17 @@ export class AgentThreadStore{
     const thread={...found.thread,status:status==="failed"?{type:"systemError"}:{type:"idle"}};delete thread.recovery;thread.updatedAt=completedAt;this.#persistTurn(thread,turn);this.#cacheMetadata(thread);return clone(turn);
   }
   rename(id,name){return this.update(id,{name:String(name||"").trim()||null})}
+  // What the relay keeps of a thread's harness (providerMeta) changes without being activity, and its turns are not copied for it.
+  keepMeta(id,patch){
+    const current=this.peek(id);if(!current)return;
+    const thread={...current,providerMeta:{...current.providerMeta,...patch}};this.#persistThread(thread);this.#cacheMetadata(thread);
+  }
+  // Turns that ran elsewhere, each at its own time: a new one is added and one the thread has is replaced. Gives them as stored.
+  putEndedTurns(threadId,turns){
+    for(const turn of turns){
+      const current=this.peek(threadId);if(!current)return [];
+      const thread={...current,updatedAt:Math.max(Number(current.updatedAt)||0,Number(turn.completedAt)||0)};this.#persistTurn(thread,turn);this.#cacheMetadata(thread);
+    }
+    return turns.map(({id})=>this.#turnOf(threadId,id)?.turn).filter(Boolean).map(clone);
+  }
 }

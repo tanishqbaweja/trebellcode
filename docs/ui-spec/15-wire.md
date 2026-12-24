@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (S2-claude): New: WIRE-CLAUDE-02, a Claude Code conversation the person goes on with in a terminal: its name and its new messages.
 - 2026-12-24 (S2-claude): WIRE-SHAPE-02: `waits` on a message sent into a turn of Claude Code or Trebell Native, until the model has it.
 - 2026-12-24 (S2-claude): WIRE-CLAUDE-01: what a running Claude Code is told, a picked model, level and speed.
 - 2026-12-24 (M3-spec): What step 3 sends, all of it for windows that take the new features alone. New items: WIRE-USAGE-02, WIRE-JOB-01, WIRE-HARNESS-01 and WIRE-CONNECT-01, with the features `usage`, `jobs`, `harnesses`, `addedHarnesses` and `connections` in WIRE-HELLO-01; their examples stand as lists until the contract has their schemas. WIRE-SHAPE-01: which limit ended a turn, `stepsRemoved` on a turn, `broughtIn` on a thread and `cut` on a message. WIRE-SHAPE-02: `without` on a notice. WIRE-RESUME-01: what the thread goes without. WIRE-USAGE-01: what the turn and the thread cost. WIRE-CODEX-01: Codex's own list waits for the person's yes. WIRE-SUBMIT-01: a new thread's own switches; a harness that is switched off takes no new thread; a thread of Trebell Native keeps its provider. WIRE-SUBMIT-02 and WIRE-SUBMIT-04: the step `worktree` also makes a removed worktree again, and `worktree-failed` when it cannot. WIRE-COEXIST-01: the keys of Settings, Usage and the update notice, and the last model of Trebell Native kept for each provider. WIRE-COEXIST-02: a patch of `nextUi` is merged one key deep, a save that cannot be written changes nothing, and which shared keys Settings writes and how; `mcpServers` is a view. Reason: 09-settings (S3-10 to S3-19), 10-usage and 11-welcome (S3-2, S3-70 to S3-81), 17-harnesses (S3-20 to S3-36), 18-connections (S3-40 to S3-53) and 19-providers (S3-60 to S3-67).
@@ -1068,6 +1069,35 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - c. Given a Claude Code that takes none of them, then a message at rest starts a new one with them, while a pick in a turn answers `changed` false and changes nothing of the turn.
 - **Test hooks:** `tests/claude-told.test.mjs`, `tests/claude-told-relay.test.mjs`, `tests/claude-mcp-over-stdin.test.mjs`.
 - **Sources:** `src/claude-agent-session.mjs:40`, `:928`, `:1070`, as of `49bb6f62`; COMPOSER-HARNESS-01.
+
+### WIRE-CLAUDE-02 A Claude Code conversation gone on with in a terminal
+
+- **Milestone:** M2.
+- **What is sent, and when:** Claude Code keeps each conversation in a file of its own, and the person can go on with it in a terminal (`claude --resume`). The server looks at that record as the thread opens (`trebell/thread/view`, `thread/resume`), before each message goes, and as the person comes back to the window, which then sends `trebell/thread/view` once more and takes only the frames. Another name comes as `thread/name/updated`. Messages come as turns that have ended, each in a `turn/completed` of its own; a classic window gets `thread/reverted`, on which it reads the thread anew.
+- **States:** in step / something was added / not read yet (a turn runs, or Claude Code still works in the background).
+- **Data:** `getSessionInfo`, `getSessionMessages` and `renameSession` of Claude Code's own SDK, for a profile with a settings folder of its own through the SDK's `sessionStore`; `providerMeta.claudeRecord`; `src/claude-sessions.mjs`.
+- **Rules:**
+  - A look with nothing new reads only the size of the file, or what was written since the last look. Opening a thread waits 2.5 seconds for it at most, and a message 10: after that it comes when it is read. A thread in a remote environment is not looked at.
+  - The turn of a message sent in a terminal has the id `outside-` and that message's own, its time there, the person's words and Claude Code's replies, without the steps between them. The first of those a look brings says so in one line: "This message was sent in Claude Code, outside Trebell Code.", or "This message and the 3 after it were sent in Claude Code, outside Trebell Code."
+  - A message Trebell sent is never taken for one of a terminal's, also when Trebell Code stopped before the turn ended. What Claude Code itself writes in the person's place (the output of a command, a report of background work, the summary of a compaction) is no message, nor is a command it answers without the model (`/model`).
+  - After a compaction in the terminal only what was said since then is there to read.
+  - The Claude Code that rests between two turns does not know what was said in a terminal. It is let go, and the next message opens one that has the whole conversation. One that still works in the background goes on, and the messages come once it is done.
+  - The name the person gives a thread goes to Claude Code's list too, for a conversation with no message there yet once its first turn has ended. A name given there is the thread's from the next look on, when it is not the one both had. The first look cannot tell which of two names came later, so the thread keeps its own.
+- **Example:** two messages sent in a terminal, then the window comes back:
+
+  ```
+  → {"id":96,"method":"trebell/thread/view","params":{"threadId":"th-41"}}
+  ← {"method":"turn/completed","params":{"threadId":"th-41","turn":{"id":"outside-6f1d","status":"completed","startedAtMs":1766600100000,"durationMs":3000,"items":[{"type":"userMessage","id":"user-6f1d","content":[{"type":"text","text":"And the docs?"}]},{"type":"notice","id":"claude-notice:6f1d","tone":"info","title":"This message and the one after it were sent in Claude Code, outside Trebell Code."},{"type":"agentMessage","id":"assistant-7c30","text":"The docs are done."}]}}}
+  ← {"method":"turn/completed","params":{"threadId":"th-41","turn":{"id":"outside-a20c","status":"completed","startedAtMs":1766600160000,"durationMs":2000,"items":[{"type":"userMessage","id":"user-a20c","content":[{"type":"text","text":"Now the tests"}]},{"type":"agentMessage","id":"assistant-b118","text":"The tests pass."}]}}}
+  ```
+
+- **Checks:**
+  - a. Given a thread whose conversation got two messages in a terminal, when it opens, then both are its newest turns with their words, replies and times, the first says where they were sent, and a second look brings nothing more. The next message starts a Claude Code that resumes the conversation.
+  - b. Given a turn Trebell Code did not see the end of, then neither its message nor its replies come back as a terminal's, and what was said after it does.
+  - c. Given a thread the person names, then Claude Code's list has the name, also when the profile has a settings folder of its own, and, when it was named before its first message, after that turn. Given a name given in a terminal, then the thread takes it, and its own old name never goes back there.
+  - d. Given the window comes back to a Claude Code thread, then it asks once, and for a thread of another harness nothing.
+- **Test hooks:** `tests/claude-outside.test.mjs`, `tests/ui-next-timeline-adapter.test.mjs`.
+- **Sources:** `src/claude-agent-session.mjs:1023`, as of `49bb6f62`; CONV-HISTORY-03, LAYOUT-HEADER-01.
 
 ### WIRE-SUBMIT-01 `trebell/turn/submit`
 

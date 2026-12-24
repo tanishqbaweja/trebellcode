@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-25 (S2-claude): New: CONV-HISTORY-03, messages sent to a Claude Code conversation in a terminal are in its thread.
 - 2026-12-24 (S2-claude): CONV-NOTICE-01: a Claude Code turn no longer waits for a server that hangs, and names the ones it went without (check j).
 - 2026-12-24 (S2-claude): CONV-MSG-01: a message sent into a turn of Claude Code or Trebell Native waits in the turn until the model has it, as one into a Codex turn does (check h).
 - 2026-12-24 (M3-spec): CONV-LIMIT-01: the line names the limit and when it resets from fields, stops saying so once that time has passed, and leads to Usage. CONV-NOTICE-01: a turn says which servers it went without, and why. CONV-VIS-01 and CONV-WIDTH-01: their settings are in Settings. CONV-SCROLL-04: a thread can open at the person's last message. CONV-FOLD-01 and CONV-HISTORY-01: what a turn says whose steps were deleted, and a chat that was brought in shortened. CONV-STREAM-01: with private details covered, the last word waits until it is whole. Reason: 09-settings, USAGE-LEFT-01 (S3-2) and CONNECT-REACH-01.
@@ -1045,6 +1046,20 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - f. Given a thread only touched by frames among the cached ones, when the window opens one more thread than the cache holds, then that touched thread is the one dropped, and every thread the window opened stays.
 - **Test hooks:** `data-tb="lane.opening"` (LAYOUT-LOADING-01); PERF-P4's readings; the e2e suite's record of the socket's outgoing frames (PERF-P5); the store's unit tests of the cache.
 - **Sources:** `src/agent-relay.mjs:2373-2398`; as of `86814b1f`, `src/agent-relay.mjs:1812-1838` and `ui-next/src/store/timeline.ts:116-150`; LAYOUT-LOADING-01; PRIN-NATIVE-01; PERF-P4; PERF-P5.
+
+### CONV-HISTORY-03 Messages sent in a terminal
+
+- **Milestone:** M2.
+- **What the person sees:** a Claude Code thread they went on with in a terminal has those messages too, as they open it or come back to the window: each in its place, with Claude Code's reply and the time it was sent. One line under the first of them says that they were sent in Claude Code, outside Trebell Code, and how many there are. Their steps are not shown, only what was said.
+- **States:** nothing was added / added.
+- **Data:** turns of their own (WIRE-CLAUDE-02).
+- **Rules:**
+  - They are the person's own doing: the thread is not marked unseen while they look at it, and nothing announces them.
+  - They read as every other turn: they can be copied, searched, and gone on from.
+- **Checks:**
+  - a. Given a shown thread and two messages sent in a terminal, when the window gets the focus, then both show under the last turn, the first with its line, and the message being written stays.
+- **Test hooks:** `ui-next/e2e/harness-submit.spec.js`.
+- **Sources:** WIRE-CLAUDE-02.
 
 ## Requests
 

@@ -62,6 +62,7 @@ import { refusalOf } from "./refusal-note.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
 import { redactReplyText, redactSecretText, stableReplyPrefix } from "./secret-redactor.mjs";
 import { answerNotTaken, askedQuestions, storedQuestion } from "./asked-questions.mjs";
+import { claudeOutside, claudeSessions } from "./claude-sessions.mjs";
 import { distinctNames } from "./choice-names.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
@@ -1379,6 +1380,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     if(retrying.get(String(threadId))?.turnId===turnId)endRetry(threadId,status==="completed"?"recovered":"stopped");
     const finished=threadStore.finishTurn(threadId,turnId,{status,error,unsent:undelivered.get(String(threadId))===turnId});clearRetryWatch(threadId);endTurnPhases(threadId,turnId);
+    if(threadMetadata(threadId)?.runtime==="claude")outside.ended(threadId);
     const waits=turnEndWaits.get(String(threadId));if(waits){turnEndWaits.delete(String(threadId));for(const ended of waits)ended(true)}
     return finished;
   }
@@ -1916,7 +1918,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       ...params,threadId:thread.id,serverName,_meta:{trebell_source:"claude",...(sessionGrant?{persist:["session"]}:{})},
     },thread.id,signal);
     const claudeSession=()=>{
-      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),onElicitation:claudeElicitation,mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
+      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,onSent:id=>outside.sent(thread.id,id),capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),onElicitation:claudeElicitation,mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
       if(!remoteIo)session.addThread(threadStore.get(thread.id)||thread,{home:documentHome});
       return session;
     };
@@ -2144,6 +2146,27 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(STOP_PHASES.has(phase.kind))threadFeed?.touch(id);
   }
   const phaseOf=(threadId,turnId)=>{const own=turnPhases.get(String(threadId));return own?.turnId===turnId?own.phase:null};
+  // A Claude Code thread on this computer in step with what the person did to its conversation outside Trebell Code (WIRE-CLAUDE-02). A classic
+  // window reads the thread anew for it, and every other one is told the turns.
+  const outside=claudeOutside({
+    threads:threadStore,metadata:threadMetadata,log,
+    recordOf(thread){
+      if(thread?.runtime!=="claude"||!thread.providerSessionId||threadRunsRemote(thread))return null;
+      const profiles=runtimeManager.instances(),profile=profiles.find(item=>item.id===(thread.runtimeInstanceId??thread.providerMeta?.runtimeInstanceId)&&item.kind==="claude")??profiles.find(item=>item.kind==="claude");
+      return profile?{sessions:claudeSessions(async()=>claudeSdk??import("@anthropic-ai/claude-agent-sdk"),runtimeManager.childEnv(profile)?.CLAUDE_CONFIG_DIR),id:thread.providerSessionId,dir:threadRuntimeCwd(thread,threadEnvironmentId(thread))}:null;
+    },
+    atRest:(thread,sending)=>Boolean(thread)&&thread.status?.type!=="active"&&(sending||!waitingSends.has(thread.id)),
+    letGo:async threadId=>{const session=sessions.get(threadId);return !(session instanceof ClaudeAgentSession)||session.letGo()},
+    renamed:(threadId,name)=>emit("thread/name/updated",{threadId,name}),
+    added(threadId,turns){for(const turn of turns)emitSegment("turn/completed",segmentsFrame("turn/completed",{threadId,turn}));emit("thread/reverted",{threadId},()=>null)},
+  });
+  // A thread opens, and its next message goes, once what was done to it outside is read. When that takes long it comes as it is read.
+  const OUTSIDE_LOOK_MS=2_500,OUTSIDE_SEND_MS=10_000;
+  async function outsideLook(threadId,sending=false){
+    if(threadMetadata(threadId)?.runtime!=="claude")return;
+    let timer=null;const late=new Promise(resolve=>{timer=setTimeout(resolve,sending?OUTSIDE_SEND_MS:OUTSIDE_LOOK_MS);timer.unref?.()});
+    await Promise.race([outside.look(threadId,{sending}),late]).finally(()=>clearTimeout(timer));
+  }
   // A classic window cannot ask before a switch of profile ends background work (thread/runtimeInstance/set). It shows the refusal, which
   // says what would end, and the same pick again is the person's yes: not one that carries on from the first press, nor one of later on.
   const saidEnds=new Map();
@@ -3266,7 +3289,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(method==="trebell/thread/view"){
       const owners=context?.hello?.relayThreads;
       if(!owners)throw Object.assign(new Error(`Unsupported external-agent RPC method: ${method}`),{code:-32601});
-      const checked=threadViewParams.safeParse(params),thread=checked.success?peekThread(checked.data.threadId):null;
+      const checked=threadViewParams.safeParse(params);if(checked.success&&owners.includes("claude"))await outsideLook(checked.data.threadId);
+      const thread=checked.success?peekThread(checked.data.threadId):null;
       if(!thread&&checked.success&&owners.includes("codex")&&codexOwns(checked.data.threadId))return codex.view(checked.data.threadId);
       if(!thread||!owners.includes(thread.runtime))throw Object.assign(new Error("This thread is not available to view."),{code:-32602});
       return resumeSnapshot(context,thread,{excludeTurns:true});
@@ -3582,6 +3606,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // An open reads the thread's shared copy: one read and parse of its history on the first open, none on the pages after it or
     // the next open, and only a page is copied (each request read and parsed the whole stored thread, 4 to 5 times per open).
     if(method==="thread/resume"){
+      await outsideLook(params.threadId);
       const thread=peekThread(params.threadId);if(!thread)throw new Error("Thread not found");
       // An ACP harness's conversation opens with the thread's next turn, not when the thread is opened: the reopened thread shows its
       // saved transcript at once, where Cursor's start and
@@ -3607,8 +3632,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       return searchAgentThreadOccurrences(thread,params);
     }
     if(method==="thread/name/set"){
-      const runtimeSession=sessions.get(params.threadId);if(runtimeSession instanceof ClaudeAgentSession)await runtimeSession.rename(params.name).catch(()=>{});
-      const thread=threadStore.rename(params.threadId,params.name);emit("thread/name/updated",{threadId:params.threadId,name:thread?.name||null});return {thread}
+      const thread=threadStore.rename(params.threadId,params.name);emit("thread/name/updated",{threadId:params.threadId,name:thread?.name||null});
+      if(thread?.runtime==="claude")void outside.named(thread.id);
+      return {thread};
     }
     if(method==="thread/delete"){
       const deletedThread=threadStore.get(params.threadId);
@@ -3964,6 +3990,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(thread.runtime==="native"&&Array.isArray(params.dynamicToolNamespaces)&&params.dynamicToolNamespaces.length)thread=(await ensureNativeToolNamespaces(thread,params.dynamicToolNamespaces)).thread;
       // Pass the requested launch permission without saving it until a submitted ACP start has passed its checks.
       const setup=checkSelection?{checkSelection,permissionMode:permissionPatch.permissionProfile,onStartup:internal.onStartup}:{};
+      // What a terminal added to the conversation comes before the message, and Claude Code goes on from it.
+      if(thread.runtime==="claude"){await sessionUnlessStopped(send,outsideLook(thread.id,true));checkSelection?.();thread=threadStore.get(thread.id)||thread}
       const session=await sessionUnlessStopped(send,ensureSession(thread,context,{model:params.model||thread.model,freshIfLost:true,...setup}));
       checkSelection?.();
       // A message in a mode Muse Code's host cannot take while Muse's own work holds it (a compaction, its report) is refused before its
