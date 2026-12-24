@@ -13,6 +13,8 @@
 // reads in lower case inside it. A brand that starts in lower case keeps its maker's capitals (xAI): the strings check lists each such
 // string, the only ones that start so.
 
+import { SETTINGS_STRINGS } from "./settings";
+
 export interface Plural {
   readonly one: string;
   readonly other: string;
@@ -36,7 +38,7 @@ const STRINGS = {
   "action.backToClassic": "Back to classic",
   "action.retry": "Retry",
   "action.cancel": "Cancel",
-  "dialog.classicSettings": "Settings and Usage are in the classic UI in this version.",
+  "dialog.classicSettings": "Usage and most settings are still in the classic UI in this version.",
   "dialog.classicSettings.open": "Open the classic UI",
 
   "palette.name": "Command palette",
@@ -698,6 +700,8 @@ const STRINGS = {
   "format.tokens.millions": "{value}M",
   "format.size.kilobytes": "{value} KB",
   "format.size.megabytes": "{value} MB",
+  "format.size.gigabytes": "{value} GB",
+  "format.size.unknown": "Unavailable",
   "format.age.now": "Now",
   "format.age.minutes": "{minutes}m",
   "format.age.hours": "{hours}h",
@@ -769,6 +773,22 @@ const STRINGS = {
   "gallery.composer.places": "Drafts",
   "gallery.composer.new": "A new draft",
   "gallery.entry.sidebar": "The sidebar with threads in every section and state",
+  "gallery.entry.settings": "The rows of Settings, each kind of control in its states",
+  "gallery.settings.about": "What this sample setting does.",
+  "gallery.settings.days": "A number or none",
+  "gallery.settings.days.unit": "Days",
+  "gallery.settings.never": "Never",
+  "gallery.settings.count": "A number",
+  "gallery.settings.wrong": "Write a number.",
+  "gallery.settings.line": "A line of text",
+  "gallery.settings.lines": "A long text",
+  "gallery.settings.empty": "Nothing yet",
+  "gallery.settings.switch": "A switch",
+  "gallery.settings.off": "A choice the switch rules out",
+  "gallery.settings.off.reason": "Switch on {name} first.",
+  "gallery.settings.with": "Only there while the switch is on",
+  "gallery.settings.own": "A control of its own",
+  "gallery.settings.press": "Press",
   "gallery.conversation.reload": "Open it again after a reload",
   "gallery.conversation.sequence.liveTurn": "A Native turn with its context, a warning, a steered message and its reply",
   "gallery.conversation.sequence.storedTurns": "A thread opened again: imported replies, a reply a restart cut off and an unknown step",
@@ -793,6 +813,19 @@ const STRINGS = {
   "gallery.conversation.sequence.markdownFirst": "The first reply after a load, in Markdown",
   "gallery.conversation.sequence.markdownResync": "A missing piece of a Markdown reply, read again",
   "gallery.conversation.sequence.markdownKinds": "A reply in Markdown with a heading, a list, a table, links and a code block",
+  "action.save.doing": "Saving",
+  "action.back": "Back",
+  "action.open": "Open",
+  "modal.close": "Close",
+  "notice.saveFailed": "Could not save “{setting}”.",
+  "conv.visibility.label": "Steps shown",
+  "conv.visibility.all": "All steps",
+  "conv.visibility.hideFinished": "Hide finished steps",
+  "conv.visibility.repliesOnly": "Replies only",
+  "sidebar.unpin.question": "Unpin “{title}”?",
+  "sidebar.archive.question": "Archive “{title}”?",
+  "sidebar.deleted": "Thread deleted",
+  ...SETTINGS_STRINGS,
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

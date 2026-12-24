@@ -369,7 +369,9 @@ test("four timed lines reach the window before Native can exit, and a second win
   const thread=threadStore.get(threadId),stored=commandItem(thread.turns.at(-1));
   assert.equal(stored.aggregatedOutput,whole);
   assert.equal(threadStore.liveTurn(threadId),null);
-  const {aggregatedOutput,...original}=completed;
+  // What the step says of itself goes only to a window that shows steps (WIRE-SHAPE-02).
+  const {aggregatedOutput,main,...original}=completed;
+  assert.equal(main,"node print.mjs");
   for(const window of [classic,timeline]){
     assert.deepEqual(commandFrames(window).map(frame=>frame.method),["item/started","item/completed"]);
     assert.deepEqual(commandFrames(window).at(-1).params.item,original);

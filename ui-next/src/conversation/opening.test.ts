@@ -3,7 +3,7 @@ import test from "node:test";
 import { AT_END } from "../list/place";
 import type { HistoryRecord } from "../store/records";
 import { turnKey } from "../store/store";
-import { keptPlace, openingPlace } from "./opening";
+import { keptPlace, lastMessagePlace, openingPlace } from "./opening";
 import { rowKey, turnLineKey, type ConversationRow } from "./rows";
 
 // Where a thread's conversation opens again (CONV-SCROLL-04): the row the person read, the line of its turn when a fold hid the row
@@ -56,4 +56,11 @@ test("CONV-SCROLL-04: a place whose turn is in an earlier page than those loaded
   assert.equal(openingPlace({ end: false, key: line("tu-15").key, into: 0 }, newest, history("turn:tu-25"), true), AT_END);
   // Once the page with the turn is in, the place is found.
   assert.deepEqual(openingPlace(kept, [...turn("tu-15"), ...newest], history("turn:tu-5"), true), { end: false, key: line("tu-15").key, into: 0 });
+});
+
+test("CONV-SCROLL-04 d: at the person's last message a thread opens with it 16 px under the view's top, never at one steered in, and one without a message at its end", () => {
+  const steered: ConversationRow = { ...(message("tu-2") as Extract<ConversationRow, { kind: "message" }>), key: rowKey("item", THREAD, "tu-2", "steer-1"), steered: true };
+  assert.deepEqual(lastMessagePlace([...turn("tu-1"), ...turn("tu-2", 3), steered]), { end: false, key: message("tu-2").key, into: -16 });
+  assert.equal(lastMessagePlace([divider]), AT_END);
+  assert.equal(lastMessagePlace([]), AT_END);
 });

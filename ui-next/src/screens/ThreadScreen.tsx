@@ -12,7 +12,7 @@ import { composerSendId } from "../composer/turn-state";
 import { Conversation } from "../conversation/Conversation";
 import { ThreadRequests } from "../requests/RequestView";
 import { ClassicLink, EmptyState } from "../shell/EmptyState";
-import { openSettings } from "../sidebar/actions";
+import { openSettings } from "../settings/open";
 import { harnessWords } from "../sidebar/rows";
 import { canSendNative, nativeSendBlock, setup } from "../socket/bootstrap";
 import { appTimeline } from "../socket/connection";
@@ -183,7 +183,7 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
         onStop={stop}
         onContinue={native ? carryOn : null}
         onCompact={native ? compact : null}
-        onConfigure={openSettings}
+        onConfigure={() => openSettings("models.provider")}
         waitingForHarness={!native}
         onReadThread={readThread}
       />

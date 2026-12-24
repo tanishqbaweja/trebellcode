@@ -21,6 +21,7 @@ import { WrenchIcon } from "@phosphor-icons/react/dist/csr/Wrench";
 import { attachmentName } from "../../../src/attachment-line.mjs";
 import { clockText, durationText } from "../format/durations";
 import { LEVEL_NAMES, nameOf } from "../format/names";
+import { useTimes } from "../format/times";
 import { formatTokens } from "../format/tokens";
 import { recordFolder } from "../app/new-draft";
 import { FileLinks, type FileReference } from "../markdown/file-links";
@@ -37,7 +38,6 @@ import { isContextItem, isNoticeItem, isSegmentItem, isSessionHandoffItem, isTex
 import type { StepPicture, SubmitDraft, SupersededMark, UserMessageItem } from "../protocol/wire";
 import { RequestView } from "../requests/RequestView";
 import type { RequestRow } from "../requests/rows";
-import { fullDateTime } from "../sidebar/rows";
 import type { ItemRecord, SendRecord } from "../store/records";
 import { itemAt, itemKey, itemTimesAt, selectChoices, threadOwner, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
@@ -616,7 +616,8 @@ function ReplyTime({ turnKey: key }: { readonly turnKey: string }) {
   const end = useTrebellStore(store, state => state.turns.byKey[key]?.completedAt ?? null);
   const offset = useTrebellStore(store, state => state.connection.clockOffsetMs ?? 0);
   const at = end === null ? null : new Date(end * 1000);
-  const full = at && fullDateTime(at.getTime());
+  const times = useTimes();
+  const full = at && times.full(at.getTime());
   const [now, setNow] = useState(Date.now);
   const today = at?.toDateString() === new Date(now + offset).toDateString();
   // Only a visible answer from today needs a wakeup. Use local midnight, not 24 hours after the reply or a polling clock.
@@ -629,7 +630,7 @@ function ReplyTime({ turnKey: key }: { readonly turnKey: string }) {
   }, [today, now, offset]);
   return at && full ? (
     <time className={styles.oneLine} data-tb="reply.time" data-tb-data="" dateTime={at.toISOString()} title={full}>
-      {today ? new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(at) : full}
+      {today ? times.clock(at.getTime()) : full}
     </time>
   ) : null;
 }
@@ -1152,7 +1153,8 @@ function EndRowView({ row }: { readonly row: EndRow }) {
   // harness told (CONV-LIMIT-01). Neither is a stop by one of the person's hooks.
   const limit = row.state === "limit", warns = limit || row.state === "stopped";
   const Mark = warns ? WarningIcon : WarningCircleIcon;
-  const known = limit ? limitWords(allowance, harness, Date.now()) : "";
+  const times = useTimes();
+  const known = limit ? limitWords(allowance, harness, Date.now(), times) : "";
   return (
     <div className={styles.row} data-tb-row-id={row.key} data-tb={limit ? "turn.limit" : warns ? "turn.end" : "turn.error"} data-tb-state={limit ? (allowance?.resetsAtMs == null ? "reset-unknown" : "reset-known") : warns ? "stopped" : undefined} data-tb-turn-id={row.turnId}>
       <div className={`${styles.lane} ${styles.error}`}>

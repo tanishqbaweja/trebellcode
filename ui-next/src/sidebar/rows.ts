@@ -1,3 +1,4 @@
+import { times as now, type Times } from "../format/times";
 import type { ThreadFeedRecord } from "../protocol/wire";
 import { t, type StringId, type StringValues } from "../strings/strings";
 
@@ -42,42 +43,26 @@ const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** A date as a list shows it, in the person's locale: the month and the day, and the year when it is not this year's. */
-function listDate(atMs: number, nowMs: number, locale: string | undefined): string {
-  const at = new Date(atMs);
-  const sameYear = at.getFullYear() === new Date(nowMs).getFullYear();
-  return new Intl.DateTimeFormat(locale, sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" }).format(at);
-}
-
 /** An age as lists read it (PRIN-VOICE-02): now, 5m, 3h, 2d, then the date in the person's locale past 7 days. */
-export function ageOf(atMs: number, nowMs: number, locale?: string): Shown {
+export function ageOf(atMs: number, nowMs: number, times: Times = now()): Shown {
   const age = Math.max(0, nowMs - atMs);
   if (age < MINUTE) return { id: "format.age.now" };
   if (age < HOUR) return { id: "format.age.minutes", values: { minutes: Math.floor(age / MINUTE) } };
   if (age < DAY) return { id: "format.age.hours", values: { hours: Math.floor(age / HOUR) } };
   const days = Math.floor(age / DAY);
   if (days <= 7) return { id: "format.age.days", values: { days } };
-  return { data: listDate(atMs, nowMs, locale) };
-}
-
-/** A date and time in full, in the person's locale, for a tooltip. */
-export const fullDateTime = (atMs: number, locale?: string): string => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" }).format(new Date(atMs));
-
-/** When a snoozed thread wakes, as its row reads it: the day and the time within a week, else the date and the time. */
-export function wakeTime(atMs: number, nowMs: number, locale?: string): string {
-  const options: Intl.DateTimeFormatOptions = atMs - nowMs < 6 * DAY ? { weekday: "short", hour: "numeric", minute: "2-digit" } : { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
-  return new Intl.DateTimeFormat(locale, options).format(new Date(atMs));
+  return { data: times.date(atMs, nowMs) };
 }
 
 /**
  * What a row shows at its end: its age, or for a snoozed thread when it wakes, and "Due to wake" once that time has passed while it is
  * still snoozed (no window woke it, WIRE-COEXIST-04).
  */
-export function rowEnd(record: Pick<ThreadFeedRecord, "section" | "snoozedUntil" | "activityAtMs">, nowMs: number, locale?: string): Shown {
+export function rowEnd(record: Pick<ThreadFeedRecord, "section" | "snoozedUntil" | "activityAtMs">, nowMs: number, times: Times = now()): Shown {
   if (record.section.kind === "snoozed" && record.snoozedUntil !== null) {
-    return record.snoozedUntil <= nowMs ? { id: "sidebar.row.wakeDue" } : { id: "sidebar.row.wakes", values: { time: wakeTime(record.snoozedUntil, nowMs, locale) } };
+    return record.snoozedUntil <= nowMs ? { id: "sidebar.row.wakeDue" } : { id: "sidebar.row.wakes", values: { time: times.coming(record.snoozedUntil, nowMs) } };
   }
-  return ageOf(record.activityAtMs, nowMs, locale);
+  return ageOf(record.activityAtMs, nowMs, times);
 }
 
 // A whole path that is a filesystem root: "/", "\", "C:", "C:\" or "C:/", also behind a "\\?\" or "\\.\" device prefix.

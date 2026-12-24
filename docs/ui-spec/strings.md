@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-24 (S3-1): the strings General and the Settings window use are in the UI's own module, `ui-next/src/strings/settings.ts`, which the string module takes in. `settings.elsewhere`, `start.folderFailed`, `start.restore` and the gallery's page of Settings are new here, `dialog.classicSettings` says what is still in the classic UI, `settings.general.continue.classic` is gone, and five counted strings write their two forms as the others do. A test holds every string of the module to this file.
 - 2026-12-24 (M3-spec): The strings of step 3: a section each for 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers, and what they add to the shared actions, the notices, the start screen, the right panel, the numbers, the conversation, the sidebar, the composer and the palette. `composer.profile`, `composer.profile.running` and `composer.profile.switching` name a profile, no longer an account. `conv.retry.recovered` and `conv.retry.stopped`, which stood here twice, stand once. Reason: the spec of step 3.
 - 2026-12-24 (S2-flow): `conv.proposal` and its nine, and `composer.carryOut` and its two, for a plan the agent proposes (CONV-PROPOSAL-01).
 - 2026-12-24 (S2-flow): `conv.message.waits`, for a message sent into a turn that its harness has not read yet (CONV-MSG-01).
@@ -182,6 +183,8 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `start.harness.named` | {harness}, {profile} | The same, with one of the harness's profiles picked |
 | `start.openFolder` | Open a folder | The picker's entry for a new folder |
 | `start.general` | General chat | The picker's entry for no project |
+| `start.folderFailed` | Could not open the folder. | Under the picker, followed by the reason |
+| `start.restore` | Restore unsent draft | The button that brings back a draft whose thread could not start |
 | `start.path` | Folder path | The path field that stands for the folder picker in a browser tab |
 | `start.pathOpen` | Open | Its button |
 | `start.path.none` | There is no folder at this path. | Under it, also in Welcome; under a skill folder, and on one that went away (CONNECT-SKILLS-01) (M3) |
@@ -230,7 +233,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 | Id | Text | Where it shows |
 |---|---|---|
-| `dialog.classicSettings` | Settings and Usage are in the classic UI in this version. | The dialog Settings and Usage open in M1 and M2 |
+| `dialog.classicSettings` | Usage and most settings are still in the classic UI in this version. | The dialog a way into a part opens that step 3 has not built yet: until its last group Usage, and a setting of a section that is not there |
 | `dialog.classicSettings.open` | Open the classic UI | Its action |
 | `modal.close` | Close | The Settings and Usage modals' close button (M3) |
 
@@ -384,14 +387,14 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.step.webSearchUnnamed` | Web search | A web search with no query (M2) |
 | `conv.step.page` | Web page: {page} | A page on the web a tool opened, by its address without the protocol |
 | `conv.step.helper` | Helper: {task} | An agent the agent gave a task to, by the task's words |
-| `conv.step.helpers` | Wait for {count} helper / Wait for {count} helpers | The agent waits until those come back |
+| `conv.step.helpers` | one: Wait for {count} helper; other: Wait for {count} helpers | The agent waits until those come back |
 | `conv.step.pictureLarge` | Show the picture large | The name of a step's small picture, which a press makes large (CONV-PICTURE-01) |
 | `conv.step.pictureSmall` | Show the picture small | The same once it is large |
 | `conv.step.helperTold` | Told a helper: {what} | The agent wrote to one of them |
 | `conv.step.helperEnded` | Ended a helper | The agent closed one of them |
 | `conv.step.skill` | Skill: {skill} | A skill the agent took up |
 | `conv.step.later` | Planned for later: {what} | Work the agent set a time for, by its reason |
-| `conv.step.asked` | one: Asked you a question, other: Asked you {count} questions | The agent's questions to the person |
+| `conv.step.asked` | one: Asked you a question; other: Asked you {count} questions | The agent's questions to the person |
 | `conv.step.plan` | Proposed a plan | The end of Plan mode |
 | `conv.step.todo` | To-do list | A change to the agent's to-do list, or a look at it, that shows as a step |
 | `conv.step.backgroundCheck` | Checked on work in the background | A look at a command or helper that runs in the background |
@@ -449,12 +452,12 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 
 | Id | Text | Where it shows |
 |---|---|---|
-| `conv.changes.files` | one: {count} file changed, other: {count} files changed | The last row of a turn that changed files |
+| `conv.changes.files` | one: {count} file changed; other: {count} files changed | The last row of a turn that changed files |
 | `conv.changes.showFile` | Show what changed in {file} | The name of a file's line in that row, while its change is not shown |
 | `conv.changes.hideFile` | Hide what changed in {file} | The same, while it is |
 | `conv.changes.noLines` | Which lines changed is not known | A file opened there whose harness does not say |
 | `conv.changes.sameLines` | No line of it changed | A file opened there that only moved |
-| `conv.changes.more` | one: {count} more file not shown, other: {count} more files not shown | Under a list cut at 500 files |
+| `conv.changes.more` | one: {count} more file not shown; other: {count} more files not shown | Under a list cut at 500 files |
 | `conv.group.line.1` | {steps}: {kind1} | A group line of one kind of step (CONV-GROUP-01): `{steps}` from `conv.group.steps`, each `{kind}` a count from `conv.group.kind.*`, in CONV-GROUP-01's order |
 | `conv.group.line.2` | {steps}: {kind1}, {kind2} | The same, two kinds |
 | `conv.group.line.3` | {steps}: {kind1}, {kind2}, {kind3} | The same, three kinds ("4 steps: 1 command, 1 search, 2 reads") |
@@ -514,7 +517,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.file.reading` | Reading the file | Under a reply while a file it names is read (CONV-FILE-01) |
 | `conv.file.failed` | The file could not be read. | The same when it could not, followed by the server's reason |
 | `conv.file.close` | Close the file | The name of the button that closes it |
-| `conv.file.cut` | {count} line not shown / {count} lines not shown | Under the part of a long file that shows |
+| `conv.file.cut` | one: {count} line not shown; other: {count} lines not shown | Under the part of a long file that shows |
 | `conv.picture.show` | Show picture | Loads one picture of the web in the model's text (CONV-TEXT-04) |
 | `conv.picture.always` | Always show pictures from {site} | The same, for every picture of its site from then on |
 | `conv.picture.loading` | Loading the picture | The same, until it has come |
@@ -569,7 +572,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.working.stopping` | Stopping | The working line after a Stop, beside the Stop's clock |
 | `conv.live.call` | Calling {model} | The live tool line while Native waits on its model (CONV-LIVE-02) |
 | `conv.live.answering` | {model} is answering | The same once the call's text or reasoning starts to come |
-| `conv.live.helpers` | Waiting for {count} helper / Waiting for {count} helpers | The same while nothing is open but the helpers the model gave work to |
+| `conv.live.helpers` | one: Waiting for {count} helper; other: Waiting for {count} helpers | The same while nothing is open but the helpers the model gave work to |
 | `conv.live.retry` | Waiting to send the request again | The live tool line while a harness waits to send its own request again (CONV-RETRY-01) |
 | `conv.live.servers` | one: Starting the MCP server {names}; other: Starting the MCP servers {names} | The live tool line while a turn has done nothing yet and its harness still starts these |
 | `conv.live.steps` | one: {step} and 1 more; other: {step} and {count} more | The same while several steps are open, `{step}` the words of the one that started last (CONV-STEP-01) |
@@ -1022,6 +1025,7 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `settings.leave.about` | What you typed is not saved yet. | Under it |
 | `settings.leave.keep` | Keep editing | Its safe choice |
 | `settings.leave.leave` | Leave | Its other button |
+| `settings.elsewhere` | The other settings are still in the classic UI. | The foot of the rail, with the button that opens it, until step 3 has built every section |
 
 ### Shared parts of a row
 
@@ -1139,7 +1143,6 @@ The name and sentence of Open Welcome again are 11-welcome's.
 | `settings.private.covered` | Covered | What a screen reader hears for a bar |
 | `settings.general.continue` | Continue threads after a restart | The setting's name |
 | `settings.general.continue.about` | A turn cut off by the end of Trebell Code goes on by itself when it runs again. | Its sentence |
-| `settings.general.continue.classic` | This works while the classic UI is open. | Under it, and under Settle a thread when its pull requests are done, while the server does not do it by itself |
 | `settings.general.compact` | Compact long threads | The setting's name |
 | `settings.general.compact.about` | Before a message goes, a thread that fills this much of its model's context is compacted first. | Its sentence |
 | `settings.general.compact.at` | At {percent} | Its values but Off (`settings.value.off`) |
@@ -2467,7 +2470,7 @@ What `{job}` is in `notice.jobFailed`, "Not finished: Installing Codex."
 
 What a server, a service, a program or Git says shows as it comes and is not here.
 
-It uses these too, which stand elsewhere in this file: `action.retry`, `action.cancel`, `harness.*`, `sidebar.undo`, `notice.mcpSignIn`, `notice.mcpSignIn.action`; `action.add`, `action.edit`, `action.save`, `action.remove`, `action.replace`, `action.signIn`, `action.signOut`, `action.test`, `action.bringIn`, `action.refresh`, `action.copy`, `action.copied`, `action.open`, `action.show`, `action.hide` with their running forms; `settings.section.connections`, `settings.section.git` and their lines, `settings.section.projects` over an account's projects; `settings.more`, `settings.saveFailed`, `settings.takes.message`, `settings.value.on`, `settings.value.off`, `settings.value.none`, `settings.from.*`, `settings.key.*`, `settings.address.covered`, `settings.job.*`, `settings.readAt`, `settings.readFailed`, `settings.leave.*`, `settings.general.continue.classic`, `settings.look.library.addCount` on the form's button for several servers, `settings.chats.notAsked` for a harness that could not be asked for its servers, `settings.storage.now.noRule` and `settings.storage.now.worktrees` for Remove unused worktrees now, `notice.mcpSignIn.settings`, `notice.jobFailed` with `settings.job.name.signIn` or `git.job.clear` as its `{job}`; `harnesses.state.off`, `harnesses.state.starting`, `harnesses.state.signedOut`, `harnesses.state.notInstalled`, `harnesses.account.signedIn`, `harnesses.addKey`, `settings.field.name`, `harnesses.env.program`, `harnesses.env.variables`, `harnesses.env.variable.*`, `harnesses.env.options.about` under Options, `harnesses.env.server.bad` under an address, `harnesses.signIn.address`, `harnesses.signIn.wrongAddress`, `harnesses.signIn.notFinished`, `harnesses.signIn.terminal`, `harnesses.signIn.terminal.about` (also over a command that installs), `harnesses.command`, `harnesses.codex.noProject`, `harnesses.codex.plugins.yours`, `harnesses.codex.plugin.skills`, `harnesses.codex.plugin.readSkill.doing`, `harnesses.codex.app.readsOnly`, `harnesses.codex.memory.noThread`, `harnesses.takeOver.bringIn` on the button that brings servers in; `start.harness.named` where a profile is named after its harness; `settings.list.row`, `settings.field.address`, `settings.field.key`, `settings.signIn.failed`; `start.path.none`.
+It uses these too, which stand elsewhere in this file: `action.retry`, `action.cancel`, `harness.*`, `sidebar.undo`, `notice.mcpSignIn`, `notice.mcpSignIn.action`; `action.add`, `action.edit`, `action.save`, `action.remove`, `action.replace`, `action.signIn`, `action.signOut`, `action.test`, `action.bringIn`, `action.refresh`, `action.copy`, `action.copied`, `action.open`, `action.show`, `action.hide` with their running forms; `settings.section.connections`, `settings.section.git` and their lines, `settings.section.projects` over an account's projects; `settings.more`, `settings.saveFailed`, `settings.takes.message`, `settings.value.on`, `settings.value.off`, `settings.value.none`, `settings.from.*`, `settings.key.*`, `settings.address.covered`, `settings.job.*`, `settings.readAt`, `settings.readFailed`, `settings.leave.*`, `settings.look.library.addCount` on the form's button for several servers, `settings.chats.notAsked` for a harness that could not be asked for its servers, `settings.storage.now.noRule` and `settings.storage.now.worktrees` for Remove unused worktrees now, `notice.mcpSignIn.settings`, `notice.jobFailed` with `settings.job.name.signIn` or `git.job.clear` as its `{job}`; `harnesses.state.off`, `harnesses.state.starting`, `harnesses.state.signedOut`, `harnesses.state.notInstalled`, `harnesses.account.signedIn`, `harnesses.addKey`, `settings.field.name`, `harnesses.env.program`, `harnesses.env.variables`, `harnesses.env.variable.*`, `harnesses.env.options.about` under Options, `harnesses.env.server.bad` under an address, `harnesses.signIn.address`, `harnesses.signIn.wrongAddress`, `harnesses.signIn.notFinished`, `harnesses.signIn.terminal`, `harnesses.signIn.terminal.about` (also over a command that installs), `harnesses.command`, `harnesses.codex.noProject`, `harnesses.codex.plugins.yours`, `harnesses.codex.plugin.skills`, `harnesses.codex.plugin.readSkill.doing`, `harnesses.codex.app.readsOnly`, `harnesses.codex.memory.noThread`, `harnesses.takeOver.bringIn` on the button that brings servers in; `start.harness.named` where a profile is named after its harness; `settings.list.row`, `settings.field.address`, `settings.field.key`, `settings.signIn.failed`; `start.path.none`.
 
 ### The list of servers (CONNECT-SERVERS-01)
 
@@ -3040,6 +3043,22 @@ The gallery (`/next/gallery`, U1-1) draws parts of the new UI for development an
 | `gallery.composer.places` | Drafts |
 | `gallery.composer.new` | A new draft |
 | `gallery.entry.sidebar` | The sidebar with threads in every section and state |
+| `gallery.entry.settings` | The rows of Settings, each kind of control in its states |
+| `gallery.settings.about` | What this sample setting does. |
+| `gallery.settings.days` | A number or none |
+| `gallery.settings.days.unit` | Days |
+| `gallery.settings.never` | Never |
+| `gallery.settings.count` | A number |
+| `gallery.settings.wrong` | Write a number. |
+| `gallery.settings.line` | A line of text |
+| `gallery.settings.lines` | A long text |
+| `gallery.settings.empty` | Nothing yet |
+| `gallery.settings.switch` | A switch |
+| `gallery.settings.off` | A choice the switch rules out |
+| `gallery.settings.off.reason` | Switch on {name} first. |
+| `gallery.settings.with` | Only there while the switch is on |
+| `gallery.settings.own` | A control of its own |
+| `gallery.settings.press` | Press |
 | `gallery.conversation.reload` | Open it again after a reload |
 | `gallery.conversation.sequence.liveTurn` | A Native turn with its context, a warning, a steered message and its reply |
 | `gallery.conversation.sequence.storedTurns` | A thread opened again: imported replies, a reply a restart cut off and an unknown step |

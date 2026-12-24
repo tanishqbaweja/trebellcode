@@ -229,10 +229,12 @@ test("SIDEBAR-FOOTER-01: the active provider and connection follow bootstrap and
   const controls = page.locator("footer button");
   await expect(controls).toHaveCount(3);
   for (const hookName of ["sidebar.settings", "sidebar.usage", "sidebar.harness"]) {
+    // Settings has a window of its own. The others lead to the classic UI until theirs is built.
+    const opened = hook(page, hookName === "sidebar.settings" ? "modal.settings" : "dialog.classicSettings");
     await hook(page, hookName).click();
-    await expect(hook(page, "dialog.classicSettings")).toBeVisible();
+    await expect(opened).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(hook(page, "dialog.classicSettings")).toHaveCount(0);
+    await expect(opened).toHaveCount(0);
   }
   expect(writes).toEqual([]);
 });
@@ -242,7 +244,7 @@ for (const [what, rules, key] of [["its key", [], "Ctrl+,"], ["the key the perso
   await expect(hook(page, "sidebar.settings")).toHaveText(`Settings${key}`);
   await expect(hook(page, "sidebar.usage")).toHaveText("Usage");
   await page.keyboard.press("Control+,");
-  await expect(hook(page, "dialog.classicSettings")).toHaveCount(key === "Ctrl+," ? 1 : 0);
+  await expect(hook(page, "modal.settings")).toHaveCount(key === "Ctrl+," ? 1 : 0);
 });
 
 test("SIDEBAR-FOOTER-01: another harness owns its name and status, including a server still starting", async ({ page }) => {

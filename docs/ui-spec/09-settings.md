@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 **Changelog.**
 
+- 2026-12-24 (S3-1): the window and General are built. SETTINGS-WINDOW-01 says what stands there until step 3 has built every section. SETTINGS-ROW-01 says how a typed number is brought within its limits, and that a setting's control can be its own. SETTINGS-GENERAL-01: the server continues threads after a restart by itself (WIRE-COEXIST-04), so the line for a server that does not, its check and its string are gone.
 - First written for `spec-M3` (M3-spec).
 
 ```
@@ -77,6 +78,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 - **States:** closed / opening / its code could not be loaded / open on a section / open on the list of changes (SETTINGS-CHANGED-01) / narrow: the rail alone, or a section alone / aside, while a theme is made (SETTINGS-THEMES-01).
 - **Data:** the section open last, in the window's session storage as `trebell-next:settings` `{"section":"general"}` (WIRE-COEXIST-01); the classic remembers it for the life of its window (`ui/src/components/SettingsPage.jsx:28`, `:260-261`); `settings`, `Ctrl+,` (`ui/src/keybindings.js:37`); the modal is the new UI's lazy code (PERF-BUDGET-02); what the window can offer: the desktop bridge (`desktop/preload.cjs:9`), without which it is a browser tab.
 - **Rules:**
+  - Until step 3 has built every section, the rail holds those that are there, the first of them opens the first time, and the rail's foot says that the other settings are still in the classic UI, with the button that opens it. A way into a setting whose section is not there yet opens the small dialog that leads to the classic UI, as Usage does until its window is there.
   - The arrows, Home and End move among the sections in the rail and open the one they rest on for 120 ms, so a section only passed reads nothing. ArrowDown in the empty search field goes to the first of them. The rail's sections are one stop for Tab, and the next Tab goes to the first control of the section.
   - In a browser tab Notifications and Desktop are not there, and the search finds nothing of them (LEDGER-SET-52). Labs is there only while it holds something.
   - The modal shows at once, also while its code loads: the rail and the section's name, with the search field already taking keys. When that code cannot be had, because Trebell Code was updated or stopped meanwhile, the window says so in its place, with Reload, and everything behind it goes on. The page's address does not change, and a reload closes the modal.
@@ -141,6 +143,8 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 - **Data:** each setting's place, control, start value and key are in the tables of the chapters that own it; what a harness can do (`src/runtime-capabilities.mjs:35-59`); the desktop bridge and its `platform` (`desktop/preload.cjs:20`).
 - **Rules:**
   - The UI's code holds one table of all settings: id, section, place, control, where the value is kept, how it came, whether a project can have its own, its other words. The sections, the search, What you changed and Projects all read that table, so a setting added there is in all four.
+  - A typed number is whole and within its limits: one over the most is the most, and one under the least is the least, or none where the field may be empty.
+  - A setting that is no single value, such as a list, a key or an action, brings its own control and is a row of the table all the same.
   - A name is a noun or a short phrase, never a question. A switch's name is true while the switch is on.
   - A setting is left out only where it can never apply: the desktop app's in a browser tab, Windows' own on another system. One that could apply after a change elsewhere is off with its reason.
   - Whether a setting applies is decided by what a harness or the desktop can do, never by a harness's name.
@@ -472,19 +476,17 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - **Continue threads after a restart:** a turn that Trebell Code's end cut off goes on by itself when Trebell Code runs again.
   - **Compact long threads:** before a message goes, a thread that fills this share of its model's context is compacted first (CONV-COMPACT-01). One choice stands for the classic's switch and its share. A line under the sentence names the harnesses in which Trebell Code cannot do it: "Not in Cursor, Antigravity".
 - **States:** per setting, SETTINGS-ROW-01's.
-- **Data:** the defaults (`src/trebell-state.mjs:24-26`, `:47`); which harnesses take a message into a turn, `steering`, and which compact, `compaction` (`src/runtime-capabilities.mjs:35-59`); the share the server uses, kept between 70 and 95 (`src/turn-submit.mjs:287-291`); who continues threads after a restart, `serverRuns` in `/api/bootstrap` (WIRE-COEXIST-04, S2-7); the server's part of it (`src/gui-server.mjs:771`, `:2200`).
+- **Data:** the defaults (`src/trebell-state.mjs:24-26`, `:47`); which harnesses take a message into a turn, `steering`, and which compact, `compaction` (`src/runtime-capabilities.mjs:35-59`); the share the server uses, kept between 70 and 95 (`src/turn-submit.mjs:287-291`); the server continues threads after a restart (WIRE-COEXIST-04); the server's part of it (`src/gui-server.mjs:771`, `:2200`).
 - **Rules:**
   - The names in "Always waits in" and "Not in" come from what each harness can do, and only harnesses that are switched on are named; with none, the line does not show (LEDGER-SET-8).
   - A share saved elsewhere that is none of the four shows as it is ("At 75%") beside them until another is picked. Compact saves both of its keys in one request, and takes effect "From the next message".
   - With "At your last message" a thread opens there every time, also when it was left elsewhere. The view follows the end only when the end is in view (CONV-SCROLL-01), and a thread with no message of the person's opens at its end.
-  - While the server does not continue threads by itself (`serverRuns` holds no `restartContinuation`), "Continue threads after a restart" says "This works while the classic UI is open."
 - **Checks:**
   - a. Given Cursor and Claude Code switched on, then the line reads "Always waits in Cursor"; given `steering` scripted true for Cursor, no line shows.
   - b. Given "Goes into the turn" picked while a Native turn runs behind Settings, then `followUpMode` `steer` is saved, and the composer's button reads "Steer" once Settings closes.
   - c. Given "At your last message", when a thread whose last answer is three views long opens, then the person's last message is 16 px below the lane's top in the first frame, and rows that come later do not move it.
   - d. Given Compact at 85% changed to Off and then to At 90%, then the two requests hold `{"autoCompactContext":false}` with its share as it was, and `{"autoCompactContext":true,"autoCompactThresholdPercent":90}`.
-  - e. Given a bootstrap without `serverRuns`, then the restart row says that it works while the classic UI is open.
-  - f. Given Cursor and Grok Build switched on, then "Compact long threads" reads "Not in Cursor".
+  - e. Given Cursor and Grok Build switched on, then "Compact long threads" reads "Not in Cursor".
 - **Test hooks:** `data-tb="settings.row"`; `data-tb="settings.option"` with `data-tb-value`; `data-tb="conv.scroller"` with `data-tb-follow`.
 - **Sources:** `ui/src/components/SettingsPage.jsx:1333-1343`, `:1380`; `src/runtime-capabilities.mjs:35-59`; `src/turn-submit.mjs:287-291`; CONV-VIS-01; CONV-SCROLL-04; COMPOSER-FOLLOW-01; LEDGER-SET-8, LEDGER-SET-49, LEDGER-CONV-185.
 

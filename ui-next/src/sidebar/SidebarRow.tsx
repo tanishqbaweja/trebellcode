@@ -3,12 +3,13 @@ import { memo, useId, useMemo, useSyncExternalStore, type KeyboardEvent, type Mo
 import { pendingFirstMessage } from "../app/new-draft";
 import { useProjectName } from "../app/projects";
 import { useReadAhead } from "../conversation/read-ahead";
+import { useTimes } from "../format/times";
 import { useRegionDraw } from "../perf";
 import type { ThreadFeedRecord } from "../protocol/wire";
 import { selectFeedRecord, useTrebellStore } from "../store/store";
 import { t } from "../strings/strings";
 import type { MenuAnchor } from "./RowMenu";
-import { folderName, fullDateTime, harnessName, markPulses, otherHarness, pullRequestChip, rowEnd, rowState, stateWord, type Shown } from "./rows";
+import { folderName, harnessName, markPulses, otherHarness, pullRequestChip, rowEnd, rowState, stateWord, type Shown } from "./rows";
 import styles from "./Sidebar.module.css";
 import type { SidebarSource } from "./source";
 import { TipLine, useTooltip } from "./Tooltip";
@@ -37,6 +38,7 @@ const endKey = (shown: Shown): string => ("data" in shown ? `d:${shown.data}` : 
  */
 function RowLines({ record, state }: { readonly record: ThreadFeedRecord; readonly state: ReturnType<typeof rowState> }): ReactNode {
   const projectName = useProjectName(record.project);
+  const times = useTimes();
   const word = stateWord(state);
   const snoozed = record.section.kind === "snoozed" && record.snoozedUntil !== null;
   return (
@@ -50,8 +52,8 @@ function RowLines({ record, state }: { readonly record: ThreadFeedRecord; readon
       </TipLine>
       <TipLine>
         {snoozed && record.snoozedUntil !== null
-          ? t("sidebar.row.wakes", { time: fullDateTime(record.snoozedUntil) })
-          : t("sidebar.row.activity", { date: fullDateTime(record.activityAtMs) })}
+          ? t("sidebar.row.wakes", { time: times.full(record.snoozedUntil) })
+          : t("sidebar.row.activity", { date: times.full(record.activityAtMs) })}
       </TipLine>
     </>
   );
@@ -90,10 +92,11 @@ export const SidebarRow = memo(function SidebarRow({ source, threadId, top, inde
   const readAhead = useReadAhead(record ? source.readAhead(record) : null);
   const { handlers, tip } = useTooltip(() => (record ? <RowLines record={record} state={rowState(record)} /> : null));
   const { clock } = source;
+  const times = useTimes();
   const end = useSyncExternalStore(
     clock.subscribe,
-    () => (record ? endKey(rowEnd(record, clock.now())) : ""),
-    () => (record ? endKey(rowEnd(record, clock.now())) : ""),
+    () => (record ? endKey(rowEnd(record, clock.now(), times)) : ""),
+    () => (record ? endKey(rowEnd(record, clock.now(), times)) : ""),
   );
   if (!record) return null;
 
