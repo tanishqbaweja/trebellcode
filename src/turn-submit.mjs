@@ -314,7 +314,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
   async function harnessCompaction(record,thread){
     let turnId=null;
     try{
-      const answer=await untilCancelled(record,request(record.window,"thread/compact/start",{threadId:thread.id},own(record)));
+      const answer=await untilCancelled(record,request(record.window,"thread/compact/start",{threadId:thread.id},{...own(record),automatic:true}));
+      if(answer?.skipped){stepEvent(record,"compaction","skipped");return false}
       turnId=answer?.turn?.id?String(answer.turn.id):null;
       const ended=turnId?await untilCancelled(record,harnesses.turnEnd(thread.id,turnId,record.abort.signal)):null;
       checkCancel(record);

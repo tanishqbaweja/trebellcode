@@ -4190,7 +4190,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       };
       if(thread.runtime==="cursor"&&!sessions.get(thread.id))return compactFresh(null);
       const session=sessions.get(thread.id)||(thread.runtime==="muse"?await museCompactionHost(thread,context):await ensureSession(thread,context,{}));
-      if(byHandover&&!session.compactCommand)return compactFresh(session);
+      // Before a send (automatic) nobody asked for a new session, so the conversation stays as it is there.
+      if(byHandover&&!session.compactCommand)return internal.automatic?{ok:true,skipped:true}:compactFresh(session);
       const between=async holder=>{
         threadCompactions.begin(thread.id);
         try{threadCompactions.done(thread.id,(await holder.compact())?.context)}catch(error){threadCompactions.failed(thread.id);throw error}

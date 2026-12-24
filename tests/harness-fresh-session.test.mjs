@@ -32,6 +32,13 @@ for(const [kind,script] of [["cursor",{}],["antigravity",{}]])test(`CONV-COMPACT
   assert.deepEqual(world.store.get(threadId()).turns.map(words),["Name a colour.","Name a tree."]);assert.match(next.items.find(item=>item.type==="sessionHandoff").title,/^This conversation was compacted, so it continues in a new .+ session/);
 });
 
+test("CONV-COMPACT-01: a send behind a nearly full context starts no fresh session by itself where Antigravity has no compaction of its own",{timeout:90_000},async t=>{
+  const {world,window,ask,threadId,handed}=await threadOf(t,"antigravity",["Name a colour."],{settings:{autoCompactContext:true}});
+  world.store.update(threadId(),{tokenUsage:{last:{inputTokens:900},modelContextWindow:1000}});assert.equal((await ask("Name a tree.")).status,"completed");
+  assert.deepEqual(window.frames.filter(frame=>frame.method==="trebell/submission/phase"&&frame.params.step==="compaction").map(frame=>frame.params.state),["running","skipped"]);
+  assert.deepEqual(await handed(),[]);assert.equal((await world.stand.fx.log()).filter(entry=>entry.method==="session/new").length,1);assert.equal(window.frames.some(frame=>frame.method==="thread/compacted"),false);
+});
+
 test("CONV-COMPACT-01, LEDGER-CONV-170: Google's Antigravity program compacts with its own command, in the session it has",{timeout:90_000},async t=>{
   const list={update:{sessionUpdate:"available_commands_update",availableCommands:[{name:"compact",description:"Shorten the conversation"}]}};
   const {world,window,threadId,handed}=await threadOf(t,"antigravity",["Name a colour."],{acp:{initialize:AGY_PROGRAM},prompts:[{steps:[list,say("Blue.")]},{steps:[say("Compacted.")]}]});
