@@ -1,0 +1,237 @@
+.rows {
+  max-width: var(--lane-w);
+  padding-top: var(--space-3);
+}
+
+/* One setting: its words, its control beside them, and under both what went wrong. */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-2) var(--space-5);
+  align-items: start;
+  margin-inline: calc(-1 * var(--space-3));
+  padding: var(--space-3);
+  border-radius: var(--radius-ctl);
+}
+
+.row + .row {
+  border-top: var(--border-w) solid var(--border);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+.row[data-tb-marked] {
+  background: var(--raised);
+}
+
+.row[data-tb-state="unread"] .control {
+  opacity: 0.6;
+}
+
+.wide {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.words p {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.words .name {
+  color: var(--text);
+}
+
+.control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  max-width: 20rem;
+}
+
+.wide .control {
+  max-width: none;
+}
+
+.saving {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.failure {
+  grid-column: 1 / -1;
+  padding-inline-start: var(--space-2);
+  border-inline-start: var(--focus-w) solid var(--fail);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.failure button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.switches {
+  flex: 1;
+  margin: 0;
+  padding: 0 0 0 var(--space-4);
+  list-style: none;
+}
+
+.switches li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--row-h);
+}
+
+.switches small {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.switch {
+  flex: none;
+  width: 36px;
+  height: 20px;
+  padding: 2px;
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--raised);
+  cursor: pointer;
+}
+
+.switch span {
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 7px;
+  background: var(--text-2);
+  transition: translate var(--dur-fast) var(--ease-out);
+}
+
+.switch[aria-checked="true"] {
+  border-color: var(--primary-bg);
+  background: var(--primary-bg);
+}
+
+.switch[aria-checked="true"] span {
+  background: var(--primary-fg);
+  translate: 16px 0;
+}
+
+.segments {
+  display: flex;
+  padding: 2px;
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+}
+
+.segments button {
+  min-height: 26px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: calc(var(--radius-ctl) - 2px);
+  background: none;
+  color: var(--text-2);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.segments button:hover {
+  color: var(--text);
+}
+
+.segments button[aria-checked="true"] {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.control .picker {
+  height: 32px;
+  border: var(--border-w) solid var(--border);
+  color: var(--text);
+  font-size: var(--fs-ui);
+}
+
+.more {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-h);
+  margin: var(--space-3) 0 var(--space-1) calc(-1 * var(--space-1));
+  padding: 0 var(--space-2) 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.more:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.more svg,
+.picker svg {
+  flex: none;
+  width: var(--ic);
+  height: var(--ic);
+}
+
+.none,
+.count {
+  padding: 0 var(--space-2);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.count {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.results {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.results li {
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-ctl);
+  cursor: pointer;
+}
+
+.results li > * {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.results small {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.results li:hover,
+.results li[aria-selected="true"] {
+  background: var(--raised);
+}
+
+@media (width <= 560px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .control {
+    justify-content: flex-start;
+    max-width: none;
+  }
+}

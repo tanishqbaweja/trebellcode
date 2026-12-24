@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { timesIn } from "../format/times";
 import { limitWords } from "./limit-words";
 
 // The sentences under a used-up allowance (CONV-LIMIT-01), in a fixed locale.
 const now = new Date(2026, 11, 24, 12, 0).getTime();
 const HOUR = 3_600_000;
 const words = (windowMins: number | null, inMs: number | null, more: "self" | "owner" | null = null) =>
-  limitWords({ windowMins, resetsAtMs: inMs === null ? null : now + inMs, more }, "Codex", now, "en-GB");
+  limitWords({ windowMins, resetsAtMs: inMs === null ? null : now + inMs, more }, "Codex", now, timesIn("en-GB"));
 
 test("CONV-LIMIT-01: a used-up allowance is named by its window, with the time it resets on the person's clock, and the day when that is not today", () => {
   assert.equal(words(300, 2.5 * HOUR), "The 5-hour limit is used up. It resets at 14:30.");

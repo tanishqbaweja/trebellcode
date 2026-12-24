@@ -5,6 +5,7 @@ import { writeClipboardText } from "../markdown/clipboard";
 import type { ThreadFeedRecord } from "../protocol/wire";
 import { currentRoute, navigate } from "../router/router";
 import { HOME } from "../router/routes";
+import { asksBefore } from "../settings/next-ui";
 import { appTimeline } from "../socket/connection";
 import { trebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
@@ -18,15 +19,16 @@ interface Undo {
   readonly expires: number;
 }
 interface Feedback {
-  readonly dialog: { kind: "snooze" | "delete"; record: ThreadFeedRecord } | { kind: "settings" } | null;
+  readonly dialog: { kind: "snooze" | "delete" | "unpin" | "archive"; record: ThreadFeedRecord } | { kind: "classic" } | null;
   readonly undo: Undo | null;
+  /** A delete that did not ask says that it is done, for as long as an Undo would show. */
+  readonly deleted: number | null;
   readonly failure: { action: Action; message: string; reason: string } | null;
   readonly metaFailed: { message: string; reason: string } | null;
 }
 
 // The toast belongs to the window rather than a row. A move into a folded section or the archive can unmount the row before it lands.
-export const feedback = createStore<Feedback>(() => ({ dialog: null, undo: null, failure: null, metaFailed: null }));
-export const openSettings = (): void => feedback.setState({ dialog: { kind: "settings" } });
+export const feedback = createStore<Feedback>(() => ({ dialog: null, undo: null, deleted: null, failure: null, metaFailed: null }));
 export const clearFailure = (): void => {
   const { failure, metaFailed } = feedback.getState();
   if (failure || metaFailed) feedback.setState({ failure: null, metaFailed: null });
@@ -95,7 +97,7 @@ function offline(action: Action): boolean {
   return true;
 }
 
-async function perform(intent: number, action: Action, record: ThreadFeedRecord, until?: number, undo?: Undo): Promise<void> {
+async function perform(intent: number, action: Action, record: ThreadFeedRecord, until?: number, undo?: Undo, asked = true): Promise<void> {
   if (action === "copyId") {
     if (!await writeClipboardText(record.id) && intent === latestAction) feedback.setState({ failure: { action, message: t(FAILED.copyId, { title: titleOf(record) }), reason: "" } });
     return;
@@ -123,7 +125,7 @@ async function perform(intent: number, action: Action, record: ThreadFeedRecord,
       navigate(HOME, { replace: true });
     }
     if (action === "delete") {
-      if (intent === latestChange) feedback.setState({ undo: null });
+      if (intent === latestChange) feedback.setState({ undo: null, deleted: asked ? null : Date.now() + 5000 });
       return;
     }
     patch = { archived: true };
@@ -135,17 +137,17 @@ async function perform(intent: number, action: Action, record: ThreadFeedRecord,
   } catch (error) {
     if (intent === latestAction) feedback.setState({ metaFailed: { message: t("sidebar.metaFailed", { title: titleOf(record) }), reason: reasonOf(error) } });
   }
-  if (intent === latestChange && action !== "undo") feedback.setState({ undo: { record, action, expires: Date.now() + 5000 } });
+  if (intent === latestChange && action !== "undo") feedback.setState({ undo: { record, action, expires: Date.now() + 5000 }, deleted: null });
 }
 
 /** A second press while this thread's operation is in flight must not open a second dialog or write twice. */
-function execute(action: Action, record: ThreadFeedRecord, until?: number, undo?: Undo): void {
+function execute(action: Action, record: ThreadFeedRecord, until?: number, undo?: Undo, asked?: boolean): void {
   if (acting.has(record.id) || offline(action)) return;
   clearFailure();
   acting.add(record.id);
   const intent = ++latestAction;
   if (action !== "copyId" && action !== "fork") latestChange = intent;
-  void perform(intent, action, record, until, undo).catch((error: unknown) => {
+  void perform(intent, action, record, until, undo, asked).catch((error: unknown) => {
     if (intent !== latestAction) return;
     feedback.setState({ failure: { action, message: t(FAILED[action], { title: titleOf(record) }), reason: reasonOf(error) } });
   }).finally(() => acting.delete(record.id));
@@ -154,14 +156,15 @@ function execute(action: Action, record: ThreadFeedRecord, until?: number, undo?
 export function runAction(action: MenuAction, record: ThreadFeedRecord): void {
   if (acting.has(record.id) || offline(action)) return;
   clearFailure();
-  if (action === "snooze" || action === "delete") feedback.setState({ dialog: { kind: action, record } });
-  else execute(action, record);
+  // Snoozing asks until when. What else asks first is the person's own choice, taken as it is at the press.
+  if (action === "snooze" || ((action === "delete" || action === "unpin" || action === "archive") && asksBefore(action))) feedback.setState({ dialog: { kind: action, record } });
+  else execute(action, record, undefined, undefined, false);
 }
 
 export function finishDialog(confirm: boolean, until?: number): void {
   const { dialog } = feedback.getState();
   feedback.setState({ dialog: null });
-  if (confirm && dialog && dialog.kind !== "settings") execute(dialog.kind, dialog.record, until);
+  if (confirm && dialog && dialog.kind !== "classic") execute(dialog.kind, dialog.record, until);
 }
 
 export function undoLast(): void {

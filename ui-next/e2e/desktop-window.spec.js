@@ -40,10 +40,10 @@ async function closeApp(app){
   }
 }
 
-// The way back to the classic UI that every screen has: Settings, until the new UI has its own.
+// The way back to the classic UI that every screen has: Settings, until the new UI has every section of it.
 async function classicLink(page){
   await hook(page,"sidebar.settings").click();
-  const link=hook(hook(page,"dialog.classicSettings"),"dialog.confirm");
+  const link=hook(hook(page,"modal.settings"),"settings.classic");
   await expect(link).toHaveAttribute("data-tb-action","backToClassic");
   return link;
 }

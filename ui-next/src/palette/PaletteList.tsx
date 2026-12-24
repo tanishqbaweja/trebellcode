@@ -6,6 +6,7 @@ import { adoptProjects, fetchProjects, useProjects, type ProjectList } from "../
 import { useCommandKey, type CommandId } from "../keys/commands";
 import { windowCommands } from "../keys/window-keys";
 import { pressOnce } from "../press/press-once";
+import { openClassic } from "../settings/open";
 import { titleOf } from "../sidebar/actions";
 import { appSidebarSource, showMain, turnRunsIn } from "../sidebar/app-source";
 import { useSidebarShown } from "../sidebar/layout";
@@ -85,7 +86,7 @@ function useEntries(query: string, list: ProjectList) {
   key("projectSearch", "palette.cmd.searchThreads");
   if (modelsReady) key("modelPicker", "palette.cmd.model");
   key("settings", "palette.cmd.settings");
-  offer("usage", "palette.cmd.usage", actions.settings);
+  offer("usage", "palette.cmd.usage", openClassic);
   offer("backToClassic", "palette.cmd.backToClassic", backToClassic);
 
   // The feed is newest first. A narrowed list follows the sidebar's section order, including matches in folded sections.

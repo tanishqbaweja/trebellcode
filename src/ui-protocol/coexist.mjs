@@ -46,4 +46,5 @@ export const nextStorageValues=Object.freeze({
   appearance:z.object({mode:z.enum(["system","light","dark"]),theme:z.string().min(1)}),
   layout:z.object({sidebarWidth:z.number().positive(),rightPanelWidth:z.number().positive(),terminalHeight:z.number().positive()}),
   panel:z.object({state:z.enum(["closed","docked"])}),
+  settings:z.object({section:z.string().min(1)}),
 });

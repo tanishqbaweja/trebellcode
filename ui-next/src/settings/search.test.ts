@@ -1,0 +1,42 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { t } from "../strings/strings";
+import { findSettings, plainWords, searches } from "./search";
+import { SECTIONS } from "./sections";
+import { sameValue, SETTINGS } from "./table";
+
+// The search of Settings and the one table it reads (SETTINGS-SEARCH-01, SETTINGS-ROW-01).
+const found = (query: string): string[] => findSettings(query, SETTINGS, SECTIONS).map(setting => setting.id);
+
+test("SETTINGS-SEARCH-01 a, b, f: a setting is found by its name, by other words for it, by its sentence and by its section, from two letters on", () => {
+  assert.equal(found("compact")[0], "general.compact");
+  assert.equal(found("QUEUE")[0], "general.followUps");
+  assert.equal(found("hello there").length, 0);
+  assert.deepEqual([searches("c"), searches(" c "), searches("co"), found("c")], [false, false, true, []]);
+  assert.equal(found("general").length, SETTINGS.length, "every setting of the section");
+  // Every word somewhere is enough, and accents and marks do not matter.
+  assert.equal(found("thread context")[0], "general.compact");
+  assert.deepEqual([found("12-hours")[0], plainWords("  Größe, Café!  ")], ["general.clock", "große cafe"]);
+});
+
+test("SETTINGS-SEARCH-01 g: the name of any setting typed whole finds that setting first", () => {
+  for (const setting of SETTINGS) assert.equal(found(t(setting.name))[0], setting.id);
+});
+
+test("SETTINGS-ROW-01 c: every setting stands once and in a section there is, and what it came with is a value its control can show", () => {
+  assert.equal(new Set(SETTINGS.map(setting => setting.id)).size, SETTINGS.length);
+  for (const { id, control, came, read, change } of SETTINGS) {
+    assert.ok(SECTIONS.some(section => id.startsWith(`${section.id}.`)), id);
+    assert.ok(sameValue(read({}), came), `${id} reads as it came with nothing saved`);
+    if (control.kind === "choice") assert.ok(control.options.some(option => option.value === came), id);
+    assert.ok(Object.keys(change(came)).length > 0, id);
+  }
+});
+
+test("SETTINGS-GENERAL-01 d: compacting is one choice kept as the classic's switch and its share, and a share from elsewhere shows as it is", () => {
+  const compact = SETTINGS.find(setting => setting.id === "general.compact")!;
+  assert.deepEqual([compact.change("off"), compact.change("90")], [{ autoCompactContext: false }, { autoCompactContext: true, autoCompactThresholdPercent: 90 }]);
+  assert.deepEqual([compact.read({ autoCompactContext: false, autoCompactThresholdPercent: 90 }), compact.read({ autoCompactThresholdPercent: 75 })], ["off", "75"]);
+  assert.ok(compact.control.kind === "choice" && compact.control.other);
+  assert.equal(t(compact.control.other("75").name, compact.control.other("75").values), "At 75%");
+});
