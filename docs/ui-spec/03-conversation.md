@@ -8,13 +8,18 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
-- 2026-12-24 (S2-flow): CONV-MSG-01: a message sent into a turn waits in view until its harness reads it, where the harness says so (check g). CONV-LIVE-02: the MCP servers a Codex turn still waits for are named (check i).
+- 2026-12-24 (S2-flow): CONV-MSG-01: a message sent into a turn waits in view until its harness reads it, where the harness says so (check g). CONV-LIVE-02: the MCP servers a Codex turn still waits for are named (check j).
 - 2026-12-24 (S2-flow): CONV-LIMIT-01: a Codex limit is named, with the time it resets and what would help (check c). CONV-RETRY-01: a Codex turn whose model has no room waits and goes on by itself (check e).
+- 2026-12-24 (S2-steps): CONV-CHOICE-01, new: a line says where the thread went on with another model or Thinking level. CONV-LIVE-02: the live line says when the agent only waits for its helpers, and for how many (check i).
+- 2026-12-24 (S2-steps): CONV-COMPACT-01: the divider counts the time and says how full the context was before and is after, and a compaction a harness makes by itself has one too, in every harness that tells of it (checks f to h).
+- 2026-12-24 (S2-steps): CONV-NOTICE-01: a turn says when another model answered than the one picked and when it did not run fast, an agent's note about itself is no part of its reply, and Codex's warnings and the lines its hooks print show in their thread (checks g to i).
+- 2026-12-24 (S2-steps): CONV-CHANGES-01, new: a turn that changed files ends with one row that says how many files and lines and opens to each file, in every harness. It takes the place of the row CONV-STEP-02 had for a workspace diff.
+- 2026-12-24 (S2-steps): CONV-TEXT-04, new: a picture from the web in the model's text waits for the person's press. CONV-STEP-01, CONV-STEP-02, CONV-GROUP-01: a change says whether it created, edited, deleted or moved its file and how many lines it added and removed, in every harness, and a path reads from the thread's folder. A command is named by what the agent says it is for, else by the part of its line that matters, and its whole line shows in the colours of its shell. A harness's own tool says what it does in plain words, a web search opens to the pages it found, an answer shows as text and other data is laid out to read. CONV-LIVE-03, CONV-STEP-02: a Claude Code or OpenCode command prints while it runs, as every other harness's does; one that failed says its exit code; and a shortened output says so, with the path of all of it. An output keeps the colours its program gave it and shows a progress bar as one line. A read opens as the file it read, with its line numbers and colours. What is long scrolls inside itself.
 - 2026-12-24 (S2-codex): CONV-LIVE-02: what the line says while the person is asked something (check h). CONV-ERROR-01: Codex's own error words read as sentences.
 - 2026-12-24 (S2-codex): CONV-ROWS-01: which message opens a turn, and that no two rows have one key.
 - 2026-12-24 (S2-codex): CONV-SCROLL-03: rows above a message just sent can be scrolled back to in a short conversation too (check d). CONV-ERROR-01: a turn something other than the person stopped says what stopped it (check e).
 - 2026-12-24 (S2-codex): CONV-TEXT-01: a plan that a harness proposes in Plan mode is the turn's answer. CONV-LIVE-03: a connected tool's own words on how far it is show under its running step.
-- 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn. CONV-NOTICE-01: what a harness says between two turns. CONV-MSG-01 and CONV-COMPACT-01: a message on its way, and the compaction it waits for, show in every window that opens the thread; a document shows under the name it was attached with; and a queued message sent now comes back as a steer does. CONV-STOP-01 and CONV-COMPACT-01: Stop ends a compaction in a harness that can end one.
+- 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn. CONV-TEXT-03, new: a chart in a reply. CONV-NOTICE-01: what a harness says between two turns. CONV-MSG-01 and CONV-COMPACT-01: a message on its way, and the compaction it waits for, show in every window that opens the thread; a document shows under the name it was attached with; and a queued message sent now comes back as a steer does. CONV-STOP-01 and CONV-COMPACT-01: Stop ends a compaction in a harness that can end one.
 - 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
 - 2026-12-24 (S2-sends): CONV-LIVE-01: every harness's start names its real steps, also while a new thread is made.
 - 2026-12-24 (M1-LEDGER): CONV-SYNC-03: turns that end and begin while the thread opens show once, as they are (check f).
@@ -147,6 +152,48 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Test hooks:** `data-tb="code.block"` with `data-tb-state="open|closed"`; `data-tb="code.copy"` with `data-tb-state="idle|copied|refused"`.
 - **Sources:** `ui/src/components/ChatMarkdown.jsx:23-60`; `ui/src/markdown-blocks.js:1-68`; `ui/src/clipboard.js:1-20`; LEDGER-CONV-1, LEDGER-CONV-3, LEDGER-CONV-189.
 
+### CONV-TEXT-03 A chart in a reply
+
+- **Milestone:** M2.
+- **What the person sees:** a chart the model made and named in its reply shows as a card under the reply's words: the chart's file name, and below it the chart itself, which can be used as a page can. The directive that named it never shows, not even while it is being written. Until the chart has loaded the card says that it is loading, at the size the chart will take. A chart that is gone or cannot be read says so in the card, by its file name and never by a path.
+- **States:** loading / shown / missing / failed.
+- **Data:** the reply's text, whose directive `::codex-inline-vis{path="..." mode="wide"}`, or an older thread's content reference, names an HTML file by its path in the thread's folder or by its name (`ui/src/visualization-utils.js`, the reader both windows share); `HEAD` and `GET /api/visualization` with the thread's folder, environment and id (`src/gui-server.mjs:3509-3535`), whose answer to a file that went in between tells the card so.
+- **Rules:**
+  - The charts stand under the words in the order the reply names them. Copy copies the words alone.
+  - The frame runs the chart's own scripts and nothing else: no access to the app, no requests, no way out of the frame.
+  - Only an `.html` or `.htm` file is a chart. Any other directive is text.
+  - The card keeps its height from its first drawing, so the rows below do not move when the chart comes.
+- **Checks:**
+  - a. Given a reply that names a chart in the thread's folder, then the card shows the chart under the words, its name over it, and the directive shows nowhere, live and after a reload.
+  - b. Given a chart whose file does not exist, or goes between the card's question and its frame, then the card reads "Chart not found: gone.html", with no path in it.
+  - c. Given a path that cannot be read as a chart, then the card reads "Could not show the chart" and its name.
+  - d. Given a chart the server is slow to send, then the card reads "Loading the chart" and its name until the chart shows, at the same height.
+- **Test hooks:** `data-tb="reply.chart"` with `data-tb-state="loading|shown|missing|failed"`.
+- **Sources:** `ui/src/visualization-utils.js`; `src/gui-server.mjs:3509-3535`; LEDGER-CONV-53, LEDGER-CONV-262.
+
+### CONV-TEXT-04 A picture from the web
+
+- **Milestone:** M2.
+- **What the person sees:** where the model's text holds a picture from a web site, its name and its whole address stand in its place, with two choices: Show picture, and Always show pictures from that site. The first loads this picture. The second loads every picture of that site, from then on, in every thread. A picture on its way reads "Loading the picture", and one that cannot be had says so and can be asked for again.
+- **Why:** the address of a picture is a message to whoever runs its site. An agent tricked by a text it read can write what it knows into one, and a picture that loads by itself sends that before anyone has seen it.
+- **States:** waiting / loading / shown / failed.
+- **Data:** the picture's address and its name in the text (`![name](address)`); the sites the person trusts, kept in the browser as `trebell-next:pictures` (`{sites: ["https://example.com"]}`, WIRE-COEXIST-01).
+- **Rules:**
+  - Nothing is asked of a picture's site before the press: no picture, no preview, no icon. This holds in every text drawn as Markdown: replies, commentary, thoughts, plans and requests.
+  - A press shows one address, in this window until it is loaded again, wherever that address stands. Trust is for a site as its address begins (`https://example.com`), never for the sites under it or for the same name without encryption.
+  - The site is not told which page showed the picture.
+  - A picture in a link shows beside the link, which keeps the picture's name and its own target. A press for the picture never opens the link.
+  - An address that is not a full web address is no picture from the web: its name reads as text with the address in the tooltip, as a link's does (CONV-TEXT-01), and nothing is asked for it.
+  - The choice lasts while the reply goes on streaming. The keyboard stays with the picture when its button goes.
+- **Checks:**
+  - a. Given a reply and a thought with pictures from two sites, when the thread opens, then no request leaves for either site, and each picture's place shows its address.
+  - b. Given a press on Show picture, then one request goes, for that address, without a referrer, and the picture shows; the others still wait.
+  - c. Given a press on Always show pictures from `pictures.example`, then its pictures show, also after a reload, and those of another site wait.
+  - d. Given a picture shown while its reply streams, then it stays shown as text arrives and after the turn has ended, and was asked for once.
+  - e. Given a site that answers 404, then the place reads "The picture could not be loaded." with the address, and Show picture asks again.
+- **Test hooks:** `data-tb="md.picture"` with `data-tb-state="waiting|loading|shown|failed"`; `data-tb="md.picture.show"`, `data-tb="md.picture.always"`; `data-tb="md.pictureText"` on an address that is none of the web.
+- **Sources:** `ui-next/src/markdown/pictures.ts`; CONV-TEXT-01; WIRE-COEXIST-01.
+
 ### CONV-REASON-01 The reasoning line
 
 - **Milestone:** M1 (Trebell Native where its provider returns reasoning: Anthropic's thinking), M2 (every harness that sends its reasoning).
@@ -169,12 +216,17 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-STEP-01 A tool step, on one line
 
 - **Milestone:** M1 (Trebell Native's tools), M2 (every harness's).
-- **What the person sees:** each tool call is one line in the turn, from the moment it starts: a mark of its kind (a command, a file change, a read, a search, an MCP tool, one of Trebell's tools), what it does in plain words, and its status (CONV-STEP-03). Its words name what it did: "Read src/parser.mjs", "Looked for slugify in src", "npm test", "Edited src/parser.mjs". A change that has not gone through names what it attempts ("Write w3.txt", "Edit src/parser.mjs") and takes the past tense ("Wrote w3.txt") only once done. While a step runs, its clock counts beside it from the step's start; a step that was already running when the window opened its thread (or when the page loaded) has no start the window was given, so it reads running with no clock until it ends. Once done, its duration shows in its tooltip when the server reported one. A running command shows the last 6 lines of its output under its line as the output grows (CONV-LIVE-03).
+- **What the person sees:** each tool call is one line in the turn, from the moment it starts: a mark of its kind (a command, a file change, a read, a search, an MCP tool, one of Trebell's tools), what it does in plain words, and its status (CONV-STEP-03). Its words name what it did: "Read src/parser.mjs", "Looked for slugify in src", "npm test", "Edited src/parser.mjs". A change says what became of its file ("Created notes.md", "Deleted old.txt", "Moved a.txt to docs/a.txt") and, beside its words, how many lines it added and removed ("+12 −3"). A change that has not gone through names what it attempts ("Write w3.txt", "Edit src/parser.mjs") and takes the past tense ("Wrote w3.txt") only once done. While a step runs, its clock counts beside it from the step's start; a step that was already running when the window opened its thread (or when the page loaded) has no start the window was given, so it reads running with no clock until it ends. Once done, its duration shows in its tooltip when the server reported one. A running command shows the last 6 lines of its output under its line as the output grows (CONV-LIVE-03).
 - **States:** the step's status (CONV-STEP-03); its clock running / no clock (its start not known); closed / opened (CONV-STEP-02).
 - **Data:** the tool items: in M1, Native's tools as `dynamicToolCall` by `namespace` and `tool` (every Native call carries its namespace, `src/native-agent-session.mjs:720`, `:732`, which the relay makes a `dynamicToolCall`, `src/agent-relay.mjs:324`); from M2 also `commandExecution`, `fileChange`, `mcpToolCall`, `webSearch`, `imageView`, `imageGeneration` (WIRE-SHAPE-02); their start and end (`item/started` with `startedAtMs`, `item/completed` with `completedAtMs`, `src/agent-relay.mjs:2125-2145`), a better name or status in place (`item/tool/progress`), a command's `durationMs`; a resume or `trebell/item/read` can also give the original start of an open item (`liveTurnFor` and `readItem` in `src/agent-relay.mjs`); the classic's naming of a call from its tool and arguments, Native's own first (`dynamicToolLabel`, `ui/src/tool-activity.js:1-139`), and of every kind (`activityRow`, `ui/src/activity-item.js:23-56`), carried over with their tests.
 - **Rules:**
-  - A step's words come from the classic's naming rules, unchanged: the file a read names, a search's text, then its file pattern, then its folder by its last part ("Looked through the files" when it names none), a command's line, a tool nothing names by "{namespace} / {tool}", and an MCP tool by "{server} / {tool}". Missing arguments never invent a name.
+  - A step's words come from the classic's naming rules: the file a read names, a search's text, then its file pattern, then its folder by its last part ("Looked through the files" when it names none), a command's line, and an MCP tool, whichever harness calls it, by "{server} / {tool}". Missing arguments never invent a name.
+  - A harness's own tool, and Trebell Native's, says what it does and never shows its internal name: a web search by its words, a page by its address, a helper by its task, a skill by its name, a question, a proposed plan, the to-do list, work in the background, work planned for later. The server reads this from the tool's name and what it was called with (WIRE-SHAPE-02). A tool nothing here knows goes by its name in words ("Notebook read", "Browser: click"), and a title a harness wrote for the call stays as it came.
   - An edit or a write that failed, was declined or did not run keeps its attempted name ("Write w3.txt"); only one that went through names a change ("Wrote w3.txt").
+  - A command is named by the agent's own words for it where its harness gives some (Claude Code's and Grok Build's description, OpenCode's title). Else by the part of its line that matters: without the shell that was called to run it, a change of folder, variables and settings before it, or the whole path of its program, a script of several lines by its first one. A command that does nothing but that, as a lone `cd`, keeps its line. The whole line shows once the step is opened.
+  - A change names its file and what became of it: created, edited, deleted, or moved and where to. One of several files counts them, by the one word that is true of them all ("Created 3 files"), else as edited. A write that replaced a file, or whose harness does not say whether there was one, reads "Wrote".
+  - Only a change that went through shows lines added and removed, all its files together. The server counts them; where it does not know (a file a write replaced whole, a text its harness cut) none are shown, never a guess.
+  - A file inside the thread's folder is named from there, whatever its harness sent. Any other goes by its whole path.
   - A step takes a better name or status from `item/tool/progress` in place, on the same row.
   - One line per step: words that do not fit end with an ellipsis and show whole in the tooltip.
   - A step's clock counts from its own `startedAtMs`, through the hello's clock offset. Take the first start from `item/started`, or fill it in from an open item on a resume or `trebell/item/read`. A revision, output replacement or reconnect cannot reset it. A step with no known start shows no clock, never one counted from the page, thread or turn opening (PRIN-LIVE-01).
@@ -184,36 +236,73 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - c. Given a running command, then its line shows a clock counting from the item's `startedAtMs`, and its latest output lines under it.
   - d. Given a search whose arguments name no text, file pattern or folder, then it reads "Looked through the files".
   - e. Given a Native command started before the page loaded, when the thread opens while it runs, the clock counts from the start supplied on the open item. With no start the row still reads running, without `data-tb="step.clock"`. In both cases the end gives its final status.
-- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind` (the item's kind), `data-tb-state` (its status, CONV-STEP-03); `data-tb="step.label"`; `data-tb="step.clock"` with `data-tb-clock` (absent when the start is not known); `data-tb="step.tail"` (a running command's last lines).
+  - f. Given Claude Code editing `src/parser.js`, then its step reads "Edit src/parser.js" while it runs and "Edited src/parser.js" with "+2 −1" once done; a file it wrote anew reads "Created notes.md"; and the same holds for an edit of Codex's, Cursor's and Trebell Native's.
+  - j. Given an OpenCode patch of `src/a.js` and a new `notes.md`, then its step reads "Edit 2 files" while it runs and "Edited 2 files" with the lines of both once done, and opens to each file's change; one that failed keeps "Edit 2 files" and opens to why.
+  - g. Given a change of three files, all new, then its step reads "Created 3 files" and the sum of their lines; given one that failed, then it names what it attempted and shows no lines.
+  - i. Given Claude Code calling WebSearch for "slugify unicode", WebFetch for `https://docs.example.com/guide`, the skill `pdf` and a helper to "Read the parser", then its steps read "Web search: slugify unicode", "Web page: docs.example.com/guide", "Skill: pdf" and "Helper: Read the parser", live and after a reload; and a tool of the service `github` reads "github / create_issue".
+  - h. Given Codex running `"C:\Program Files\PowerShell\7\pwsh.exe" -Command "cd parser; npm test"`, then its step reads "npm test"; given Claude Code running `npm test` with the words "Run the parser's tests", then it reads those words; and opened, each shows the whole line it ran.
+- **Test hooks:** `data-tb="turn.item"` with `data-tb-kind` (the item's kind), `data-tb-state` (its status, CONV-STEP-03); `data-tb="step.label"`; `data-tb="step.lines"`; `data-tb="step.clock"` with `data-tb-clock` (absent when the start is not known); `data-tb="step.tail"` (a running command's last lines).
 - **Sources:** `ui/src/tool-activity.js:1-139`; `ui/src/activity-item.js:23-56`; `src/agent-relay.mjs:324`, `:2125-2145`; `src/native-agent-session.mjs:720`, `:732`; LEDGER-CONV-23, LEDGER-CONV-25, LEDGER-CONV-42, LEDGER-CONV-151, LEDGER-CONV-174, LEDGER-CONV-227, LEDGER-CONV-228, LEDGER-CONV-229, LEDGER-CONV-230, LEDGER-CONV-231, LEDGER-CONV-232, LEDGER-CONV-233.
 
 ### CONV-STEP-02 A step opened
 
 - **Milestone:** M1 (Native's tools), M2 (every harness's, and a turn's workspace diff).
 - **What the person sees:** pressing a step's line opens it below the line, and pressing again closes it. An opened step shows what the step did, once each:
-  - a command: the command line it really ran, its exit code, its folder and its duration (each only when the server reported it, the duration in the unit that fits, PRIN-VOICE-02), then its output in the code face, its last part when it is long, with a count of what is left out above it; while it runs, the output grows;
-  - a file change: every file with what happened to it (added, changed, deleted, moved) and its diff, a long diff cut with a count of the lines left out; a new file reads as all added lines; a change that failed or was declined claims no change;
+  - a command: the command line it really ran, whole and in the colours of its shell, its exit code, its folder and its duration (each only when the server reported it, the duration in the unit that fits, PRIN-VOICE-02), then its output in the code face, in the colours its program gave its words, its last part when it is long, with a count of what is left out above it; while it runs, the output grows; and when its harness kept only a part of the output, that it did, with the path of the file that holds all of it, to copy;
+  - a file change: every file with what happened to it (added, changed, deleted, moved), its own lines added and removed when there are several, and its diff, a long diff cut with a count of the lines left out; a new file reads as all added lines; a change that failed or was declined claims no change;
   - one of Trebell's tools: the text it answered with, as text (a repository search's hits grouped by file);
-  - a harness's read: the whole path of the file or folder it read, then its lines or entries as text, without the harness's own markup;
-  - an MCP tool or any other: its arguments and its result as readable text;
+  - a read, Trebell Native's or a harness's: the whole path of the file or folder it read, then the file's own lines, each with its number from where the read began, in the colours of its language, or the folder's entries as text. A harness's own markup, and what it says there to the model, do not show; what it says of the read itself shows under it;
+  - a web search: the pages it found, each its title, which opens it in the browser, its address and, where the harness gives some, a piece of its text; one that found none, what it answered;
+  - a page it opened: its whole address, which opens in the browser, and what the tool made of it;
+  - an MCP tool or any other: what it was given, but for what its line says already, and what it answered. An answer in text shows as that text. Anything else is data, laid out to read: a line for each value, by its name, what stands inside another one step in, without braces or quotes, at most 200 lines with a count of the rest;
+  - a change that failed: why, in its harness's words, whichever way the harness gave them;
   - a step that did not run: why, in the server's words.
 - **States:** closed / opened / opened while running.
-- **Data:** the item's own fields (WIRE-SHAPE-02); a command's output so far, by its deltas and `item/tool/progress` (WIRE-STREAM-02, S1-12 for Native's commands); a body the store bounded comes as stored, and a body the window does not hold whole is read with `trebell/item/read` (WIRE-READ-01); the classic's opened step (`ui/src/components/TurnActivityCard.jsx:105-128`), its command facts and diffs (`ui/src/activity-details.js:13-119`), its cut of long text (`ui/src/activity-item.js:104-148`); a Native exact edit shown as a file change with the diff Trebell returned (`nativeEditChanges`, `ui/src/activity-details.js:121-134`); a Trebell tool's text answer (`ui/src/activity-item.js:51-54`).
+- **Data:** the item's own fields (WIRE-SHAPE-02); a command's output so far, by its deltas and `item/tool/progress` (WIRE-STREAM-02, S1-12 for Native's commands); a body the store bounded comes as stored, and a body the window does not hold whole is read with `trebell/item/read` (WIRE-READ-01); the classic's opened step (`ui/src/components/TurnActivityCard.jsx:105-128`), its command facts and diffs (`ui/src/activity-details.js:13-119`), its cut of long text (`ui/src/activity-item.js:104-148`); a file change's diff, which the server makes for every harness (`src/step-changes.mjs`, WIRE-SHAPE-02), a Native exact edit's from the diff Trebell returned; a Trebell tool's text answer (`ui/src/activity-item.js:51-54`).
 - **Rules:**
   - An opened step shows each fact once: no command line under its output again, no item JSON when a readable form exists.
   - Output and diffs show in the code face and never as Markdown.
+  - The colours of code load with the first step that is opened, never with a thread. Until then, for a language they do not know and when they cannot be had, the code shows as it is. They are the interface's own tones: strength for a language's words, one warm tint for what is quoted, quiet for comments and marks. Green stays with live work.
   - The output of a command keeps its end when cut, where a failure shows; other text keeps its start.
+  - What is taller than 24 lines of code scrolls inside itself. An output stands at its end, and stays there as more comes unless the person has scrolled up in it.
+  - A program's own colours are its own, green among them: each is the nearest of six that read on the code's ground in dark and light (`--term-red` and its like). A line that a program draws again and again is one line, as it last stood, and what else it tells a terminal (a title, a cursor it hides) leaves nothing in the text. The last lines under a running command are read the same way, without colours.
+  - A line's number stands beside it and is no part of what is selected or copied.
   - Opening or closing a step keeps the row the person is reading in its place (CONV-SCROLL-01).
   - A step opened by the person stays open while it updates and after its turn ends; it folds with its turn and is open again when the person opens that fold.
-  - A turn's workspace diff (`turn/diff/updated`) is one row per turn, replaced as it updates, capped as a change's diff is, and in a project with Git offers the whole diff in the Diff tab (M4). Native sends none, so this row first shows with the harnesses of M2.
+  - What a turn did to files, all together, is its own row (CONV-CHANGES-01).
 - **Checks:**
   - a. Given a completed `npm test` that exited 1 in `H:/work/parser` after 4,200 ms, when the person opens it, then it shows "npm test", the exit code 1, the folder, "4s" and the output, once each.
   - b. Given a Native `replace_text` edit that went through, when the person opens it, then it shows `src/parser.mjs` as changed with the diff Trebell returned.
   - c. Given a Native `search_code` call that answered with its hits grouped by file, when opened, then it shows that text, not JSON.
   - d. Given a diff of 2,000 lines, when opened, then it shows its first lines and says how many lines are left out.
+  - f. Given a web search of Claude Code's or Muse Code's that found two pages, when opened, then both show with title and address, and a press on a title opens that page in the browser.
+  - h. Given an Antigravity edit that failed and says why only in the text of its call, when opened, then it shows those words; and a command whose output comes that way shows it, while it runs too.
+  - i. Given a Claude Code command that failed with exit code 1, when opened, then it shows "Exit code 1" and its output without those words; and given one whose output Claude Code or OpenCode shortened, then it says "Output shortened" and gives the path of the whole output, which Copy copies.
+  - j. Given a command that prints a progress bar and then `✓` in green and `1 failed` in red, then the bar is one line, both words have their colours, and no sign of either is left in the text; and given an output of 120 lines, when opened, then it stands at its last line in a box of at most 420 px that scrolls.
+  - k. Given Claude Code reading `src/parser.js` from line 12, when opened, then it shows the file's own lines, numbered from 12, in JavaScript's colours.
+  - g. Given a call of a connected service with `{title: "Offsets", labels: ["bug", "parser"]}` that answered "Created #12", when opened, then it shows "title Offsets", "labels bug, parser" and that answer, with no brace; and given one that answered with JSON, then its values are laid out the same way.
   - e. Given a command printing a line every 500 ms, when the person opens it while it runs, then the output grows, and it keeps growing once the person closes and opens it again.
-- **Test hooks:** `data-tb="step.toggle"` with `aria-expanded`; `data-tb="step.body"`; `data-tb="step.command"`, `data-tb="step.path"`, `data-tb="step.facts"`, `data-tb="step.output"`, `data-tb="step.change"` with `data-tb-change-kind`, `data-tb="step.diff"`, `data-tb="step.cut"`.
+- **Test hooks:** `data-tb="step.toggle"` with `aria-expanded`; `data-tb="step.body"`; `data-tb="step.command"`, `data-tb="step.path"`, `data-tb="step.facts"`, `data-tb="step.output"`, `data-tb="step.change"` with `data-tb-change-kind`, `data-tb="step.diff"`, `data-tb="step.given"`, `data-tb-hue` on a coloured word of an output, `data-tb-line` on a numbered line, `data-tb="step.note"`, `data-tb="step.log"`, `data-tb="step.copyPath"`, `data-tb="step.hits"` with a `data-tb="step.hit"` each, `data-tb="step.page"`, `data-tb="step.link"`, `data-tb="step.cut"`.
 - **Sources:** `ui/src/components/TurnActivityCard.jsx:105-128`; `ui/src/activity-item.js:51-54`, `:104-148`; `ui/src/activity-details.js:13-134`; LEDGER-CONV-21, LEDGER-CONV-22, LEDGER-CONV-24, LEDGER-CONV-45, LEDGER-CONV-137, LEDGER-CONV-138, LEDGER-CONV-139, LEDGER-CONV-142, LEDGER-CONV-157.
+
+### CONV-CHANGES-01 What a turn did to files
+
+- **Milestone:** M2. The press that opens the changes in the right panel's Diff tab comes with that tab (M4).
+- **What the person sees:** a turn that changed files ends with one row under its answer: "3 files changed" and, beside it, the lines added and removed ("+12 −3"). Pressing it shows the files, a line each: the file, what became of it when it was not only edited (added, deleted, moved and where to) and its own lines. Pressing a file shows its change under it, in place. A turn's only file shows its change as soon as the row is opened.
+- **States:** no row (a turn that runs, or that changed no file) / closed / opened, each file closed or opened.
+- **Data:** the turn's `changes` (WIRE-CHANGES-01). A file the turn's edits changed takes its diff from the steps that made it, which the window has already.
+- **Rules:**
+  - The row shows once the turn ended, however it ended, and stays: folded or not, after a reload, and once more turns came under it.
+  - A harness that gives the turn's own diff is taken at its word, since a command can have changed files too: Codex, and OpenCode 1.x, whose word can come after the turn's end and then changes the row. For every other harness and for Trebell Native the turn's edits that went through say it: a file changed twice counts once with the lines of both, and one made and deleted in the same turn does not count.
+  - Lines show only where those of every file are known, never a guess. A file that only moved has none, and one whose change is not known says so when opened.
+  - A file's change is cut as a step's diff is (CONV-STEP-02), with a count of the lines left out, and scrolls inside itself.
+  - However often a harness sends its diff, the turn has one row.
+- **Checks:**
+  - a. Given a Claude Code turn that edited `src/parser.js` twice, made `notes.md` and failed to edit a third file, when it ends, then under its answer stands "2 files changed" with "+5 −2", and no such row stood there while it ran; it is the same after a reload, and once the thread's next turn ended.
+  - b. Given that row, when the person opens it and then `src/parser.js`, then both of its edits show there, in the order they were made, and nothing of the edit that failed.
+  - c. Given a Codex turn whose diff Codex sent 64 times, the last with a `package-lock.json` a command wrote, then one row counts both files, and the long one opens to its first 400 lines with the count of the rest; and given what OpenCode sums a turn up to after its end, then the row says that, also after a reload.
+- **Test hooks:** `data-tb="turn.changes"` with `data-tb-turn-id`; `data-tb="changes.toggle"` with `aria-expanded`; `data-tb="changes.line"`; `data-tb="changes.files"`; `data-tb="changes.file"` with `data-tb-change-kind`; `data-tb="changes.fileToggle"`; `data-tb="changes.path"`; `data-tb="changes.more"`.
+- **Sources:** `ui/src/activity-details.js:99-119`; `ui/src/App.jsx:3572`; LEDGER-CONV-22, LEDGER-CONV-45, LEDGER-CONV-97, LEDGER-CONV-139.
 
 ### CONV-STEP-03 What a step's status says
 
@@ -273,7 +362,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-GROUP-01 Steps grouped in an opened fold
 
 - **Milestone:** M1.
-- **What the person sees:** inside an opened fold of a finished turn (CONV-FOLD-01), two or more steps that followed each other with no text between them show as one group line: how many steps, and what kinds, as counts ("4 steps: 1 command, 1 search, 2 reads"), with "{count} failed" after it when any failed. Pressing the group line opens its steps, one line each, and pressing again closes them. While a turn runs, its steps are never grouped: each shows on its own line as it happens; a stopped turn that stays open (CONV-FOLD-01) keeps them so until it folds.
+- **What the person sees:** inside an opened fold of a finished turn (CONV-FOLD-01), two or more steps that followed each other with no text between them show as one group line: how many steps, and what kinds, as counts ("4 steps: 1 command, 1 search, 2 reads"), then the lines its edits added and removed, all together, and "{count} failed" when any failed. Pressing the group line opens its steps, one line each, and pressing again closes them. While a turn runs, its steps are never grouped: each shows on its own line as it happens; a stopped turn that stays open (CONV-FOLD-01) keeps them so until it folds.
 - **States:** closed / open.
 - **Data:** the turn's items and their kinds and statuses (WIRE-SHAPE-02); the classic's kinds of a call (`classifyToolCall`, `ui/src/tool-activity.js:97-106`: command, edit, write, search, read, other); the classic's card head counts steps and failures (`ui/src/turn-activity.js:117-120`).
 - **Rules:**
@@ -285,6 +374,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - a. Given a finished turn with two reads, a search and a command in a row, then its opened fold shows one group line reading "4 steps: 1 command, 1 search, 2 reads".
   - b. Given the same with the command failed, then the group line also reads "1 failed", and the failed command shows under it while it is closed.
   - c. Given a running turn with the same four steps, then they show as four lines and no group line.
+  - d. Given three edits in a row that added 4, 5 and 1 lines and removed 1, 0 and 2, then their group line reads "+10 −3".
 - **Test hooks:** `data-tb="turn.group"` with `data-tb-count`, `data-tb-failed` and `aria-expanded`.
 - **Sources:** `ui/src/tool-activity.js:97-106`; `ui/src/turn-activity.js:117-120`; LEDGER-CONV-238.
 
@@ -295,7 +385,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - the repository context the message went with: "Trebell context, 14 files", with its size in tokens;
   - a step of the send that failed but let the turn go on, in the server's words ("Could not save a checkpoint, so this turn's file changes cannot be put back."), marked as a warning;
   - the thread moving to a new session or harness, in the server's words;
-  - what a harness itself tells the person (M2): a hook's reason for dropping their message, a switch to another model, a usage limit the turn waits for. It shows whole, in the harness's words, marked as a warning when it holds the message or the turn up. What it says between two turns, as when its host ended by itself, stands under the last reply, in no turn, with what the next message does, until the next turn starts.
+  - what a harness itself tells the person (M2): a hook's reason for dropping their message, a switch to another model, a usage limit the turn waits for, a skill it had to skip, what it warns of in its settings, a line one of the person's hooks printed. It shows whole, in the harness's words, marked as a warning when it holds the message or the turn up. What it says between two turns, as when its host ended by itself, stands under the last reply, in no turn, with what the next message does, until the next turn starts;
+  - that another model answered than the one the person picked, which one and why as far as the harness says, and that a turn they wanted fast ran at normal speed (M2).
 
   Every notice stays in view after the turn folds, in its place (CONV-FOLD-02). A notice does not open, and but for a harness's own words it is one line.
 - **States:** information / warning.
@@ -306,6 +397,9 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - A turn without context has no context line.
   - A harness's own words are no step of the turn and no answer: they count in neither, also where the harness repeats them as its result.
   - What a harness says between turns changes nothing of the turn before it, and is not kept: it is about the harness that ran then.
+  - A harness's note about itself is never part of its reply. One that comes before the turn has begun stands first in it, and one in the middle of the reply after those words.
+  - What holds for the whole thread shows once in it, not in each turn: a warning about the harness's settings, another model that goes on answering, a speed the account does not have. It shows again when it changes, or once it had stopped and begins anew.
+  - Nothing is made up: a reason shows only when the harness gives one, and a turn whose harness does not say which model or speed it ran with has no such line.
 - **Checks:**
   - a. Given a send in a project whose context step reports 14 files and 3,200 tokens, then the turn shows "Trebell context, 14 files" with "3.2k tokens" first among its items, live and after a reload.
   - b. Given a checkpoint step that fails with its notice, then the turn shows the notice as a warning, and it is still in view after the turn folds.
@@ -313,8 +407,11 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - d. Given a finished turn with its context line, a handoff line and steps, then after the fold the context line and the handoff line are still in view, the steps are not, and pressing the context line opens nothing.
   - e. Given a Claude Code hook that drops the person's message with a reason, then the turn shows that reason once, as a warning, live, folded and after a reload, and has no step and no answer.
   - f. Given a Muse Code host that exits between turns, then a warning under the last reply says so and that the next message starts it again, the turn before it stays finished, and the warning goes as that message's turn starts.
+  - g. Given a Claude Code thread on Claude Opus 5.5 with Fast, whose turn Claude Sonnet 5 answers at normal speed, then the turn says both, with Claude Code's reason for the speed, live and after a reload. The next turn, which goes the same way, says neither again.
+  - h. Given a harness that speaks the Agent Client Protocol and sends a note as its session starts and one in the middle of its reply, then the first stands first in the turn, the second after the words it came in, and the reply holds neither.
+  - i. Given a Codex thread whose Codex warns of a key in its settings with each start, and a hook that prints a line in color, then each shows once in the thread, as clean text, with the file and line of the setting.
 - **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="context"`, `sessionHandoff` or `notice`; `data-tb="turn.notice"` with `data-tb-kind="checkpoint|context|form|harness|sessionHandoff"` and `data-tb-tone="info|warning"`.
-- **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-57, LEDGER-CONV-61, LEDGER-CONV-76, LEDGER-CONV-90, LEDGER-CONV-91, LEDGER-CONV-183, LEDGER-CONV-218, LEDGER-CONV-258.
+- **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-57, LEDGER-CONV-61, LEDGER-CONV-76, LEDGER-CONV-90, LEDGER-CONV-91, LEDGER-CONV-183, LEDGER-CONV-218, LEDGER-CONV-258; `src/claude-notes.mjs`; `src/codex-notes.mjs`; `#note` in `src/acp-agent-session.mjs`; `#toldSpeed` in `src/native-agent-session.mjs`.
 
 ### CONV-ERROR-01 How a turn ends without an answer
 
@@ -379,8 +476,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 
 ### CONV-COMPACT-01 The compaction divider
 
-- **Milestone:** M1.
-- **What the person sees:** when the thread's context is compacted (the person's Compact, or the compaction a send runs first), a divider across the lane between the turns says so: "Compacting the thread's context" while it runs, then "Compacted the thread's context", or "Could not compact the thread's context" with the reason in the server's words. One compaction is one divider, which changes in place. A thread opened again shows the divider of its latest compaction, where it happened.
+- **Milestone:** M1, M2 (a harness's own, and how full the context was and is).
+- **What the person sees:** when the thread's context is compacted (the person's Compact, the compaction a send runs first, or one a harness makes by itself as the context fills up), a divider across the lane says so where it happened: "Compacting the thread's context" with a clock while it runs, then "Compacted the thread's context: 82% full before, 11% after", or "Could not compact the thread's context" with the reason in the server's words. One compaction is one divider, which changes in place. A thread opened again shows the divider of its latest compaction between the turns, and those in them.
 - **States:** running / done / failed / stopped (a compaction a Stop or an error ended never reads compacted).
 - **Data:** Compact sends `thread/compact/start`, which answers once Native has compacted and sends `thread/compacted {threadId, compaction:{id, throughTurnId, createdAt}}` (`src/agent-relay.mjs:2868-2884`), or fails with a plain reason (`:2872-2878`); the compaction a send runs first is the submission's `compaction` step (WIRE-SUBMIT-02, S1-10b); the thread keeps its latest Native compaction in `providerMeta.nativeCompaction`, with the turn it summarised through (`throughTurnId`) and the recent turns it kept as they were (`retainedTurnIds`) (`src/agent-relay.mjs:2879-2880`), which the timeline thread carries (WIRE-SHAPE-01); a harness's own compaction item, `contextCompaction` (WIRE-SHAPE-02; M2); the classic's one row per compaction (`ui/src/App.jsx:1528-1546`, `:3636-3652`).
 - **Rules:**
@@ -390,15 +487,37 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - A turn that holds nothing but a compaction (Codex compacts so, and Grok Build in a turn its own `/compact` opens) has not finished without a reply. Once done, one with no message is its divider alone. One that was stopped or failed keeps its line and says so.
   - A compaction runs until the server says how it ended, however long its harness takes. The window sets it no time limit, and a message that fails meanwhile does not end it.
   - Where the harness can end one between turns (Muse Code), the composer's button is Stop while the person's own Compact runs and the draft is empty (CONV-STOP-01). Stop of a message whose harness compacts first ends that compaction in the harness too, and gives the message back.
-  - Of the compactions between turns the server keeps only Native's latest, so a reopened thread shows only that one's divider, and those that are items of a turn.
+  - Of the compactions between turns the server keeps only the latest, so a reopened thread shows only that one's divider, and those that are items of a turn. Going back to a turn before it takes it away.
+  - Both shares are read as the context meter reads them (COMPOSER-CONTEXT-01), in tokens where the model's window is not known. The second is the harness's own count, or else what its next request reads, so until then the divider gives the first alone. A harness that says neither leaves both out, and so does one that failed or stopped.
+  - The clock counts from the compaction's start on the server. One the window did not see start has none.
+  - What a harness writes to shorten the conversation is no part of its reply.
 - **Checks:**
   - a. Given the person's Compact on a Native thread, then one divider reads "Compacting the thread's context", then "Compacted the thread's context" once `thread/compacted` comes, in place.
   - b. Given a send whose `compaction` step runs, then the divider shows before the person's message and reads compacted before the turn starts.
   - c. Given a compaction the provider refuses, then the divider reads that it could not compact, with the reason in plain words.
   - e. Given a Muse Code thread, when the person presses Stop while its Compact runs, also while its host is still starting, then the divider reads that the compaction stopped, and the next message goes on with the conversation.
   - d. Given a thread of five turns compacted through its third and keeping its fourth and fifth, when it is opened again, then its divider shows after the fifth turn.
+  - f. Given a Claude Code turn whose context fills up, then the divider counts the time in that turn while Claude Code compacts and then says how full the context was before and is after, live, folded and after a reload.
+  - g. Given an OpenCode turn, 1.x or 2, that OpenCode compacts by itself, then its divider shows where that happened, the reply holds nothing of the summary, and the next step's reading completes the divider.
+  - h. Given the person's Compact on a thread 80% full, then the divider reads "80% full before", also after a reload, and names what is left once the next message's request has been read.
 - **Test hooks:** `data-tb="conv.compaction"` with `data-tb-state="running|done|failed|stopped"`.
-- **Sources:** `src/agent-relay.mjs:2868-2884`; `ui/src/App.jsx:1528-1546`, `:3636-3652`; WIRE-SUBMIT-02; LEDGER-CONV-33, LEDGER-CONV-43, LEDGER-CONV-68, LEDGER-CONV-69, LEDGER-CONV-73, LEDGER-CONV-74, LEDGER-CONV-156, LEDGER-CONV-182, LEDGER-CONV-185, LEDGER-CONV-239, LEDGER-COMP-77, LEDGER-THREAD-38.
+- **Sources:** `src/agent-relay.mjs:2868-2884`; `ui/src/App.jsx:1528-1546`, `:3636-3652`; WIRE-SUBMIT-02, WIRE-COMPACT-01; LEDGER-CONV-33, LEDGER-CONV-43, LEDGER-CONV-68, LEDGER-CONV-69, LEDGER-CONV-73, LEDGER-CONV-74, LEDGER-CONV-156, LEDGER-CONV-182, LEDGER-CONV-185, LEDGER-CONV-239, LEDGER-COMP-77, LEDGER-THREAD-38.
+
+### CONV-CHOICE-01 Where the model or the Thinking level changed
+
+- **Milestone:** M2.
+- **What the person sees:** when a message goes to another model or Thinking level than the turn before it ran with, a thin line across the lane right before that message says what holds from there: "From here on: Claude Opus 5.5, Thinking High". It names only what changed, so the person can tell later which answer came from what.
+- **States:** none / the model / the level / both.
+- **Data:** a turn's `model`, `modelLabel` and `effort` (WIRE-SHAPE-01); of a message on its way, what it was sent with.
+- **Rules:**
+  - The line shows from the press of Send and stays at its place while the turn starts, runs and ends.
+  - It compares with the last turn before it that names a model, whichever harness ran it. A turn that names none, as one the harness began by itself, changes nothing. A level the server does not know on one side is no change.
+  - A model that moved in the middle of a turn has a notice there (CONV-NOTICE-01, WIRE-CODEX-03), and no line before that turn's message.
+  - The first turn the window holds has no line: what came before it is not known.
+- **Checks:**
+  - a. Given a thread whose second message goes to another model at Thinking High and whose third goes back to the model's own level, then a line before the second names both and one before the third reads "From here on: Thinking Default", from the press of Send, once the turns ended and after a reload; the first has none.
+- **Test hooks:** `data-tb="conv.choice"`.
+- **Sources:** `ChoiceRow` in `ui-next/src/conversation/rows.ts`; `addTurn` in `src/agent-thread-store.mjs`; COMPOSER-MODEL-01, COMPOSER-EFFORT-01.
 
 ### CONV-REPLACED-01 A replaced attempt
 
@@ -457,6 +576,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - while Native waits to send a call again: the wait, with its countdown (CONV-RETRY-01);
   - while the turn runs its tools: the step that started last among those still open (running or waiting for approval), in the words of that step's row and with its status mark (CONV-STEP-01, CONV-STEP-03), and, when other steps are open beside it, how many: "Read src/parser.mjs and 2 more". Between two steps of the phase, with none open, it names the step that ended last, with its done, failed or stopped mark;
   - while the turn has done nothing yet and its harness says that MCP servers are still starting: "Starting the MCP servers linear, github", one fewer as each is ready;
+  - while the only steps open are helpers the agent gave work to, and it writes nothing itself: "Waiting for 2 helpers", with how many are still at work (M2);
   - while the person is asked something and no step is open: "Waiting for you", as the working line says;
   - after a Stop, what it named when the Stop came, until the turn ends; once the Stop goes unanswered, the unanswered note with Force stop (CONV-STOP-01).
 
@@ -472,6 +592,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - The model it names reads as the turn names it when the call is to the turn's model, else as the phase names it.
   - Its mark is the working line's: it pulses while the turn works and rests while a request waits on the person (CONV-LIVE-01).
   - A thread opened while its turn runs shows the line at once, from the `liveTurn`'s phase and open items.
+  - A helper that waits for its own approval is not at work, so the line names its step. Where the harness waits by a call of its own (Codex), the call says for how many.
 - **Checks:**
   - a. Given a scripted Native call that answers after 3 s with text, then the line reads "Calling GPT-5.6" with a clock counting from the phase's start, and "GPT-5.6 is answering" once the call's text starts to grow in its own row, the clock still counting.
   - b. Given a turn's calls, tools and text from its start to its end, then the element `data-tb="turn.live"` keeps one `data-tb-key`, is the turn's last row and is one line high in every frame from the first phase until the turn ends (no Stop was pressed).
@@ -481,7 +602,8 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - f. Given a thread opened while a command runs, then the line names that command at once, from the resume.
   - g. Given the turn's end, then the line is gone.
   - h. Given a question that waits with no step open, then the line reads "Waiting for you" and its mark does not move; given a card the person may leave (a step Codex's own reviewer refused), then the turn's lines go on saying what the turn does.
-  - i. Given a Codex thread whose two MCP servers are still starting as its first turn runs, then the line names both, then the one that is left, and goes on to the turn's first step once that comes, whether or not the server is ready.
+  - i. Given a turn with two helpers and a command open, then the line names the step that started last and "2 more"; once the command ends it reads "Waiting for 2 helpers", then "Waiting for 1 helper" as one comes back, and the model's own words again once it writes.
+  - j. Given a Codex thread whose two MCP servers are still starting as its first turn runs, then the line names both, then the one that is left, and goes on to the turn's first step once that comes, whether or not the server is ready.
 - **Test hooks:** `data-tb="turn.live"` with `data-tb-key`, `data-tb-state="call|answering|retry|servers|step|waiting|unanswered"`, `data-tb-step-id` (the item it names, while it names a step) and `data-tb-more` (how many other steps are open); `data-tb-clock` on its clock; `data-tb-loop` on its mark while it pulses.
 - **Sources:** `src/native-agent-loop.mjs:1524-1525`, `:2209`; `src/platform-tool-catalog.mjs:60-66`; `src/agent-relay.mjs:1729-1741`, `:2125-2145`; WIRE-PHASE-01; WIRE-PHASE-02; WIRE-RESUME-01; PRIN-CALM-01; LEDGER-CONV-12.
 
@@ -638,7 +760,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-FOLD-02 What stays in view after the fold
 
 - **Milestone:** M1.
-- **What the person sees:** under a folded turn's line these stay in view, each in its place in the turn: every message the person sent in the turn (the first above the line, any steered in below it); its notices: the context line, warnings and a handoff (CONV-NOTICE-01); its requests: an answered request's line, and the warning for a form that cannot be shown (CONV-REQ-01); its failed steps, each on its own line (CONV-STEP-03); the final reply; and the turn's error or end line (CONV-ERROR-01). Everything else folds: commentary (a reply a restart cut off with it), reasoning, the steps that did not fail, and replaced attempts. A turn with no reply shows its error or end line where the reply would be. A running turn the person folded also keeps its live tool line and any request still waiting in view.
+- **What the person sees:** under a folded turn's line these stay in view, each in its place in the turn: every message the person sent in the turn (the first above the line, any steered in below it); its notices: the context line, warnings and a handoff (CONV-NOTICE-01); its requests: an answered request's line, and the warning for a form that cannot be shown (CONV-REQ-01); its failed steps, each on its own line (CONV-STEP-03); the final reply; the turn's error or end line (CONV-ERROR-01); and what the turn did to files (CONV-CHANGES-01). Everything else folds: commentary (a reply a restart cut off with it), reasoning, the steps that did not fail, and replaced attempts. A turn with no reply shows its error or end line where the reply would be. A running turn the person folded also keeps its live tool line and any request still waiting in view.
 - **States:** as CONV-FOLD-01.
 - **Data:** the items' kinds, phases and statuses (WIRE-SHAPE-02, WIRE-SEGMENT-01; CONV-STEP-03); the turn's answer, its one final segment that is not superseded, or its `agentMessage` reply for a turn without segments (WIRE-SEGMENT-03); an answered request's line (CONV-REQ-01).
 - **Rules:**
@@ -878,7 +1000,7 @@ Every row of `ledger.md` in the conversation area with milestone M1, and the ite
 | LEDGER-CONV-19 | CONV-SYNC-03, CONV-ROWS-01, CONV-FOLD-01 (a stopped turn that is the thread's newest opens as it showed live, after a reload too) |
 | LEDGER-CONV-20 | CONV-REASON-01 |
 | LEDGER-CONV-21 | CONV-STEP-02 |
-| LEDGER-CONV-22 | CONV-STEP-02 (a turn's workspace diff; Native sends none, so it first shows in M2, and the Diff tab is M4's) |
+| LEDGER-CONV-22 | CONV-CHANGES-01 (the Diff tab is M4's) |
 | LEDGER-CONV-23 | CONV-STEP-01 |
 | LEDGER-CONV-24 | CONV-STEP-02 |
 | LEDGER-CONV-25 | CONV-STEP-01, CONV-STEP-03 |
@@ -901,12 +1023,12 @@ Every row of `ledger.md` in the conversation area with milestone M1, and the ite
 | LEDGER-CONV-42 | CONV-STEP-01, CONV-REQ-01 |
 | LEDGER-CONV-43 | CONV-COMPACT-01 |
 | LEDGER-CONV-44 | CONV-SYNC-03, CONV-LIVE-03 |
-| LEDGER-CONV-45 | CONV-STEP-02 (M2, as LEDGER-CONV-22) |
+| LEDGER-CONV-45 | CONV-CHANGES-01 |
 | LEDGER-CONV-46 | CONV-HISTORY-01 |
 | LEDGER-CONV-47 | CONV-STOP-01 |
 | LEDGER-CONV-137 | CONV-STEP-02 |
 | LEDGER-CONV-138 | CONV-STEP-02 |
-| LEDGER-CONV-139 | CONV-STEP-02 |
+| LEDGER-CONV-139 | CONV-STEP-02, CONV-CHANGES-01 |
 | LEDGER-CONV-140 | CONV-STEP-03 |
 | LEDGER-CONV-141 | CONV-FOLD-01 (the turn's step count); the Runtime tab's count is 06-right-panel's (M4) |
 | LEDGER-CONV-142 | CONV-STEP-02 |

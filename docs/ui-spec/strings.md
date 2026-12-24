@@ -10,7 +10,8 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 - 2026-12-24 (S2-flow): `conv.live.servers`, for a harness that still starts MCP servers (CONV-LIVE-02).
 - 2026-12-24 (S2-flow): `conv.limit.*`, what is known of a used-up allowance (CONV-LIMIT-01).
 - 2026-12-24 (S2-flow): `composer.continue` and its three, for COMPOSER-CONTINUE-01; `queue.sendNow.command`, for a queued command of the agent's.
-- 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start.
+- 2026-12-24 (S2-steps): CONV-TEXT-04's for a picture from the web. CONV-STEP-01's for a file created, deleted or moved, and a change's lines.
+- 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start. CONV-TEXT-03's for a reply's charts.
 - 2026-12-24 (S2-plans): CONV-PLAN-01's words.
 - 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
 - 2026-12-24 (M1-LEDGER): `queue.notSent`, for a queued message the server could not start, `queue.sendNow.off`, for a harness that takes no message into its turn, `conv.stop.refused`, for a Stop the server refused, `header.renameFailed` and `header.renameOffline`, for a rename that did not go, and `part.failed`, for a part whose code cannot load.
@@ -312,14 +313,47 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.step.mcpTool` | {server} / {tool} | An MCP server's tool, as another harness reports it (M2) |
 | `conv.step.webSearch` | Web search: {query} | A web search (M2) |
 | `conv.step.webSearchUnnamed` | Web search | A web search with no query (M2) |
+| `conv.step.page` | Web page: {page} | A page on the web a tool opened, by its address without the protocol |
+| `conv.step.helper` | Helper: {task} | An agent the agent gave a task to, by the task's words |
+| `conv.step.helpers` | Wait for {count} helper / Wait for {count} helpers | The agent waits until those come back |
+| `conv.step.helperTold` | Told a helper: {what} | The agent wrote to one of them |
+| `conv.step.helperEnded` | Ended a helper | The agent closed one of them |
+| `conv.step.skill` | Skill: {skill} | A skill the agent took up |
+| `conv.step.later` | Planned for later: {what} | Work the agent set a time for, by its reason |
+| `conv.step.asked` | one: Asked you a question, other: Asked you {count} questions | The agent's questions to the person |
+| `conv.step.plan` | Proposed a plan | The end of Plan mode |
+| `conv.step.todo` | To-do list | A change to the agent's to-do list, or a look at it, that shows as a step |
+| `conv.step.backgroundCheck` | Checked on work in the background | A look at a command or helper that runs in the background |
+| `conv.step.backgroundStop` | Stopped work in the background | The end of one |
+| `conv.step.tools` | Looked for tools | A search through the tools the agent can load |
 | `conv.step.imageView` | Looked at {file} | An image the model looked at (M2) |
 | `conv.step.imageViewUnnamed` | Looked at an image | The same, with no path (M2) |
 | `conv.step.imageGeneration` | Made an image | An image the model made (M2) |
 | `conv.step.show` | Show the step's details | A step's name while closed (CONV-STEP-02) |
 | `conv.step.hide` | Hide the step's details | The same while open |
 | `conv.step.exitCode` | Exit code {code} | An opened command's facts |
+| `conv.step.outputCut` | Output shortened | Under the output of a command whose harness kept only a part of it |
+| `conv.step.outputLog` | Whole output: | Before the path of the file that holds all of it |
+| `conv.step.copyPath` | Copy the path of the whole output | The name of the Copy after that path |
 | `conv.step.cutAfter` | one: {count} more line not shown; other: {count} more lines not shown | Under the start of a long text or diff, cut |
 | `conv.step.cutBefore` | one: {count} earlier line not shown; other: {count} earlier lines not shown | Above the end of a long command output, cut |
+| `conv.step.created` | Created {file} | A change that made its file |
+| `conv.step.create` | Create {file} | The same, not gone through |
+| `conv.step.deleted` | Deleted {file} | A change that deleted its file |
+| `conv.step.delete` | Delete {file} | The same, not gone through |
+| `conv.step.moved` | Moved {file} to {to} | A change that moved its file |
+| `conv.step.move` | Move {file} to {to} | The same, not gone through |
+| `conv.step.createdFiles` | one: Created 1 file; other: Created {count} files | A change that made several files |
+| `conv.step.createFiles` | one: Create 1 file; other: Create {count} files | The same, not gone through |
+| `conv.step.deletedFiles` | one: Deleted 1 file; other: Deleted {count} files | A change that deleted several files |
+| `conv.step.deleteFiles` | one: Delete 1 file; other: Delete {count} files | The same, not gone through |
+| `conv.step.movedFiles` | one: Moved 1 file; other: Moved {count} files | A change that moved several files |
+| `conv.step.moveFiles` | one: Move 1 file; other: Move {count} files | The same, not gone through |
+| `conv.step.editedUnnamed` | Edited files | A change that went through and names no file |
+| `conv.step.editUnnamed` | Edit files | The same, not gone through |
+| `conv.step.linesAdded` | +{count} | The lines a change added, beside its words |
+| `conv.step.linesRemoved` | −{count} | The lines it removed |
+| `conv.step.lines` | Lines added: {added}, removed: {removed} | The tooltip of the two |
 | `conv.step.change.added` | Added | An opened file change, by each file |
 | `conv.step.change.changed` | Changed | The same |
 | `conv.step.change.deleted` | Deleted | The same |
@@ -343,6 +377,12 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 
 | Id | Text | Where it shows |
 |---|---|---|
+| `conv.changes.files` | one: {count} file changed, other: {count} files changed | The last row of a turn that changed files |
+| `conv.changes.showFile` | Show what changed in {file} | The name of a file's line in that row, while its change is not shown |
+| `conv.changes.hideFile` | Hide what changed in {file} | The same, while it is |
+| `conv.changes.noLines` | Which lines changed is not known | A file opened there whose harness does not say |
+| `conv.changes.sameLines` | No line of it changed | A file opened there that only moved |
+| `conv.changes.more` | one: {count} more file not shown, other: {count} more files not shown | Under a list cut at 500 files |
 | `conv.group.line.1` | {steps}: {kind1} | A group line of one kind of step (CONV-GROUP-01): `{steps}` from `conv.group.steps`, each `{kind}` a count from `conv.group.kind.*`, in CONV-GROUP-01's order |
 | `conv.group.line.2` | {steps}: {kind1}, {kind2} | The same, two kinds |
 | `conv.group.line.3` | {steps}: {kind1}, {kind2}, {kind3} | The same, three kinds ("4 steps: 1 command, 1 search, 2 reads") |
@@ -393,8 +433,22 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 
 | Id | Text | Where it shows |
 |---|---|---|
+| `conv.picture.show` | Show picture | Loads one picture of the web in the model's text (CONV-TEXT-04) |
+| `conv.picture.always` | Always show pictures from {site} | The same, for every picture of its site from then on |
+| `conv.picture.loading` | Loading the picture | The same, until it has come |
+| `conv.picture.failed` | The picture could not be loaded. | The same, when its site did not give it |
+| `conv.chart.loading` | Loading the chart {file} | A reply's chart until its page has loaded (CONV-TEXT-03) |
+| `conv.chart.missing` | Chart not found: {file} | The same, whose file is gone |
+| `conv.chart.failed` | Could not show the chart {file} | The same, whose file cannot be read |
+| `conv.choice.model` | From here on: {model} | The line before a message that goes to another model than the turn before it (CONV-CHOICE-01) |
+| `conv.choice.level` | From here on: Thinking {level} | The same for another Thinking level |
+| `conv.choice.both` | From here on: {model}, Thinking {level} | The same for both |
 | `conv.compaction.running` | Compacting the thread's context | The compaction divider while it runs (CONV-COMPACT-01) |
 | `conv.compaction.done` | Compacted the thread's context | The same once done |
+| `conv.compaction.held` | Compacted the thread's context: {before} full before | The same with how full the context was, a share of the model's window, while how full it is now is not known yet |
+| `conv.compaction.freed` | Compacted the thread's context: {before} full before, {after} after | The same with both |
+| `conv.compaction.heldTokens` | Compacted the thread's context: {before} tokens before | The same where the model's window is not known |
+| `conv.compaction.freedTokens` | Compacted the thread's context: {before} tokens before, {after} after | The same with both |
 | `conv.compaction.failed` | Could not compact the thread's context | The same when it failed, followed by the reason |
 | `conv.compaction.stopped` | The compaction stopped before it finished | The same when a Stop or an error ended it |
 | `conv.replaced` | Replaced attempt | A replaced attempt's fold (CONV-REPLACED-01) |
@@ -432,6 +486,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.working.stopping` | Stopping | The working line after a Stop, beside the Stop's clock |
 | `conv.live.call` | Calling {model} | The live tool line while Native waits on its model (CONV-LIVE-02) |
 | `conv.live.answering` | {model} is answering | The same once the call's text or reasoning starts to come |
+| `conv.live.helpers` | Waiting for {count} helper / Waiting for {count} helpers | The same while nothing is open but the helpers the model gave work to |
 | `conv.live.retry` | Waiting to send the request again | The live tool line while a harness waits to send its own request again (CONV-RETRY-01) |
 | `conv.live.servers` | one: Starting the MCP server {names}; other: Starting the MCP servers {names} | The live tool line while a turn has done nothing yet and its harness still starts these |
 | `conv.live.steps` | one: {step} and 1 more; other: {step} and {count} more | The same while several steps are open, `{step}` the words of the one that started last (CONV-STEP-01) |

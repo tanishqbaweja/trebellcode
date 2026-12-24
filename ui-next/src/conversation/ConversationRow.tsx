@@ -1,11 +1,10 @@
-import { Component, createContext, memo, use, useCallback, useEffect, useLayoutEffect, useRef, useState, type ErrorInfo, type ReactNode } from "react";
+import { Component, createContext, memo, use, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ErrorInfo, type ReactNode } from "react";
 import { ArrowsInLineVerticalIcon } from "@phosphor-icons/react/dist/csr/ArrowsInLineVertical";
 import { ArrowsLeftRightIcon } from "@phosphor-icons/react/dist/csr/ArrowsLeftRight";
 import { BrainIcon } from "@phosphor-icons/react/dist/csr/Brain";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
-import { CopyIcon } from "@phosphor-icons/react/dist/csr/Copy";
 import { FileIcon } from "@phosphor-icons/react/dist/csr/File";
 import { FilePlusIcon } from "@phosphor-icons/react/dist/csr/FilePlus";
 import { FileTextIcon } from "@phosphor-icons/react/dist/csr/FileText";
@@ -21,9 +20,14 @@ import { WaveformIcon } from "@phosphor-icons/react/dist/csr/Waveform";
 import { WrenchIcon } from "@phosphor-icons/react/dist/csr/Wrench";
 import { attachmentName } from "../../../src/attachment-line.mjs";
 import { clockText, durationText } from "../format/durations";
+import { LEVEL_NAMES, nameOf } from "../format/names";
 import { formatTokens } from "../format/tokens";
-import { writeClipboardText } from "../markdown/clipboard";
+import { recordFolder } from "../app/new-draft";
 import { useMarkdown } from "../markdown/load";
+import { ChangedFiles } from "./ChangedFiles";
+import { ChartCard } from "./ChartCard";
+import { chartName, replyParts } from "./charts";
+import { CopyButton } from "./CopyButton";
 import { pressOnce } from "../press/press-once";
 import { isContextItem, isNoticeItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { SubmitDraft, SupersededMark, UserMessageItem } from "../protocol/wire";
@@ -31,17 +35,18 @@ import { RequestView } from "../requests/RequestView";
 import type { RequestRow } from "../requests/rows";
 import { fullDateTime } from "../sidebar/rows";
 import type { ItemRecord, SendRecord } from "../store/records";
-import { itemAt, itemTimesAt, selectChoices, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
+import { itemAt, itemKey, itemTimesAt, selectChoices, turnItemList, turnItems, turnKey, useTrebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { t, type StringId } from "../strings/strings";
 import { TAIL_LINES } from "./estimate";
 import { limitWords } from "./limit-words";
 import { harnessOf, liveLine, providerName, reasoningDone, sendLine, textDone, WAIT_WORDS, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { planProgress, PlanSteps } from "./Plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
-import type { CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
-import { isAnswer } from "./rows";
-import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, nativeEditChanges, readableText, readPath, refusalText, runningTail, toolText, type ChangeKind, type DiffLine } from "./step-details";
-import { STEP_ACTIONS, stepAction, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
+import type { ChangesRow, ChoiceRow, CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
+import { isAnswer, rowKey } from "./rows";
+import { commandFacts, isCommand, runningTail } from "./step-details";
+import { LineCounts, StepBody } from "./StepBody";
+import { STEP_ACTIONS, stepAction, stepLines, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
 import styles from "./Conversation.module.css";
 
 // The conversation's rows as they draw (03-conversation): the person's message (CONV-MSG-01), the turn's line, working and then folded
@@ -142,6 +147,8 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
       return <StepRowView row={row} />;
     case "group":
       return <GroupRowView row={row} />;
+    case "changes":
+      return <ChangesRowView row={row} />;
     case "plan":
       return <PlanRowView row={row} />;
     case "retry":
@@ -158,6 +165,8 @@ function RowBody({ row }: { readonly row: ConversationRow }) {
       return <LiveLineView row={row} />;
     case "compaction":
       return <CompactionRowView row={row} />;
+    case "choice":
+      return <ChoiceRowView row={row} />;
     case "hostNote":
       return <HostNoteRowView row={row} />;
     case "unknown":
@@ -592,33 +601,6 @@ function ReplacedAttempt({ rowKey, reason, children }: { readonly rowKey: string
   );
 }
 
-/** Copy takes the answer's source, never the rendered blocks or the rest of the turn (CONV-REPLY-01). */
-function ReplyCopy({ text }: { readonly text: string }) {
-  const [state, setState] = useState<"idle" | "copied" | "refused">("idle");
-  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const latest = useRef(0);
-  useEffect(() => () => {
-    latest.current++;
-    if (timer.current !== null) clearTimeout(timer.current);
-  }, []);
-  const copy = async (): Promise<void> => {
-    const press = ++latest.current;
-    const copied = await writeClipboardText(text).catch(() => false);
-    if (press !== latest.current) return;
-    if (timer.current !== null) clearTimeout(timer.current);
-    setState(copied ? "copied" : "refused");
-    if (copied) timer.current = setTimeout(() => setState("idle"), 1_500);
-  };
-  const Mark = state === "copied" ? CheckIcon : state === "refused" ? WarningIcon : CopyIcon;
-  return (
-    <button type="button" className={styles.replyCopy} data-tb="reply.copy" data-tb-state={state}
-      aria-label={state === "idle" ? t("conv.reply.copyName") : undefined} aria-live="polite" onClick={pressOnce(() => void copy())}>
-      <Mark className={styles.mark} aria-hidden="true" focusable="false" />
-      {t(state === "copied" ? "conv.reply.copied" : state === "refused" ? "conv.reply.copyFailed" : "conv.reply.copy")}
-    </button>
-  );
-}
-
 /** Only a finished answer reads the turn's end. Older turns can lack it, in which case Copy still works. */
 function ReplyActions({ row, text }: { readonly row: TextRow; readonly text: string }) {
   const { store } = useScope();
@@ -638,7 +620,7 @@ function ReplyActions({ row, text }: { readonly row: TextRow; readonly text: str
   }, [today, now, offset]);
   return (
     <div className={`${styles.lane} ${styles.facts} ${styles.replyActions}`} data-tb="reply.actions" data-tb-turn-id={row.turnId}>
-      <ReplyCopy text={text} />
+      <CopyButton text={text} name={t("conv.reply.copyName")} hook="reply.copy" />
       {at && full && (
         <time className={styles.oneLine} data-tb="reply.time" data-tb-data="" dateTime={at.toISOString()} title={full}>
           {today ? new Intl.DateTimeFormat(undefined, { timeStyle: "short" }).format(at) : full}
@@ -665,10 +647,13 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   const item = useItem(row.turnKey, row.itemKey);
   useBreaks(item);
   useDraw(row.key);
-  const { store } = useScope();
+  const { store, threadId } = useScope();
   const running = useTurnRunning(row.turnId);
   const done = useTrebellStore(store, state => textDone(state, row.turnKey, row.itemKey));
-  const text = item && isTextItem(item) ? item.text : "";
+  const said = item && isTextItem(item) ? item.text : "";
+  const { text, charts } = useMemo(() => replyParts(said, done), [said, done]);
+  const folder = useTrebellStore(store, state => (charts.length ? state.threads.byId[threadId]?.cwd ?? null : null));
+  const environmentId = useTrebellStore(store, state => (charts.length ? recordFolder(state.threads.byId[threadId])?.environmentId ?? null : null));
   // Only the turn's answer reads at full strength; commentary, a reply a restart cut off and a replaced attempt read a step lighter.
   const answer = item !== null && isAnswer(item);
   const actions = answer && !running;
@@ -689,6 +674,7 @@ function TextRowView({ row }: { readonly row: TextRow }) {
   const body = (
     <div ref={trackText} className={styles.text} dir="auto" data-tb-data="">
       <Prose text={text} done={done} />
+      {charts.map((chart, index) => <ChartCard key={`${chartName(chart)}\n${String(index)}`} chart={chart} threadId={threadId} folder={folder} environmentId={environmentId} />)}
     </div>
   );
   return (
@@ -800,6 +786,12 @@ function OneLine({ text, data, hook }: { readonly text: string; readonly data?: 
   );
 }
 
+/** The thread's folder, from which the files its steps changed are named. */
+function useFolder(): string | null {
+  const { store, threadId } = useScope();
+  return useTrebellStore(store, state => state.threads.byId[threadId]?.cwd ?? null);
+}
+
 /** How long a command took, when the server reported it. */
 const durationOf = (item: ToolItem): number | null => (isCommand(item) ? commandFacts(item).durationMs : null);
 
@@ -818,7 +810,9 @@ function StepRowView({ row }: { readonly row: StepRow }) {
   const open = useOpened(row.key);
   const tool = (item ?? { type: "dynamicToolCall" }) as unknown as ToolItem;
   const status = stepStatus(tool, !running);
-  const words = stepWords(tool);
+  const folder = useFolder();
+  const words = stepWords(tool, folder);
+  const lines = status === "done" ? stepLines(tool) : null;
   const said = wordsText(words);
   const tail = status === "running" ? runningTail(tool, TAIL_LINES) : "";
   return (
@@ -835,6 +829,7 @@ function StepRowView({ row }: { readonly row: StepRow }) {
         >
           <KindMark action={stepAction(tool)} mcp={tool.type === "mcpToolCall"} />
           <OneLine text={said} data={words.kind === "data"} hook="step.label" />
+          {lines && <LineCounts lines={lines} />}
           {status === "running" && startedAtMs !== null ? (
             <Clock from={startedAtMs} rowKey={row.key} hook="step.clock" label={t("conv.status.running")} />
           ) : (
@@ -846,118 +841,51 @@ function StepRowView({ row }: { readonly row: StepRow }) {
             {tail}
           </pre>
         )}
-        {open && <StepBody item={tool} status={status} />}
+        {open && <StepBody item={tool} status={status} folder={folder} />}
       </div>
     </div>
   );
 }
 
-const CHANGE_WORDS: Readonly<Record<ChangeKind, StringId>> = {
-  added: "conv.step.change.added",
-  changed: "conv.step.change.changed",
-  deleted: "conv.step.change.deleted",
-  moved: "conv.step.change.moved",
-};
-const TONES: Readonly<Record<DiffLine["tone"], string | undefined>> = { meta: styles.diffMeta, hunk: styles.diffHunk, add: styles.diffAdd, del: styles.diffDel, ctx: undefined };
-
-/** A cut text's count of the lines left out (CONV-STEP-02). */
-function Cut({ id, left }: { readonly id: StringId; readonly left: number }) {
-  return left > 0 ? (
-    <p className={styles.cut} data-tb="step.cut">
-      {t(id, { count: left })}
-    </p>
-  ) : null;
-}
-
 /**
- * What an opened step did, each fact once (CONV-STEP-02): a command's line, exit code, folder and duration, then its output, its end kept
- * when it is long; a file change's files with what happened to each and its diff; the text one of Trebell's tools answered with; why a
- * step did not run; any other step's arguments and result as readable text. Output and diffs show in the code face, never as Markdown.
+ * What an ended turn did to files (CONV-CHANGES-01): how many files and how many lines, on one line under the answer, which opens to the
+ * files. The Diff tab of the right panel (M4) gets a press of its own at the line's end.
  */
-function StepBody({ item, status }: { readonly item: ToolItem; readonly status: StepStatus }) {
-  const why = status === "declined" || status === "notAllowed" || status === "notRun" ? refusalText(item) : null;
-  if (isCommand(item)) {
-    const facts = commandFacts(item);
-    const output = cutEnd(commandOutput(item));
-    return (
-      <div className={styles.body} data-tb="step.body">
-        {facts.line && (
-          <pre className={styles.output} data-tb="step.command" data-tb-data="">
-            {facts.line}
-          </pre>
-        )}
-        {(facts.exitCode !== null || facts.cwd || facts.durationMs !== null) && (
-          <p className={styles.facts} data-tb="step.facts">
-            {facts.exitCode !== null && <span className={facts.exitCode === 0 ? undefined : styles.failedWord}>{t("conv.step.exitCode", { code: facts.exitCode })}</span>}
-            {facts.cwd && (
-              <span data-tb-data="" title={facts.cwd}>
-                {facts.cwd}
-              </span>
-            )}
-            {facts.durationMs !== null && <span>{durationText(facts.durationMs)}</span>}
-          </p>
-        )}
-        <Cut id="conv.step.cutBefore" left={output.left} />
-        {output.text && (
-          <pre className={styles.output} data-tb="step.output" data-tb-data="">
-            {output.text}
-          </pre>
-        )}
-        {why && (
-          <p className={styles.why} data-tb="step.why" data-tb-data="">
-            {why}
-          </p>
+function ChangesRowView({ row }: { readonly row: ChangesRow }) {
+  useDraw(row.key);
+  const { store, threadId } = useScope();
+  const folder = useFolder();
+  const open = useOpened(row.key);
+  const changes = useTrebellStore(store, state => state.turns.byKey[row.turnKey]?.changes ?? null);
+  const choices = useTrebellStore(store, selectChoices(threadId));
+  if (!changes) return null;
+  const { files, added, removed, more = 0 } = changes;
+  const fileKey = (path: string): string => rowKey("changes", threadId, row.turnId, path);
+  const Caret = open ? CaretDownIcon : CaretRightIcon;
+  return (
+    <div className={styles.row} data-tb="turn.changes" data-tb-row-id={row.key} data-tb-turn-id={row.turnId}>
+      <div className={styles.lane}>
+        <button
+          type="button"
+          className={`${styles.toggle} ${styles.group}`}
+          data-tb="changes.toggle"
+          aria-expanded={open}
+          onClick={pressOnce(() => store.getState().choose(threadId, row.key, !open))}
+        >
+          <Caret className={styles.mark} aria-hidden="true" focusable="false" />
+          <span data-tb="changes.line">{t("conv.changes.files", { count: files.length + more })}</span>
+          {added !== undefined && removed !== undefined && added + removed > 0 && <LineCounts lines={{ added, removed }} />}
+        </button>
+        {open && (
+          <ChangedFiles
+            changes={changes}
+            folder={folder}
+            step={id => itemAt(store.getState(), row.turnKey, itemKey(threadId, row.turnId, id)) as unknown as ToolItem | undefined}
+            opened={path => choices[fileKey(path)] ?? files.length === 1}
+            toggle={(path, shown) => store.getState().choose(threadId, fileKey(path), shown)}
+          />
         )}
       </div>
-    );
-  }
-  // A change that failed or was declined claims no change: it shows why, or the call itself.
-  const edit = nativeEditChanges(item);
-  const changes = status === "done" ? (item.type === "fileChange" ? fileChangeRows(item["changes"]) : edit ? fileChangeRows(edit) : []) : [];
-  const answer = changes.length === 0 && !why ? toolText(item) : null;
-  const text = answer === null ? null : cutStart(answer);
-  const path = readPath(item);
-  return (
-    <div className={styles.body} data-tb="step.body">
-      {path !== null && <p className={`${styles.facts} ${styles.errorText}`} data-tb="step.path" data-tb-data="">{path}</p>}
-      {changes.map((change, index) => (
-        <div key={`${change.path}\n${String(index)}`} className={styles.change} data-tb="step.change" data-tb-change-kind={change.kind || undefined}>
-          <p className={styles.facts}>
-            <span data-tb-data="" title={change.path}>
-              {change.path}
-            </span>
-            {change.kind && <span>{t(CHANGE_WORDS[change.kind], { path: change.movePath })}</span>}
-          </p>
-          {change.lines.length > 0 && (
-            <pre className={styles.output} data-tb="step.diff" data-tb-data="">
-              {change.lines.map((line, at) => (
-                <span key={at} className={TONES[line.tone]}>
-                  {`${line.text}\n`}
-                </span>
-              ))}
-            </pre>
-          )}
-          <Cut id="conv.step.cutAfter" left={change.more} />
-        </div>
-      ))}
-      {why && (
-        <p className={styles.why} data-tb="step.why" data-tb-data="">
-          {why}
-        </p>
-      )}
-      {text && (
-        <>
-          <pre className={styles.output} data-tb="step.output" data-tb-data="">
-            {text.text}
-          </pre>
-          <Cut id="conv.step.cutAfter" left={text.left} />
-        </>
-      )}
-      {changes.length === 0 && !why && text === null && (
-        <pre className={styles.output} data-tb="step.output" data-tb-data="">
-          {readableText(item)}
-        </pre>
-      )}
     </div>
   );
 }
@@ -998,6 +926,7 @@ function GroupRowView({ row }: { readonly row: GroupRow }) {
         >
           <Caret className={styles.mark} aria-hidden="true" focusable="false" />
           <OneLine text={t(GROUP_LINES[Math.max(0, kinds.length - 1)] ?? "conv.group.line.1", values)} />
+          {row.added + row.removed > 0 && <LineCounts lines={row} />}
           {row.failed > 0 && <span className={styles.failedMark}>{t("conv.group.failed", { count: row.failed })}</span>}
         </button>
       </div>
@@ -1169,6 +1098,22 @@ function EndRowView({ row }: { readonly row: EndRow }) {
   );
 }
 
+/** That the thread goes on with another model or Thinking level from this message on (CONV-CHOICE-01). */
+function ChoiceRowView({ row: { key, model, effort } }: { readonly row: ChoiceRow }) {
+  useDraw(key);
+  const name = effort === "default" ? "composer.thinking.default" : nameOf(LEVEL_NAMES, effort);
+  const level = name === null ? (effort ?? "") : t(name);
+  return (
+    <div className={styles.row} data-tb-row-id={key} data-tb="conv.choice">
+      <div className={`${styles.lane} ${styles.divider}`}>
+        <span className={styles.dividerWords}>
+          <span>{model === null ? t("conv.choice.level", { level }) : t(effort === null ? "conv.choice.model" : "conv.choice.both", { model, level })}</span>
+        </span>
+      </div>
+    </div>
+  );
+}
+
 const COMPACTION_WORDS: Readonly<Record<CompactionRow["state"], StringId>> = {
   running: "conv.compaction.running",
   done: "conv.compaction.done",
@@ -1176,14 +1121,27 @@ const COMPACTION_WORDS: Readonly<Record<CompactionRow["state"], StringId>> = {
   stopped: "conv.compaction.stopped",
 };
 
+/** What the divider says. Once done, it says how full the context was and is, as the context meter does: a share of the model's window, or tokens where that is not known. */
+function compactionWords({ state, context }: CompactionRow): string {
+  if (state !== "done" || context === null) return t(COMPACTION_WORDS[state]);
+  const { before, after, window } = context;
+  const full = (tokens: number) => (window === undefined ? formatTokens(tokens) : `${String(Math.min(100, Math.max(1, Math.round((tokens / window) * 100))))}%`);
+  if (after === undefined) return t(window === undefined ? "conv.compaction.heldTokens" : "conv.compaction.held", { before: full(before) });
+  return t(window === undefined ? "conv.compaction.freedTokens" : "conv.compaction.freed", { before: full(before), after: full(after) });
+}
+
 function CompactionRowView({ row }: { readonly row: CompactionRow }) {
   useDraw(row.key);
+  const { store } = useScope();
+  const { turnKey, itemKey } = row;
+  const startedAtMs = useTrebellStore(store, state => (turnKey === null || itemKey === null ? row.startedAtMs : (itemTimesAt(state, turnKey, itemKey)?.startedAtMs ?? null)));
   return (
     <div className={styles.row} data-tb-row-id={row.key} data-tb="conv.compaction" data-tb-state={row.state}>
       <div className={`${styles.lane} ${styles.divider}`}>
         <span className={styles.dividerWords}>
           <ArrowsInLineVerticalIcon className={styles.mark} aria-hidden="true" focusable="false" />
-          <span>{t(COMPACTION_WORDS[row.state])}</span>
+          <span>{compactionWords(row)}</span>
+          {row.state === "running" && startedAtMs !== null && <Clock from={startedAtMs} rowKey={row.key} />}
         </span>
         {row.state === "failed" && row.reason && (
           <span className={styles.dividerReason} data-tb-data="">

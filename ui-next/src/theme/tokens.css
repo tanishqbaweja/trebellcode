@@ -34,6 +34,9 @@
   --focus-w: 2px;
   --focus-offset: 2px;
 
+  /* The tallest a long text stands in an opened step, past which it scrolls inside itself (CONV-STEP-02): 24 lines of code. */
+  --opened-max-h: 420px;
+
   /* The 8 px spacing grid. */
   --space-1: 4px;
   --space-2: 8px;
@@ -114,6 +117,15 @@
   --add: #5FBF85;
   --del: #E5675A;
   --code-bg: #20201D;
+  /* What stands in quotes in code: the text with a little of the amber, the one tint code has beside the text's own tones. */
+  --code-quote: color-mix(in srgb, var(--needs) 62%, var(--text));
+  /* The colours a program gives its own words, as they read on the code's ground. */
+  --term-red: var(--fail);
+  --term-green: var(--add);
+  --term-yellow: var(--needs);
+  --term-blue: #7DA7D9;
+  --term-magenta: #D48BA6;
+  --term-cyan: #5FB4B8;
   --user-bg: #242421;
   --hl: rgba(255, 255, 255, 0.04);
   /* The focus ring is the secondary text colour, not the accent, which marks live work only. */
@@ -141,6 +153,13 @@
   --add: #1C7346;
   --del: #B42318;
   --code-bg: #EFECE5;
+  --code-quote: color-mix(in srgb, var(--needs) 62%, var(--text));
+  --term-red: var(--fail);
+  --term-green: var(--add);
+  --term-yellow: var(--needs);
+  --term-blue: #2C5C9A;
+  --term-magenta: #97345C;
+  --term-cyan: #15686D;
   --user-bg: #ECE9E1;
   --hl: rgba(255, 255, 255, 0.6);
   --focus-ring: var(--text-2);

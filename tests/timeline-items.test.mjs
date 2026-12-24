@@ -15,7 +15,7 @@ test("WIRE-SHAPE-02: a harness's own notice is a notice for a window that reads 
   const hook=call("claude-notice:7","Blocked by the freeze-guard hook.",{rawOutput:{level:"warning"}}),limit=call("usage-limit:t1:five_hour:9","Used up until 2:30pm."),fallback=call("claude-notice:8","Went on with another model.");
   assert.deepEqual([hook,limit,fallback].map(timelineItem),[
     {type:"notice",id:hook.id,title:"Blocked by the freeze-guard hook.",tone:"warning"},{type:"notice",id:limit.id,title:"Used up until 2:30pm.",tone:"warning"},{type:"notice",id:fallback.id,title:"Went on with another model.",tone:"info"}]);
-  const own=call("toolu_1","npm run watch"),elsewhere=call("claude-notice:9","x",{namespace:"trebell_workspace"});assert.equal(timelineItem(own),own);assert.equal(timelineItem(elsewhere),elsewhere);
+  const own=call("toolu_1","npm run watch"),elsewhere=call("claude-notice:9","read_file",{namespace:"trebell_workspace"});assert.equal(timelineItem(own),own);assert.equal(timelineItem(elsewhere),elsewhere);
   const frame={threadId:"t",turnId:"1",item:hook,completedAtMs:1};
   assert.equal(segmentsFrame("item/completed",frame).item.type,"notice");assert.deepEqual(frameIssues({method:"item/completed",params:segmentsFrame("item/completed",frame)},{from:"server"}),[]);
   assert.equal(classicFrame("item/completed",frame),frame);
@@ -27,10 +27,11 @@ test("WIRE-SHAPE-02: a harness's own notice is a notice for a window that reads 
 test("WIRE-SHAPE-02, LEDGER-CONV-160: a to-do list an earlier build stored as a file change is no item of the timeline, unless it failed, and an edit stays an edit",()=>{
   const edit={type:"fileChange",id:"edit",status:"completed",changes:[{path:"CHANGELOG.md",kind:"update"}],rawInput:{file_path:"CHANGELOG.md"}},empty={type:"fileChange",id:"x",status:"completed",changes:[],rawInput:{}};
   for(const status of ["completed","inProgress",undefined])assert.equal(timelineItem(list("todo",status)),null,String(status));
-  assert.equal(timelineItem(edit),edit);assert.equal(timelineItem(empty),empty);
+  assert.deepEqual(timelineItem(edit),{type:"fileChange",id:"edit",status:"completed",changes:[{path:"CHANGELOG.md",kind:"update"}]});assert.equal(timelineItem(empty),empty);
   const failed=list("todo-bad","failed",{rawOutput:"InputValidationError"});
   assert.deepEqual(timelineItems([list("todo-1","completed"),edit,failed]).map(item=>[item.id,item.type,item.tool??null,item.status]),[["edit","fileChange",null,"completed"],["todo-bad","dynamicToolCall","TodoWrite","failed"]]);
-  const same=[message,edit];assert.equal(timelineItems(same),same);
+  assert.deepEqual([timelineItem(failed).does,timelineItem(failed).answer],[{act:"todo"},"InputValidationError"]);
+  const same=[message,empty];assert.equal(timelineItems(same),same);
   const turn={id:"1",status:"completed",items:[message,list("todo-1","completed")]};assert.equal(classicAnswer("thread/turns/list",{data:[turn]}).data[0],turn);
 });
 

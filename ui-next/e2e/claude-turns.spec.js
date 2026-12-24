@@ -237,10 +237,10 @@ test("CONV-PLAN-01, WIRE-SHAPE-02, LEDGER-CONV-160: a to-do list an earlier buil
     store.finishTurn(id,turn.id,{status:"completed"});await open(id);
     for(const again of [false,true]){
       if(again)await reload();
-      await expect(rows.line).toHaveAttribute("data-tb-steps","2");await expect(rows.line).toHaveAttribute("data-tb-failed","1");await expect(rows.step("TodoWrite")).toHaveAttribute("data-tb-state","failed");
+      await expect(rows.line).toHaveAttribute("data-tb-steps","2");await expect(rows.line).toHaveAttribute("data-tb-failed","1");await expect(rows.step("To-do list")).toHaveAttribute("data-tb-state","failed");
       await unfold();
       await expect(rows.steps).toHaveCount(2);await expect(rows.step("Edited CHANGELOG.md")).toHaveAttribute("data-tb-state","done");
-      await rows.step("TodoWrite").locator('[data-tb="step.toggle"]').click();await expect(rows.step("TodoWrite")).toContainText("InputValidationError");
+      await rows.step("To-do list").locator('[data-tb="step.toggle"]').click();await expect(rows.step("To-do list")).toContainText("InputValidationError");
     }
   });
 });

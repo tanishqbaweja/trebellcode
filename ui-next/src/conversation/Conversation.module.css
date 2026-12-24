@@ -455,9 +455,10 @@
 }
 
 .output {
+  max-height: var(--opened-max-h);
   margin: 0;
   padding: var(--space-2) var(--space-3);
-  overflow-x: auto;
+  overflow: auto;
   border-radius: var(--radius-ctl);
   background: var(--code-bg);
   color: var(--text);
@@ -466,6 +467,91 @@
   line-height: var(--lh-ui);
   white-space: pre;
 }
+
+/* Text that is no code wraps, as it was written for reading. */
+.wraps {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Data laid out to read: a line for each value, its name quiet before it. */
+.data {
+  display: flex;
+  overflow: auto;
+  flex-direction: column;
+  max-height: var(--opened-max-h);
+  gap: var(--space-1);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+.dataAnswer {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-ctl);
+  background: var(--code-bg);
+}
+
+.dataRow {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.dataName {
+  flex: none;
+  color: var(--text-3);
+}
+
+.dataValue {
+  min-width: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* The pages a web search found: each its title, its address and a piece of its text. */
+.hits {
+  display: flex;
+  overflow: auto;
+  flex-direction: column;
+  max-height: var(--opened-max-h);
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+
+.webLink {
+  color: inherit;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 2px;
+}
+
+.hitAddress,
+.hitText {
+  display: block;
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.hitText {
+  color: var(--text-2);
+}
+
+/* The colours a program gave its own words. */
+.termRed { color: var(--term-red); }
+.termGreen { color: var(--term-green); }
+.termYellow { color: var(--term-yellow); }
+.termBlue { color: var(--term-blue); }
+.termMagenta { color: var(--term-magenta); }
+.termCyan { color: var(--term-cyan); }
+.termDim { color: var(--text-3); }
+.termStrong { font-weight: var(--fw-strong); }
 
 .diffMeta {
   color: var(--text-3);
@@ -483,6 +569,16 @@
   color: var(--del);
 }
 
+/* The lines an edit added and removed, beside its words: untinted, as green is for live work and the diff has the tints. */
+.counts {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
 .cut,
 .why {
   color: var(--text-3);
@@ -494,6 +590,20 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+}
+
+/* The files a turn changed (CONV-CHANGES-01), a line each under its row. */
+.changedFiles {
+  margin: 0 0 0 calc(var(--ic) + var(--space-2));
+  padding: 0;
+  color: var(--text-2);
+  list-style: none;
+}
+
+.changeKind {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
 }
 
 /* A group line in an opened fold (CONV-GROUP-01). */

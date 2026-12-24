@@ -56,23 +56,37 @@ export const commandExecutionItem=z.object({
   type:z.literal("commandExecution"),id:itemId,startedAtMs,
   // A harness may give the command as its arguments, which the row joins (ui/src/activity-item.js).
   command:z.union([z.string(),z.array(z.string())]),
+  // What its step says (src/step-command.mjs), each only where it says more than command does: the line that really ran, the part of it
+  // that matters, and the agent's own words for what it is for.
+  line:z.string().optional(),main:z.string().optional(),purpose:z.string().optional(),
   cwd:nullableString.optional(),
   status:toolStatus,
   aggregatedOutput:nullableString.optional(),
   exitCode:z.int().nullable().optional(),
+  // The harness shortened the output (outputCut), and the file that holds all of it, where it names one.
+  outputCut:z.boolean().optional(),logPath:z.string().optional(),
   durationMs:z.number().nonnegative().nullable().optional(),
 });
-// A file's change: kind is the harness's word for it, or Codex's {type} object.
-const fileChangeEntry=z.object({
+// A file's change (src/step-changes.mjs): what happened to the file (add, update, delete or move), its diff, or a new or deleted file's
+// whole text, and how many lines it added and removed, both or neither.
+export const fileChangeEntry=z.object({
   path:z.string(),
   kind:z.union([z.string(),z.object({type:z.string()})]).optional(),
   diff:nullableString.optional(),
   movePath:nullableString.optional(),
+  added:z.int().nonnegative().optional(),
+  removed:z.int().nonnegative().optional(),
 });
-export const fileChangeItem=z.object({type:z.literal("fileChange"),id:itemId,startedAtMs,changes:z.array(fileChangeEntry),status:toolStatus});
+// answer: why a change that failed did not go through, in its harness's words.
+export const fileChangeItem=z.object({type:z.literal("fileChange"),id:itemId,startedAtMs,changes:z.array(fileChangeEntry),status:toolStatus,answer:z.string().optional()});
+// The pictures a call's answer holds (WIRE-PICTURE-01, src/tool-pictures.mjs): one the thread keeps (id), a file on its own disk (path), or
+// one that comes whole (url).
+export const stepPicture=z.union([z.object({id:z.string().min(1)}),z.object({path:z.string().min(1)}),z.object({url:z.string().startsWith("data:image/")})]);
+const pictures=z.array(stepPicture).optional();
 export const mcpToolCallItem=z.object({
   type:z.literal("mcpToolCall"),id:itemId,server:z.string(),tool:z.string(),
-  arguments:z.unknown().optional(),result:z.unknown().optional(),status:toolStatus,
+  // answer: what it answered, as text (src/step-meaning.mjs); an answer that is data comes as its result.
+  arguments:z.unknown().optional(),answer:z.string().optional(),result:z.unknown().optional(),pictures,status:toolStatus,
   // What the server's tool said last of how far it is, while the call runs.
   progress:z.string().optional(),
 });
@@ -81,18 +95,40 @@ export const dynamicToolCallItem=z.object({
   type:z.literal("dynamicToolCall"),id:itemId,startedAtMs,namespace:z.string(),tool:z.string(),
   // Native's run streams into this field without changing the tool's own answer.
   aggregatedOutput:z.string().optional(),
+  // The part of Native's own command that matters.
+  main:z.string().optional(),
   arguments:z.unknown().optional(),
+  // What kind of thing a harness's call does where its title says it better than its tool's name would: read.
+  kind:z.string().optional(),
+  // What a harness's tool does, in a form the window puts in plain words, and what it answered, as text (src/step-meaning.mjs). what, url,
+  // count, text, files and folder say of what: a page, a helper's task, the words a search looked for.
+  does:z.object({
+    act:z.string().min(1),what:z.string().optional(),url:z.string().optional(),count:z.int().positive().optional(),
+    text:z.string().optional(),files:z.string().optional(),folder:z.string().optional(),
+  }).optional(),
+  answer:z.string().optional(),
+  // The file a read showed (src/step-file.mjs): its own text, the number of its first line where it is known, and what its harness said of it.
+  file:z.object({path:z.string(),text:z.string(),from:z.int().positive().optional(),note:z.string().optional()}).optional(),
   contentItems:z.array(contentItem).nullable().optional(),
+  pictures,
   success:z.boolean().nullable().optional(),
+  // The file one of Trebell's tools changed.
+  changes:z.array(fileChangeEntry).optional(),
   status:toolStatus,
 });
-export const webSearchItem=z.object({type:z.literal("webSearch"),id:itemId,query:z.string()});
+// The pages it found, where its harness gives them, else what it answered (webSearch in src/step-meaning.mjs).
+export const webSearchItem=z.object({
+  type:z.literal("webSearch"),id:itemId,startedAtMs,query:z.string(),status:toolStatus.optional(),
+  results:z.array(z.object({title:z.string(),url:z.string(),snippet:z.string().optional()})).optional(),answer:z.string().optional(),
+});
 export const imageViewItem=z.object({type:z.literal("imageView"),id:itemId,path:z.string()});
 export const imageGenerationItem=z.object({type:z.literal("imageGeneration"),id:itemId,path:z.string().optional()});
 // The repository context the message went with (trebellContextItem in src/agent-relay.mjs).
 export const contextItem=z.object({type:z.literal("context"),id:itemId,title:z.string(),files:z.int().nonnegative(),tokens:z.number().nonnegative(),status:toolStatus});
-// Codex stores a compaction's item only once it is done, with no status.
-export const contextCompactionItem=z.object({type:z.literal("contextCompaction"),id:itemId,status:toolStatus.optional()});
+// Codex stores a compaction's item only once it is done, with no status. context: how many tokens the thread's context held before it and
+// after it, beside the model's window, as far as they are known (src/thread-compactions.mjs).
+export const contextRoom=z.object({before:z.number().positive(),after:z.number().positive().optional(),window:z.number().positive().optional()});
+export const contextCompactionItem=z.object({type:z.literal("contextCompaction"),id:itemId,startedAtMs,status:toolStatus.optional(),context:contextRoom.optional(),reason:z.string().optional()});
 // What a harness itself tells the person in the turn (timelineItem in src/timeline-items.mjs): a warning holds their message or turn up.
 export const noticeItem=z.object({type:z.literal("notice"),id:itemId,title:z.string(),tone:z.enum(["info","warning"])});
 export const sessionHandoffItem=z.object({type:z.literal("sessionHandoff"),id:itemId,harness:nullableString.optional(),title:z.string()});

@@ -248,6 +248,13 @@ test("tool updates merge into the tool's state and carry each harness's output, 
   assert.equal(frame.aggregatedOutput,"ok\r\n");assert.equal(frame.exitCode,0);
   assert.deepEqual(frame.changes,[{path:"a.js",kind:"update",oldText:"x",newText:"y"},{path:"b.js",kind:"add",newText:"new"}]);
   assert.equal(acpToolFrame({rawOutput:{output:[104,105],exit_code:2}}).aggregatedOutput,"hi");
+  // An agent that gives no raw output says it in the call's content.
+  const said=text=>[{type:"content",content:{type:"text",text}}];
+  assert.equal(acpToolFrame({kind:"execute",content:said("12 passing")}).aggregatedOutput,"12 passing");assert.equal(acpToolFrame({kind:"execute",rawOutput:{exitCode:1},content:said("1 failing")}).aggregatedOutput,"1 failing");
+  assert.equal(acpToolFrame({kind:"edit",status:"failed",content:[{type:"diff",path:"a.js",oldText:"x",newText:"y"},...said("The text to replace was not found.")]}).rawOutput,"The text to replace was not found.");
+  assert.equal(acpToolFrame({kind:"edit",status:"failed",rawOutput:{error:{message:"The file is locked."}}}).rawOutput,"The file is locked.");
+  assert.equal(acpToolFrame({kind:"edit",status:"completed",content:said("Done.")}).rawOutput,undefined,"an edit that went through says so by its change");
+  assert.equal(acpToolFrame({kind:"read",content:said("alpha")}).aggregatedOutput,undefined);
 });
 
 // Grok Build calls an MCP server's tool through its own use_tool tool, as Grok 1.0.77 sends it: the server and tool in one name

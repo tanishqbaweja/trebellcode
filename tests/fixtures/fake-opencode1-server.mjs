@@ -1,7 +1,8 @@
 // A stand-in for an OpenCode 1.x server (`opencode serve`): the HTTP API and event stream (/event) that OpenCodeAgentSession drives
 // through @opencode-ai/sdk, answered as OpenCode 1.x answers them. An OpenCode profile's own server (its serverUrl) is pointed here.
 // OpenCode 1.x answers a prompt (POST /session/{id}/message) once the turn has ended, with the assistant's message: onPrompt({body,
-// sessionID, messageID, emit, part, answered}) plays the turn, its events in between, and returns the reply's text. part(part) sends
+// sessionID, messageID, emit, part, answered}) plays the turn, its events in between, and returns the reply's text, or {text, tokens} with
+// the tokens of its last step, which OpenCode gives again with its answer. part(part) sends
 // one of the assistant message's parts (message.part.updated); answered(requestID) resolves with the reply to a question or a
 // permission once Trebell sends it. Without onPrompt a prompt is answered "OK" at once.
 import { createServer } from "node:http";
@@ -51,7 +52,7 @@ export async function startFakeOpenCode1({providers=FAKE_OPENCODE1_PROVIDERS,onP
         const part=value=>emit({type:"message.part.updated",properties:{sessionID,part:{id:`prt_${messageID}_${Math.random().toString(36).slice(2,8)}`,sessionID,messageID,...value}}});
         // Stop answers the prompt at once with OpenCode's aborted message.
         const stop=()=>json(200,reply("",{error:{name:"MessageAbortedError",data:{message:"The operation was aborted."}}}));pending.add(stop);
-        try{const said=await onPrompt({body,sessionID,messageID,emit,part,answered});json(200,reply(String(said??"")))}
+        try{const said=await onPrompt({body,sessionID,messageID,emit,part,answered});json(200,said&&typeof said==="object"?reply(said.text,{tokens:said.tokens}):reply(String(said??"")))}
         catch(error){json(500,{name:"UnknownError",data:{message:String(error?.message||error)}})}
         finally{pending.delete(stop)}
         return;

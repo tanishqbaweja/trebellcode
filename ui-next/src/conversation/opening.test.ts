@@ -20,7 +20,7 @@ const step = (turnId: string, index: number): ConversationRow => ({
   turnKey: turnKey(THREAD, turnId),
   turnId,
 });
-const divider: ConversationRow = { kind: "compaction", key: rowKey("compaction", THREAD, "compact-1"), state: "done", reason: null };
+const divider: ConversationRow = { kind: "compaction", key: rowKey("compaction", THREAD, "compact-1"), state: "done", reason: null, context: null, startedAtMs: null, turnKey: null, itemKey: null };
 /** A turn's rows: its message, its line and, while its work shows, its steps. */
 const turn = (turnId: string, steps = 0): ConversationRow[] => [message(turnId), line(turnId), ...Array.from({ length: steps }, (_, index) => step(turnId, index + 1))];
 const history = (cursor: string | null, state: HistoryRecord["state"] = "idle"): HistoryRecord => ({ cursor, state, reason: null });

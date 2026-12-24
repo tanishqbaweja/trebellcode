@@ -96,12 +96,12 @@ test("CONV-STEP-01, CONV-STEP-03 d: a harness's tool reads as running under the 
     await expect.poll(()=>bridge.sent("thread/turns/list").length).toBe(1);
     await relay.rpc("turn/start",{threadId:thread.id,input:[{type:"text",text:"Print the tour"}]});
     const steps=page.locator('[data-tb="turn.item"]:has([data-tb="step.toggle"])'),run=page.locator('[data-tb-item-id="call-run"]'),read=page.locator('[data-tb-item-id="call-read"]');
-    await expect(hook(run,"step.label")).toHaveText("run_terminal_command");
+    await expect(hook(run,"step.label")).toHaveText("Run terminal command");
     await expect(run).toHaveAttribute("data-tb-state","running");
     const key=await run.getAttribute("data-tb-row-id"),clock=await hook(run,"step.clock").getAttribute("data-tb-clock");
     await run.evaluate(row=>{window.__tbRun=row});
     await go("name");
-    await expect(hook(run,"step.label")).toHaveText(`Execute \`${command}\``);
+    await expect(hook(run,"step.label")).toHaveText("Print the tour");
     await expect(run).toHaveAttribute("data-tb-kind","commandExecution");
     await expect(run).toHaveAttribute("data-tb-state","running");
     await expect(run).toHaveAttribute("data-tb-row-id",key);

@@ -1,4 +1,5 @@
 import { markdownReply } from "../../../scripts/perf/lib/fake-openai.mjs";
+import { timelineItem } from "../../../src/timeline-items.mjs";
 import type { SubmitDraft } from "../protocol/wire";
 import type { FrameSequence, FrameStep } from "./frame-player";
 import { answer, completed, frame, modelCall, ms, newestTurns, npmTest, outputDeltas, phase, progress, readSource, reasoningDeltas, segment, started, status, textDeltas, thread, THREAD, TIMELINE_FEATURES, TU_7, turn, turnStarted } from "./sequences";
@@ -409,8 +410,9 @@ const running = (id: string, command: string, toolStatus = "inProgress", end: { 
 const writing = (id: string, path: string, toolStatus = "completed", fields: Readonly<Record<string, unknown>> = {}) => tool(id, "trebell_workspace", "write_file", { path, content: "The slug tests.\n" }, toolStatus, fields);
 /** A Native write whose approval the person declined, as the relay stores it: failed, with its refusal (agentToolRefusal). */
 const declined = (id: string, path: string) => writing(id, path, "failed", { success: false, rawOutput: { success: false, confirmationRequired: true }, refusal: { status: "declined", text: "Not run: it was not approved." } });
+/** An exact edit of Native's as the server sends it: with the change it made (src/timeline-items.mjs). */
 const editing = (id: string, path: string, diff: string) =>
-  tool(id, "trebell_workspace", "replace_text", { path, old_text: "column", new_text: "col" }, "completed", { rawOutput: { path: `H:/work/parser/${path}`, replacements: 1, diff } });
+  timelineItem(tool(id, "trebell_workspace", "replace_text", { path, old_text: "column", new_text: "col" }, "completed", { rawOutput: { path: `H:/work/parser/${path}`, replacements: 1, diff } })) as Readonly<Record<string, unknown>>;
 const labelled = (id: string, at: number, items: readonly unknown[], fields: Readonly<Record<string, unknown>> = {}) => turn(id, at, items, { modelLabel: "GPT-5.6", ...fields });
 const labelledStart = (at: number, id: string, items: readonly unknown[], fields: Readonly<Record<string, unknown>> = {}): FrameStep => frame(at, "turn/started", { threadId: THREAD, turn: labelled(id, at, items, fields) });
 /** A turn's end as its turn/completed gives it, with its stored items and the model's label. */

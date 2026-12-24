@@ -9,6 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { GOLDEN_EPOCH_MS, NEXT_HELLO, assertMatchesGolden, countingIds, normaliseRelayRecord, recordRelayTurn } from "./fixtures/relay-golden-recorder.mjs";
 import { NATIVE_ANSWER, NATIVE_PREAMBLE, claudeTurn, nativeTurn, openCodeTurn } from "./fixtures/relay-golden-scenarios.mjs";
+import { inTimelineForm } from "./fixtures/timeline-form.mjs";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
 
 test("a Trebell Native turn with text, a tool call and more text sends a classic window what its golden holds",{timeout:60_000},async t=>{
@@ -64,7 +65,8 @@ function assertFeedFrames(frames,threadId){
   assert.deepEqual(feed.map(frame=>frame.params.seq),feed.map((_frame,index)=>index+1));
   return feed;
 }
-async function assertSameFramesWithNextWindow(t,name,scenario){
+// said: what the new UI's window is told of the turn's command beside what the classic window gets (WIRE-SHAPE-02), and nothing else.
+async function assertSameFramesWithNextWindow(t,name,scenario,said){
   const {frames:classicFrames,reads:classicReads,next:{frames:all,reads}}=await assertGoldenWithNextWindow(t,name,scenario);
   // Besides the feed's changes of the thread, the new UI's window gets no frame of its own for a relay harness's turn.
   assertFeedFrames(all,classicFrames.find(frame=>frame.method==="turn/started").params.threadId);
@@ -73,9 +75,11 @@ async function assertSameFramesWithNextWindow(t,name,scenario){
   const notifications=classicFrames.filter(frame=>frame.method!==undefined);
   assert.ok(notifications.some(frame=>frame.method==="item/commandExecution/outputDelta"),"the turn streams a command's output");
   assert.deepEqual(notifications.filter(frame=>isOffsetDelta(frame)&&"offset" in frame.params),[],"the classic window's deltas carry no offset");
-  assert.deepEqual(frames,withOffsets(notifications),"the new UI's window gets every frame but the classic window's own answers, its output and reasoning deltas with their offsets");
+  assert.deepEqual(frames,withOffsets(inTimelineForm(notifications)),"the new UI's window gets every frame but the classic window's own answers, its output and reasoning deltas with their offsets");
   for(const frame of frames.filter(isOffsetDelta))assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
-  assert.deepEqual(reads,classicReads);
+  assert.deepEqual(reads,inTimelineForm(classicReads));
+  const ended=list=>list.find(frame=>frame.method==="item/completed"&&frame.params.item.type==="commandExecution").params.item;
+  assert.deepEqual(ended(frames),{...ended(notifications),...said});
 }
 
 // The frames that carry the model's text: for a window that reads segments, a segment's start, deltas and end; for a classic window,
@@ -112,7 +116,10 @@ test("a Trebell Native turn sends a classic window what its golden holds while a
   assert.deepEqual(usage.at(-1),ending[0]);
   const frames=all.filter(frame=>!phaseFrames.includes(frame)&&!feedFrames.includes(frame)&&!(isUsage(frame)&&frame!==usage.at(-1)));
   for(const frame of [...phaseFrames,...usage])assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
-  assert.deepEqual(withoutItems(frames.filter(frame=>!segmentFrame(frame)),isSegment),withoutItems(notifications.filter(frame=>!classicTextFrame(frame)),item=>item?.type==="agentMessage"));
+  assert.deepEqual(withoutItems(frames.filter(frame=>!segmentFrame(frame)),isSegment),inTimelineForm(withoutItems(notifications.filter(frame=>!classicTextFrame(frame)),item=>item?.type==="agentMessage")));
+  // Its read is told as the file it read, which the classic window reads as the call's answer.
+  const golden=list=>list.find(frame=>frame.method==="item/completed"&&frame.params.item.id==="golden-read").params.item;
+  assert.equal(typeof golden(frames).file.text,"string");assert.equal(golden(frames).rawOutput,undefined);assert.equal(golden(notifications).file,undefined);
   assert.deepEqual(frames.filter(frame=>classicTextFrame(frame)&&!segmentFrame(frame)),[],"no draft, reset, reply delta or reply item");
   const turnId=frames.find(frame=>frame.method==="turn/started").params.turn.id,answer=NATIVE_ANSWER.join("");
   // A model call, the read it asked for, the next model call: each phase on the recording's clock, from the moment it came.
@@ -155,7 +162,7 @@ test("a Trebell Native turn sends a classic window what its golden holds while a
   const classicTurn=classicReads.find(read=>read.method==="thread/read"&&read.params.includeTurns!==false).result.thread.turns[0];
   assert.deepEqual(classicTurn.items.map(item=>item.id),[`user-${turnId}`,"golden-read",`assistant-${turnId}`]);
   assert.equal(classicTurn.items.at(-1).text.trim(),ends[1].text.trim(),"the final segment's text is the stored reply's");
-  assert.deepEqual(withoutItems(readTurnsAndItems(reads),isSegment),withoutItems(readTurnsAndItems(classicReads),item=>item?.type==="agentMessage"));
+  assert.deepEqual(withoutItems(readTurnsAndItems(reads),isSegment),inTimelineForm(withoutItems(readTurnsAndItems(classicReads),item=>item?.type==="agentMessage")));
 });
 
 // WIRE-HELLO-01 c and WIRE-SEGMENT-02 c: a window whose hello accepts the timeline alone gets the classic window's frames for the Native
@@ -172,11 +179,11 @@ test("a window of the new UI that takes the timeline but not segments gets the c
 });
 
 test("a Claude Code turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the same frames, its command output deltas with their offsets, and the same reads",{timeout:60_000},async t=>{
-  await assertSameFramesWithNextWindow(t,"claude-tool-call",claudeTurn);
+  await assertSameFramesWithNextWindow(t,"claude-tool-call",claudeTurn,{purpose:"List the folder"});
 });
 
 test("an OpenCode turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the same frames, its command output deltas with their offsets, and the same reads",{timeout:60_000},async t=>{
-  await assertSameFramesWithNextWindow(t,"opencode-tool-call",openCodeTurn);
+  await assertSameFramesWithNextWindow(t,"opencode-tool-call",openCodeTurn,{});
 });
 
 test("a recording's run-to-run differences become placeholders, and what the relay sent stays as it was",()=>{

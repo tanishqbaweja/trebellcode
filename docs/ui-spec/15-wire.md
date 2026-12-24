@@ -15,6 +15,11 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - 2026-12-24 (S2-flow): WIRE-CONTINUE-01: a stopped or failed turn goes on without a message.
 - 2026-12-24 (S2-flow): WIRE-SUBMIT-02: a `steer` step that is skipped, for a message whose turn was over. WIRE-SUBMIT-04: `steer-refused` is for a turn the person stopped or that failed.
 - 2026-12-24 (S2-codex): `GET /api/bootstrap` says whether the first run is done (`onboardingComplete`), which decides whether Codex, every fresh install's harness, is the person's default. WIRE-CODEX-02: every request to Codex names the person as the one it asks.
+- 2026-12-24 (S2-steps): WIRE-PICTURE-01, new: a call names the pictures it answered with, which the thread keeps as files.
+- 2026-12-24 (S2-steps): WIRE-SHAPE-01: a turn says which Thinking level its message went with (`effort`). WIRE-SHAPE-02: Codex's calls to its helpers read as steps.
+- 2026-12-24 (S2-steps): WIRE-COMPACT-01, new: a compaction says how full the context was before it and is after it, and one a harness makes by itself is an item of its turn.
+- 2026-12-24 (S2-steps): WIRE-CHANGES-01, new: a turn that ended says what it did to files, all together (`changes`), and `trebell/turn/changes` brings a harness's own word on it that comes later.
+- 2026-12-24 (S2-steps): WIRE-SHAPE-02: a step that changed files gives each file's change in one shape for every harness, with its lines counted; a command says which part of its line matters and what it is for; a harness's own tool says what it does (`does`) and what it answered as text (`answer`), and a web search the pages it found (`results`). WIRE-PLAN-01: a task list an ACP harness keeps with a tool of its own is its turn's plan.
 - 2026-12-24 (S2-codex): Codex's threads come to the new UI on the agent socket, in the timeline every harness's come in: WIRE-CODEX-01 (reading and following them), WIRE-CODEX-02 (Codex's requests) and WIRE-CODEX-03 (sharing a thread with a classic window). WIRE-SOCKET-01 and WIRE-HELLO-02: the new UI never opens the Codex socket. WIRE-HELLO-01, WIRE-RESUME-01, WIRE-SUBMIT-01 and WIRE-COEXIST-03 take Codex in. WIRE-SHAPE-02: a running MCP call's `progress`. Reason: a second socket would have needed a second protocol, a second way to send and a second state machine in the window, while the server needs the thread's state to send anyway.
 - 2026-12-24 (S2-rows): WIRE-RETRY-01: a turn keeps the requests its harness sends again by itself, sent as `trebell/turn/retry` and read as the turn's `retries`. WIRE-SHAPE-02: the `notice` item, what a harness itself tells the person, which other windows get as the finished call it was; a to-do list an earlier build stored as a file change is no item; and `runsPastTurn`, work that goes on past its turn. WIRE-SHAPE-01: a usage limit's mark on a turn's error. WIRE-SUBMIT-01: a harness's thread takes a message after a failed turn. WIRE-SUBMIT-06: a window that opens a thread while a message is on its way to it reads that message and hears of the rest. WIRE-USAGE-01: the answer that opens a thread carries its newest reading. WIRE-SUBMIT-01: `thread/queue/list` says why a message's last start failed.
 - 2026-12-24 (S2-plans): WIRE-PLAN-01: a turn keeps the plan or to-do list its harness gives, sent as `trebell/turn/plan` and read as the turn's `plan`. It replaces the `turnPlan` item planned for version 2: beside the items rather than among them, it changes nothing a classic window, the search or a model reads, so it needs no new version.
@@ -178,7 +183,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Milestone:** M1.
 - **What is sent, and when:** with `timeline` on, `thread/read`, `thread/resume`, `thread/turns/list` and `thread/items/list` answer in the timeline shape:
   - a thread as the relay stores it: `{id, runtime, providerSessionId, cwd, model, agent, name, preview, providerMeta, createdAt, updatedAt, status:{type, activeFlags}, turns, archived, section}`, with `status.type` one of `idle`, `active`, `systemError` and times in seconds;
-  - a turn: `{id, status, startedAt, startedAtMs, completedAt, durationMs, error, model, modelLabel, permissionProfile, items}`, with `status` one of `inProgress`, `completed`, `failed`, `cancelled` (a stopped turn, and a turn a restart cut off, which the store keeps as `interrupted` and a timeline read gives as `cancelled`, with its `error`). `error` is null or `{message}`, with `usageLimit` true for a turn a usage limit of its harness's ended. Where its harness gave them it also has `plan` (WIRE-PLAN-01) and `retries` (WIRE-RETRY-01);
+  - a turn: `{id, status, startedAt, startedAtMs, completedAt, durationMs, error, model, modelLabel, effort, permissionProfile, items}`, with `status` one of `inProgress`, `completed`, `failed`, `cancelled` (a stopped turn, and a turn a restart cut off, which the store keeps as `interrupted` and a timeline read gives as `cancelled`, with its `error`). `error` is null or `{message}`, with `usageLimit` true for a turn a usage limit of its harness's ended. `effort` is the Thinking level the message went with, `default` for the model's own, and absent where the server does not know it; no other window gets it. Where its harness gave them it also has `plan` (WIRE-PLAN-01) and `retries` (WIRE-RETRY-01);
   - its items in the order they started, each `{type, id, ...}`. A window whose hello switched `segments` on as well, as the new UI's does, reads the model's text as `textSegment` items (WIRE-SEGMENT-01) in their places between the tool items; any other reads the items a classic window reads, the turn's reply item among them and no segment (WIRE-SEGMENT-03).
 - **States:** a stored turn / the running turn (its open items with their text so far, WIRE-RESUME-01).
 - **Data:** the stored thread (`src/agent-thread-store.mjs:263-268`), turn (`:299-304`, ended at `:341-347`) and items (`:333-339`, bounded and redacted at `:80-92`); the reads (`src/agent-relay.mjs:2305-2398`); today's item ids: the person's message `user-<turnId>` (`src/agent-thread-store.mjs:302`), a steered message `steer-<id>` (`src/agent-relay.mjs:2849`, `:2860`), the turn's reply `assistant-<turnId>` (`:1781`), a reply a restart cut off `assistant-<turnId>-restart<n>` (`src/agent-thread-store.mjs:24-28`), a run of reasoning `reasoning-<uuid>` (`src/agent-relay.mjs:1139-1143`), a tool item the harness's own call id; a text segment `segment-<turnId>-<n>`, numbered from 1 in its turn (S1-5); a run of Trebell Native's thinking `reasoning-<turnId>-<n>`, numbered from 1 in its turn, which only a window with `segments` reads (S1-7b; as of `86814b1f`, `nativeReasoningId`, `src/text-segments.mjs:36`; WIRE-STREAM-02). As of `86814b1f`, a read's items are chosen by `segments`, not by the timeline: a window with `segments` reads the turn's segments in their places without the reply item a final segment holds, and every other window the classic's items (`windowRead`, `src/agent-relay.mjs:2624-2628`).
@@ -222,16 +227,16 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `agentMessage` | The turn's reply as one text (for turns stored before segments, and Codex's messages from M2); a window without `segments` reads it for every turn that has a reply (WIRE-SEGMENT-03) | `text`, `phase` |
   | `reasoning` | The model's reasoning | `summary`, `content` |
   | `plan` | A plan the harness wrote as an item of its turn (Codex's, M2) | `text` |
-  | `commandExecution` | A command | `command`, `cwd`, `status`, `aggregatedOutput`, `exitCode`, `durationMs` |
-  | `fileChange` | An edit | `changes` (`path`, `kind`, `diff`, `movePath`), `status` |
-  | `mcpToolCall` | A tool of an MCP server | `server`, `tool`, `arguments`, `result`, `status` |
-  | `dynamicToolCall` | One of Trebell's tools | `namespace`, `tool`, `arguments`, `contentItems`, `success`, `status` |
-  | `webSearch`, `imageView`, `imageGeneration` | A search, an image looked at or made | `query`; the image's path |
+  | `commandExecution` | A command | `command`, `cwd`, `status`, `aggregatedOutput`, `exitCode`, `durationMs`; `line`, `main` and `purpose` where they say more; `outputCut` and `logPath` where its harness shortened the output |
+  | `fileChange` | An edit | `changes` (`path`, `kind`, `diff`, `movePath`, `added`, `removed`), `status`; `answer`, why one that failed did not go through |
+  | `mcpToolCall` | A tool of an MCP server | `server`, `tool`, `arguments`, `answer` or `result`, `status` |
+  | `dynamicToolCall` | One of Trebell's tools, or a harness's own (`namespace` `agent`) | `namespace`, `tool`, `arguments`, `contentItems`, `success`, `status`; `changes` when it changed a file; `does` and `answer`; `file` (`path`, `text`, `from`, `note`) when it read one |
+  | `webSearch`, `imageView`, `imageGeneration` | A search, an image looked at or made | `query`, `status`, `results` (`title`, `url`, `snippet`) or `answer`; the image's path |
   | `context` | The repository context the message went with (the submit's `context` step) | `title`, `files`, `tokens`, `status` |
-  | `contextCompaction` | A compaction of the thread's context | its status |
+  | `contextCompaction` | A compaction of the thread's context | its status; `context` and `reason` (WIRE-COMPACT-01) |
   | `sessionHandoff` | The thread moved to another session or harness | `harness`, `title` |
   | `notice` | What a harness itself tells the person (a hook's reason, a usage limit the turn waits for), which only a window with `segments` reads: another gets the finished `dynamicToolCall` it is stored as | `title`, `tone` (`info` or `warning`) |
-  | `collabAgentToolCall`, `subAgentActivity` | Work given to other agents (M4) | `tool`, `kind`, `status` |
+  | `collabAgentToolCall`, `subAgentActivity` | Work given to other agents (M4). Codex's calls to its helpers come as the calls they are until then: a `dynamicToolCall` whose `does` says which (a task given, a word to one, a wait for `count` of them, an end) | `tool`, `kind`, `status` |
   | `enteredReviewMode`, `exitedReviewMode` | A review's start and end (M4) | none |
 
   A tool item's `status` is one of `inProgress`, `completed`, `failed`, `declined`, `notRun`, `notAllowed`, `awaitingApproval`.
@@ -241,6 +246,13 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A kind the window does not know shows as one step line naming its kind; it is never dropped in silence and never stops the conversation from drawing.
   - A step of work its harness goes on with past its turn says `runsPastTurn`, live and in a read, for as long as the harness follows it. Its frames keep coming under the turn that started it, after that turn's end too. A read of an ended turn leaves the mark out once nothing follows the work.
   - A Claude Code to-do list an earlier build stored as a file change with no file is left out for a window with `segments`; one that failed comes as the call it was.
+  - A window with `segments` gets a step's `changes` in one shape, whichever harness made it (`stepChanges`, `src/step-changes.mjs`): one entry a file, `kind` one of `add`, `update`, `delete`, `move`, `diff` as a unified diff or a new or deleted file's whole text, and `added` and `removed` when the server knows both. They are made from what the harness gave: its diff, the texts before and after, or a call's input. A step that went through then leaves out the input and output they came from. The stored item, and a classic window's frame, stay as the harness's.
+  - A window with `segments` gets of a command the line that really ran (`line`) where its harness titled it otherwise, the part of it that matters (`main`) where there is anything around it, and the agent's own words for it (`purpose`) where it gave some (`stepCommand`, `src/step-command.mjs`). Native's own `run` carries `main` too.
+  - A window with `segments` gets of a harness's own tool what it does (`does`: `act`, one of `read`, `look`, `page`, `helper`, `skill`, `question`, `plan`, `todo`, `check`, `stop`, `later`, `tools`, and `own` for one that goes by the words in `what`), and of every call what it answered as text (`answer`), in place of the raw output that text was read from (`stepCall`, `src/step-meaning.mjs`). An answer that is no text stays as it came. Every harness's web search comes as a `webSearch`, and Claude Code's `mcp__github__create_issue` as an `mcpToolCall` of `github`. A call of Trebell's repository tools by another harness comes as Trebell's own (`trebell_repo`).
+  - An OpenCode edit, write or patch keeps the files it changes with its call from the start, by its own input, and once it went through by what OpenCode says it did (`openCodeChanges`, `src/opencode-edits.mjs`), in both OpenCode versions and for a classic window too.
+  - A window with `segments` gets of a read the file it read (`file`), in place of the answer it stands in: its text without a harness's line numbers and markup, the number of its first line where it is known, and what the harness said of the read (`readFile`, `src/step-file.mjs`).
+  - A command's output reaches every window while it runs, whichever harness runs it. Claude Code sends none of it: it writes it to a file in its temporary folder and names the command's task once it has run for about three seconds (`task_started`), and the server reads that file as it grows (`followClaudeCommand`, `src/claude-command-output.mjs`), where Claude Code runs on this machine. OpenCode keeps it in the running call's metadata.
+  - A Claude Code edit keeps its file and change with its call from the start (`claudeEditChanges`), by the tool's own result once it went through, so a classic window names its file too.
   - The text of a `userMessage` is the person's own words as stored, with secrets redacted by the server (`src/agent-thread-store.mjs:302`).
   - `item/notSent {threadId, turnId, itemId, notSent}` names a steered message and gives the server's sentence. It can arrive after the item's completion or the turn's own end. A later read can also supply the missing sentence. An older completion cannot erase it, or change another turn's message that has the same item id (`itemNotSent` in `src/ui-protocol/stream.mjs`).
 - **Example:**
@@ -617,6 +629,76 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - d. Given a Cursor turn whose message Cursor refused outright, when it is continued, then the message goes again with its file, a second time too, and once Cursor has taken it in only the words go.
 - **Test hooks:** schemas `turnContinueParams` and `turnContinueResult`; `tests/turn-continue.test.mjs`, `tests/codex-threads.test.mjs`.
 - **Sources:** `src/restart-continuation.mjs`; LEDGER-REC-9, LEDGER-CONV-106.
+### WIRE-CHANGES-01 What a turn did to files
+
+- **Milestone:** M2.
+- **What is sent, and when:** every read and frame that carries a turn that ended carries `changes` when it changed files, to a window whose hello switched `segments` on: `{files, added?, removed?, more?}`, one entry a file with `path`, `kind` (`add`, `update`, `delete`, `move`), `movePath`, `added` and `removed`, as a step's change has them (WIRE-SHAPE-02), and either `diff` (with `left`, how many of its last lines are left out) or `items`, the ids of the steps that made it. What changes after the turn's end, by a harness's later word or an edit that goes through only then, is sent as `trebell/turn/changes {threadId, turnId, changes}`, whole.
+- **States:** none / by the turn's edits / by the turn's own diff.
+- **Data:** the turn's items (`editsChanges`, `src/turn-changes.mjs`); Codex's `turn/diff/updated`; what OpenCode 1.x keeps on the turn's user message (`summary.diffs`), which the turn keeps in the thread store.
+- **Rules:**
+  - The turn's own diff goes before its edits, and a window that has it keeps it over a later copy made from the edits.
+  - `added` and `removed` of the whole are given only where every file's are known. At most 500 files are listed, `more` counting the rest, and at most 2,000 lines of each diff.
+  - Codex keeps no diff with a stored turn. The server gives the last one Codex sent for as long as it holds the turn; a turn read back from Codex says what its edits did.
+  - A classic window gets `turn/diff/updated` as before, and no read or frame of it carries `changes`.
+- **Example:**
+
+  ```
+  ← {"method":"turn/completed","params":{"threadId":"th-41","turn":{"id":"tu-8","status":"completed","items":[],"changes":{"files":[{"path":"src/parser.js","kind":"update","added":3,"removed":2,"items":["call-1","call-3"]},{"path":"notes.md","kind":"add","added":2,"removed":0,"items":["call-2"]}],"added":5,"removed":2}}}}
+  ```
+
+- **Checks:**
+  - a. Given a turn that edited one file twice and made and deleted another, then its end carries one file with the lines of both edits.
+  - b. Given a classic window on the same turn, then its frames and reads are what they were.
+- **Test hooks:** schemas `turnChanges`, `turnChangesUpdated`.
+- **Sources:** `tests/turn-changes.test.mjs`; CONV-CHANGES-01; LEDGER-CONV-22, LEDGER-CONV-45, LEDGER-CONV-97, LEDGER-CONV-139.
+
+### WIRE-PICTURE-01 The pictures a tool answered with
+
+- **Milestone:** M2.
+- **What is sent, and when:** a call whose answer holds pictures names them in `pictures`, in order, once it has ended: `{id}` for one the thread keeps, read from `GET /api/thread-picture?threadId=...&id=...`; `{path}` for a file on the thread's own disk, read as any file of a folder is (`/api/workspace/raw`); `{url}`, the picture itself, for a thread of Codex's, which keeps it there.
+- **States:** none / one or more.
+- **Data:** the image parts of each harness's answers: Claude Code's `image` blocks, OpenCode 1.x's `attachments` and OpenCode 2's `file` parts, the Agent Client Protocol's `image` content, MCP's `image` and `resource` parts, Trebell Native's and Codex's `inputImage` parts; the store of a thread's pictures (`createPictureStore`, `src/tool-pictures.mjs`).
+- **Rules:**
+  - The thread keeps a picture as a file named by its contents, in a folder of its own beside the threads' database. It goes when the thread is deleted, and a fork has its own copy. PNG, JPEG, GIF and WebP are pictures; SVG and anything else is not.
+  - At most 12 pictures of one answer are kept, each up to 24 MB.
+  - No frame and no read of a relay thread that a window with `segments` gets holds a picture as text. What Trebell Native gives its model again when a thread starts anew stays with the stored call.
+  - The route answers only for a picture the named thread keeps, with its own type and nothing that could run.
+- **Example:**
+
+  ```
+  ← {"method":"item/completed","params":{"threadId":"th-41","turnId":"tu-8","item":{"type":"mcpToolCall","id":"call-4","server":"browser","tool":"screenshot","arguments":{},"status":"completed","answer":"Two shots.","pictures":[{"id":"5f0c7a1e9b1d4c35a2f86e0d7b9c3a4415263748596a7b8c9d0e1f2031425364.png"}]},"completedAtMs":1765350301000}}
+  ```
+
+- **Checks:**
+  - a. Given a tool of Claude Code's, OpenCode's (1.x and 2), Cursor's and Trebell Native's that answers with a picture, then the item names one picture, the thread keeps its bytes, and neither the frames nor a read hold it as text.
+  - b. Given the thread deleted, then its pictures are gone, and no name asked for reaches outside its folder.
+- **Test hooks:** schema `stepPicture`.
+- **Sources:** `tests/tool-pictures.test.mjs`; `tests/harness-pictures.test.mjs`; CONV-PICTURE-01.
+
+### WIRE-COMPACT-01 A compaction and what it freed
+
+- **Milestone:** M2.
+- **What is sent, and when:** a compaction a harness makes in a turn is a `contextCompaction` item of that turn, from its start (`item/started`) to its end (`item/completed`). One between two turns is a `thread/compacted` frame with `{threadId, compaction: {id, context?}}` as it ends. `context` is `{before, after?, window?}`: how many tokens the thread's context held before and after it, and the model's window. When `after` is known only later, the item comes again whole, or the frame with the same `id`.
+- **States:** the item's `status`: `inProgress`, `completed`, `failed` (with a `reason`) or `stopped`.
+- **Data:** Claude Code's `status` and `compact_boundary` messages; OpenCode 1.x's `compaction` part and `session.compacted`, OpenCode 2's `session.compaction.started`, `.ended` and `.failed`; the Agent Client Protocol's `compaction_update`; Muse Code's `compaction` items it triggers itself; Codex's `contextCompaction` items; Trebell Native's own; `createThreadCompactions` (`src/thread-compactions.mjs`).
+- **Rules:**
+  - `before` is the thread's last context reading as the compaction starts. `after` is the harness's own count, else the last lower reading that came while it ran, else the first one after it. A reading that is not lower than `before` is none.
+  - The thread keeps the latest one between turns: `providerMeta.nativeCompaction` for Trebell Native, `providerMeta.lastCompaction` for any other harness.
+  - A compaction that a harness runs as a turn of its own at Trebell's request (Grok Build) is one item, also where the harness tells of it too.
+  - A classic window gets the same items without a later copy of one, and `thread/compacted` as before.
+  - Codex keeps an item for a compaction and not what it freed. The server says that for as long as it holds the turn.
+- **Example:**
+
+  ```
+  ← {"method":"item/completed","params":{"threadId":"th-41","turnId":"tu-8","item":{"type":"contextCompaction","id":"compaction-6d1f","status":"completed","context":{"before":164000,"after":21000,"window":200000}},"completedAtMs":1765350301000}}
+  ← {"method":"thread/compacted","params":{"threadId":"th-41","compaction":{"id":"compaction-9a02","context":{"before":160000,"window":200000}}}}
+  ```
+
+- **Checks:**
+  - a. Given each harness's own signs of a compaction in a turn, then the turn holds one item for it, with the counts the harness gave or the readings around it.
+  - b. Given a compaction between turns and a next request that reads 12,000 tokens, then the window gets the same `id` again with `after` 12,000, a classic window gets nothing more, and a later read of the thread has both counts.
+- **Test hooks:** schema `contextRoom`.
+- **Sources:** `tests/thread-compactions.test.mjs`; `tests/harness-compactions.test.mjs`; CONV-COMPACT-01; LEDGER-CONV-33, LEDGER-CONV-156, LEDGER-CONV-239.
 
 ### WIRE-PLAN-01 A turn's plan
 
@@ -626,6 +708,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Data:** the harness's own events, as the relay reads them (`acpPlanEvent`, `src/agent-relay.mjs`); the turn's record in the thread store (`updateTurn`, `src/agent-thread-store.mjs`).
 - **Rules:**
   - A revision replaces the whole plan. Its place is that of the turn's first one: `afterItemId` is the item that had started last by then, or null where none had, and `startedAtMs` stays the first one's.
+  - A list an ACP harness keeps with a tool of its own is its turn's plan as well: the `todos` such a call is given, and the checklist Antigravity writes as `task.md` in its own folder (`AcpTaskList`, `src/acp-task-list.mjs`). The call is no step of the turn, unless it failed.
   - The plan belongs to the turn that keeps it. Work a harness goes on with past its turn revises that turn's plan, not the newest one's.
   - Steps are in the harness's words and order, at most 200 of 4,000 characters, without secrets. A plan file is named, never read.
   - A classic window gets `turn/plan/updated` as before, and no read or frame of it carries `plan`. The turn's items are the same with a plan and without.

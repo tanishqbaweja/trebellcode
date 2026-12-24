@@ -184,3 +184,48 @@ test("CONV-STEP-03, LEDGER-CONV-241: a call that has not started waits, one its 
   assert.deepEqual([stepStatus(of("inProgress", { runsPastTurn: true }), true), stepStatus(of("pending", { runsPastTurn: true }), true)], ["running", "pending"]);
   assert.deepEqual([stepStatus(of("stopped"), true), stepStatus(of("failed"), true), stepStatus(of("completed"), true)], ["stopped", "failed", "done"]);
 });
+
+test("CONV-LIVE-02 i: while nothing is open but helpers at work, the live line says that the agent waits for them and for how many, and names a step again while anything else is open or the model writes", () => {
+  const helper = (id: string, status = "inProgress"): TimelineItem => ({ type: "dynamicToolCall", id, namespace: "agent", tool: "Task", arguments: {}, status, does: { act: "helper", what: `Read ${id}` } }) as unknown as TimelineItem;
+  const store = threadWith({ status: "inProgress", items: [ask, helper("a"), helper("b"), command("tests", "inProgress")] }, "claude");
+  const put = (...items: TimelineItem[]) => store.setState(withItems(store.getState(), THREAD, "one", items, "replace"));
+  const says = () => [live(store).words, live(store).more, live(store).stepStatus];
+  assert.deepEqual(says(), ["npm run watch", 2, "running"]);
+  put(command("tests", "completed", { exitCode: 0 }));
+  assert.deepEqual(says(), ["Waiting for 2 helpers", 0, "running"]);
+  put(helper("a", "awaitingApproval"));
+  assert.deepEqual(says(), ["Helper: Read b", 1, "running"], "one that waits for the person is not at work");
+  put(helper("a", "completed"));
+  assert.deepEqual(says(), ["Waiting for 1 helper", 0, "running"]);
+  put({ type: "textSegment", id: "words", phase: null, text: "Meanwhile,", reply: null, superseded: null });
+  assert.deepEqual(says(), ["Helper: Read b", 0, "running"], "the model writes beside it");
+  // Codex waits for its helpers by a call of its own, which says for how many.
+  const codex = threadWith({ status: "inProgress", items: [ask, helper("a", "completed"), { type: "dynamicToolCall", id: "w", namespace: "", tool: "Wait for agents", arguments: {}, status: "inProgress", does: { act: "helpers", count: 3 } } as unknown as TimelineItem] }, "codex");
+  assert.equal(live(codex).words, "Waiting for 3 helpers");
+});
+
+test("CONV-CHOICE-01: a line before the message that went to another model or Thinking level names what changed, from the press of Send, and stays the same row as its turn starts", () => {
+  const store = createTrebellStore(), select = threadRowsSelector(THREAD);
+  store.setState(withThread(store.getState(), { id: THREAD, runtime: "claude", status: { type: "idle" } }));
+  const turn = (id: string, fields: Partial<TimelineTurn>, clientId: string | null = null, items: TimelineItem[] = []) => {
+    store.setState(withTurnRecord(store.getState(), THREAD, { id, status: "completed", items: [], ...fields }, { ended: true, whole: true }));
+    store.setState(withItems(store.getState(), THREAD, id, [{ ...ask, id: `ask-${id}`, clientId } as TimelineItem, ...items, said(`said-${id}`, "Done.", "final")], "insert"));
+  };
+  const lines = () => select(store.getState()).flatMap((row, index, rows) => (row.kind === "choice" ? [[row.model, row.effort, rows[index + 1]?.kind]] : []));
+  turn("a", { model: "claude-sonnet-5", modelLabel: "Claude Sonnet 5", effort: "default" });
+  turn("b", { model: "claude-sonnet-5", modelLabel: "Claude Sonnet 5", effort: "default" });
+  assert.deepEqual(lines(), []);
+  store.setState(withSendStarted(store.getState(), { clientMessageId: "c-3", threadId: THREAD, draft: { text: "And now", attachments: [], contextChips: [] }, harness: "claude", model: "claude-opus-5-5", modelLabel: "Claude Opus 5.5", effort: "high", permissionMode: "supervised", followUp: null, submissionId: null, refused: false, reason: null, unanswered: false }));
+  assert.deepEqual(lines(), [["Claude Opus 5.5", "high", "message"]]);
+  const sent = select(store.getState()).find(row => row.kind === "choice");
+  turn("c", { model: "claude-opus-5-5", modelLabel: "Claude Opus 5.5", effort: "high" }, "c-3");
+  assert.equal(select(store.getState()).find(row => row.kind === "choice"), sent, "the same row");
+  // A turn the harness began by itself names no model, and one before levels were kept names none: neither is a change.
+  turn("wake", {});
+  turn("d", { model: "claude-opus-5-5", modelLabel: "Claude Opus 5.5" });
+  turn("e", { model: "claude-opus-5-5", modelLabel: "Claude Opus 5.5", effort: "low" });
+  // Codex moved this one by itself, which it says in the turn.
+  turn("f", { model: "claude-haiku-5-5", modelLabel: null, effort: "low" }, null, [{ type: "notice", id: "rerouted-f", title: "Codex moved this turn.", tone: "info" }]);
+  turn("g", { model: "org/claude-sonnet-5", modelLabel: null, effort: "low" });
+  assert.deepEqual(lines(), [["Claude Opus 5.5", "high", "message"], [null, "low", "message"], ["claude-sonnet-5", null, "message"]]);
+});

@@ -1,0 +1,43 @@
+/* The tones of code (colours.ts), all of them tokens: strength for the language's words, one warm tint for what is quoted, and quiet for
+   comments and marks. Green stays with live work. A diff's lines keep the diff's tints. */
+.word {
+  color: var(--text);
+  font-weight: var(--fw-strong);
+}
+
+.quote {
+  color: var(--code-quote);
+}
+
+.value {
+  color: var(--text);
+}
+
+.note,
+.mark {
+  color: var(--text-3);
+}
+
+.added {
+  color: var(--add);
+}
+
+.removed {
+  color: var(--del);
+}
+
+/* A numbered line: its number stands beside it, outside what is selected and copied. */
+.numbered {
+  display: block;
+  padding-inline-start: calc(var(--number-w) + var(--space-4));
+}
+
+.numbered::before {
+  content: attr(data-tb-line);
+  float: inline-start;
+  width: var(--number-w);
+  margin-inline-start: calc(-1 * (var(--number-w) + var(--space-4)));
+  color: var(--text-3);
+  text-align: end;
+  user-select: none;
+}

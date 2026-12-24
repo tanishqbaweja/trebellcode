@@ -2,6 +2,7 @@ import { permissionPreset } from "../../../src/thread-start-params.mjs";
 import type {
   AgentMessageDeltaParams,
   CommandOutputDeltaParams,
+  ContextRoom,
   ItemCompletedParams,
   ItemReadResult,
   ItemStartedParams,
@@ -25,6 +26,7 @@ import type {
   ToolProgressParams,
   TurnCompletedParams,
   TurnPhaseParams,
+  TurnChangesParams,
   TurnPlanParams,
   TurnRetryParams,
   TurnStartedParams,
@@ -53,6 +55,7 @@ import {
   withoutCompaction,
   withoutThreads,
   withPhase,
+  withChanges,
   withTurnModel,
   withPlan,
   withRequest,
@@ -227,6 +230,7 @@ const TIMELINE_FRAMES: ReadonlySet<string> = new Set([
   "trebell/turn/phase",
   "trebell/turn/plan",
   "trebell/turn/retry",
+  "trebell/turn/changes",
   "thread/tokenUsage/updated",
   "thread/compacted",
   "error",
@@ -679,7 +683,7 @@ export class TimelineAdapter {
     if (!this.#connected || !isId(threadId)) return false;
     this.#compacts += 1;
     const key = `compact-${String(this.#compacts)}`;
-    this.#write(state => withCompactionStarted(state, threadId, key));
+    this.#write(state => withCompactionStarted(state, threadId, key, null, this.#serverNow()));
     this.#request("thread/compact/start", { threadId }).then(
       result => {
         // Grok Build compacts in a turn of its own, which has only started: it says how that went, where it happened.
@@ -744,6 +748,7 @@ export class TimelineAdapter {
         harness: params.harness,
         model: params.model,
         modelLabel,
+        effort: params.thinking || "default",
         permissionMode: params.permissionMode,
         followUp: params.followUp,
         submissionId: null,
@@ -1436,6 +1441,11 @@ export class TimelineAdapter {
         if (isId(planned?.threadId) && isId(planned.turnId) && Array.isArray(planned.plan?.steps)) this.#write(state => withPlan(state, planned.threadId, planned.turnId, planned.plan));
         return;
       }
+      case "trebell/turn/changes": {
+        const did = params as TurnChangesParams | null;
+        if (isId(did?.threadId) && isId(did.turnId) && did.changes?.files.length) this.#write(state => withChanges(state, did.threadId, did.turnId, did.changes));
+        return;
+      }
       case "trebell/turn/retry": {
         const sentAgain = params as TurnRetryParams | null;
         if (isId(sentAgain?.threadId) && isId(sentAgain.turnId) && isId(sentAgain.retry?.id)) this.#write(state => withRetry(state, sentAgain.threadId, sentAgain.turnId, sentAgain.retry));
@@ -1473,11 +1483,11 @@ export class TimelineAdapter {
         return;
       }
       case "thread/compacted": {
-        // The relay sends thread/compacted to every window as the classic gets it; Native's names its compaction.
+        // It names the compaction, and says how full the context was before it and is after it, once more when that is known.
         const threadId = threadOf(message);
-        const id = asRecord(params?.["compaction"])?.["id"];
+        const { id, context } = (params?.["compaction"] ?? {}) as { readonly id?: unknown; readonly context?: ContextRoom };
         // One that names its turn is an item of that turn.
-        if (threadId !== null && !isId(params?.["turnId"])) this.#write(state => withCompacted(state, threadId, isId(id) ? id : null));
+        if (threadId !== null && !isId(params?.["turnId"])) this.#write(state => withCompacted(state, threadId, isId(id) ? id : null, context ?? null));
         return;
       }
       case "error": {

@@ -11,6 +11,7 @@ import { startFakeOpenCode1 } from "./fixtures/fake-opencode1-server.mjs";
 import { startFakeOpenCode2 } from "./fixtures/fake-opencode2-server.mjs";
 import { museRelay } from "./fixtures/muse/relay-harness.mjs";
 import { acpRelay, onCleanup } from "./fixtures/scripted-acp.mjs";
+import { inTimelineForm } from "./fixtures/timeline-form.mjs";
 import { EVERY_FEATURE, TIMELINE_ALONE, catchUp, openWindow } from "./fixtures/timeline-window.mjs";
 
 const TEXT="item/agentMessage/delta",THOUGHT="item/reasoning/textDelta",OUTPUT="item/commandExecution/outputDelta";
@@ -55,7 +56,7 @@ async function checkTurn({threadId,threadStore,rpc,next,timeline,classic},turnId
   const order=[`user-${turnId}`,...(thought?[reason]:[]),first,call,last];
   assert.deepEqual(ids(stored.items),[...order,reply]);
   assert.equal(stored.items.at(-1).text,whole);
-  assert.deepEqual(shown.items,stored.items.slice(0,-1));
+  assert.deepEqual(shown.items,inTimelineForm(stored.items.slice(0,-1)));
   assert.deepEqual(end.params.turn.items,shown.items);
   const stretches=shown.items.filter(item=>item.type==="textSegment");
   assert.deepEqual(stretches,[

@@ -1,6 +1,7 @@
 import { isNoticeItem, isTextItem, isUserMessageItem } from "../protocol/wire";
 import type { ItemRecord } from "../store/records";
 import { itemAt, type TrebellState } from "../store/store";
+import { replyParts } from "./charts";
 import { isAnswer, type ConversationRow } from "./rows";
 import { runningTail } from "./step-details";
 import { stepStatus, type ToolItem } from "./steps";
@@ -49,6 +50,9 @@ const MARK_PX = 24;
 const TEXT_PAD_PX = 8;
 // The finished answer's 24 px action strip takes the place of the row and text's two bottom paddings.
 const REPLY_EXTRA_PX = 16;
+// A chart's card: its name, its frame and the space over it (ChartCard.module.css).
+const CHART_PX = 376;
+const CHART_WIDE_PX = 536;
 
 /**
  * The lane's width in a list this wide (its scrolling element, less a scrollbar): the reading width, or the list less the rows' padding
@@ -263,7 +267,8 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
         const open = state.view.byThread[item.threadId]?.choices[row.key];
         return ROW_PAD_PX + 8 + UI_LINE_PX + (open ? TEXT_PAD_PX + textHeight(textOf(item), lanePx) : 0);
       }
-      const text = Math.max(TEXT_LINE_PX, textHeight(textOf(item), lanePx));
+      const { text: words, charts } = replyParts(textOf(item), true);
+      const text = Math.max(TEXT_LINE_PX, textHeight(words, lanePx)) + charts.reduce((sum, chart) => sum + (chart.mode === "wide" ? CHART_WIDE_PX : CHART_PX), 0);
       const actions = item && isAnswer(item) && state.turns.byKey[row.turnKey]?.status !== "inProgress";
       return ROW_PAD_PX + TEXT_PAD_PX + text + (row.restartCut ? 4 + SMALL_LINE_PX : 0) + (actions ? REPLY_EXTRA_PX : 0);
     }
@@ -287,6 +292,8 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
     }
     case "hostNote":
       return ROW_PAD_PX + 8 + Math.max(1, wrappedLines(row.message, lanePx - MARK_PX, UI_TEXT_PX)) * UI_LINE_PX;
+    case "choice":
+      return ROW_PAD_PX + 16 + UI_LINE_PX;
     case "compaction":
       return ROW_PAD_PX + 16 + UI_LINE_PX + (row.reason ? wrappedLines(row.reason, lanePx, UI_TEXT_PX) * UI_LINE_PX : 0);
     case "step": {
@@ -305,6 +312,12 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
     }
     case "request":
       return ROW_PAD_PX + (row.card.state === "waiting" ? (row.card.kind === "approval" ? 7 : 11) * UI_LINE_PX : 8 + UI_LINE_PX);
+    case "changes": {
+      // Its line, and while it is open a line for each file. A file's diff is measured once it is drawn.
+      const turn = state.turns.byKey[row.turnKey];
+      const open = turn !== undefined && state.view.byThread[turn.threadId]?.choices[row.key] === true;
+      return ROW_PAD_PX + 8 + UI_LINE_PX + (open ? (turn.changes?.files.length ?? 0) * (8 + UI_LINE_PX) : 0);
+    }
     case "turnLine":
     case "live":
     case "group":

@@ -58,9 +58,19 @@ test("WIRE-CODEX-01 a, COMPOSER-HARNESS-02, WIRE-PLAN-01: a new Codex thread sho
     await expect(ended(page)).toHaveAttribute("data-tb-state","ended");await expect(final(page)).toHaveText("The offset starts at zero now.");await opened(page);
     const kinds=()=>page.locator('[data-tb="turn.item"]').evaluateAll(rows=>rows.map(row=>row.dataset.tbKind));
     const order=await kinds();expect(order.filter(kind=>kind!=="reasoning")).toEqual(["userMessage","textSegment","commandExecution","fileChange","textSegment"]);
+    // Its edit names the file and counts its lines, as every harness's does (CONV-STEP-01 f).
+    const edit=item(page,"fileChange");await expect(hook(edit,"step.label")).toHaveText("Edited parser.js");await expect(hook(edit,"step.lines")).toHaveText("+1\u22121");
     await expect(hook(page,"turn.plan")).toContainText("2 of 2 done");await page.reload();await expect(final(page)).toHaveText("The offset starts at zero now.");await opened(page);expect(await kinds()).toEqual(order);
     await expect(page.locator('[data-tb="sidebar.row"]')).toContainText("Fix the offset in parser.js");
     expect(w.sent("trebell/turn/submit")).toHaveLength(1);for(const method of ["thread/start","turn/start","thread/resume"])expect(w.sent(method),method).toEqual([]);expect((await w.requests("turn/start")).length).toBe(1);
+  });
+});
+
+test("CONV-STEP-01 h: a Codex command goes by what it runs, not by the shell Codex calls for it, and opens to the whole line",async({page})=>{
+  const line='"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoProfile -Command "cd parser; npm test"';
+  await app(page,{steps:[{run:line,output:"3 passing\n"},{say:"They pass."}]},async w=>{
+    await draftInCodex(page,w,"Run the tests");await hook(page,"composer.access").click();await page.locator('[data-tb="composer.access.option"][data-tb-access="edits"]').click();await input(page).press("Enter");await expect(final(page)).toHaveText("They pass.");await opened(page);
+    const step=item(page,"commandExecution");await expect(hook(step,"step.label")).toHaveText("npm test");await hook(step,"step.toggle").click();await expect(hook(step,"step.command")).toHaveText(line,{useInnerText:true});
   });
 });
 
@@ -248,7 +258,7 @@ test("CONV-MSG-01 g: a message sent into a Codex turn stands there waiting until
   },{settings:{followUpMode:"steer"}});
 });
 
-test("CONV-LIVE-02 i, WIRE-PHASE-01: a first Codex turn names the MCP servers it still waits for, one fewer as each is ready, until its first step",async({page})=>{
+test("CONV-LIVE-02 j, WIRE-PHASE-01: a first Codex turn names the MCP servers it still waits for, one fewer as each is ready, until its first step",async({page})=>{
   await app(page,{servers:{linear:"linear",github:"github"},steps:[{wait:"model"},{say:"Both are there."}]},async w=>{
     const live=hook(page,"turn.live");await draftInCodex(page,w,"What is open in Linear?");await input(page).press("Enter");
     await expect(live).toHaveAttribute("data-tb-state","servers");await expect(live).toContainText("Starting the MCP servers linear, github");await w.release("linear");await expect(live).toContainText("Starting the MCP server github");

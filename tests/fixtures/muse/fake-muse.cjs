@@ -58,6 +58,8 @@
 //   "exit mid-turn"     replies, and then the host exits with code 1 before the turn completes, as a Muse that crashed during a turn
 //   "usage report"      reports the account's usage windows before its reply (usage/changed, which names no session), as Muse does
 //                       after a model response: the 5-hour window at 37% and the week at 12%, observed now
+//   "fills the context" compacts the conversation by itself in the middle of the turn (a compaction item with trigger auto), once the
+//                       file MUSE_FAKE_COMPACT_HOLD names is there, and tells what the context holds before and after it
 //   "dev server in the background"  runs `npm run dev`, which Muse sends to the background (its tool call goes there, item/updated
 //                       with background true, then settles), completes the turn, and MUSE_FAKE_BACKGROUND_MS (1500) ms later, or once
 //                       the file MUSE_FAKE_BACKGROUND_HOLD names is there, tells the command's end as an item of its own naming the
@@ -128,6 +130,11 @@ function startTurn(sessionId,params,{usage=null}={}){
   if(/staged approval/i.test(words))return askApproval(sessionId,turnId,false,{staged:true});
   if(/ask question/i.test(words))return askQuestion(sessionId,turnId);
   if(/dev server in the background/i.test(words))return runInBackground(sessionId,turnId,turn);
+  if(/fills the context/i.test(words)){
+    const item=(revision,status,extra={})=>({itemId:turnId+"-own-compaction",kind:"compaction",turnId,revision,status,trigger:"auto",fallbackText:"Context compaction",...extra});
+    usageStep(sessionId,turnId,{prompt:943_718,output:20,used:943_718});notify("item/started",sessionId,{item:item(1,"inProgress")});
+    return later(process.env.MUSE_FAKE_COMPACT_HOLD,20,()=>{notify("item/completed",sessionId,{item:item(2,"completed",{outcome:"compacted"})});usageStep(sessionId,turnId,{prompt:104_858,output:20,used:104_858});reply(sessionId,turn,"Done.");complete(sessionId,turnId)});
+  }
   if(/quota/i.test(words))return setTimeout(()=>{running.delete(turnId);notify("turn/completed",sessionId,{turnId,terminal:"failed",reason:QUOTA_REFUSAL,error:{kind:"modelError",message:QUOTA_REFUSAL,retryable:true}})},20);
   if(/signed out/i.test(words))return setTimeout(()=>{running.delete(turnId);notify("turn/completed",sessionId,{turnId,terminal:"failed",reason:"not logged in",error:{kind:"authRequired",message:"not logged in: run /login to add an API key",retryable:false}})},20);
   if(/retry/i.test(words)){

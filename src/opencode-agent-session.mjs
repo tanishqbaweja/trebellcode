@@ -1,6 +1,6 @@
 import { createServer as createNetServer } from "node:net";
 import { execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -13,9 +13,11 @@ import { isDocumentTextPath } from "./document-text.mjs";
 import { attachmentLine } from "./attachment-line.mjs";
 import { PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
 import { retryNotice } from "./retry-notice.mjs";
+import { picturesOf } from "./tool-pictures.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { NATIVE_PROMPT_PROVENANCE } from "./native-request-metrics.mjs";
 import { normalizePermissionKind, normalizePermissionMode, permissionDisposition, permissionRefusalWords } from "./permission-policy.mjs";
+import { isOpenCodeEdit, openCodeChanges } from "./opencode-edits.mjs";
 import { providerStatusFailure } from "./provider-failure-words.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
@@ -550,6 +552,22 @@ export function openCodePermissionDisposition(mode,type){
   return permissionDisposition(mode,normalizePermissionKind(type),{readOnlyAllowsRead:false});
 }
 
+// Whose message one of OpenCode's is, or "summary" for the one it writes to shorten the session, which is no part of the reply.
+const roleOf=info=>info?.role==="assistant"&&info.summary===true?"summary":info?.role||null;
+
+/**
+ * OpenCode's tokens ({input, output, reasoning, cache: {read, write}}) as a usage update. It counts the part of a prompt its provider had
+ * cached apart from the input, and the context holds both: context says so where there is one. step: the tokens of the step that ran last,
+ * where tokens add up more than one.
+ */
+export function openCodeUsage(tokens,{size=0,cost=null,step=tokens}={}){
+  const counts=from=>({input:Number(from?.input||0),output:Number(from?.output||0),reasoning:Number(from?.reasoning||0),read:Number(from?.cache?.read||0),write:Number(from?.cache?.write||0)});
+  const {input,output,reasoning,read,write}=counts(tokens),last=counts(step),held=last.input+last.read+last.write;
+  return {sessionUpdate:"usage_update",used:input+output+reasoning,size,cost:cost===null?null:{amount:cost,currency:"USD"},
+    usage:{input_tokens:input,output_tokens:output,reasoning_tokens:reasoning,cache_read_input_tokens:read,cache_write_input_tokens:write},
+    ...(held&&(held>last.input||step!==tokens)?{context:{totalTokens:held+last.output+last.reasoning,inputTokens:held,cachedInputTokens:last.read,cacheWriteInputTokens:last.write,outputTokens:last.output,reasoningOutputTokens:last.reasoning}}:{})};
+}
+
 // A session's permission rules are the only thing that keeps an OpenCode tool from running unasked: OpenCode has no sandbox. It
 // reads the agent's rules and then the session's, and the last rule whose permission and pattern match decides ("*" matches all).
 // A tool whose last "*" rule denies it is left out of the model's request, and OpenCode Zen's free tier refuses a request without
@@ -751,7 +769,7 @@ export function openCodeToolTitle(tool,{title:stateTitle="",input=null,cwd=""}={
   if(id==="read"){const path=folderPath(input?.filePath??input?.path,cwd);return path?`Read ${path}`:"Read file"}
   if(id==="question"){const asked=Array.isArray(input?.questions)?input.questions.length:0;return asked?`Asked ${asked} question${asked===1?"":"s"}`:"Ask a question"}
   if(id==="write")return "Write file";
-  if(id==="edit"||id==="patch")return "Edit files";
+  if(isOpenCodeEdit(id))return "Edit files";
   if(id==="bash"||id==="shell")return stateTitle&&stateTitle.length<120?stateTitle:"Run command";
   if(id==="grep"||id==="search")return "Search workspace";
   if(id==="glob")return "Find files";
@@ -779,10 +797,21 @@ export function openCodeQuestionText(questions,answers=null,note=""){
 export function openCodeExitCode(tool,metadata){
   return toolKind(tool)==="execute"&&Number.isInteger(metadata?.exit)?metadata.exit:null;
 }
+// What a command of OpenCode's has printed so far, which it keeps in the call's metadata (output) while the command runs, or null for a call
+// that says none of it yet; and once it is done, whether OpenCode shortened its output, with the file that holds all of it, in which case
+// the output is read there too, since the call's own then ends in words for the model.
+export function openCodeRunOutput(tool,metadata){
+  return toolKind(tool)==="execute"&&typeof metadata?.output==="string"?metadata.output:null;
+}
+export function openCodeCutOutput(tool,metadata){
+  if(toolKind(tool)!=="execute"||metadata?.truncated!==true)return {};
+  const output=openCodeRunOutput(tool,metadata);
+  return {...(output===null?{}:{rawOutput:output}),outputCut:true,...(typeof metadata.outputPath==="string"&&metadata.outputPath?{logPath:metadata.outputPath}:{})};
+}
 function toolKind(tool){
   const id=String(tool||"").toLowerCase();
   if(id==="bash"||id==="shell")return "execute";
-  if(id==="edit"||id==="write")return "edit";
+  if(isOpenCodeEdit(id))return "edit";
   if(id==="read"||id==="list")return "read";
   if(id==="grep"||id==="glob"||id==="search"||id==="codesearch")return "search";
   if(id==="webfetch"||id==="fetch"||id==="websearch")return "fetch";
@@ -853,6 +882,8 @@ export class OpenCodeAgentSession{
     this.server=null;this.client=null;this.v2Client=null;this.sessionId=null;this.sessionSetup=null;this.initializeResult={agentCapabilities:{loadSession:true,sessionCapabilities:{fork:{},resume:{},close:{}}},agentInfo:{name:"OpenCode"}};
     this.model=null;this.modelMap=new Map();this.contextByModel=new Map();this.modelNames=new Map();this.modelVariants=new Map();this.variant=null;
     this.partText=new Map();this.closed=false;this.eventAbort=new AbortController();this.eventTask=null;
+    // summarizing: the person's Compact runs; compactionId: OpenCode's own compaction that runs.
+    this.summarizing=false;this.compactionId=null;
     this.messageRoles=new Map();this.repositoryMcp=repositoryMcp;this.repositoryMcpStatus=[];this.readStateFile=readStateFile;
     // The session's permission rules as OpenCode holds them, the folders its agents trust, and the newest message time seen (client
     // message IDs must sort after it).
@@ -933,6 +964,8 @@ export class OpenCodeAgentSession{
     const options={...(selected?{model:selected}:{}),...(agent?{agent}:{}),...(variant?{variant}:{}),system:runtimeInstructions({harness:"OpenCode",model:this.model})};
     // Trebell names the user message, so the turn's rewind point is known even when OpenCode never answers.
     const messageID=this.#nextMessageId(),turn=this.#beginPrompt(modelId,options);
+    // The message whose summary is the whole turn's (message.updated). Once another joins the turn, no message's is.
+    this.lastPromptMessage=messageID;
     const cancelled={stopReason:"cancelled",providerMessageId:messageID,assistantMessageId:null,raw:null};
     let response;
     try{
@@ -987,7 +1020,7 @@ export class OpenCodeAgentSession{
     const full=responseTextParts.map(part=>part.text||"").join("");
     const emitted=responseTextParts.map(part=>this.partText.get(part.id)||"").join("");
     if(full&&full!==emitted){const suffix=full.startsWith(emitted)?full.slice(emitted.length):full;this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:suffix}}})}
-    const tokens=info.tokens||{};if(tokens.input!=null){const modelId=`${info.providerID||selected?.providerID||""}/${info.modelID||selected?.modelID||""}`;this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"usage_update",used:Number(tokens.input||0)+Number(tokens.output||0)+Number(tokens.reasoning||0),size:this.contextByModel.get(modelId)||0,cost:info.cost!=null?{amount:info.cost,currency:"USD"}:null,usage:{input_tokens:Number(tokens.input||0),output_tokens:Number(tokens.output||0),reasoning_tokens:Number(tokens.reasoning||0),cache_read_input_tokens:Number(tokens.cache?.read||0),cache_write_input_tokens:Number(tokens.cache?.write||0)}}})}
+    if(info.tokens?.input!=null)this.onUpdate?.({sessionId:this.sessionId,update:openCodeUsage(info.tokens,{size:this.contextByModel.get(`${info.providerID||selected?.providerID||""}/${info.modelID||selected?.modelID||""}`)||0,cost:info.cost!=null?info.cost:null})});
     // A session error during a turn that still finished is not lost: it is shown once the turn is done.
     if(turn.sessionError&&!this.#recentlyReported(turn.sessionError)){this.#remember(turn.sessionError);this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",message:turn.sessionError}})}
     return {stopReason:"end_turn",providerMessageId,assistantMessageId:info.id||null,raw:result};
@@ -1004,7 +1037,7 @@ export class OpenCodeAgentSession{
     if(ended())throw new Error("The OpenCode turn ended before the message could join it.");
     const messageID=this.#nextMessageId();this.#noteMessage(messageID,"user");
     const request=this.client.session.prompt({path:{id:this.sessionId},query:{directory:this.cwd},body:{messageID,...turn.options,parts:bodyParts},fetch:openCodeLongRequestFetch});
-    request.catch(()=>{});turn.steers.push({messageID,request});
+    request.catch(()=>{});turn.steers.push({messageID,request});this.lastPromptMessage=null;
     return {accepted:true,pending:0,providerMessageId:messageID};
   }
   async setModel(model){if(toProviderModel(model,this.modelMap))this.model=model;return {modelId:this.model}}
@@ -1042,7 +1075,15 @@ export class OpenCodeAgentSession{
     this.#useSession({...info,permission});
     return {sessionId:info.id,...this.#copyMapping(kept,retained)};
   }
-  async compact(){const selected=toProviderModel(this.model,this.modelMap);if(!selected)throw new Error("Select a model before compacting");return unwrap(await this.client.session.summarize({path:{id:this.sessionId},query:{directory:this.cwd},body:{providerID:selected.providerID,modelID:selected.modelID},fetch:openCodeLongRequestFetch}),"session summarize")}
+  // A compaction OpenCode makes by itself. The person's Compact says itself how it went (compact()).
+  #compactionStep(status,error=null){
+    if(this.summarizing)return;
+    if(status==="in_progress"&&!this.compactionId)this.compactionId=randomUUID();else if(status==="in_progress")return;
+    this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"context_compaction",compactionId:this.compactionId??randomUUID(),status,...(error?{error}:{})}});
+    if(status!=="in_progress")this.compactionId=null;
+  }
+  async compact(){this.summarizing=true;try{return await this.#summarize()}finally{this.summarizing=false}}
+  async #summarize(){const selected=toProviderModel(this.model,this.modelMap);if(!selected)throw new Error("Select a model before compacting");return unwrap(await this.client.session.summarize({path:{id:this.sessionId},query:{directory:this.cwd},body:{providerID:selected.providerID,modelID:selected.modelID},fetch:openCodeLongRequestFetch}),"session summarize")}
   async close(){
     if(this.closed)return;
     this.closed=true;
@@ -1276,7 +1317,10 @@ export class OpenCodeAgentSession{
     }
     if(p.sessionID&&p.sessionID!==this.sessionId&&p.info?.sessionID!==this.sessionId)return;
     if(event.type==="message.updated"){
-      if(p.info?.sessionID===this.sessionId&&p.info?.id)this.#noteMessage(p.info.id,p.info.role||null);
+      if(p.info?.sessionID===this.sessionId&&p.info?.id)this.#noteMessage(p.info.id,roleOf(p.info));
+      if(roleOf(p.info)==="summary"&&p.info.error)this.#compactionStep("failed",openCodeErrorText(p.info.error));
+      // OpenCode sums up what the turn of a message did to files, on that message, as the turn goes and once more after its end.
+      if(p.info?.role==="user"&&p.info.sessionID===this.sessionId&&p.info.id===this.lastPromptMessage&&Array.isArray(p.info.summary?.diffs)&&p.info.summary.diffs.length)this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"turn_changes",diff:p.info.summary.diffs}});
       const turn=this.activePrompt;if(turn?.delivered&&p.info?.sessionID===this.sessionId&&p.info?.role==="user"&&p.info?.id===turn.messageID)turn.delivered();
       return;
     }
@@ -1292,11 +1336,13 @@ export class OpenCodeAgentSession{
     }
     if(event.type==="message.part.updated"){
       const part=p.part;if(!part||part.sessionID!==this.sessionId)return;
+      // OpenCode asks for the summary in a message of its own, on which it says that it shortens the session.
+      if(part.type==="compaction")return void this.#compactionStep("in_progress");
       let role=this.messageRoles.get(part.messageID);
       if(!role){
         try{
           const message=unwrap(await this.client.session.message({path:{id:this.sessionId,messageID:part.messageID},query:{directory:this.cwd}}),"session message");
-          role=message?.info?.role||null;if(role)this.messageRoles.set(part.messageID,role);
+          role=roleOf(message?.info);if(role)this.messageRoles.set(part.messageID,role);
         }catch{}
       }
       if(role!=="assistant")return;
@@ -1313,14 +1359,15 @@ export class OpenCodeAgentSession{
         // A read's row opens to what it read, and a question's to what was asked and answered (textOutput), not to the item's JSON.
         const state=part.state||{},input=state.input||{},read=part.tool==="read",question=part.tool==="question"&&Array.isArray(input.questions);
         const answers=Array.isArray(state.metadata?.answers)?state.metadata.answers:null;
-        const output=read?unwrapOpenCodeRead(state.output):question?openCodeQuestionText(input.questions,answers,state.status==="error"?state.error:answers?"":state.output):state.output;
+        const output=read?unwrapOpenCodeRead(state.output):question?openCodeQuestionText(input.questions,answers,state.status==="error"?state.error:answers?"":state.output):state.output??(status==="in_progress"?openCodeRunOutput(part.tool,state.metadata):null);
         const notAllowed=status==="failed"?this.refusedCalls.get(String(part.callID||"")):undefined,exitCode=openCodeExitCode(part.tool,state.metadata);
-        const update={sessionUpdate:state.status==="pending"?"tool_call":"tool_call_update",toolCallId:part.callID||part.id,title:openCodeToolTitle(part.tool,{title:state.title,input,cwd:this.cwd}),kind:toolKind(part.tool),status,rawInput:input,rawOutput:output||state.error||null,...(read||question?{textOutput:true}:{}),...(notAllowed?{notAllowed}:{}),...(exitCode===null?{}:{exitCode})};
+        const changes=openCodeChanges(part.tool,input,status==="completed"?state.metadata:null),pictures=picturesOf(state.attachments);
+        const update={sessionUpdate:state.status==="pending"?"tool_call":"tool_call_update",toolCallId:part.callID||part.id,title:openCodeToolTitle(part.tool,{title:state.title,input,cwd:this.cwd}),kind:toolKind(part.tool),status,rawInput:input,rawOutput:output||state.error||null,...(read||question?{textOutput:true}:{}),...(notAllowed?{notAllowed}:{}),...(exitCode===null?{}:{exitCode}),...(changes?{changes}:{}),...(pictures.length?{pictures}:{}),...(status==="completed"?openCodeCutOutput(part.tool,state.metadata):{})};
         this.onUpdate?.({sessionId:this.sessionId,update});
         // The task tool names the subagent's session once it has created it.
         if(part.tool==="task"&&part.state?.metadata?.sessionId)await this.#applyChildRules(part.state.metadata.sessionId);
       }else if(part.type==="subtask")this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"tool_call",toolCallId:part.id,title:part.description||`Subtask · ${part.agent}`,kind:"other",status:"in_progress",rawInput:{prompt:part.prompt,agent:part.agent}}});
-      else if(part.type==="step-finish")this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"usage_update",used:Number(part.tokens?.input||0)+Number(part.tokens?.output||0)+Number(part.tokens?.reasoning||0),size:this.contextByModel.get(this.model)||0,cost:{amount:Number(part.cost||0),currency:"USD"},usage:{input_tokens:Number(part.tokens?.input||0),output_tokens:Number(part.tokens?.output||0),reasoning_tokens:Number(part.tokens?.reasoning||0),cache_read_input_tokens:Number(part.tokens?.cache?.read||0),cache_write_input_tokens:Number(part.tokens?.cache?.write||0)}}});
+      else if(part.type==="step-finish")this.onUpdate?.({sessionId:this.sessionId,update:openCodeUsage(part.tokens,{size:this.contextByModel.get(this.model)||0,cost:Number(part.cost||0)})});
     }
     else if(event.type==="todo.updated")this.onUpdate?.({sessionId:this.sessionId,update:openCodePlan(p.todos)});
     else if((event.type==="permission.asked"||event.type==="permission.updated")&&p.sessionID===this.sessionId)await this.#permission(event.type,p);
@@ -1338,6 +1385,7 @@ export class OpenCodeAgentSession{
     // stays, and shows once the turn is done.
     else if(event.type==="session.compacted"&&p.sessionID===this.sessionId){
       const turn=this.activePrompt;if(turn?.overflowed&&!turn.done){turn.sessionError=null;turn.overflowed=false}
+      this.#compactionStep("completed");
     }
     else if(event.type==="session.diff"&&p.sessionID===this.sessionId)this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"diff",diff:p.diff||[]}});
     else if(event.type==="session.status"&&p.sessionID===this.sessionId){

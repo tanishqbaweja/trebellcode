@@ -6,6 +6,12 @@ import { createCodexTurnUsage } from "./codex-turn-usage.mjs";
 import { LIVE_TOOL_OUTPUT_LIMIT } from "./native-command-output.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
 import { guardianActionSummary } from "./guardian-review.mjs";
+import { codexHookLines, codexWarning } from "./codex-notes.mjs";
+import { stepChanges } from "./step-changes.mjs";
+import { stepCommand } from "./step-command.mjs";
+import { shownAddress, stepCall, webSearch } from "./step-meaning.mjs";
+import { createContextRoom } from "./thread-compactions.mjs";
+import { diffChanges, withTurnChanges } from "./turn-changes.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
 
 // Codex's own turns, items and notifications in the timeline wire (docs/ui-spec/15-wire.md WIRE-CODEX-01): what the server follows of a
@@ -55,16 +61,37 @@ const answerParts=output=>typeof output==="string"?[{type:"inputText",text:outpu
 /** A notice of a turn: what Codex itself tells the person, in its place among the steps (WIRE-SHAPE-02). */
 export const noticeItem=(id,title,tone="info")=>({type:"notice",id,title,tone});
 
+// A web search of Codex's: a search, a page of it opened, or a look for something in that page.
+function webStep(item){
+  const {type,url,pattern,query,queries,sources}=item.action??{},page=/^(?:open_?page|find_?in_?page)$/i.test(text(type))?text(url):"";
+  if(!page)return webSearch({...item,status:"completed"},text(item.query||query||list(queries)[0]||url||pattern),item.results??sources);
+  const does=pattern?{act:"look",text:text(pattern),folder:shownAddress(page),url:page}:{act:"page",what:shownAddress(page),url:page};
+  return {type:"dynamicToolCall",id:item.id,namespace:"",tool:"Open page",arguments:{},status:"completed",does};
+}
+
+// What a Codex turn does with its helpers: gives one a task, writes to one, waits for them, ends one. What each came back with is the answer.
+function helperStep(item){
+  const {prompt=null,receiverThreadIds,agentsStates}=item,ids=list(receiverThreadIds),call=tool=>stepCall({type:"dynamicToolCall",id:item.id,namespace:"",tool,arguments:prompt?{prompt}:{},status:item.status??"completed",contentItems:null,rawOutput:Object.values(agentsStates??{}).map(state=>text(state?.message).trim()).filter(Boolean).join("\n\n")||null});
+  switch(item.tool){
+    case "spawnAgent":return call("Spawn agent");
+    case "wait":return {...call("Wait for agents"),does:{act:"helpers",count:Math.max(1,ids.length)}};
+    case "closeAgent":return {...call("Close agent"),does:{act:"dismiss"}};
+    default:{const said=call("Message agent"),what=text(prompt).trim().split("\n")[0].slice(0,200);return what?{...said,does:{act:"tell",what}}:said}
+  }
+}
+
 // The kinds Codex gives no status: their start and their end say it (start, codexItem).
 const UNSTATED=new Set(["webSearch","imageView","imageGeneration","sleep"]);
 const CHANGE={
   // Codex waits before it looks again (at a command it started, a run elsewhere).
   sleep:item=>({type:"dynamicToolCall",id:item.id,namespace:"",tool:`Wait ${Math.max(1,Math.round(Number(item.durationMs||0)/1000))} s`,arguments:{},status:"completed"}),
-  commandExecution:item=>({...item,command:text(item.command),aggregatedOutput:item.aggregatedOutput??null,exitCode:item.exitCode??null}),
-  fileChange:item=>({...item,changes:list(item.changes).map(change=>({...change,path:text(change?.path),...(change?.kind?.move_path?{movePath:text(change.kind.move_path)}:{})}))}),
-  dynamicToolCall:item=>({...item,namespace:item.namespace??"",contentItems:item.contentItems??null}),
-  functionCallOutput:item=>({type:"dynamicToolCall",id:item.id,namespace:item.namespace??"",tool:text(item.name),contentItems:answerParts(item.output),status:"completed"}),
-  webSearch:item=>({...item,query:text(item.query||item.action?.query||list(item.action?.queries)[0]||item.action?.url||item.action?.pattern),status:"completed"}),
+  commandExecution:item=>({...item,command:text(item.command),aggregatedOutput:item.aggregatedOutput??null,exitCode:item.exitCode??null,...stepCommand(item)}),
+  fileChange:item=>({...item,changes:stepChanges(item)??[]}),
+  mcpToolCall:stepCall,
+  dynamicToolCall:item=>stepCall({...item,namespace:item.namespace??"",contentItems:item.contentItems??null}),
+  functionCallOutput:item=>stepCall({type:"dynamicToolCall",id:item.id,namespace:item.namespace??"",tool:text(item.name),contentItems:answerParts(item.output),status:"completed"}),
+  webSearch:webStep,
+  collabAgentToolCall:helperStep,
   imageView:item=>({...item,status:"completed"}),
   // The picture itself stays in Codex's store: the file it saved is what the window shows.
   imageGeneration:item=>({type:"imageGeneration",id:item.id,...(item.savedPath?{path:text(item.savedPath)}:{}),...(item.revisedPrompt?{prompt:text(item.revisedPrompt)}:{}),status:item.failure?"failed":"completed"}),
@@ -110,13 +137,18 @@ export function codexTurnError(turn){
   return turn?.status!=="completed"&&turn?.error?.message?{message:text(turn.error.message)}:null;
 }
 
+/** What Codex keeps nothing of a turn, for a note of it that goes back into codexTurn as extra: its Thinking level, Codex's own diff of it, and what its compactions freed. */
+export function codexTurnNotes({changes=null,effort=null,items=[]}={}){
+  const rooms=list(items).filter(item=>item.type==="contextCompaction"&&item.context).map(item=>[item.id,item.context]);
+  return {...(effort?{effort}:{}),...(changes?{changes}:{}),...(rooms.length?{rooms:Object.fromEntries(rooms)}:{})};
+}
 /** A stored turn as a page of turns gives it. */
-export function codexTurn(turn,{typed=null,extra={}}={}){
-  const status=TURN_STATUS[turn?.status]??"completed",startedAt=turn?.startedAt??null;
-  return {
+export function codexTurn(turn,{typed=null,extra:{rooms={},...extra}={}}={}){
+  const status=TURN_STATUS[turn?.status]??"completed",startedAt=turn?.startedAt??null,items=codexItems(turn?.items,{ended:status!=="inProgress",typed});
+  return withTurnChanges({
     id:text(turn?.id),status,startedAt,startedAtMs:startedAt===null?null:startedAt*1000,completedAt:turn?.completedAt??null,durationMs:turn?.durationMs??null,error:codexTurnError(turn),
-    ...(turn?.itemsView&&turn.itemsView!=="full"?{itemsView:turn.itemsView}:{}),...extra,items:codexItems(turn?.items,{ended:status!=="inProgress",typed}),
-  };
+    ...(turn?.itemsView&&turn.itemsView!=="full"?{itemsView:turn.itemsView}:{}),...extra,items:items.map(item=>rooms[item.id]?{...item,context:rooms[item.id]}:item),
+  });
 }
 
 /** A Codex thread's status as the timeline gives it: one Codex has not loaded is idle. */
@@ -136,6 +168,9 @@ const MODEL_NOTICES={
   "model/verification":({verifications})=>list(verifications).length?`Codex checked your account for this model: ${[...new Set(verifications.map(plainWords))].slice(0,6).join(", ")}.`:"",
 };
 
+// The warnings each thread's Codex gave, by thread: its app-server starts anew each time the thread is used again, and warns again.
+const SAID=new Map(),SAID_THREADS=200;
+
 // ---- A thread that is followed
 /**
  * The turns of one thread as Codex streams them. take(message) gives the frames one Codex notification makes, in order. env: what a plan's
@@ -144,7 +179,7 @@ const MODEL_NOTICES={
 export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env,typed=()=>null}={}){
   // The turn that runs, else the last one that ended here: a late word on it still finds it.
   let turn=null;
-  const usage=createCodexTurnUsage();
+  const usage=createCodexTurnUsage(),room=createContextRoom();
   // Notices that came while no turn ran wait for the next one, and so does what its start will not say (expect).
   let waiting=[],expected={},warnings=0;
   // The MCP servers that are starting, as Codex says. Until a turn has done anything, they are what it can be waiting for.
@@ -156,14 +191,15 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
   const inTurn=(method,params)=>frame(method,{turnId:turn.id,...params});
 
   const wireItem=entry=>entry.open&&entry.startedAtMs?{...entry.item,startedAtMs:entry.startedAtMs}:entry.item;
-  const wireTurn=()=>({
+  // What the turn did to files is said once it ended: by Codex's own diff of it, which counts what a command changed too, else by its edits.
+  const wireTurn=()=>withTurnChanges({
     id:turn.id,status:turn.status,startedAt:seconds(turn.startedAtMs),startedAtMs:turn.startedAtMs,completedAt:turn.completedAtMs?seconds(turn.completedAtMs):null,durationMs:turn.durationMs,
-    error:turn.error,model:turn.model,...(turn.modelLabel?{modelLabel:turn.modelLabel}:{}),permissionProfile:turn.permissionProfile,...(turn.plan?{plan:turn.plan}:{}),...(turn.retries.length?{retries:turn.retries}:{}),...(turn.wentOn?{wentOn:true}:{}),items:[...turn.entries.values()].map(wireItem),
+    error:turn.error,model:turn.model,...(turn.modelLabel?{modelLabel:turn.modelLabel}:{}),...(turn.effort?{effort:turn.effort}:{}),permissionProfile:turn.permissionProfile,...(turn.plan?{plan:turn.plan}:{}),...(turn.retries.length?{retries:turn.retries}:{}),...(turn.changes&&turn.status!=="inProgress"?{changes:turn.changes}:{}),...(turn.wentOn?{wentOn:true}:{}),items:[...turn.entries.values()].map(wireItem),
   });
-  function begin(id,{startedAt=null,startedAtMs=null,model=null,modelLabel=null,permissionProfile=null,seen=true}={}){
+  function begin(id,{startedAt=null,startedAtMs=null,model=null,modelLabel=null,effort=null,permissionProfile=null,seen=true}={}){
     const at=now(),said=startedAtMs??(startedAt?startedAt*1000:null);
     // Codex says when in whole seconds. One that started just now started now.
-    turn={id:text(id),status:"inProgress",startedAtMs:said!==null&&Math.abs(at-said)>2000?said:at,completedAtMs:null,durationMs:null,error:null,lastError:null,model,modelLabel,permissionProfile,plan:null,retries:[],phase:null,entries:new Map(),whole:seen,unnamed:null,held:null,wentOn:false};
+    turn={id:text(id),status:"inProgress",startedAtMs:said!==null&&Math.abs(at-said)>2000?said:at,completedAtMs:null,durationMs:null,error:null,lastError:null,model,modelLabel,effort,permissionProfile,plan:null,retries:[],changes:null,phase:null,entries:new Map(),whole:seen,unnamed:null,held:null,wentOn:false};
     expected={};unsaid=false;
   }
   // The turn's start with the items it has by now, then the notices that waited for it. Nothing once it was said.
@@ -211,6 +247,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     else if(wire.type==="reasoning"){entry.item={...wire,content:[]};wire.content.forEach((part,index)=>first.push(...thought(entry,index<list(item.summary).length?`s${index}`:`c${index-list(item.summary).length}`,part)))}
     else if(wire.type==="commandExecution"&&wire.aggregatedOutput===null)entry.item={...wire,aggregatedOutput:""};
     else if(wire.type==="contextCompaction"||UNSTATED.has(item.type))entry.item={...wire,status:"inProgress"};
+    if(wire.type==="contextCompaction")room.begin({id:wire.id});
     return [...frames,inTurn("item/started",{item:first.length?{...entry.item,...(wire.type==="reasoning"?{content:[]}:{text:""})}:entry.item,startedAtMs:at}),...first];
   }
   // A piece of text at the end of what the item holds.
@@ -237,7 +274,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
   function complete(item,completedAtMs=null){
     const at=completedAtMs??now(),id=text(item.id),held=turn.entries.get(id),streamed=text(held?.item.text),frames=held?[]:item.type==="userMessage"?[]:name("commentary");
     let wire=codexItem(item,{typed:()=>typed(turn.id)});
-    if(wire.type==="contextCompaction")wire={...wire,status:"completed"};
+    if(wire.type==="contextCompaction"){const context=room.end({},{id});wire={...wire,status:"completed",...(context?{context}:{})}}
     // The parts keep the places they streamed in.
     if(wire.type==="reasoning"&&held?.parts.length){
       const given=new Map([...list(item.summary).map((part,index)=>[`s${index}`,text(part)]),...list(item.content).map((part,index)=>[`c${index}`,text(part)])]);
@@ -280,6 +317,14 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     const held=turn.entries.get(id),at=now();
     turn.entries.set(id,{item,open:false,startedAtMs:held?.startedAtMs??at,completedAtMs:at,parts:[]});
     return [inTurn("item/completed",{item,completedAtMs:at})];
+  }
+  // Whether this turn, or the one that comes, says these words already.
+  const told=words=>[...waiting,...(turn?.status==="inProgress"?[...turn.entries.values()].map(entry=>entry.item):[])].some(item=>item.type==="notice"&&item.title===words);
+  // What holds for the whole thread is said once in it, for as long as Trebell runs.
+  function once(words,tone){
+    const said=SAID.get(threadId)??new Set();if(!words||said.has(words))return [];
+    said.add(words);SAID.delete(threadId);SAID.set(threadId,said);if(SAID.size>SAID_THREADS)SAID.delete(SAID.keys().next().value);
+    return notice(`warning-${now()}-${++warnings}`,words,tone);
   }
   // The item a notice came after, but for other notices, or null when it came first: where a later read puts it back.
   function before(noticeId){
@@ -334,6 +379,11 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
       return [inTurn("item/commandExecution/outputDelta",{itemId:entry.item.id,offset:held.length,delta})];
     }],
   };
+  // How full the context is after a compaction of this turn, once Codex says it.
+  function freed(read){
+    const entry=read&&turn?turn.entries.get(read.place.id):null;if(!entry)return [];
+    entry.item={...entry.item,context:read.context};return [inTurn("item/completed",{item:entry.item,completedAtMs:entry.completedAtMs??now()})];
+  }
   function progress(itemId,change){
     const entry=turn.entries.get(text(itemId));if(!entry?.open)return [];
     entry.item={...entry.item,...change};return [inTurn("item/tool/progress",{item:entry.item})];
@@ -355,10 +405,13 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
         :status==="timedOut"?notice(`review-${text(params.reviewId)}`,`Codex's reviewer gave no answer in time, so this did not run: ${step}.`,"warning"):[];
     }
     if(method==="autoApprovalReview/strictReviewRequired")return notice(`strict-review-${text(params.turnId)}`,"Codex checks this turn's steps more closely, so some of them take longer.");
-    if(method==="warning"||method==="guardianWarning")return notice(`warning-${now()}-${++warnings}`,text(params.message),"warning");
+    // Codex says these again with each start of its app-server, and a hook with each step it runs for.
+    if(method==="warning"||method==="guardianWarning"||method==="configWarning"||method==="deprecationNotice")return once(codexWarning(params,env),"warning");
+    if(method==="hook/completed"){const said=codexHookLines(params.run,env);return said&&!told(said.words)?notice(`hook-${text(params.run.id)}`,said.words,said.tone):[]}
     if(method==="thread/tokenUsage/updated"&&params.tokenUsage){
       const last=params.tokenUsage.last,total=usage.update({threadId,turnId,tokenUsage:params.tokenUsage,running:running(turnId)})??last,counts=value=>({totalTokens:0,inputTokens:0,cachedInputTokens:0,cacheWriteInputTokens:0,outputTokens:0,reasoningOutputTokens:0,...value});
-      return [frame("thread/tokenUsage/updated",{turnId:turnId??null,tokenUsage:{total:counts(total),last:counts(last),modelContextWindow:params.tokenUsage.modelContextWindow||null,cost:null}})];
+      const tokenUsage={total:counts(total),last:counts(last),modelContextWindow:params.tokenUsage.modelContextWindow||null,cost:null};
+      return [frame("thread/tokenUsage/updated",{turnId:turnId??null,tokenUsage}),...freed(room.read(tokenUsage))];
     }
     // The rest is about the turn that runs. A word on another, or one that comes once it ended, changes nothing: its end gave it whole.
     if(!running(turnId)||turn.held)return [];
@@ -372,6 +425,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
       case "turn/completed":return end(params.turn);
       case "item/started":{const item=asSent(params.item);return item?.id!=null&&!turn.entries.has(text(item.id))?[...onward(),...start(item,params.startedAtMs)]:[]}
       case "item/completed":return params.item?.id!=null?[...onward(),...complete(asSent(params.item),params.completedAtMs)]:[];
+      case "turn/diff/updated":turn.changes=diffChanges(params.diff);return [];
       case "item/fileChange/patchUpdated":return progress(params.itemId,{changes:codexItem({type:"fileChange",changes:params.changes}).changes});
       case "item/mcpToolCall/progress":return progress(params.itemId,{progress:text(params.message)});
       case "turn/plan/updated":{
@@ -399,7 +453,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     take,
     /** The rest of the running turn goes on with another model, as the person picked. */
     goOnWith(model,modelLabel=null){return turn?[...opened(),...another(model,modelLabel),...notice(`model-${now()}-${++warnings}`,`From here on Codex works with ${modelLabel||model}.`)]:[]},
-    /** What the next turn/started does not say: the model, its name and the access level the turn was asked to run with. message: one starts it. */
+    /** What the next turn/started does not say: the model, its name, the Thinking level and the access level the turn was asked to run with. message: one starts it. */
     expect(fields){expected=fields},
     /** Joins a turn that already runs, with the items a page gave of it (Codex names neither it nor its open items on its own). */
     join(stored,fields={}){

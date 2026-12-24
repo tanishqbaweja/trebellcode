@@ -1,4 +1,6 @@
+import type { TurnChanges } from "../protocol/wire";
 import { exitCodeOf, isTerminalRun, type ToolItem } from "./steps";
+import { terminalTail } from "./terminal-text";
 
 // What an opened step shows (CONV-STEP-02), once each, carried over from the classic with its tests (ui/src/activity-details.js,
 // ui/src/activity-item.js): a command's line, exit code, folder and duration, then its output, its end kept when it is long; a file
@@ -14,14 +16,21 @@ export interface DiffLine {
 /** What happened to a file: the words of conv.step.change.*. */
 export type ChangeKind = "added" | "changed" | "deleted" | "moved";
 
-/** A file a change touched: its path, what happened to it (with its new path when moved), its diff's first lines and how many more there are. */
+/**
+ * A file a change touched: its path, what happened to it (with its new path when moved), its diff's first lines and how many more there
+ * are, and how many lines it added and removed when the server knows.
+ */
 export interface FileChangeRow {
   readonly path: string;
   readonly kind: ChangeKind | "";
   readonly movePath: string;
   readonly lines: readonly DiffLine[];
   readonly more: number;
+  readonly counts: { readonly added: number; readonly removed: number } | null;
 }
+
+/** A file a turn changed (WIRE-CHANGES-01). */
+export type TurnChangedFile = TurnChanges["files"][number];
 
 /** A text cut to its first or last lines, and how many lines were left out. */
 export interface CutText {
@@ -32,15 +41,16 @@ export interface CutText {
 // An opened step shows at most this many lines of a diff or of a tool's text, and the last this many of a command's output.
 export const DIFF_LINE_LIMIT = 400;
 export const TEXT_LINE_LIMIT = 400;
-const CONTEXT_LINES = 2;
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 const joined = (value: unknown): string => (Array.isArray(value) ? value.map(String).join(" ") : text(value));
 const lines = (value: string): string[] => value.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
 const record = (value: unknown): Readonly<Record<string, unknown>> | null => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 
-/** A command's own line: one a relay harness titled with what it does keeps the line it ran in rawInput, which is shown instead. */
+/** A command's own line: one a relay harness titled with what it does keeps the line it ran beside it (line, or rawInput), which is shown instead. */
 export function commandLine(raw: Readonly<Record<string, unknown>> | null | undefined): string {
+  const said = text(raw?.["line"]).trim();
+  if (said) return said;
   const input = raw?.["rawInput"];
   const given = record(input);
   const ran = (typeof input === "string" ? input : joined(given?.["command"]) || joined(given?.["cmd"])).trim();
@@ -49,6 +59,9 @@ export function commandLine(raw: Readonly<Record<string, unknown>> | null | unde
 
 /** Whether a step is a command: a command item, or Native's terminal run. */
 export const isCommand = (item: ToolItem): boolean => item.type === "commandExecution" || isTerminalRun(item);
+
+/** A file name that stands for the language of a command's line, for its colours: PowerShell's, or a POSIX shell's. */
+export const commandLanguage = (line: string): string => (/\b(?:powershell|pwsh)\b|\$env:|^\s*(?:Get|Set|New|Remove|Select|Copy|Move|Test|Write)-[A-Z]/i.test(line) ? "line.ps1" : "line.sh");
 
 /** What an opened command says of itself: the line it ran, its exit code, its folder and its duration, each only when the server reported it. */
 export interface CommandFacts {
@@ -83,6 +96,13 @@ export function commandFacts(item: ToolItem): CommandFacts {
   return { line, exitCode: exitCodeOf(output), cwd: text(given?.["cwd"]).trim(), durationMs: typeof duration === "number" && duration >= 0 ? duration : null };
 }
 
+/** What a command's harness left out of its output: whether it did, and the file that holds all of it, or null when there is neither. */
+export function outputNote(item: ToolItem): { readonly shortened: boolean; readonly logPath: string } | null {
+  const shortened = item["outputCut"] === true;
+  const logPath = text(item["logPath"]);
+  return shortened || logPath ? { shortened, logPath } : null;
+}
+
 /** A command's output so far: what streamed into the item, else what Native's run gave as its end. */
 export function commandOutput(item: ToolItem): string {
   if (typeof item["aggregatedOutput"] === "string") return item["aggregatedOutput"];
@@ -92,20 +112,8 @@ export function commandOutput(item: ToolItem): string {
   return parts.length > 0 ? parts.join("\n") : text(output["output"]);
 }
 
-/** The last count lines of a command's output, as a running step's line shows them under it (CONV-LIVE-03). */
-export function lastLines(output: string, count: number): string {
-  const all = lines(output);
-  return all.slice(-count).join("\n");
-}
-
 /** What shows under a running step's line: a command's last lines of output, or how far a connected tool says it is (CONV-LIVE-03). */
-export const runningTail = (item: ToolItem, count: number): string => lastLines(isCommand(item) ? commandOutput(item) : text(item["progress"]), count);
-
-/** A text's last lines when it is long, where a command's failure shows, with how many lines come before them. */
-export function cutEnd(value: string, limit = TEXT_LINE_LIMIT): CutText {
-  const all = lines(value);
-  return all.length <= limit ? { text: all.join("\n"), left: 0 } : { text: all.slice(-limit).join("\n"), left: all.length - limit };
-}
+export const runningTail = (item: ToolItem, count: number): string => terminalTail(isCommand(item) ? commandOutput(item) : text(item["progress"]), count);
 
 /** A text's first lines when it is long, with how many lines come after them. */
 export function cutStart(value: string, limit = TEXT_LINE_LIMIT): CutText {
@@ -130,25 +138,6 @@ export function diffLines(diff: unknown, kind: ChangeKind | "" = ""): DiffLine[]
   const sign = kind === "added" ? "+" : kind === "deleted" ? "-" : "";
   if (sign && !DIFF_HEADER.test(value) && !all.every(line => !line || line.startsWith(sign))) return all.map(line => ({ text: sign + line, tone: sign === "+" ? "add" : "del" }));
   return all.map(line => ({ text: line, tone: diffTone(line) }));
-}
-
-/** The text before and after an edit, as a harness may send it: the lines that differ, with up to two unchanged lines around them. */
-export function textChangeLines(oldText: unknown, newText: unknown): DiffLine[] {
-  const before = typeof oldText === "string" && oldText.length ? lines(oldText) : [];
-  const after = typeof newText === "string" && newText.length ? lines(newText) : [];
-  let start = 0;
-  while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
-  let end = 0;
-  while (end < before.length - start && end < after.length - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end += 1;
-  if (start === before.length && start === after.length) return [];
-  const from = Math.max(0, start - CONTEXT_LINES);
-  const rows: DiffLine[] = [];
-  if (before.length && from > 0) rows.push({ text: `@@ line ${String(from + 1)} @@`, tone: "hunk" });
-  for (const line of before.slice(from, start)) rows.push({ text: " " + line, tone: "ctx" });
-  for (const line of before.slice(start, before.length - end)) rows.push({ text: "-" + line, tone: "del" });
-  for (const line of after.slice(start, after.length - end)) rows.push({ text: "+" + line, tone: "add" });
-  for (const line of after.slice(after.length - end, after.length - end + CONTEXT_LINES)) rows.push({ text: " " + line, tone: "ctx" });
-  return rows;
 }
 
 const CHANGE_KINDS: Readonly<Record<string, ChangeKind>> = {
@@ -181,28 +170,27 @@ export function fileChangeRows(changes: unknown): FileChangeRow[] {
       const kindName = String(typeof change["kind"] === "string" ? change["kind"] : (kind?.["type"] ?? change["type"] ?? "")).toLowerCase();
       const movePath = text(kind?.["move_path"] ?? kind?.["movePath"] ?? change["move_path"] ?? change["movePath"]).trim();
       const said: ChangeKind | "" = movePath ? "moved" : (CHANGE_KINDS[kindName] ?? "");
-      const all = text(change["diff"]).trim() ? diffLines(change["diff"], said) : textChangeLines(change["oldText"], change["newText"]);
-      return { path: text(change["path"]).trim(), kind: said, movePath, lines: all.slice(0, DIFF_LINE_LIMIT), more: Math.max(0, all.length - DIFF_LINE_LIMIT) };
+      const all = diffLines(change["diff"], said);
+      const { added, removed } = change;
+      const counts = typeof added === "number" && typeof removed === "number" ? { added, removed } : null;
+      return { path: text(change["path"]).trim(), kind: said, movePath, lines: all.slice(0, DIFF_LINE_LIMIT), more: Math.max(0, all.length - DIFF_LINE_LIMIT), counts };
     })
     .filter(row => row.path || row.lines.length);
 }
 
 /**
- * A Native exact edit (trebell_workspace/replace_text, one pair or an edits list) that went through, as a file change: the file it changed
- * and the diff Trebell returned for it. An edit that failed, is still running or carries no diff has none (null), and its step keeps
- * showing the call itself.
+ * What a turn did to one file, as its diff's first lines and how many more there are: the diff of the turn's own, or those of the steps
+ * that changed the file, in the order they ran (items: the turn's, by their ids).
  */
-export function nativeEditChanges(item: ToolItem): { path: string; kind: "edit"; diff: string }[] | null {
-  if (item.type !== "dynamicToolCall" || item["namespace"] !== "trebell_workspace" || item["tool"] !== "replace_text" || item["status"] === "failed") return null;
-  const output = record(item["rawOutput"]);
-  const diff = text(output?.["diff"]);
-  if (!output || !diff.trim() || output["success"] === false) return null;
-  const path = text(args(item)?.["path"]).trim() || text(output["path"]).trim();
-  return [{ path, kind: "edit", diff }];
+export function turnFileDiff(file: TurnChangedFile, items: (id: string) => ToolItem | undefined): { readonly lines: readonly DiffLine[]; readonly more: number } {
+  const parts = file.diff ? [file] : (file.items ?? []).flatMap(id => ((items(id)?.["changes"] ?? []) as readonly TurnChangedFile[]).filter(change => [change.path, change.movePath].some(path => path && (path === file.path || path === file.movePath))));
+  const lines = parts.flatMap(part => diffLines(part.diff, CHANGE_KINDS[String(part.kind)] ?? ""));
+  return { lines: lines.slice(0, DIFF_LINE_LIMIT), more: Math.max(0, lines.length - DIFF_LINE_LIMIT) + (file.left ?? 0) };
 }
 
-/** The text one of Trebell's tools answered with (a repository search's hits grouped by file), or null when it answered with none. */
+/** The text a call answered with, as the server gives it, or one of Trebell's own tools (a repository search's hits grouped by file); null for none. */
 export function toolText(item: ToolItem): string | null {
+  if (typeof item["answer"] === "string") return item["answer"];
   if (item.type !== "dynamicToolCall") return null;
   if (!String(item["namespace"] ?? "").startsWith("trebell_") && item["textOutput"] !== true) return null;
   if (typeof item["rawOutput"] === "string") return item["rawOutput"];
@@ -211,8 +199,19 @@ export function toolText(item: ToolItem): string | null {
   return texts.length > 0 ? texts.join("\n") : null;
 }
 
-/** The whole path of the file or folder an OpenCode read read, or null: its line names it too, but ends where it does not fit. */
+/** The file a read showed, as the server gives it (src/step-file.mjs): its own text, the number of its first line where that is known. */
+export interface OpenedFile {
+  readonly path: string;
+  readonly text: string;
+  readonly from?: number | undefined;
+  readonly note?: string | undefined;
+}
+export const openedFile = (item: ToolItem): OpenedFile | null => record(item["file"]) as unknown as OpenedFile | null;
+
+/** The whole path of the file or folder a read read, or null: its line names it too, but ends where it does not fit. */
 export function readPath(item: ToolItem): string | null {
+  const file = openedFile(item);
+  if (file) return file.path;
   return item.type === "dynamicToolCall" && item["textOutput"] === true ? text(args(item)?.["filePath"]).trim() || null : null;
 }
 
@@ -222,13 +221,32 @@ export function refusalText(item: ToolItem): string | null {
   return said || null;
 }
 
-/** A step's arguments and its result as readable text, for a step with no readable form of its own (an MCP tool, any other). */
-export function readableText(item: ToolItem): string {
-  const parts: string[] = [];
-  const show = (value: unknown): string => (typeof value === "string" ? value : JSON.stringify(value, null, 2));
-  const given = item["arguments"] ?? item["input"];
-  if (given !== undefined && given !== null) parts.push(show(given));
-  const result = item["result"] ?? item["rawOutput"] ?? item["contentItems"];
-  if (result !== undefined && result !== null) parts.push(show(result));
-  return parts.join("\n\n");
+/** The page a step opened, as its whole address, or null. */
+export function pageOf(item: ToolItem): string | null {
+  return text(record(item["does"])?.["url"]) || null;
 }
+
+/** A page a web search found: its title, its address and, where the harness gave some, a piece of its text. */
+export interface SearchHit {
+  readonly title: string;
+  readonly url: string;
+  readonly snippet?: string | undefined;
+}
+export const searchHits = (item: ToolItem): readonly SearchHit[] => (item.type === "webSearch" && Array.isArray(item["results"]) ? (item["results"] as readonly SearchHit[]) : []);
+
+/**
+ * What a call was given that its line does not say already, as data: nothing for one of Trebell's own tools, or a harness's read or
+ * question, whose line and text say what it was given.
+ */
+export function givenData(item: ToolItem): unknown {
+  const does = record(item["does"]);
+  if (openedFile(item) || String(item["namespace"] ?? "").startsWith("trebell_") || (item["textOutput"] === true && does?.["act"] !== "helper")) return null;
+  const given = item.type === "fileChange" ? item["rawInput"] : item["arguments"];
+  const all = record(given) ?? args(item);
+  if (!all) return given ?? null;
+  const said = new Set([does?.["what"], does?.["url"], does?.["text"], does?.["files"]].filter(value => typeof value === "string" && value !== ""));
+  return Object.fromEntries(Object.entries(all).filter(([, value]) => !said.has(value)));
+}
+
+/** What a call came to when it answered with no text: its result as data. */
+export const resultData = (item: ToolItem): unknown => item["result"] ?? item["rawOutput"] ?? item["contentItems"] ?? null;

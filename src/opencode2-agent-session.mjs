@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { fileUri, fileUriPath } from "./file-uri.mjs";
-import { OpenCodeAgentSession, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePermissionDisposition, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
+import { OpenCodeAgentSession, openCodeUsage, openCodeCutOutput, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePermissionDisposition, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, openCodeRunOutput, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
+import { isOpenCodeEdit, openCodeChanges } from "./opencode-edits.mjs";
 import { normalizePermissionKind, normalizePermissionMode } from "./permission-policy.mjs";
 import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
+import { picturesOf } from "./tool-pictures.mjs";
 import { isUserResponseTimeout } from "./user-response-timeout.mjs";
 
 const STOPPED=Symbol("opencode2-stopped");
@@ -240,6 +242,8 @@ function questionRow(call,answers,said){
   return openCodeQuestionText(call.input.questions,known,known?"":said);
 }
 
+const COMPACTION_STATES=Object.freeze({"session.compaction.started":"in_progress","session.compaction.ended":"completed","session.compaction.failed":"failed"});
+
 export class OpenCode2AgentSession extends OpenCodeAgentSession{
   // loadClient: the @opencode/client module the session drives (tests pass a stand-in).
   constructor(options={}){
@@ -263,6 +267,8 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     this.agentIds=new Map();
     // The access level the subagent sessions under this one were last given in full (#applySubagentRules), or null.
     this.subagentLevel=null;
+    // The session's tokens and cost so far, and the last step's tokens (#showUsage).
+    this.sessionUsage=null;this.stepTokens=null;
   }
 
   async start({providerSessionId=null,model=null}={}){
@@ -499,6 +505,11 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:rest}}});
   }
 
+  #showUsage(){
+    if(!this.sessionUsage)return;const {tokens,cost}=this.sessionUsage;
+    this.onUpdate?.({sessionId:this.sessionId,update:openCodeUsage(tokens,{size:this.contextByModel.get(this.model)||0,cost:cost!=null?Number(cost):null,step:this.stepTokens??tokens})});
+  }
+
   async steer(parts){
     if(!this.client||!this.sessionId||!this.activePrompt)throw new Error("OpenCode has no running turn to steer.");
     const input=await openCode2PromptInput(parts,{external:Boolean(this.serverUrl)});const accepted=await this.client.session.prompt({sessionID:this.sessionId,text:input.text,...(input.files.length?{files:input.files}:{}),delivery:"steer"});
@@ -729,15 +740,21 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     if(event.type==="session.reasoning.delta"&&turn&&sessionID===this.sessionId){
       const delta=String(data.delta||"");if(delta)this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"agent_thought_chunk",content:{type:"text",text:delta},messageId:String(data.assistantMessageID||"reasoning")}});return;
     }
-    if(event.type==="session.usage.updated"&&sessionID===this.sessionId){
-      const tokens=data.tokens||{},used=Number(tokens.input||0)+Number(tokens.output||0)+Number(tokens.reasoning||0);
-      this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"usage_update",used,size:this.contextByModel.get(this.model)||0,cost:data.cost!=null?{amount:Number(data.cost),currency:"USD"}:null,usage:{input_tokens:Number(tokens.input||0),output_tokens:Number(tokens.output||0),reasoning_tokens:Number(tokens.reasoning||0),cache_read_input_tokens:Number(tokens.cache?.read||0),cache_write_input_tokens:Number(tokens.cache?.write||0)}}});return;
+    // OpenCode 2 counts the whole session's tokens, and each step's as it ends: the last step's say what the context holds.
+    if(event.type==="session.step.ended"&&sessionID===this.sessionId){this.stepTokens=data.tokens||null;return this.#showUsage()}
+    if(event.type==="session.usage.updated"&&sessionID===this.sessionId){this.sessionUsage={tokens:data.tokens||{},cost:data.cost};return this.#showUsage()}
+    // A compaction OpenCode makes by itself. The person's Compact says itself how it went (compact()).
+    if(sessionID===this.sessionId&&data.reason!=="manual"&&Object.hasOwn(COMPACTION_STATES,event.type)){
+      if(event.type==="session.compaction.started"||!this.compactionId)this.compactionId=randomUUID();
+      this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"context_compaction",compactionId:this.compactionId,status:COMPACTION_STATES[event.type],...(data.error?{error:errorText(data.error)}:{})}});
+      if(event.type!=="session.compaction.started")this.compactionId=null;return;
     }
     // A call whose input still streams has not started: it reads pending until OpenCode calls it, as OpenCode 1.x's pending part does.
     if(event.type==="session.tool.input.started"){const id=String(data.id),call={name:String(data.name||"tool"),input:{}};this.toolCalls.set(id,call);this.#toolRow("tool_call",id,call,{status:"pending"});return}
     if(event.type==="session.tool.called"){const id=String(data.id),call=this.#toolCall(id);call.input=data.input&&typeof data.input==="object"?data.input:{};this.#toolRow("tool_call_update",id,call,call.name==="question"?{status:"in_progress",rawOutput:questionRow(call,null,"")}:{status:"in_progress"});return}
+    if(event.type==="session.tool.progress"){const id=String(data.id),call=this.#toolCall(id),output=openCodeRunOutput(call.name,data.metadata);if(output!==null)this.#toolRow("tool_call_update",id,call,{status:"in_progress",rawOutput:output});return}
     // A command's row carries the exit code OpenCode kept for it (openCodeExitCode): one that exited non-zero reads as failed.
-    if(event.type==="session.tool.success"){const id=String(data.id),call=this.#toolCall(id),output=outputText(data.content);this.toolCalls.delete(id);this.#toolRow("tool_call_update",id,call,{status:"completed",rawOutput:call.name==="read"?unwrapOpenCodeRead(output):questionRow(call,data.metadata?.answers,output),...exitCodeOf(call,data.metadata)});return}
+    if(event.type==="session.tool.success"){const id=String(data.id),call=this.#toolCall(id),output=outputText(data.content),pictures=picturesOf(data.content);this.toolCalls.delete(id);this.#toolRow("tool_call_update",id,call,{status:"completed",...(pictures.length?{pictures}:{}),metadata:data.metadata,rawOutput:call.name==="read"?unwrapOpenCodeRead(output):questionRow(call,data.metadata?.answers,output),...exitCodeOf(call,data.metadata),...openCodeCutOutput(call.name,data.metadata)});return}
     // A question whose answer OpenCode refused fails with the message the session cancelled it with, and its row says it in the person's words.
     if(event.type==="session.tool.failed"){const id=String(data.id),call=this.#toolCall(id),failure=errorText(data.error),refused=this.refusedAnswers.get(failure);this.toolCalls.delete(id);this.refusedAnswers.delete(failure);this.#toolRow("tool_call_update",id,call,{status:"failed",rawOutput:refused||questionRow(call,null,failure),...exitCodeOf(call,data.metadata)});return}
     if(event.type==="session.execution.succeeded"&&turn&&sessionID===this.sessionId){turn.settle?.();return}
@@ -754,13 +771,14 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
   // so it keeps its name, as OpenCode 1.x shows an MCP tool.
   // Its to-do list is the input of its own todowrite call: the turn's plan, as OpenCode 1.x's todo.updated is, and no step of the turn. A
   // call OpenCode could not run changed no list, so that one reads as the step that failed.
-  #toolRow(sessionUpdate,id,{name,input},fields){
+  // An edit or a patch names its files from the start, by what it asks for, and once it went through by what OpenCode says it did (metadata).
+  #toolRow(sessionUpdate,id,{name,input},{metadata=null,...fields}){
     if(name==="todowrite"&&fields.status!=="failed"){
       if(fields.status==="completed"&&Array.isArray(input?.todos))this.onUpdate?.({sessionId:this.sessionId,update:openCodePlan(input.todos)});
       return;
     }
-    const title=DESCRIBED_TOOLS.has(name)?input.description:"";
-    this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate,toolCallId:id,title:openCodeToolTitle(name,{title,input,cwd:this.cwd}),kind:normalizePermissionKind(name),rawInput:input,...textRow(name),...fields}});
+    const title=DESCRIBED_TOOLS.has(name)?input.description:"",changes=openCodeChanges(name,input,metadata);
+    this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate,toolCallId:id,title:openCodeToolTitle(name,{title,input,cwd:this.cwd}),kind:isOpenCodeEdit(name)?"edit":normalizePermissionKind(name),rawInput:input,...textRow(name),...(changes?{changes}:{}),...fields}});
   }
   // A retry OpenCode schedules for this turn's request, or a subagent's, shows while Trebell waits for it (openCodeRetryNotice); one that
   // is hours away, or past OPENCODE_RETRY_LIMITS, ends the turn with the provider's reason (openCodeRetryStop), as OpenCode 1.x's does.

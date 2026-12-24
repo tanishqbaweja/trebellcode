@@ -211,6 +211,8 @@ async function take(connection,raw){
   const message=JSON.parse(String(raw));
   if(message.id!=null&&!message.method)return settled(message.id,message.result??{error:message.error});
   if(message.method!=="initialized"&&listen!=="stdio")note("requests.log",{method:message.method,params:message.params??null,home:process.env.CODEX_HOME||null});
+  // What Codex finds wrong in its settings it says to each connection that opens, about no thread.
+  if(message.method==="initialized"&&scenario.configWarning)connection.send({method:"configWarning",params:scenario.configWarning});
   if(message.id==null)return;
   try{
     const run=METHODS[message.method];if(!run)throw refuse(`Invalid request: unknown variant \`${message.method}\``);

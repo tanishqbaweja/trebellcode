@@ -3586,6 +3586,16 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         return res.end("<!doctype html><meta charset=utf-8><title>"+said+"</title><p>"+said+"</p><script>parent.postMessage({trebellVisualization:\""+(missing?"missing":"failed")+"\"},\"*\")</script>");
       }
     }
+    // A picture a tool of a thread's answered with (WIRE-PICTURE-01). Its name is its contents' own, so a window may keep it.
+    if(url.pathname==="/api/thread-picture"&&(req.method==="GET"||req.method==="HEAD")){
+      const picture=agentRelay?.picture?.(url.searchParams.get("threadId")||"",url.searchParams.get("id")||"");
+      if(!picture)return json(res,404,{error:"This picture is not there any more."});
+      try{
+        const bytes=await readFile(picture.file);
+        res.writeHead(200,{"content-type":picture.type,"content-length":String(bytes.length),"cache-control":"private, max-age=31536000, immutable","x-content-type-options":"nosniff"});
+        return res.end(req.method==="HEAD"?undefined:bytes);
+      }catch{return json(res,404,{error:"This picture is not there any more."})}
+    }
     if(url.pathname==="/api/workspace/raw"&&(req.method==="GET"||req.method==="HEAD")){
       try{
         const environmentId=url.searchParams.has("environmentId")?requestedEnvironmentId(url.searchParams.get("environmentId"),{fallback:false}):requestedEnvironmentId(null);

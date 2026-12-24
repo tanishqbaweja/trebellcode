@@ -19,6 +19,7 @@ export type CommandExecutionItem = z.infer<typeof items.commandExecutionItem>;
 export type ContextItem = z.infer<typeof items.contextItem>;
 export type SessionHandoffItem = z.infer<typeof items.sessionHandoffItem>;
 export type NoticeItem = z.infer<typeof items.noticeItem>;
+export type ContextRoom = z.infer<typeof items.contextRoom>;
 export type ToolStatus = z.infer<typeof items.toolStatus>;
 /** An item of a kind the contract names, each kind with its own fields. */
 export type KnownTimelineItem = z.infer<typeof items.knownTimelineItem>;
@@ -66,6 +67,8 @@ export type SendOnItsWay = z.infer<typeof submit.sendOnItsWay>;
 
 export type TurnPlan = z.infer<typeof timeline.turnPlan>;
 export type TurnPlanParams = z.infer<typeof timeline.turnPlanUpdated>;
+export type TurnChanges = z.infer<typeof timeline.turnChanges>;
+export type TurnChangesParams = z.infer<typeof timeline.turnChangesUpdated>;
 export type TurnRetry = z.infer<typeof timeline.turnRetry>;
 export type TurnRetryParams = z.infer<typeof timeline.turnRetryUpdated>;
 

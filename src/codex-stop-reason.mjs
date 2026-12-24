@@ -27,11 +27,14 @@ export function codexStopReason(stderr,{maxChars=300}={}){
 // whose hook it is (its source) and what it said when it stopped the turn (its "stop" entries), so the turn does not end without a
 // word of why. A source the person would not look under by name is given as Codex names it.
 const HOOK_OWNERS={user:"Your",project:"The project's",plugin:"A plugin's"};
-export function codexHookStopText(run,{maxChars=600}={}){
+/** A run of a Codex hook by whose it is and what it ran on: "The project's PreToolUse hook". */
+export function codexHookName(run){
   const event=String(run?.eventName||"").trim(),source=String(run?.source||"").trim();
+  return (HOOK_OWNERS[source]||"A")+(event?" "+event[0].toUpperCase()+event.slice(1):"")+" hook"+(source&&!HOOK_OWNERS[source]&&source!=="unknown"?" ("+source.replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase()+")":"");
+}
+export function codexHookStopText(run,{maxChars=600}={}){
   const said=(Array.isArray(run?.entries)?run.entries:[]).filter(entry=>entry?.kind==="stop").map(entry=>String(entry.text??"").replace(/\s+/g," ").trim()).filter(Boolean).join(" ");
-  const owner=HOOK_OWNERS[source]||"A",named=source&&!HOOK_OWNERS[source]&&source!=="unknown"?" ("+source.replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase()+")":"";
-  const text=owner+(event?" "+event[0].toUpperCase()+event.slice(1):"")+" hook"+named+" stopped this turn"+(said?": "+said:".");
+  const text=codexHookName(run)+" stopped this turn"+(said?": "+said:".");
   return text.length>maxChars?text.slice(0,maxChars-3)+"...":text;
 }
 

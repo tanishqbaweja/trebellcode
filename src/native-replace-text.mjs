@@ -216,7 +216,7 @@ function replacementFailure({original,current,hunks=[],hunk,index,offsets,path})
   return out.join("\n");
 }
 
-function linesWithTerminators(text){return text?text.match(/[^\n]*\n|[^\n]+$/g)||[]:[]}
+export function linesWithTerminators(text){return text?text.match(/[^\n]*\n|[^\n]+$/g)||[]:[]}
 
 // Myers' O(ND) line diff of a[aLow,aHigh) against b[bLow,bHigh): the changed blocks [{aStart,aEnd,bStart,bEnd}], or null when
 // the edit distance passes the bound (the caller then shows the whole range as one change). The bound shrinks for long ranges, so
@@ -253,7 +253,7 @@ function myersBlocks(a,b,aLow,aHigh,bLow,bHigh){
   return blocks;
 }
 
-function changedBlocks(a,b){
+export function changedBlocks(a,b){
   let start=0;while(start<a.length&&start<b.length&&a[start]===b[start])start++;
   let aEnd=a.length,bEnd=b.length;while(aEnd>start&&bEnd>start&&a[aEnd-1]===b[bEnd-1]){aEnd--;bEnd--}
   if(start===aEnd&&start===bEnd)return [];

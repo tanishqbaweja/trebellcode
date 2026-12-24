@@ -6,7 +6,7 @@ import { itemAt, itemTimesAt, threadOwner, turnItems, turnKey, type TrebellState
 import { harnessName } from "../sidebar/rows";
 import { t, type StringId } from "../strings/strings";
 import { runningRetry } from "./rows";
-import { stepOpen, stepStatus, stepWords, TOOL_KINDS, wordsText, type StepStatus, type ToolItem } from "./steps";
+import { helpersOf, stepOpen, stepStatus, stepWords, TOOL_KINDS, wordsText, type StepStatus, type ToolItem } from "./steps";
 
 // What a turn's two live lines say, worked out from the store alone (PRIN-THIN-01): the working line under the person's message, which
 // names the send's steps before the turn exists and becomes the fold line when the turn ends (CONV-LIVE-01, CONV-FOLD-01), and the live
@@ -255,7 +255,7 @@ function callLine(times: Times, turn: TurnRecord, keys: readonly string[], items
  * to the phase when it started at or after the phase's start, or, its start not known (a resume), when it comes after the turn's last
  * text or thought. Null while no step of the phase has started: the line keeps the call's words until one does.
  */
-function stepLine(times: Times, keys: readonly string[], items: readonly ItemRecord[], from: number | null): Omit<LiveLine, "pulsing"> | null {
+function stepLine(times: Times, keys: readonly string[], items: readonly ItemRecord[], from: number | null, folder: string | null): Omit<LiveLine, "pulsing"> | null {
   let lastWords = -1;
   items.forEach((item, index) => {
     if (item.type === "textSegment" || item.type === "agentMessage" || item.type === "reasoning") lastWords = index;
@@ -281,7 +281,13 @@ function stepLine(times: Times, keys: readonly string[], items: readonly ItemRec
   const at = (step: (typeof steps)[number]) => open.length > 0 ? startOf(times, step.key) : times[step.key]?.completedAtMs;
   const timed = choices.every(step => at(step) != null);
   const named = choices.reduce((best, step) => !timed || Number(at(step)) >= Number(at(best)) ? step : best);
-  const words = stepWords(named.item);
+  // Nothing is open but helpers at work, so the model waits for them.
+  const waits = open.length > 0 && open.every(step => step.status === "running" && helpersOf(step.item) > 0) && !items.some((item, index) => writing(times, keys[index] ?? "", item, index === items.length - 1));
+  if (waits) {
+    const count = open.reduce((sum, step) => sum + helpersOf(step.item), 0);
+    return { ...EMPTY_LIVE, state: "step", words: t("conv.live.helpers", { count }), stepId: String(named.item["id"] ?? ""), stepStatus: named.status };
+  }
+  const words = stepWords(named.item, folder);
   return {
     ...EMPTY_LIVE,
     state: "step",
@@ -323,7 +329,7 @@ export function liveLine(state: TrebellState, threadId: string, turn: TurnRecord
   const { times } = turnItems(state, turnKey(threadId, turn.id));
   const owner = threadOwner(state, threadId);
   if (work?.kind === "working" || (!work && owner !== null && owner !== "native")) {
-    const step = stepLine(times, keys, items, work?.startedAtMs ?? null);
+    const step = stepLine(times, keys, items, work?.startedAtMs ?? null, state.threads.byId[threadId]?.cwd ?? null);
     // The person is asked and nothing of the turn's is open: what it did last is not what it does now.
     if (!pulsing && !(step?.stepStatus && stepOpen(step.stepStatus))) return { ...EMPTY_LIVE, state: "waiting", words: t("conv.working.waiting"), pulsing };
     if (step) return { ...step, pulsing };

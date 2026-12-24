@@ -387,15 +387,15 @@ export class AgentThreadStore{
     const thread=this.peek(threadId),turn=thread?.turns?.find(item=>item.id===turnId);return turn?{thread,turn}:null;
   }
   // inputFiles: the files the message went with ({type,path,name}, agent-relay fileInputs), kept after its text. model (the name the
-  // window gave it, modelLabel) and permissionProfile: what the message was sent with, which the reopened thread names over its
+  // window gave it, modelLabel), effort ("default" for the model's own) and permissionProfile: what the message was sent with, which the reopened thread names over its
   // replies as the live window did.
   // delivered false: the harness has not taken the message in yet (keepLiveTurn says when it has), so a restart continuation sends it
   // again as stored here (its text redacted, and its files) rather than asking the harness to go on with a message it never had.
   // clientId: the window's own id for the message, which a window that sent it through the submit (docs/ui-spec/15-wire.md
   // WIRE-SUBMIT-01) keeps its row under; every other message has none, as before.
-  addTurn(threadId,{id=randomUUID(),inputText="",inputFiles=[],items=[],status="inProgress",startedAtMs=Date.now(),startedAt=Math.floor(startedAtMs/1000),model=null,modelLabel=null,permissionProfile=null,delivered=null,clientId=null,submitReceipt=null}={}){
+  addTurn(threadId,{id=randomUUID(),inputText="",inputFiles=[],items=[],status="inProgress",startedAtMs=Date.now(),startedAt=Math.floor(startedAtMs/1000),model=null,modelLabel=null,effort=null,permissionProfile=null,delivered=null,clientId=null,submitReceipt=null}={}){
     const current=this.peek(threadId);if(!current)return null;
-    const turn={id,status,startedAt,startedAtMs,...(model?{model:String(model)}:{}),...(modelLabel?{modelLabel:String(modelLabel)}:{}),...(permissionProfile?{permissionProfile:String(permissionProfile)}:{}),...(delivered===false?{delivered:false}:{}),completedAt:null,durationMs:null,error:null,items:[
+    const turn={id,status,startedAt,startedAtMs,...(model?{model:String(model)}:{}),...(modelLabel?{modelLabel:String(modelLabel)}:{}),...(effort?{effort:String(effort)}:{}),...(permissionProfile?{permissionProfile:String(permissionProfile)}:{}),...(delivered===false?{delivered:false}:{}),completedAt:null,durationMs:null,error:null,items:[
       // A submit can carry files alone. Its user message still identifies a resend after a restart.
       ...(inputText||(clientId&&inputFiles.length)?[{type:"userMessage",id:`user-${id}`,clientId:clientId?String(clientId):null,content:[{type:"text",text:redactSecretText(inputText,{environment:this.env})},...inputFiles]}]:[]),
       ...items,
