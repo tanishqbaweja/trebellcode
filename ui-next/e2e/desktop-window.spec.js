@@ -133,6 +133,20 @@ function desktopStarts(){
   return {start,prefs,read,classic,silent,missing,home};
 }
 
+test("SETTINGS-TYPE-01 in the desktop app: a font's picker lists the fonts of this computer without asking, those for code are equally wide, and the row says how to make the whole window larger",async()=>{
+  test.skip(process.platform!=="win32","The desktop window checks target the Windows desktop build.");test.setTimeout(120_000);
+  const home=join(String(process.env.TREBELL_NEXT_E2E_HOME),"desktop-fonts-"+Date.now()),ports={gui:await freePort(),app:await freePort()};let app=null;
+  try{
+    app=await electron.launch({args:[repoRoot],env:desktopEnv(home,ports)});const window=await app.firstWindow();await window.waitForLoadState("load");
+    await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().every(item=>item.isDestroyed()||!item.webContents.isLoading())),{timeout:30_000}).toBe(true);
+    await window.goto(new URL(window.url()).origin+"/next/");await expect(hook(window,"composer.input")).toBeVisible();await window.keyboard.press("Control+,");await window.locator('[data-tb="settings.section"][data-tb-section="appearance"]').click();
+    const font=use=>window.locator(`[data-tb="settings.font"][data-tb-font="${use}"]`),listed=()=>window.locator('[data-tb="settings.fontList"] [role="option"]');
+    await hook(font("interface"),"settings.fontPick").click();await expect.poll(()=>listed().count(),{timeout:20_000}).toBeGreaterThan(20);await expect(listed().filter({hasText:/^Georgia$/})).toHaveCount(1);await window.keyboard.press("Escape");
+    await hook(font("code"),"settings.fontPick").click();await expect(listed().filter({hasText:/^Consolas$/})).toHaveCount(1,{timeout:20_000});await expect(listed().filter({hasText:/^Georgia$/})).toHaveCount(0);await window.keyboard.press("Escape");
+    await expect(hook(window,"settings.zoom")).toContainText("make the whole window larger or smaller");
+  }finally{await closeApp(app)}
+});
+
 test("DESKTOP-CHOICE-01: classic by default, both developer switches keep the choice, --classic-ui wins, a broken file is left alone",async()=>{
   const {start,prefs,read}=desktopStarts();
   await start("/");

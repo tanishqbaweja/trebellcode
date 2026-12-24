@@ -108,7 +108,6 @@ export const SETTINGS_STRINGS = {
   "settings.section.storage.about": "What Trebell Code keeps on this computer",
   "settings.storage.reading": "Reading what is kept",
   "settings.storage.failed": "Could not read what is kept.",
-  "settings.storage.failed.again": "Still could not read what is kept.",
   "settings.storage.held.threads": "Threads: {count} ({size})",
   "settings.storage.held.threads.empty": "{size} of it is empty",
   "settings.storage.held.files": "Attached files: {count} ({size})",

@@ -13,24 +13,24 @@ function played() {
   return { reads, asked, now: () => reads.store.getState() };
 }
 
-test("SETTINGS-ERROR-01 b: what was read stays through the next read and through one that fails, which says why and how many failed one after the other", async () => {
+test("SETTINGS-ERROR-01 b: what was read stays with when it was read through the next read and through one that fails, which says why until one works", async () => {
   const { reads, asked, now } = played();
-  assert.deepEqual(now(), { answer: null, readAt: null, reading: false, reason: null, failures: 0 });
+  assert.deepEqual(now(), { answer: null, reading: false, readAtMs: null, failed: null });
   void reads.read();
   assert.deepEqual([now().answer, now().reading], [null, true], "nothing stands for what was not read yet");
   await asked[0]!.answer("three");
-  assert.deepEqual(now(), { answer: "three", readAt: 1, reading: false, reason: null, failures: 0 });
+  assert.deepEqual(now(), { answer: "three", reading: false, readAtMs: 1, failed: null });
   void reads.read();
   assert.deepEqual([now().answer, now().reading], ["three", true]);
   await asked[1]!.fail("locked");
-  assert.deepEqual(now(), { answer: "three", readAt: 1, reading: false, reason: "locked", failures: 1 });
+  assert.deepEqual(now(), { answer: "three", reading: false, readAtMs: 1, failed: "locked" });
   void reads.read();
-  assert.equal(now().reason, "locked", "the reason stays while it is read again");
-  await asked[2]!.fail("locked");
-  assert.equal(now().failures, 2);
+  assert.deepEqual([now().failed, now().reading], ["locked", true], "the reason stays while it is read again");
+  await asked[2]!.fail("gone");
+  assert.deepEqual(now(), { answer: "three", reading: false, readAtMs: 1, failed: "gone" });
   void reads.read();
   await asked[3]!.answer("four");
-  assert.deepEqual(now(), { answer: "four", readAt: 2, reading: false, reason: null, failures: 0 });
+  assert.deepEqual(now(), { answer: "four", reading: false, readAtMs: 2, failed: null });
 });
 
 test("SETTINGS-ERROR-01: a read asked for while one is on its way goes once more after it, whatever number of times it was asked for", async () => {

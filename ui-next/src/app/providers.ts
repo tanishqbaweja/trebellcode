@@ -38,13 +38,17 @@ export interface ProviderRow {
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => typeof value === "object" && value !== null && !Array.isArray(value);
 export const providerRow = (id: string | null): ProviderRow | null => setup.getState().providers?.find(row => row.id === id) ?? null;
 
-/** The providers with the state of their keys, which the server knows: no provider is asked. The rows stand in setup.providers. */
-export const providersRead = createReads(async (): Promise<{ readonly unreadable: string | null }> => {
+/** What a read of the providers tells beside the rows themselves (setup.providers). */
+interface Providers {
+  /** The file the keys are kept in cannot be read: the server's words, which name it and what to do. */
+  readonly unreadable: string | null;
+}
+/** Reads the providers with the state of their keys. The server knows them: no provider is asked. */
+export const providersRead = createReads<Providers>(async () => {
   const response = await fetch("/api/providers", { cache: "no-store", headers: { accept: "application/json" } });
   const answer: unknown = await response.json().catch(() => null);
   if (!response.ok || !isRecord(answer) || !Array.isArray(answer["providers"])) throw new Error(isRecord(answer) && typeof answer["error"] === "string" ? answer["error"] : String(response.status));
   setup.setState({ providers: answer["providers"] as ProviderRow[] });
-  // The file the keys are kept in cannot be read: the server's words, which name it and what to do.
   return { unreadable: typeof answer["keysUnreadable"] === "string" ? answer["keysUnreadable"] : null };
 });
 
