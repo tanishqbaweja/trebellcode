@@ -125,7 +125,7 @@ export function Key({ id, service, held, way, name, data, labelledBy, describedB
       {said?.kind === "works" && <p className={body.quiet} role="status">{t("settings.key.works")}</p>}
       {refused && (
         <p className={body.failure} role={said ? "alert" : undefined}>
-          {t("settings.key.refused", { service })} {refused.reason !== "" && <span data-tb-data="">{refused.reason}</span>} {refused.kept && t("settings.key.keptOld")}
+          {t("settings.key.refused", { service })} {refused.reason !== "" && <span data-tb-data="">{refused.reason}</span>} {refused.kept && <span className={styles.kept}>{t("settings.key.keptOld")}</span>}
         </p>
       )}
       {untested && again(t(untested.sent ? "settings.key.notTested" : "settings.key.cannotTell"), untested.reason, untested.sent ? send : () => entry.test(onTest))}
