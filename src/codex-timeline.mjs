@@ -7,6 +7,7 @@ import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
 import { guardianActionSummary } from "./guardian-review.mjs";
 import { stepChanges } from "./step-changes.mjs";
 import { stepCommand } from "./step-command.mjs";
+import { shownAddress, stepCall, webSearch } from "./step-meaning.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
 
 // Codex's own turns, items and notifications in the timeline wire (docs/ui-spec/15-wire.md WIRE-CODEX-01): what the server follows of a
@@ -50,6 +51,14 @@ const answerParts=output=>typeof output==="string"?[{type:"inputText",text:outpu
 /** A notice of a turn: what Codex itself tells the person, in its place among the steps (WIRE-SHAPE-02). */
 export const noticeItem=(id,title,tone="info")=>({type:"notice",id,title,tone});
 
+// A web search of Codex's: a search, a page of it opened, or a look for something in that page.
+function webStep(item){
+  const {type,url,pattern,query,queries,sources}=item.action??{},page=/^(?:open_?page|find_?in_?page)$/i.test(text(type))?text(url):"";
+  if(!page)return webSearch({...item,status:"completed"},text(item.query||query||list(queries)[0]||url||pattern),item.results??sources);
+  const does=pattern?{act:"look",text:text(pattern),folder:shownAddress(page),url:page}:{act:"page",what:shownAddress(page),url:page};
+  return {type:"dynamicToolCall",id:item.id,namespace:"",tool:"Open page",arguments:{},status:"completed",does};
+}
+
 // The kinds Codex gives no status: their start and their end say it (start, codexItem).
 const UNSTATED=new Set(["webSearch","imageView","imageGeneration","sleep"]);
 const CHANGE={
@@ -57,9 +66,10 @@ const CHANGE={
   sleep:item=>({type:"dynamicToolCall",id:item.id,namespace:"",tool:`Wait ${Math.max(1,Math.round(Number(item.durationMs||0)/1000))} s`,arguments:{},status:"completed"}),
   commandExecution:item=>({...item,command:text(item.command),aggregatedOutput:item.aggregatedOutput??null,exitCode:item.exitCode??null,...stepCommand(item)}),
   fileChange:item=>({...item,changes:stepChanges(item)??[]}),
-  dynamicToolCall:item=>({...item,namespace:item.namespace??"",contentItems:item.contentItems??null}),
-  functionCallOutput:item=>({type:"dynamicToolCall",id:item.id,namespace:item.namespace??"",tool:text(item.name),contentItems:answerParts(item.output),status:"completed"}),
-  webSearch:item=>({...item,query:text(item.query||item.action?.query||list(item.action?.queries)[0]||item.action?.url||item.action?.pattern),status:"completed"}),
+  mcpToolCall:stepCall,
+  dynamicToolCall:item=>stepCall({...item,namespace:item.namespace??"",contentItems:item.contentItems??null}),
+  functionCallOutput:item=>stepCall({type:"dynamicToolCall",id:item.id,namespace:item.namespace??"",tool:text(item.name),contentItems:answerParts(item.output),status:"completed"}),
+  webSearch:webStep,
   imageView:item=>({...item,status:"completed"}),
   // The picture itself stays in Codex's store: the file it saved is what the window shows.
   imageGeneration:item=>({type:"imageGeneration",id:item.id,...(item.savedPath?{path:text(item.savedPath)}:{}),...(item.revisedPrompt?{prompt:text(item.revisedPrompt)}:{}),status:item.failure?"failed":"completed"}),

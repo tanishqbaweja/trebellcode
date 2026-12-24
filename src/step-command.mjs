@@ -123,7 +123,7 @@ const saysOnlyThatItRan=title=>NO_PURPOSE.test(title)||SHELLS.has(programName(ti
  * when it gave any (Claude Code's and OpenCode's description). Each only where it says more than the item does.
  */
 export function stepCommand(item){
-  const run=item.type==="dynamicToolCall"&&item.namespace==="trebell_terminal"&&item.tool==="run";
+  const starts=item.type==="dynamicToolCall"&&item.namespace==="trebell_process"&&item.tool==="start",run=starts||item.type==="dynamicToolCall"&&item.namespace==="trebell_terminal"&&item.tool==="run";
   if(item.type!=="commandExecution"&&!run)return null;
   let line,given="",purpose="";
   if(run){
@@ -141,5 +141,6 @@ export function stepCommand(item){
   }
   if(!line)return null;
   const main=mainCommand(line);
-  return {...(line!==given&&!run?{line}:{}),...(main!==line?{main}:{}),...(purpose?{purpose}:{})};
+  // The window reads the line of a run from its arguments. Of a command started in the background it knows no more than this.
+  return {...(line!==given&&!run?{line}:{}),...(main!==line||starts?{main}:{}),...(purpose?{purpose}:{})};
 }

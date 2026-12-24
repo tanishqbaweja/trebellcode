@@ -63,5 +63,6 @@ test("CONV-STEP-01, WIRE-SHAPE-02: a command's step says what ran, the part that
   const native=args=>stepCommand({type:"dynamicToolCall",id:"n",namespace:"trebell_terminal",tool:"run",arguments:args});
   assert.deepEqual(native({command:"pwsh",args:["-NoProfile","-Command","cd src; npm test"]}),{main:"npm test"});
   assert.deepEqual(native({command:"node",args:["--test"]}),{});
+  assert.deepEqual(stepCommand({type:"dynamicToolCall",id:"p",namespace:"trebell_process",tool:"start",arguments:{command:"npm",args:["run","dev"]}}),{main:"npm run dev"},"one Native starts in the background");
   assert.equal(stepCommand({type:"dynamicToolCall",id:"n",namespace:"docs",tool:"run",arguments:{command:"x"}}),null);
 });

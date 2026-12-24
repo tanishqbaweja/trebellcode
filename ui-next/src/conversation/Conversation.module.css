@@ -467,6 +467,77 @@
   white-space: pre;
 }
 
+/* Text that is no code wraps, as it was written for reading. */
+.wraps {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* Data laid out to read: a line for each value, its name quiet before it. */
+.data {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+}
+
+.dataAnswer {
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-ctl);
+  background: var(--code-bg);
+}
+
+.dataRow {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.dataName {
+  flex: none;
+  color: var(--text-3);
+}
+
+.dataValue {
+  min-width: 0;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+/* The pages a web search found: each its title, its address and a piece of its text. */
+.hits {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding: var(--space-1) 0;
+  list-style: none;
+  font-size: var(--fs-ui);
+  line-height: var(--lh-ui);
+}
+
+.webLink {
+  color: inherit;
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-decoration-color: var(--text-3);
+  text-underline-offset: 2px;
+}
+
+.hitAddress,
+.hitText {
+  display: block;
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  overflow-wrap: anywhere;
+}
+
+.hitText {
+  color: var(--text-2);
+}
+
 .diffMeta {
   color: var(--text-3);
 }

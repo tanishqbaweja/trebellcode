@@ -149,7 +149,7 @@ test("CONV-RETRY-01, CONV-LIMIT-01, LEDGER-CONV-79: a retry Muse Code schedules 
 
 test("CONV-STEP-01, CONV-PLAN-01, COMPOSER-CONTEXT-01, LEDGER-CONV-80: a Muse Code subagent and its to-do list show in the running turn, without the steps Muse gave up, and the meter says how much of its window Muse's context holds",async({page},info)=>{
   await onMuse(page,info,{environment:{MUSE_FAKE_SUBAGENT_MS:"4000"}},async({thread,open,say,rows,ended,unfold})=>{
-    const plan=hook(page,"plan.step"),agent=rows.step("Subagent · greeter"),meter=hook(page,"composer.context");
+    const plan=hook(page,"plan.step"),agent=rows.step("Helper: greeter"),meter=hook(page,"composer.context");
     await open(thread());await say("Please spawn subagent and keep a todo list");await expect(agent).toHaveAttribute("data-tb-state","running");
     await expect(plan).toHaveText([/Spawn the greeter/,/Read its result/]);await expect(plan.first()).toHaveAttribute("data-tb-state","inProgress");await expect(plan.last()).toHaveAttribute("data-tb-state","pending");await expect(page.getByText("Discarded step")).toHaveCount(0);
     await ended("finished");await expect(rows.answer).toHaveText("Hi");await unfold();await expect(agent).toHaveAttribute("data-tb-state","done");await hook(page,"plan.toggle").click();

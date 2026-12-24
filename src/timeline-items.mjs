@@ -1,5 +1,6 @@
 import { stepChanges } from "./step-changes.mjs";
 import { stepCommand } from "./step-command.mjs";
+import { stepCall } from "./step-meaning.mjs";
 
 // The items of a turn as the new UI reads them (docs/ui-spec/15-wire.md WIRE-SHAPE-02), where the stored item says less than what it is.
 // The stored thread and every classic window keep each item as the relay stored it: these are the timeline's own forms of it, made from
@@ -35,9 +36,9 @@ function withCommand(item){
 export function timelineItem(item){
   if(!item||typeof item!=="object")return item;
   if(isNotice(item))return {type:"notice",id:item.id,title:String(item.tool||""),tone:noticeTone(item)};
-  if(!isStoredList(item))return withChanges(withCommand(item));
+  if(!isStoredList(item))return stepCall(withChanges(withCommand(item)));
   if(item.status!=="failed")return null;
-  return {type:"dynamicToolCall",id:item.id,namespace:"agent",tool:"TodoWrite",arguments:item.rawInput,status:"failed",contentItems:null,success:false,rawOutput:item.rawOutput};
+  return stepCall({type:"dynamicToolCall",id:item.id,namespace:"agent",tool:"TodoWrite",arguments:item.rawInput,status:"failed",contentItems:null,success:false,rawOutput:item.rawOutput});
 }
 
 /** A list of items as the timeline has it: the same list when every item stays as it is. */

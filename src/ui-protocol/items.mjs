@@ -76,7 +76,8 @@ const fileChangeEntry=z.object({
 export const fileChangeItem=z.object({type:z.literal("fileChange"),id:itemId,startedAtMs,changes:z.array(fileChangeEntry),status:toolStatus});
 export const mcpToolCallItem=z.object({
   type:z.literal("mcpToolCall"),id:itemId,server:z.string(),tool:z.string(),
-  arguments:z.unknown().optional(),result:z.unknown().optional(),status:toolStatus,
+  // answer: what it answered, as text (src/step-meaning.mjs); an answer that is data comes as its result.
+  arguments:z.unknown().optional(),answer:z.string().optional(),result:z.unknown().optional(),status:toolStatus,
   // What the server's tool said last of how far it is, while the call runs.
   progress:z.string().optional(),
 });
@@ -88,13 +89,24 @@ export const dynamicToolCallItem=z.object({
   // The part of Native's own command that matters.
   main:z.string().optional(),
   arguments:z.unknown().optional(),
+  // What a harness's tool does, in a form the window puts in plain words, and what it answered, as text (src/step-meaning.mjs). what, url,
+  // count, text, files and folder say of what: a page, a helper's task, the words a search looked for.
+  does:z.object({
+    act:z.string().min(1),what:z.string().optional(),url:z.string().optional(),count:z.int().positive().optional(),
+    text:z.string().optional(),files:z.string().optional(),folder:z.string().optional(),
+  }).optional(),
+  answer:z.string().optional(),
   contentItems:z.array(contentItem).nullable().optional(),
   success:z.boolean().nullable().optional(),
   // The file one of Trebell's tools changed.
   changes:z.array(fileChangeEntry).optional(),
   status:toolStatus,
 });
-export const webSearchItem=z.object({type:z.literal("webSearch"),id:itemId,query:z.string()});
+// The pages it found, where its harness gives them, else what it answered (webSearch in src/step-meaning.mjs).
+export const webSearchItem=z.object({
+  type:z.literal("webSearch"),id:itemId,startedAtMs,query:z.string(),status:toolStatus.optional(),
+  results:z.array(z.object({title:z.string(),url:z.string(),snippet:z.string().optional()})).optional(),answer:z.string().optional(),
+});
 export const imageViewItem=z.object({type:z.literal("imageView"),id:itemId,path:z.string()});
 export const imageGenerationItem=z.object({type:z.literal("imageGeneration"),id:itemId,path:z.string().optional()});
 // The repository context the message went with (trebellContextItem in src/agent-relay.mjs).

@@ -335,3 +335,19 @@ test("CONV-STEP-01 f and g: a change says what became of its file, several by th
   assert.equal(stepLines(change([{ path: "a", added: 0, removed: 0 }])), null);
   assert.equal(stepLines(change([])), null);
 });
+
+test("CONV-STEP-01 i: a harness's call reads as the server says it means, a mark and a count of its kind with it, and one the window does not know keeps its own name", () => {
+  const call = (does: Readonly<Record<string, unknown>>) => item({ namespace: "agent", tool: "Tool", arguments: {}, status: "completed", does });
+  const reads = (does: Readonly<Record<string, unknown>>) => [wordsText(stepWords(call(does), "/repo")), stepAction(call(does))];
+  assert.deepEqual(reads({ act: "page", what: "example.com/a" }), ["Web page: example.com/a", "read"]);
+  assert.deepEqual(reads({ act: "read", what: "/repo/src/a.js" }), ["Read src/a.js", "read"]);
+  assert.deepEqual(reads({ act: "look", text: "slugify", folder: "src" }), ["Looked for slugify in src", "search"]);
+  assert.deepEqual(reads({ act: "look" }), ["Looked through the files", "search"]);
+  assert.deepEqual(
+    [{ act: "helper", what: "Read the parser" }, { act: "skill", what: "pdf" }, { act: "later", what: "The build" }, { act: "question", count: 1 }, { act: "question", count: 3 }, { act: "plan" }, { act: "todo" }, { act: "check" }, { act: "stop" }, { act: "tools" }, { act: "own", what: "Browser: click" }].map(does => reads(does)[0]),
+    ["Helper: Read the parser", "Skill: pdf", "Planned for later: The build", "Asked you a question", "Asked you 3 questions", "Proposed a plan", "To-do list", "Checked on work in the background", "Stopped work in the background", "Looked for tools", "Browser: click"],
+  );
+  assert.deepEqual(reads({ act: "helper" }), ["Tool", "other"], "a meaning without its words");
+  assert.deepEqual(reads({ act: "something-new", what: "x" }), ["Tool", "other"]);
+  assert.deepEqual([wordsText(stepWords(item({ namespace: "trebell_process", tool: "start", main: "npm run dev" }))), stepAction(item({ namespace: "trebell_process", tool: "start", main: "npm run dev" }))], ["npm run dev", "command"]);
+});

@@ -178,8 +178,9 @@ export function fileChangeRows(changes: unknown): FileChangeRow[] {
     .filter(row => row.path || row.lines.length);
 }
 
-/** The text one of Trebell's tools answered with (a repository search's hits grouped by file), or null when it answered with none. */
+/** The text a call answered with, as the server gives it, or one of Trebell's own tools (a repository search's hits grouped by file); null for none. */
 export function toolText(item: ToolItem): string | null {
+  if (typeof item["answer"] === "string") return item["answer"];
   if (item.type !== "dynamicToolCall") return null;
   if (!String(item["namespace"] ?? "").startsWith("trebell_") && item["textOutput"] !== true) return null;
   if (typeof item["rawOutput"] === "string") return item["rawOutput"];
@@ -199,13 +200,32 @@ export function refusalText(item: ToolItem): string | null {
   return said || null;
 }
 
-/** A step's arguments and its result as readable text, for a step with no readable form of its own (an MCP tool, any other). */
-export function readableText(item: ToolItem): string {
-  const parts: string[] = [];
-  const show = (value: unknown): string => (typeof value === "string" ? value : JSON.stringify(value, null, 2));
-  const given = item["arguments"] ?? item["input"];
-  if (given !== undefined && given !== null) parts.push(show(given));
-  const result = item["result"] ?? item["rawOutput"] ?? item["contentItems"];
-  if (result !== undefined && result !== null) parts.push(show(result));
-  return parts.join("\n\n");
+/** The page a step opened, as its whole address, or null. */
+export function pageOf(item: ToolItem): string | null {
+  return text(record(item["does"])?.["url"]) || null;
 }
+
+/** A page a web search found: its title, its address and, where the harness gave some, a piece of its text. */
+export interface SearchHit {
+  readonly title: string;
+  readonly url: string;
+  readonly snippet?: string | undefined;
+}
+export const searchHits = (item: ToolItem): readonly SearchHit[] => (item.type === "webSearch" && Array.isArray(item["results"]) ? (item["results"] as readonly SearchHit[]) : []);
+
+/**
+ * What a call was given that its line does not say already, as data: nothing for one of Trebell's own tools, or a harness's read or
+ * question, whose line and text say what it was given.
+ */
+export function givenData(item: ToolItem): unknown {
+  const does = record(item["does"]);
+  if (String(item["namespace"] ?? "").startsWith("trebell_") || (item["textOutput"] === true && does?.["act"] !== "helper")) return null;
+  const given = item.type === "fileChange" ? item["rawInput"] : item["arguments"];
+  const all = record(given) ?? args(item);
+  if (!all) return given ?? null;
+  const said = new Set([does?.["what"], does?.["url"], does?.["text"], does?.["files"]].filter(value => typeof value === "string" && value !== ""));
+  return Object.fromEntries(Object.entries(all).filter(([, value]) => !said.has(value)));
+}
+
+/** What a call came to when it answered with no text: its result as data. */
+export const resultData = (item: ToolItem): unknown => item["result"] ?? item["rawOutput"] ?? item["contentItems"] ?? null;

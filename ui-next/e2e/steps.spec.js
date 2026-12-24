@@ -78,3 +78,36 @@ test("CONV-STEP-01 h, CONV-STEP-02, WIRE-SHAPE-02: a command reads as what the a
     const lint=rows.step("npm run lint -- --max-warnings 0");await toggle(lint);await expect(hook(lint,"step.command")).toHaveText(LINT,{useInnerText:true});expect(colours).toHaveLength(1);
   });
 });
+
+test("CONV-STEP-01 i, CONV-STEP-02 f and g, WIRE-SHAPE-02: a Claude Code step says what it did, a web search, a page, a skill, a helper or a connected service, a search opens to its pages as links, and an answer shows as text with what was asked laid out beside it",async({page})=>{
+  const HITS=[{title:"Unicode slugs",url:"https://example.com/slugs"},{title:"NFD, explained",url:"https://example.org/nfd"}],ISSUE={title:"Offsets",labels:["bug","parser"],assignee:{login:"ada"}};
+  const STEPS=["Web search: slugify unicode","Web page: docs.example.com/guide","Skill: pdf","Helper: Read the parser","github / create_issue","Looked for slugify in src","Asked you 2 questions","Notebook read"];
+  await onHarness(page,"claude",{turn:({message,emit})=>{
+    const uses=[["search","WebSearch",{query:"slugify unicode"},`Web search results for query: "slugify unicode"\n\nLinks: ${JSON.stringify(HITS)}\n\nBoth normalise first.\n\nREMINDER: You MUST include the sources above in your response to the user using markdown hyperlinks.`],
+      ["page","WebFetch",{url:"https://docs.example.com/guide",prompt:"How do offsets count?"},"They count from the start of the line."],["skill","Skill",{skill:"pdf"},"Launching skill: pdf"],
+      ["helper","Agent",{description:"Read the parser",prompt:"Read src/parser.js whole.\nThen say where offsets go wrong.",subagent_type:"Explore"},"Two offsets start at 1."],["issue","mcp__github__create_issue",ISSUE,JSON.stringify({number:12,state:"open"})],
+      ["grep","Grep",{pattern:"slugify",path:"src"},"src/parser.js"],["ask","AskUserQuestion",{questions:[{question:"Which?"},{question:"Why?"}]},"Answered."],["note","NotebookRead",{notebook_path:"a.ipynb"},"1 cell"]];
+    for(const [id,name,input,text] of uses){emit(calls([id,name,input]));emit(answers(id,text))}
+    reply(emit,message,"Found it.");
+  }},async({thread,open,say:type,rows,ended,unfold,reload})=>{
+    await open(thread());await type("Look into slugs");await ended("finished");
+    for(const again of [false,true]){if(again)await reload();await unfold();await expect(hook(page,"step.label")).toHaveText(STEPS)}
+    const opened=async(label,name)=>{const step=rows.step(label);await toggle(step);return hook(step,name)};
+    const hits=await opened(STEPS[0],"step.hit"),links=hook(hits,"step.link");await expect(links).toHaveText(HITS.map(hit=>hit.title));await expect(hits.first()).toContainText(HITS[0].url);
+    for(const [index,{url}] of HITS.entries()){await expect(links.nth(index)).toHaveAttribute("href",url);await expect(links.nth(index)).toHaveAttribute("target","_blank")}
+    await expect(hook(rows.step(STEPS[0]),"step.output")).toHaveCount(0);await expect(page.getByText("REMINDER")).toHaveCount(0);
+    await expect(await opened(STEPS[1],"step.page")).toHaveText("https://docs.example.com/guide");await expect(hook(rows.step(STEPS[1]),"step.given")).toHaveText("promptHow do offsets count?");await expect(hook(rows.step(STEPS[1]),"step.output")).toHaveText("They count from the start of the line.");
+    await expect(await opened(STEPS[3],"step.given")).toHaveText("promptRead src/parser.js whole.\nThen say where offsets go wrong.subagent_typeExplore",{useInnerText:false});await expect(hook(rows.step(STEPS[3]),"step.output")).toHaveText("Two offsets start at 1.");
+    await expect(await opened(STEPS[4],"step.given")).toHaveText("titleOffsetslabelsbug, parserassigneeloginada");await expect(hook(rows.step(STEPS[4]),"step.output")).toHaveText("number12stateopen");await expect(hook(rows.step(STEPS[4]),"step.body")).not.toContainText(/[{}"]/);
+  });
+});
+
+test("CONV-STEP-01 i, CONV-STEP-02 f: a Cursor step goes by what its tool does or by the title Cursor gave it, never by a tool's internal name, and its web search opens to the pages it found",async({page})=>{
+  const step=(id,title,rawInput,fields={})=>update({sessionUpdate:"tool_call",toolCallId:id,title,kind:"other",status:"completed",rawInput,...fields}),said=text=>({content:[{type:"content",content:{type:"text",text}}]});
+  await onHarness(page,"cursor",{prompts:[{steps:[
+    step("a","read_file",{path:"greet.py"},said("print('hi')")),step("b","Search the repo",{pattern:"slugify"},said("src/a.js")),step("c","web_search",{search_term:"slugs"},said("See [Unicode slugs](https://example.com/slugs).")),step("d","browser_navigate",{url:"about:blank"},said("Ready.")),say("Done."),
+  ]}]},async({thread,open,say:type,ended,unfold,rows})=>{
+    await open(thread());await type("Look around");await ended("finished");await unfold();await expect(hook(page,"step.label")).toHaveText(["Read greet.py","Search the repo","Web search: slugs","Browser navigate"]);
+    await toggle(rows.step("Web search: slugs"));await expect(hook(rows.step("Web search: slugs"),"step.link")).toHaveAttribute("href","https://example.com/slugs");await toggle(rows.step("Search the repo"));await expect(hook(rows.step("Search the repo"),"step.output")).toHaveText("src/a.js");
+  });
+});

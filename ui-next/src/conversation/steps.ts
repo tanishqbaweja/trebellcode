@@ -105,7 +105,12 @@ const lastFolderPart = (folder: string | undefined): string | undefined => folde
 
 // What a search says it looked for, which files it kept to and where. On a file finder "pattern" is the file pattern, read before the
 // other file pattern names, and never the text.
-function searchTerms(args: Args | undefined, tool: unknown): { text?: string | undefined; files?: string | undefined; folder?: string | undefined } {
+interface SearchTerms {
+  readonly text?: string | undefined;
+  readonly files?: string | undefined;
+  readonly folder?: string | undefined;
+}
+function searchTerms(args: Args | undefined, tool: unknown): SearchTerms {
   const finder = FILE_FINDERS.has(toolWord(tool) ?? "");
   const textNames = finder ? READ_ORDER.text.filter(name => name !== FINDER_PATTERN) : READ_ORDER.text;
   const fileNames = finder ? [FINDER_PATTERN, ...READ_ORDER.files] : READ_ORDER.files;
@@ -138,8 +143,8 @@ export function classifyToolCall({ namespace, tool, kind }: { readonly namespace
  * it names a folder. One that names only a folder is "Looked in {folder}", one that names none of them undefined. tool: the call's tool
  * name, when there is one, so that a file finder's pattern reads as its file pattern.
  */
-export function searchToolWords(args: Args | undefined, tool?: unknown): StepWords | undefined {
-  const { text, files, folder } = searchTerms(args, tool);
+export const searchToolWords = (args: Args | undefined, tool?: unknown): StepWords | undefined => termWords(searchTerms(args, tool));
+function termWords({ text, files, folder }: SearchTerms): StepWords | undefined {
   if (text !== undefined) return folder === undefined ? said("conv.step.lookedFor", { text }) : said("conv.step.lookedForIn", { text, folder });
   if (files !== undefined) return folder === undefined ? said("conv.step.listed", { pattern: files }) : said("conv.step.listedIn", { pattern: files, folder });
   return folder === undefined ? undefined : said("conv.step.lookedIn", { folder });
@@ -196,6 +201,30 @@ export function dynamicToolWords(call: Call = {}): StepWords | undefined {
   return WORDS_OF_ACTION[classifyToolCall(call)](args, call);
 }
 
+// What a call of a harness's tool does, as the server reads it (src/step-meaning.mjs), by the string that says it and the value it names.
+const MEANINGS: Readonly<Record<string, readonly [id: StringId, value?: string]>> = {
+  read: ["conv.step.read", "file"],
+  page: ["conv.step.page", "page"],
+  helper: ["conv.step.helper", "task"],
+  skill: ["conv.step.skill", "skill"],
+  later: ["conv.step.later", "what"],
+  plan: ["conv.step.plan"],
+  todo: ["conv.step.todo"],
+  check: ["conv.step.backgroundCheck"],
+  stop: ["conv.step.backgroundStop"],
+  tools: ["conv.step.tools"],
+};
+const meaningOf = (item: ToolItem): Args | undefined => (isPlainObject(item["does"]) ? item["does"] : undefined);
+function meaningWords(does: Args, folder: string | null): StepWords | undefined {
+  const what = textOf(does["what"]);
+  if (does["act"] === "own") return what === undefined ? undefined : { kind: "data", text: what };
+  if (does["act"] === "look") return termWords({ text: textOf(does["text"]), files: textOf(does["files"]), folder: textOf(does["folder"]) }) ?? said("conv.step.lookedThrough");
+  if (does["act"] === "question") return said("conv.step.asked", { count: Number(does["count"]) || 1 });
+  const [id, value] = MEANINGS[String(does["act"])] ?? [];
+  if (id === undefined || (value !== undefined && what === undefined)) return undefined;
+  return said(id, value === undefined ? undefined : { [value]: does["act"] === "read" ? shownPath(what ?? "", folder) : (what ?? "") });
+}
+
 /** A tool item as the step reads it: its kind (type) and the fields its kind may carry (WIRE-SHAPE-02). */
 export type ToolItem = Readonly<Record<string, unknown>> & { readonly type: string };
 
@@ -208,8 +237,11 @@ export const isTerminalRun = (item: ToolItem): boolean => item.type === "dynamic
 /** What a step does, for its mark and its group's counts: a dynamic call by its tool and kind, every other kind by what it is. */
 export function stepAction(item: ToolItem): StepAction {
   switch (item.type) {
-    case "dynamicToolCall":
-      return classifyToolCall(item as Call);
+    case "dynamicToolCall": {
+      const act = meaningOf(item)?.["act"];
+      if (act !== undefined) return act === "look" ? "search" : act === "read" || act === "page" ? "read" : "other";
+      return textOf(item["main"]) ? "command" : classifyToolCall(item as Call);
+    }
     case "commandExecution":
       return "command";
     case "fileChange":
@@ -278,12 +310,15 @@ export function stepWords(item: ToolItem, folder: string | null = null): StepWor
     case "dynamicToolCall": {
       const namespace = textOf(item["namespace"]) ?? "";
       const tool = textOf(item["tool"]) ?? "";
+      const does = meaningOf(item);
+      const meant = does && meaningWords(does, folder);
+      if (meant) return meant;
       // The relay files a harness's own tool (ACP) under the placeholder namespace "agent" with the harness's own title, shown as it comes;
       // Native's and Codex's dynamic tools have no title, and are named by what they do.
       if (namespace === "agent" || namespace === "") return tool ? { kind: "data", text: tool } : said("conv.step.tool", { namespace, tool });
       // A write that made its file says so. One that replaced a file keeps its own words.
       if (changesOf(item)[0]?.kind === "add") return changeWords(item, folder);
-      if (isTerminalRun(item) && textOf(item["main"])) return { kind: "data", text: String(item["main"]) };
+      if (textOf(item["main"])) return { kind: "data", text: String(item["main"]) };
       return dynamicToolWords(item as Call) ?? said("conv.step.tool", { namespace, tool });
     }
     case "commandExecution": {

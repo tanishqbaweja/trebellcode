@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commandFacts, commandLine, commandOutput, cutEnd, cutStart, diffLines, fileChangeRows, lastLines, readableText, refusalText, toolText } from "./step-details";
+import { commandFacts, commandLine, commandOutput, cutEnd, cutStart, diffLines, fileChangeRows, givenData, lastLines, pageOf, refusalText, resultData, toolText } from "./step-details";
 import { exitCodeOf } from "./steps";
 
 // What an opened step shows (CONV-STEP-02), carried over from the classic with its tests (tests/ui-activity-details.test.mjs): a command's
@@ -121,7 +121,17 @@ test("CONV-STEP-02 c: a harness's tool whose step says its output is text (an Op
   assert.equal(toolText(read), "1: alpha line\n2: beta line");
   assert.equal(toolText({ ...read, textOutput: undefined }), null);
   assert.equal(toolText({ ...read, rawOutput: { lines: 2 } }), null, "a result that is no text is none");
-  assert.equal(readableText({ ...read, textOutput: undefined, rawOutput: { lines: 2 } }), '{\n  "filePath": "/repo/notes.txt"\n}\n\n{\n  "lines": 2\n}');
+  assert.equal(toolText({ ...read, textOutput: undefined, answer: "alpha line" }), "alpha line", "the server says what a call answered");
+  assert.equal(givenData(read), null, "a read's line and path say what it was given");
+  assert.deepEqual(givenData({ ...read, textOutput: undefined }), { filePath: "/repo/notes.txt" });
+  assert.deepEqual(resultData({ ...read, rawOutput: { lines: 2 } }), { lines: 2 });
+  assert.deepEqual(givenData({ ...read, arguments: { description: "Read it", prompt: "All of it." }, does: { act: "helper", what: "Read it" } }), { prompt: "All of it." }, "a helper's prompt shows");
+  assert.equal(givenData({ type: "fileChange", status: "failed" }), null);
+  assert.deepEqual(givenData({ type: "fileChange", status: "failed", rawInput: { file_path: "a.js" } }), { file_path: "a.js" }, "an edit that failed shows what it asked for");
+  const page = { type: "dynamicToolCall", namespace: "agent", tool: "WebFetch", arguments: { url: "https://example.com/a", prompt: "Why?" }, does: { act: "page", what: "example.com/a", url: "https://example.com/a" } };
+  assert.equal(pageOf(page), "https://example.com/a");
+  assert.equal(pageOf(read), null);
+  assert.deepEqual(givenData(page), { prompt: "Why?" }, "but not what its line says already");
 });
 
 test("CONV-STEP-02 c: one of Trebell's tools opens to the text it answered with, and a step that did not run to why", () => {

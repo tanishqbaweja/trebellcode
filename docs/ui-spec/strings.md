@@ -308,6 +308,16 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.step.mcpTool` | {server} / {tool} | An MCP server's tool, as another harness reports it (M2) |
 | `conv.step.webSearch` | Web search: {query} | A web search (M2) |
 | `conv.step.webSearchUnnamed` | Web search | A web search with no query (M2) |
+| `conv.step.page` | Web page: {page} | A page on the web a tool opened, by its address without the protocol |
+| `conv.step.helper` | Helper: {task} | An agent the agent gave a task to, by the task's words |
+| `conv.step.skill` | Skill: {skill} | A skill the agent took up |
+| `conv.step.later` | Planned for later: {what} | Work the agent set a time for, by its reason |
+| `conv.step.asked` | one: Asked you a question, other: Asked you {count} questions | The agent's questions to the person |
+| `conv.step.plan` | Proposed a plan | The end of Plan mode |
+| `conv.step.todo` | To-do list | A change to the agent's to-do list, or a look at it, that shows as a step |
+| `conv.step.backgroundCheck` | Checked on work in the background | A look at a command or helper that runs in the background |
+| `conv.step.backgroundStop` | Stopped work in the background | The end of one |
+| `conv.step.tools` | Looked for tools | A search through the tools the agent can load |
 | `conv.step.imageView` | Looked at {file} | An image the model looked at (M2) |
 | `conv.step.imageViewUnnamed` | Looked at an image | The same, with no path (M2) |
 | `conv.step.imageGeneration` | Made an image | An image the model made (M2) |

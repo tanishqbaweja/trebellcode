@@ -71,6 +71,16 @@ test("WIRE-CODEX-01: a message Codex gives no phase shows whole as it comes, and
   const held=shown(sent);assert.deepEqual([held.get("a1").phase,held.get("a2").phase,held.get("a2").text],["commentary","final","Done."]);
 });
 
+test("CONV-STEP-01, WIRE-CODEX-01, WIRE-SHAPE-02: a page Codex opened in a web search goes by its address, and a connected service's answer comes as its text",()=>{
+  const read=item=>codexItems([item])[0],url="https://docs.example.com/guide/";
+  assert.deepEqual(read({type:"webSearch",id:"w",query:"",action:{type:"openPage",url}}).does,{act:"page",what:"docs.example.com/guide",url});
+  assert.deepEqual(read({type:"webSearch",id:"w",query:"",action:{type:"find_in_page",url,pattern:"offset"}}).does,{act:"look",text:"offset",folder:"docs.example.com/guide",url});
+  assert.deepEqual(read({type:"webSearch",id:"w",query:"",action:{type:"search",query:"slugs",sources:[{type:"url",url}]}}),{type:"webSearch",id:"w",query:"slugs",status:"completed",results:[{title:"docs.example.com/guide",url}]});
+  const call={type:"mcpToolCall",id:"m",server:"github",tool:"create_issue",arguments:{title:"Offsets"},status:"completed"};
+  assert.deepEqual(read({...call,result:{content:[{type:"text",text:"Created #12"}],structuredContent:null},error:null}),{...call,error:null,answer:"Created #12"});
+  assert.deepEqual(read({...call,status:"failed",result:null,error:{message:"Not found"}}),{...call,status:"failed",error:{message:"Not found"},answer:"Not found"});
+});
+
 test("WIRE-CODEX-01: thoughts keep their parts apart, Codex's summaries and the model's own words, and the end puts none in another's place",()=>{
   const {sent,say,begin,started,completed}=followed();begin();started({type:"reasoning",id:"r1",summary:[],content:[]});
   say("item/reasoning/textDelta",{itemId:"r1",contentIndex:0,delta:"raw"});say("item/reasoning/summaryTextDelta",{itemId:"r1",summaryIndex:0,delta:"sum"});say("item/reasoning/textDelta",{itemId:"r1",contentIndex:0,delta:" words"});
@@ -147,7 +157,7 @@ test("WIRE-CODEX-01: a call that did not name its namespace, a tool's bare outpu
   const items=codexItems([{type:"dynamicToolCall",id:"d1",namespace:null,tool:"look",arguments:{},status:"completed",contentItems:null,success:true},{type:"functionCallOutput",id:"d2",namespace:null,name:"legacy",output:"plain"},{type:"functionCallOutput",id:"d3",name:"legacy",output:[{type:"input_text",text:"parts"}]},
     {type:"sleep",id:"s1",durationMs:30_000},{type:"hookPrompt",id:"h1",fragments:[{hookRunId:"x",text:"Mind the tests."}]},{type:"imageGeneration",id:"g1",result:"AAAA",status:"completed",savedPath:"H:/pictures/one.png",revisedPrompt:"a fox"},{type:"imageView",id:"v1",path:"H:/a.png"},{type:"brandNew",id:"n1",words:"later"}]);
   assert.deepEqual(items.map(item=>[item.type,item.namespace,item.tool]).slice(0,4),[["dynamicToolCall","","look"],["dynamicToolCall","","legacy"],["dynamicToolCall","","legacy"],["dynamicToolCall","","Wait 30 s"]]);
-  assert.deepEqual([items[1].contentItems,items[2].contentItems],[[{type:"inputText",text:"plain"}],[{type:"inputText",text:"parts"}]]);
+  assert.deepEqual([items[1].answer,items[2].answer],["plain","parts"]);
   assert.deepEqual([items[4],items[5].path,"result" in items[5],items[7]],[{type:"notice",id:"h1",title:"Mind the tests.",tone:"info"},"H:/pictures/one.png",false,{type:"brandNew",id:"n1",words:"later"}]);
   assert.deepEqual(timelineTurn.safeParse({id:"u",status:"completed",items}).error?.issues??[],[]);
 });
