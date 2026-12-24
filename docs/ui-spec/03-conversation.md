@@ -11,6 +11,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 - 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn. CONV-NOTICE-01: what a harness says between two turns. CONV-MSG-01 and CONV-COMPACT-01: a message on its way, and the compaction it waits for, show in every window that opens the thread; a document shows under the name it was attached with; and a queued message sent now comes back as a steer does. CONV-STOP-01 and CONV-COMPACT-01: Stop ends a compaction in a harness that can end one.
 - 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
 - 2026-12-24 (S2-sends): CONV-LIVE-01: every harness's start names its real steps, also while a new thread is made.
+- 2026-12-24 (M1-LEDGER): CONV-SYNC-03: turns that end and begin while the thread opens show once, as they are (check f).
+- 2026-12-24 (M1-LEDGER): CONV-SCROLL-01: a view that follows the end shows it in the same frame also when a row comes above the last one (check g). CONV-ROWS-01: an item with no id has no row. CONV-STOP-01: a Stop the server refuses says why (check h).
 - 2026-12-22 (U2-4): CONV-MSG-01 keeps a reported delivery failure visible after Stop, Force stop and reload. Only the sender can get its draft back.
 - 2026-12-22 (U2-consent): CONV-REQ-01 keeps a permission-only question with the forms and names the scope of an Allow.
 - 2026-12-22 (S2-1): CONV-LIVE-01 follows the actual start of a submitted Cursor session on the same working line before a turn exists.
@@ -54,7 +56,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Data:** a turn's items in the timeline shape, in the order they started (WIRE-SHAPE-01, WIRE-SHAPE-02); the live frames that build them (`item/started`, the deltas, `item/tool/progress`, `item/completed`; WIRE-STREAM-01, WIRE-STREAM-02); reads and frames give the same items in the same order (WIRE-SHAPE-01's rules); today the classic draws a turn's steps in one card with the reply under it (`ui/src/App.jsx:550-576`); an item's id is unique only inside its turn (`ui/src/activity-item.js:22`).
 - **Rules:**
   - Rows keep the order of the turn's items on the server; the UI never sorts them by kind or time.
-  - One item is one row. An item listed twice in a turn is one row, where it first stood; the same id in two turns is two rows. A step group (CONV-GROUP-01) is the one row that stands for several items, and only inside an opened fold.
+  - One item is one row. An item listed twice in a turn is one row, where it first stood; one with no id has none; the same id in two turns is two rows. A step group (CONV-GROUP-01) is the one row that stands for several items, and only inside an opened fold.
   - Every row keeps one key from its first frame to its last: an item's key is its thread, turn and id; a message sent from this window keeps its client id's key from the press on (CONV-MSG-01). The turn's line (the working line, then the fold line) takes its key from the turn's message: the message's client id when it has one (from the press of Send, before the turn exists, and read back from the message's `clientId` after a reload), else the turn's id (a turn a classic window sent, or one imported). The live tool line's key is its turn's, as it shows only once the turn runs. The virtual list keeps measured heights by key (`docs/ui-spec/notes/virtual-list.md`), so a row whose key changed is a new row.
   - An item belongs to the turn that names it: a step that ends after the next turn started still shows in its own turn.
   - An item of a kind the UI does not know shows as one step line naming its kind (WIRE-SHAPE-02).
@@ -490,6 +492,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Rules:**
   - The button is Stop only while the draft is empty; with a draft its states and words are 04-composer's. Typing never sends a Stop, and a Stop on its way reads Stopping on the working line whatever the draft holds.
   - One press sends one Stop: a second press, a double click or the Stop key pressed again sends nothing more.
+  - A Stop the server refuses says so beside the button, with its reason, and the button is Stop again: the turn runs on, and what is queued behind it still goes once it completes. The note goes with the next press or the turn's end.
   - Stopping is the server's state: the `stopping` phase or the record's `run` `stopping`. A thread left and opened again while its Stop is on its way still reads Stopping, and a press then sends nothing.
   - Force stop shows only once the Stop is unanswered (the `stop-unanswered` phase, or the Stop's answer saying `unanswered`), and one press sends one Force stop.
   - Text a Stop cut off never stands as the turn's answer: it stays where it was, as commentary, and the turn ends stopped without a reply.
@@ -502,6 +505,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - e. Given the socket down while a turn runs, when the person presses Stop (by a click, and by Enter on the button), then the note beside it says the connection is down, nothing is sent, and Stop stays ready.
   - f. Given a Native turn stopped while its text streams, then that text stays in view as commentary, and the turn reads stopped with no reply.
   - g. Given a running Native turn, when the person types "Also run the tests", then the button is no longer `data-tb="turn.stop"` and no Stop is sent; when the person clears the draft, the button is Stop again; with the draft typed, the Stop command (bound to a key by the person's own rule, as it has none by default) sends one `turn/interrupt`.
+  - h. Given a server that answers `turn/interrupt` with an error, when the person presses Stop, then the note says the turn could not be stopped, with the server's reason, Stop is ready again and the turn runs on.
 - **Test hooks:** `data-tb="turn.stop"` with `data-tb-state="stop|stopping"` (present only while the draft is empty); `data-tb="turn.forceStop"`; `data-tb="turn.stopNote"`; `data-tb="turn.working"` with `data-tb-state="stopping|unanswered"`.
 - **Sources:** `ui/src/App.jsx:1444-1454`, `:5528`; `ui/src/keybindings.js:7`; `src/agent-relay.mjs:878-881`, `:2801-2831`; WIRE-PHASE-02; WIRE-SUBMIT-01; WIRE-SUBMIT-03; LEDGER-CONV-16, LEDGER-CONV-32, LEDGER-CONV-35, LEDGER-CONV-47.
 
@@ -571,6 +575,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - A thread shows its running turn the way it showed live (PRIN-LIVE-01).
   - An open step can recover its original start and its output independently. The next output goes on from the displayed text, not from when the thread reopened.
   - Whenever the shown thread's copy turns out of date (a held piece that still does not fit after its read), the thread is read again at once, so no gap or notice of it stays.
+  - What happens to the thread's turns while it opens shows once, as it is: a turn that ended meanwhile reads ended, with its measured time, and one that began runs, with every item it has. A turn that goes on under its id after a restart keeps the steps it had (LEDGER-THREAD-29).
   - A thread kept in the cache shows its cached rows at once and catches up from the read in place (CONV-HISTORY-02).
 - **Checks:**
   - a. Given a scripted Native turn half done, when a window opens its thread, then it shows every item so far in order, and then every later character once.
@@ -578,6 +583,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - c. Given the shown thread marked out of date while its turn runs, then the window reads the thread again within one frame, and its rows match the server's.
   - d. Given a segment replaced while its thread was not shown, when the thread shows, then that segment shows folded as a replaced attempt.
   - e. Given a Native command still printing, when a fresh window opens it, the line shows its last six lines and original clock. Opening the step shows every retained line once; Stop keeps the partial output. See `ui-next/e2e/live-command.spec.js`.
+  - f. Given a thread whose turn ends, whose next turn starts, whose queued message starts a turn, or whose cut turn starts again, each between the window's request and its answer, then each shows once as it is, and with no turn running the next message starts one.
 - **Test hooks:** `data-tb="lane.opening"` (LAYOUT-LOADING-01); `data-tb="turn.item"`.
 - **Sources:** `src/agent-relay.mjs:2373-2393`; WIRE-RESUME-01; PRIN-LIVE-01; LEDGER-CONV-17, LEDGER-CONV-19, LEDGER-CONV-30, LEDGER-CONV-44.
 
@@ -696,6 +702,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Data:** the virtual list's following of the end and holding of the row in view (`docs/ui-spec/notes/virtual-list.md`, U1-4); the view is at the end when it is within 48 px of it, the classic's measure (`THREAD_SCROLL_END_THRESHOLD`, `ui/src/thread-scroll.js:1-11`).
 - **Rules:**
   - Following is the person's: only their own moves stop it, and reaching the end starts it again.
+  - A view that follows shows the end in the same frame as the rows change, also when a row comes above the last one: a step over the live tool line, a fold opened at the end.
   - When the view shrinks (the composer grows, a notice arrives, the window narrows), a view that followed stays at the end, and any other keeps the row being read in its place (LAYOUT-COMPOSER-01).
   - Opening or closing a fold, a step or a group keeps the row pressed in its place. Where this meets a fold never stopping the following, at the thread's end, following wins: a fold pressed while the view follows the end keeps it following, with the end in view; the pressed row is held in its place while the person reads earlier rows.
 - **Checks:**
@@ -705,6 +712,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - d. Given a view following the end, when the draft grows from 1 line to 6, then the last row stays wholly in view.
   - e. Given a view reading mid-thread, when a notice arrives, then the row being read stays where it was on screen.
   - f. Given a view following the end, when the person folds or opens the newest turn's work, then the view still follows and the end is in view; given the person reading earlier rows, when they open or close a fold there, then its line stays where it was on screen.
+  - g. Given a view following the end of a running turn, when a step starts, then the live tool line is wholly in view in the same frame.
 - **Test hooks:** `data-tb="conv.scroller"` with `data-tb-follow="true|false|anchored"`.
 - **Sources:** `ui/src/thread-scroll.js:1-11`; `docs/ui-spec/notes/virtual-list.md`; LAYOUT-COMPOSER-01; LEDGER-CONV-10.
 

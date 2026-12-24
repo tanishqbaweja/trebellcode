@@ -43,6 +43,27 @@ test("REQUEST-APPROVAL-01: a card names the host before the words about it, says
   for (const other of ["javascript:alert(1)", "file:///C:/Windows", "https://"]) assert.deepEqual([page(other)?.link, page(other)?.reason], [null, "Sign in\n" + other], other);
 });
 
+test("REQUEST-APPROVAL-01, LEDGER-REQ-64: a card is titled by the harness's own words, else by what it asks, names the files a change touches, and offers the harness's choices or else Deny, a session's Allow in its scope and Allow once", () => {
+  const titled = (params: Record<string, unknown>) => {
+    const card = approvalOf(params);
+    assert.ok(card);
+    return { title: card.title, reason: card.reason, command: card.command, files: card.files };
+  };
+  assert.deepEqual(titled({ command: "npm test", reason: "Run the parser tests" }), { title: "Command needs approval", reason: "Run the parser tests", command: "npm test", files: [] });
+  const changes = [{ path: "src/one.mjs" }, { path: "src/old.mjs", movePath: "src/new.mjs" }];
+  assert.deepEqual(titled({ trebellFileChanges: changes }), { title: "File changes need approval", reason: "", command: "", files: ["src/one.mjs", "src/old.mjs", "src/new.mjs"] });
+  for (const kind of ["write", "edit"]) assert.equal(titled({ toolCall: { kind }, reason: "Edit the parser" }).title, "File changes need approval");
+  assert.deepEqual(titled({ networkApprovalContext: { host: "registry.npmjs.org", protocol: "https" } }), { title: "Network access needs approval", reason: "registry.npmjs.org", command: "", files: [] });
+  assert.equal(titled({ trebellTitle: "Read a file outside the project", networkApprovalContext: { host: "example.com" } }).title, "Read a file outside the project");
+  const labels = (params: Record<string, unknown>) => approvalOf(params)?.options.map(option => [option.decision, option.label]);
+  assert.deepEqual(labels({}), [["decline", "Deny"], ["acceptForSession", "Allow session"], ["accept", "Allow once"]]);
+  assert.equal(labels({ trebellSessionScope: "command" })?.[1]?.[1], "Allow commands this session");
+  assert.equal(labels({ trebellSessionScope: "fileChange" })?.[1]?.[1], "Allow edits this session");
+  const own = [{ label: "Not now", decision: "decline" }, { label: "Run it once", decision: "accept" }, { label: "Run commands like this", decision: "acceptForSession", warning: "Every matching command runs without asking." }];
+  assert.deepEqual(labels({ approvalOptions: own, trebellSessionScope: "command" }), own.map(({ decision, label }) => [decision, label]));
+  assert.equal(approvalOf({ approvalOptions: own })?.options[2]?.warning, "Every matching command runs without asking.");
+});
+
 test("a resolution names the request in its own thread, not another thread's pending approval", () => {
   const { store, adapter } = windowStore();
   assert.equal(adapter.serverRequest(approval), true);

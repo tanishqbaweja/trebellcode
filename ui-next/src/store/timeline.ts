@@ -345,10 +345,13 @@ export function withItems(
   let byKey: Record<string, ItemRecord> | null = null;
   let times: Record<string, ItemTimes> | null = null;
   let returned: Record<string, SendRecord> | undefined;
-  const keys: string[] = [];
+  // An item listed twice stands where it was listed first: listed again after another item, it would move that one before itself.
+  const keys = new Set<string>();
   for (const item of items) {
+    // Without an id an item has no place of its own, so it is left out.
+    if (!item.id) continue;
     const key = itemKey(threadId, turnId, item.id);
-    keys.push(key);
+    keys.add(key);
     // Seed all missing clocks in the same store change as the text. Never restart a clock on reconnect.
     if (readStarts && "startedAtMs" in item && typeof item.startedAtMs === "number" && Number.isFinite(item.startedAtMs)) {
       const prior = (times ?? turn.times)[key];
@@ -378,7 +381,7 @@ export function withItems(
     }
   }
   const heldOrder = turn.keys;
-  const nextOrder = order === "server" ? mergedOrder(keys, heldOrder) : mergedOrder(heldOrder, keys);
+  const nextOrder = order === "server" ? mergedOrder([...keys], heldOrder) : mergedOrder(heldOrder, [...keys]);
   const sameOrder = nextOrder.length === heldOrder.length && nextOrder.every((key, index) => key === heldOrder[index]);
   if (!byKey && !times && sameOrder) return known;
   const itemsState = withTurnItems(state.items, threadId, tKey, { keys: sameOrder ? heldOrder : nextOrder, byKey: byKey ?? turn.byKey, times: times ?? turn.times });

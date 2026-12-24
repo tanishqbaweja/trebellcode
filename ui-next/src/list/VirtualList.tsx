@@ -402,12 +402,14 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
     drawnShape.current = shape;
     if (!element) return;
     // A view that follows the end is the virtualizer's to keep there as it measures what a drawing grew, and the list's own check above
-    // covers a row added before that: the list does not move it here, which would follow growth before it is measured.
+    // covers a row added before that: the list does not move it here, which would follow growth before it is measured. Rows that come
+    // above the last one (a step over the live tool line, a fold opened at the end) are the list's: measured as they are attached, at the
+    // very height they were estimated at, they tell the virtualizer of no change, and the end would stay below the view by their height.
     if (controller.mode === "follow") {
       if (showEnd.current || kept?.end) {
         showEnd.current = false;
         virtualizer.scrollToEnd();
-      }
+      } else if (drawnBefore !== null && drawnBefore !== shape) toEnd();
       return;
     }
     showEnd.current = false;

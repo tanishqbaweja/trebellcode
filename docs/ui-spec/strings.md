@@ -9,6 +9,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 - 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start.
 - 2026-12-24 (S2-plans): CONV-PLAN-01's words.
 - 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
+- 2026-12-24 (M1-LEDGER): `queue.notSent`, for a queued message the server could not start, `queue.sendNow.off`, for a harness that takes no message into its turn, `conv.stop.refused`, for a Stop the server refused, and `header.renameFailed` and `header.renameOffline`, for a rename that did not go.
 - 2026-12-22 (S2-1): CONV-LIVE-01 names the startup operation reported by the harness, without repeating process output or a sign-in address.
 - 2026-12-22 (U2-3): Record the deliberate relay reply, mode picker and reason a second turn cannot start.
 - 2026-12-22 (M2 integration): `conv.turn.metaNoModel` keeps a known access level visible when the harness does not name a model.
@@ -68,6 +69,8 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `header.newThread` | New thread | The header's title for a draft |
 | `header.rename` | Rename the thread | The header title's tooltip |
 | `header.titleInput` | Thread title | The rename field's name |
+| `header.renameFailed` | Could not rename the thread. | Beside the title, before the server's reason, when it refused a rename |
+| `header.renameOffline` | Could not rename the thread: the connection to Trebell's server is down. | The same for a rename made while the socket is down |
 | `header.panelShow` | Show the right panel | The header's panel button while the panel is closed |
 | `header.panelHide` | Hide the right panel | The header's panel button while the panel is open |
 | `header.terminal` | Terminal | The header's terminal button (M4) |
@@ -419,6 +422,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.forceStop` | Force stop | The live tool line's button once a Stop is unanswered |
 | `conv.stop.unanswered` | one: {harness} has not stopped this turn 1 second after Stop. Force stop ends the turn and closes its session, and your next message starts it again.; other: {harness} has not stopped this turn {count} seconds after Stop. Force stop ends the turn and closes its session, and your next message starts it again. | The live tool line once a Stop is unanswered, `{count}` the server's wait in seconds |
 | `conv.stop.notConnected` | Could not stop the turn: the connection to Trebell's server is down. | Beside Stop, pressed while the socket is down |
+| `conv.stop.refused` | Could not stop the turn. | Beside Stop, before the server's reason, when it refused the Stop |
 
 ### The fold line and the reply (CONV-FOLD-01, CONV-REPLY-01)
 
@@ -638,6 +642,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `queue.label` | Queued messages | The accessible name of the queue (COMPOSER-QUEUE-01) |
 | `queue.waiting` | These messages are waiting. Send one now or finish another turn to continue. | The queue after a turn was stopped or failed |
 | `queue.sendNow` | Send now | A queued follow-up's button |
+| `queue.sendNow.off` | {harness} cannot take a message into its running turn. Send now works once the turn ends. | Its tooltip while a turn runs that takes no message in |
 | `queue.edit` | Edit | The same |
 | `queue.remove` | Remove | The same |
 | `queue.move` | Move message | The menu for moving one message |
@@ -646,7 +651,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `queue.sending` | Sending | A follow-up on its way |
 | `queue.files` | one: {count} file; other: {count} files | A follow-up's files |
 | `queue.missing` | Not sent. Missing files: {files}. | Send now found one or more files missing |
-| `queue.notStarted` | Not sent. | Before the harness's reason, for a queued message whose start failed (COMPOSER-QUEUE-01) |
+| `queue.notSent` | Not sent. | Under a queued message the server could not start, before why in the server's words |
 | `queue.failed` | Could not change the queue. | A change or a file check failed |
 | `queue.readFailed` | Could not read the queue. | A failed list read with Retry |
 | `queue.changed` | The queued message changed. Check the queue before trying again. | A conflicting edit in another window |

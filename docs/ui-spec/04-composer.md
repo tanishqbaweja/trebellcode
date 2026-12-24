@@ -11,6 +11,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - 2026-12-24 (S2-codex): COMPOSER-HARNESS-01 takes Codex in: its thread's own level and speed, which Codex keeps, and its speeds by Codex's names.
 - 2026-12-24 (S2-rows): COMPOSER-MODEL-01: what a harness says of a model shows under its name. COMPOSER-SLASH-01: a command's description takes one line, whole in its tooltip. COMPOSER-CONTEXT-01: a thread opened again shows its newest reading at once. COMPOSER-QUEUE-01: a queued message whose start failed says why until it goes, and a note about a message goes with it.
 - 2026-12-24 (S2-sends): One composer for every harness. New: COMPOSER-HARNESS-01 (a harness's own models, options, working mode, agent and commands), COMPOSER-HARNESS-02 (where a new thread runs) and COMPOSER-HARNESS-03 (the account a thread goes on with). COMPOSER-SEND-01 loses the reasons of a harness switch. COMPOSER-SLASH-01, COMPOSER-FOLLOW-01 and COMPOSER-QUEUE-01 cover every harness. Replaces U2-3's reply step for Cursor alone.
+- 2026-12-24 (M1-LEDGER): COMPOSER-QUEUE-01: a queued message the server could not start stays first in the queue and says why (check i). It is no turn, so no turn's error stands for it. COMPOSER-DRAFT-01: New thread pressed again keeps the unsent draft (check e), and one for another project waits behind Restore unsent draft. COMPOSER-SENT-01 check d covers a press on Send too.
 - 2026-12-22 (U2-3): COMPOSER-SEND-01 distinguishes a passive viewer from an existing Cursor thread the person chose to reply to. Its choices belong to its own harness, never to a matching Native model.
 - 2026-12-22 (M1 review): COMPOSER-SEND-01 keeps a held button press bound to the original action and target.
 
@@ -114,12 +115,14 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Files attached in one thread show only in that thread's composer; the same file attached in two threads is attached in each.
   - A draft that comes back after a failed send goes to the composer it came from, also when that thread is not shown (WIRE-SUBMIT-04), and waits there.
   - The keys of `trebell-next:drafts` hold no file's contents, only the attached files' paths on the server.
+  - New thread never throws away an unsent new draft (LEDGER-COMP-44). Pressed again on the start screen, or in a thread, for the draft's own project, it keeps the draft as it is, with its files and its picks. For another project it opens an empty draft and keeps the first one aside: Restore unsent draft brings it back, in its own project.
   - Save the Home destination (folder and environment, or General chat) with the text and file references. A reload uses the window's session storage. A restart uses the last shared copy. A second window that only selects a different folder does not redirect the writer's saved draft. Never persist temporary access picks with the draft.
 - **Checks:**
   - a. Given "Fix A" typed in thread A and "Fix B" in thread B, when the person switches between them and reloads, then each shows its own draft.
   - b. Given a send on its way in thread A, when the person opens thread B, then B's composer is free and its own, and a send from B goes to B.
   - c. Given a file attached in a new draft, when the person opens thread A, then A's composer does not show the file; back on the new draft, it is still there.
   - d. Given two projects with the same path in different environments, restoring the saved draft still sends to its own environment. New thread pressed before the composer loads parks the draft in that same destination.
+  - e. Given "A task I have not sent yet" on the start screen, in the project used last, when the person presses New thread again, with its button or with Ctrl+N, then the composer still reads it and has the keyboard.
 - **Test hooks:** the e2e suite reads `trebell-next:drafts`; `data-tb="composer.chip"` (COMPOSER-ATTACH-01).
 - **Sources:** WIRE-COEXIST-01; LEDGER-COMP-20, LEDGER-COMP-38, LEDGER-COMP-44, LEDGER-COMP-45, LEDGER-COMP-46.
 
@@ -400,7 +403,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - a. Given a send, when the person types "and the docs" while it is on its way, then once the turn starts the composer holds "and the docs".
   - b. Given a send that fails with `files-missing` naming `log.txt`, then the bubble leaves, the draft is back with its other files, `log.txt`'s chip is gone, and the note line gives the server's message; the next Send goes.
   - c. Given a send from thread A that fails while thread B shows, then B's composer is unchanged and A's composer holds the draft when A opens.
-  - d. Given a send pressed with Enter, then the text box has the keyboard once the send has gone; given the palette opened meanwhile, the keyboard stays in the palette.
+  - d. Given a send pressed with Enter, or with a press on Send, then the text box has the keyboard once the send has gone; given the palette opened meanwhile, the keyboard stays in the palette.
   - e. Given Stop during the first checkpoint after thread creation, show the centred draft in that same thread. Retry sends to its existing id, not to a new thread (LAYOUT-EMPTY-01 c).
 - **Test hooks:** `data-tb="composer.note"` with `data-tb-kind="not-sent|unanswered"`; `data-tb="turn.item"` with `data-tb-kind="userMessage"` (CONV-MSG-01).
 - **Sources:** `ui/src/App.jsx:4483-4495`; WIRE-SUBMIT-04; WIRE-SUBMIT-05; CONV-MSG-01; LEDGER-COMP-1, LEDGER-COMP-18, LEDGER-COMP-19, LEDGER-COMP-23, LEDGER-COMP-47, LEDGER-COMP-55, LEDGER-COMP-136.
@@ -437,13 +440,13 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - The list is the server's queue as it last read it; the new UI keeps no queue of its own and never reads or writes the classic window's own queue (WIRE-COEXIST-03).
   - Each button takes a press of its own and acts once (COMPONENT-PRESS-01): a double click or a held Enter on Remove removes only the follow-up it was aimed at.
   - Send now checks the follow-up's files first: a file that is gone is taken off the follow-up (`thread/queue/update`) and named in the note line, and nothing is sent.
-  - A follow-up the server starts by itself whose files are gone fails as its turn's error (CONV-ERROR-01).
+  - A follow-up the server cannot start by itself (its image is gone, its thread has no model) stays in its place and says why under its line, in the server's words (WIRE-COEXIST-03). The list then waits for the person, as after a Stop: Send now or an edit tries it again, and so does the end of another turn. The follow-ups behind it wait too.
   - The set-aside draft comes back after an edit with its text, files and chips, once each.
   - If another window changed, sent or removed the message being edited, offer Keep as draft instead of overwriting the queue. Refuse a stale press and read the list again. A missing last attachment never leaves a blank message to start.
   - The queue is the server's for every harness. A queued message keeps the model, access level, mode and options it was queued with, and starts with them by itself once the turn completes.
   - A message the server could not start stays queued. The list says that it was not sent and why, in the harness's words, in every window and after a reload, until it starts, is edited or is removed; it waits for the person then.
   - A note about one queued message goes when that message leaves the queue.
-  - Send now is off while a turn runs that cannot take a message in. A message the harness cannot take now, since it was queued at an access level the running host does not have (Muse Code writing its report), stays queued and says so in the harness's words.
+  - Send now is off while a turn runs that cannot take a message in, and its tooltip says so. A message the harness cannot take now, since it was queued at an access level the running host does not have (Muse Code writing its report), stays queued and says so in the harness's words.
 - **Checks:**
   - a. Given two follow-ups queued behind a running turn, when the turn completes, then the first starts as a turn of its own, once, and leaves the list.
   - b. Given a follow-up queued, when the person presses Send now while the turn runs, then it leaves the queue and shows inside the running turn.
@@ -454,6 +457,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - g. Given a follow-up queued in a classic window, then it shows in the new UI's list, and it starts once when the turn completes.
   - h. Given a follow-up queued at Supervised behind a Muse Code report running at Full access, when the person presses Send now, then nothing reaches that host, the follow-up stays queued with the reason, and it runs at Supervised once the report ends, the reason gone with it.
   - i. Given a follow-up whose harness cannot start its new session, when the server starts it, then it stays queued, the list reads "Not sent." with the harness's reason, also after a reload, and nothing shows on the turn before; Send now starts it once the harness can.
+  - j. Given a follow-up queued with a screenshot that is deleted before the running turn completes, when it completes, then the follow-up stays first and reads "Not sent." with why, also after a reload, no turn starts, and Send now names the file, takes it off and sends nothing; pressed again, the follow-up goes.
 - **Test hooks:** `data-tb="queue"` with `data-tb-state="following|waiting"`; `data-tb="queue.item"` with `data-tb-queue-id` and `data-tb-state="waiting|editing|sending"`; `data-tb="queue.sendNow"`, `data-tb="queue.edit"`, `data-tb="queue.remove"`, `data-tb="queue.menu"`, `data-tb="queue.up"`, `data-tb="queue.down"`, `data-tb="queue.save"`; `data-tb="composer.editing"`.
 - **Sources:** `src/agent-relay.mjs:2629-2672`; `ui/src/turn-support.js:677-714`; `ui/src/keybindings.js:39`; WIRE-SUBMIT-01; WIRE-COEXIST-03; WW-QUEUE-19, WW-QUEUE-23; LEDGER-COMP-35, LEDGER-COMP-39, LEDGER-COMP-40, LEDGER-COMP-43, LEDGER-COMP-48, LEDGER-COMP-51, LEDGER-COMP-58, LEDGER-COMP-146, LEDGER-COMP-159, LEDGER-COMP-160, LEDGER-COMP-165, LEDGER-CONV-199.
 
@@ -489,7 +493,7 @@ Every row of `ledger.md` in the composer area (COMP) with milestone M1, and the 
 | Ledger row | Carried by |
 |---|---|
 | LEDGER-COMP-1 | COMPOSER-SENT-01 (the server names the gone files, WIRE-SUBMIT-04), restated: the reason shows in the composer's note line |
-| LEDGER-COMP-2 | COMPOSER-FOLLOW-01, COMPOSER-QUEUE-01, restated: a follow-up's files are checked by its submit, or by Send now; one the server starts by itself fails as its turn's error |
+| LEDGER-COMP-2 | COMPOSER-FOLLOW-01, COMPOSER-QUEUE-01, restated: a follow-up's files are checked by its submit, or by Send now; one the server cannot start by itself stays queued with the reason under its line |
 | LEDGER-COMP-3 | COMPOSER-ATTACH-01 |
 | LEDGER-COMP-4 | COMPOSER-ATTACH-01, COMPONENT-PRESS-01 |
 | LEDGER-COMP-5 | COMPOSER-SLASH-01 |

@@ -273,6 +273,57 @@ test("CONV-SCROLL-01 e: a view reading mid-thread keeps the row being read where
   await expect(scrollerOf(page)).toHaveAttribute("data-tb-follow","false");
 });
 
+test("CONV-SCROLL-01 f: a turn's line pressed while the person reads earlier rows stays where it was on screen as its work opens and folds; pressed at the thread's end, the view goes on following the end",async({page})=>{
+  await openPage(page);
+  await openThread(page,"th-forty");
+  const lineOf=key=>page.locator(`[data-tb="turn.working"][data-tb-key="${key.replace(/"/g,'\\"')}"]`);
+  const earlier=lineKey("th-forty","tu-30");
+  await show(page,earlier);
+  await pointAtConversation(page);
+  await page.mouse.wheel(0,-200);
+  await settle(page);
+  const before=await reading(page,earlier);
+  expect(before.top,"the line is in mid view").toBeGreaterThan(100);
+  for(const open of ["true","false"]){
+    await lineOf(earlier).click();
+    const frames=await page.evaluate(key=>window.__tbReader.sample(500,key),earlier);
+    for(const frame of frames)expect(Math.abs(frame.top-before.top),`the line's place as its work ${open==="true"?"opens":"folds"}`).toBeLessThanOrEqual(1);
+    const after=await reading(page,earlier);
+    expect(after.expanded).toBe(open);
+    expect(after.follow).toBe("false");
+  }
+  // At the end: the newest turn's work opens and folds with the end in view.
+  await page.evaluate(()=>window.__tbThreads.scrollToEnd());
+  await settle(page);
+  const newest=lineKey("th-forty","tu-40");
+  for(const open of ["true","false"]){
+    await lineOf(newest).click();
+    await settle(page);
+    const after=await reading(page,newest);
+    expect(after.expanded).toBe(open);
+    expect(after.follow,"the view still follows").toBe("true");
+    expect(after.fromEnd,"with the end in view").toBeLessThanOrEqual(1);
+  }
+});
+
+test("CONV-SCROLL-01 g: while the view follows the end, a step that starts in the running turn leaves the live tool line in view in the same frame",async({page})=>{
+  await openPage(page);
+  await openThread(page,"th-forty");
+  await page.evaluate(()=>window.__tbThreads.turn("th-forty"));
+  await settle(page);
+  const live=hook(page,"turn.live");
+  await expect(live).toBeInViewport({ratio:1});
+  const steps=page.locator('[data-tb="conv.scroller"] [data-tb="step.toggle"]'),before=await steps.count();
+  const frames=await page.evaluate(async()=>{
+    window.__tbThreads.steps("th-forty",1);
+    return window.__tbReader.sample(400);
+  });
+  await expect(steps,"the step has its row").toHaveCount(before+1);
+  for(const frame of frames)expect(frame.off,"the last row ends in the view").toBeLessThanOrEqual(1);
+  await expect(live).toBeInViewport({ratio:1});
+  await expect(scrollerOf(page)).toHaveAttribute("data-tb-follow","true");
+});
+
 test("CONV-SCROLL-02 a: with following stopped, three steps that start below the view make the button read 3 new; pressed with Enter it shows the end, following starts again and the button goes",async({page})=>{
   await openPage(page);
   await openThread(page,"th-forty");
@@ -476,6 +527,42 @@ test("CONV-HISTORY-01 b: reading the top turn of the loaded turns, the turn stay
   expect(lines[0],"the page landed during the frames").toBe("tu-6");
 });
 
+test("CONV-HISTORY-01 b (a turn running below): while a reply streams at the thread's end, the turn being read stays at the same place on screen in every frame as the next page lands above it",async({page})=>{
+  await openPage(page);
+  await openThread(page,"th-long");
+  await page.evaluate(()=>window.__tbThreads.delay("th-long",2500));
+  const key=rowKey("item","th-long","tu-26","user-tu-26");
+  await show(page,key);
+  await expect(hook(page,"history.more")).toHaveAttribute("data-tb-state","loading");
+  await page.evaluate(()=>window.__tbThreads.stream("th-long",8));
+  const frames=await page.evaluate(key=>window.__tbReader.sample(4500,key),key);
+  const tops=frames.map(frame=>frame?.top);
+  expect(tops.every(top=>top!==null&&top!==undefined),"the turn is drawn in every frame").toBe(true);
+  expect(Math.max(...tops)-Math.min(...tops),"and stays in place").toBeLessThanOrEqual(1);
+  expect((await turnLines(page))[0],"the page landed during the frames").toBe("tu-6");
+  expect(await page.evaluate(()=>window.__tbThreads.streaming("th-long")),"while the reply streamed").toBe(true);
+});
+
+test("CONV-HISTORY-01: a scroll made right as a page lands is kept: the row being read ends up that much higher and stays there",async({page})=>{
+  await openPage(page);
+  await openThread(page,"th-long");
+  await page.evaluate(()=>window.__tbThreads.delay("th-long",1000));
+  await show(page,rowKey("item","th-long","tu-26","user-tu-26"));
+  const key=lineKey("th-long","tu-28");
+  // In the frame that first holds the page's turns, the person scrolls 200 px down.
+  const before=await page.evaluate(async key=>{
+    const reader=window.__tbReader,driver=window.__tbThreads;
+    while(driver.rows().find(row=>row.kind==="turnLine")?.turnId!=="tu-6")await reader.frame();
+    const top=reader.reading(key).top;
+    driver.scroller().scrollTop+=200;
+    return top;
+  },key);
+  expect(before,"the row being read was in view").toBeGreaterThan(200);
+  await page.evaluate(()=>window.__tbReader.frame());
+  const frames=await page.evaluate(key=>window.__tbReader.sample(1000,key),key);
+  for(const frame of frames)expect(Math.abs(frame.top-(before-200)),`200 px higher in every frame, from ${before} to ${frame.top}`).toBeLessThanOrEqual(1);
+});
+
 test("CONV-HISTORY-01 c: a page that fails says so on the line with the reason and Retry, in view, and Retry loads it",async({page})=>{
   await openPage(page);
   await openThread(page,"th-long");
@@ -520,6 +607,23 @@ test("CONV-HISTORY-01 d: with the keyboard on Load earlier messages, Enter loads
   },first);
   expect(order.row,"the page's first row is drawn").not.toBeNull();
   expect(order.line,"the line is above the page").toBeLessThanOrEqual(order.row+1);
+});
+
+test("CONV-HISTORY-01 c and d: a page asked for from the keyboard that fails leaves the keyboard on the line, now Retry, and Enter again loads it with the keyboard still there",async({page})=>{
+  await openPage(page);
+  await openThread(page,"th-long");
+  await page.evaluate(()=>window.__tbThreads.failNextPage("th-long","The thread's turns could not be read."));
+  const line=hook(page,"history.more"),load=hook(page,"history.loadEarlier"),retry=hook(page,"history.retry");
+  const focused=button=>button.evaluate(element=>element===document.activeElement);
+  await load.evaluate(element=>element.focus({preventScroll:true}));
+  await page.keyboard.press("Enter");
+  await expect(line).toHaveAttribute("data-tb-state","failed");
+  expect(await focused(retry),"the keyboard is on Retry").toBe(true);
+  expect((await turnLines(page))[0]).toBe("tu-26");
+  await page.keyboard.press("Enter");
+  await expect(line).toHaveAttribute("data-tb-state","idle");
+  expect((await turnLines(page))[0],"the page loaded").toBe("tu-6");
+  expect(await focused(load),"the keyboard is still on the line").toBe(true);
 });
 
 test("CONV-HISTORY-02 b: after 11 threads opened in turn, the first opens as a thread not cached: nothing at 100 ms, Opening thread at 300 ms, then its rows",async({page})=>{

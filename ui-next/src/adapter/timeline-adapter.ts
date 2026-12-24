@@ -187,7 +187,7 @@ interface Unanswered {
   readonly params: SubmitParams;
   again: boolean;
   sending: boolean;
-  stop: (() => void) | null;
+  stop: ((refused?: string) => void) | null;
 }
 
 /**
@@ -322,6 +322,8 @@ const errorCode = (error: unknown): number | null => {
 const UNKNOWN_CURSOR = -32602;
 // A failed read's reason as the server or the socket said it, or null when it said none (an answer that holds no list).
 const failureText = (error: unknown): string | null => (error instanceof Error && error.message ? error.message : null);
+/** Why the server refused a request, in its words. A request no answer came to was not refused. */
+const refusedWords = (error: unknown): string | undefined => (errorCode(error) === null ? undefined : (failureText(error) ?? undefined));
 
 function frameScheduler(): { schedule: (run: () => void) => unknown; cancel: (handle: unknown) => void } {
   if (typeof requestAnimationFrame === "function") return { schedule: run => requestAnimationFrame(run), cancel: handle => cancelAnimationFrame(handle as number) };
@@ -820,7 +822,7 @@ export class TimelineAdapter {
    * once the submit's answer names the submission if it has not come yet. A cancel answered too late, the turn there already, stops that
    * turn with turn/interrupt. Returns false, sending nothing, while the socket is not ready or the send is not on its way.
    */
-  cancelSend(clientMessageId: string, release: () => void = () => {}): boolean {
+  cancelSend(clientMessageId: string, release: (refused?: string) => void = () => {}): boolean {
     if (!this.#can("submit")) return false;
     const send = this.#store.getState().sends.byClientId[clientMessageId];
     if (!send || send.refused || send.unanswered) return false;
@@ -834,7 +836,7 @@ export class TimelineAdapter {
     return true;
   }
 
-  #cancelSubmission(clientMessageId: string, submissionId: string, release: () => void, outcome: Promise<void> | null = null): void {
+  #cancelSubmission(clientMessageId: string, submissionId: string, release: (refused?: string) => void, outcome: Promise<void> | null = null): void {
     const generation = this.#generation;
     this.#request("trebell/submission/cancel", { submissionId }).then(
       async result => {
@@ -856,7 +858,7 @@ export class TimelineAdapter {
         const opening = first?.type === "userMessage" ? first["clientId"] : null;
         if ((outcome && !state.turns.byKey[key]) || (opening && opening !== clientMessageId) || !this.interrupt(threadId, turnId, release)) release();
       },
-      release,
+      (error: unknown) => release(refusedWords(error)),
     );
   }
 
@@ -873,8 +875,9 @@ export class TimelineAdapter {
   /**
    * The person's Stop of a thread's running turn (CONV-STOP-01): one turn/interrupt, which the server answers once the turn has ended,
    * or as unanswered after its own wait; the stopping phases say how it goes (WIRE-PHASE-02). Returns false while the socket is not ready.
+   * release: the press is over with the turn still running, with the server's reason when it refused the Stop.
    */
-  interrupt(threadId: string, turnId?: string, release: () => void = () => {}): boolean {
+  interrupt(threadId: string, turnId?: string, release: (refused?: string) => void = () => {}): boolean {
     if (!this.#canStop(threadId, turnId)) return false;
     return this.#sendInterrupt(threadId, turnId, release);
   }
@@ -894,7 +897,7 @@ export class TimelineAdapter {
     });
   }
 
-  #sendInterrupt(threadId: string, turnId: string | undefined, release: () => void): boolean {
+  #sendInterrupt(threadId: string, turnId: string | undefined, release: (refused?: string) => void): boolean {
     const generation = this.#generation;
     this.#request("turn/interrupt", turnId ? { threadId, turnId } : { threadId }).then(result => {
       if (asRecord(result)?.["ok"] === false) return release();
@@ -904,7 +907,8 @@ export class TimelineAdapter {
       if (turn?.status !== "inProgress" || turn.phase?.kind === "stop-unanswered") return;
       const startedAtMs = turn.stopStartedAtMs === null ? this.#serverNow() : turn.stopStartedAtMs + 15_000;
       this.#write(state => withPhase(state, threadId, turnId, { kind: "stop-unanswered", startedAtMs }));
-    }, release);
+      // A drop is no refusal: the connection's own note says that.
+    }, (error: unknown) => release(refusedWords(error)));
     return true;
   }
 
@@ -1829,18 +1833,20 @@ export class TimelineAdapter {
         const resumed = answer as ResumeResult | null;
         if (resumed?.thread?.id !== threadId) return this.#openFailed(threadId);
         const state = this.#store.getState();
-        const live = resumed.liveTurn;
+        const page = turns || [];
+        // The page is read after the resume, so it can hold a turn that started in between: a queued one, or one that goes on under its id
+        // after a restart, whose earlier items no frame brings.
+        const live = resumed.liveTurn ?? page.find(turn => turn.status === "inProgress");
+        const liveItems = Array.isArray(live?.items) ? live.items : [];
         const liveKey = live ? turnKey(threadId, live.id) : null;
         if (live && liveKey) {
-          const keys = new Set([...(state.items.byThread[threadId]?.[liveKey]?.keys ?? []), ...live.items.map(item => itemKey(threadId, live.id, item.id))]);
+          const keys = new Set([...(state.items.byThread[threadId]?.[liveKey]?.keys ?? []), ...liveItems.map(item => itemKey(threadId, live.id, item.id))]);
           for (const key of keys) {
             this.#streams.delete(key);
             this.#dirty.delete(key);
           }
         }
-        // The page's turns that have ended, which the window does not hold as ended with every item yet; a running one is the resume's
-        // to give.
-        const page = turns || [];
+        // The page's turns that have ended, which the window does not hold as ended with every item yet.
         const ending = page.filter(turn => needsEnd(state, threadId, turn));
         const endingIds = new Set(ending.map(turn => turn.id));
         const compactedBefore = storedCompactionId(state.threads.byId[threadId]);
@@ -1848,7 +1854,7 @@ export class TimelineAdapter {
           next => withThread(next, resumed.thread),
           next => (resumed.thread.tokenUsage ? withUsage(next, threadId, live?.id ?? null, resumed.thread.tokenUsage) : {}),
           next => (live ? withTurnRecord(next, threadId, live) : {}),
-          next => (live ? withItems(next, threadId, live.id, live.items, "replace", { order: "server", readStarts: true }) : {}),
+          next => (live ? withItems(next, threadId, live.id, liveItems, "replace", { order: "server", readStarts: true }) : {}),
           next => withTurnOrder(next, threadId, page.filter(turn => endingIds.has(turn.id) || next.turns.byKey[turnKey(threadId, turn.id)]).map(turn => turn.id)),
           ...ending.flatMap(turn => this.#endSteps(threadId, turn)),
           // Once the turns are written, so a compaction without a place yet takes it among them.

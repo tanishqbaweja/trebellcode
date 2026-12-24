@@ -8,12 +8,16 @@
 //   node scripts/ui-ledger.mjs --list     every test: file:line, its kind, its describe path and title, and for a unit test
 //                                         the ui/src modules its file imports
 //   node scripts/ui-ledger.mjs --json     everything above as JSON
-//   node scripts/ui-ledger.mjs --check    tests no ledger row cites, citations that name no test, rows that name no source
-//                                         and sources that name no line of a file; exit code 1 if any
+//   node scripts/ui-ledger.mjs --check    tests no ledger row cites, citations that name no test, rows that name no source,
+//                                         sources that name no line of a file, spec items that are no heading of a chapter
+//                                         and new tests that do not exist; exit code 1 if any
+//   node scripts/ui-ledger.mjs --carried M1,M2    the keep rows of those milestones that name no spec item or no new test,
+//                                         or one that does not hold; exit code 1 if any. It can go with --check.
 //   --dir <folder> reads another e2e suite, --root <folder> the unit tests of another repository (its tests/*.test.mjs that
 //   import its ui/src), and --ledger <file> another ledger. A run that names --dir or --root reads only the suites it
 //   names, and one that names neither reads both of this repository's (the unit test uses them on fixtures). The file:line
-//   sources of rows no test pins are read in the repository --root names, or else in this one.
+//   sources of rows no test pins, the spec's chapters and the new tests are read in the repository --root names, or else in
+//   this one.
 // A test file whose tests the script cannot all see is named by every report, and --check fails on it, so that the check
 // never passes on a suite it has not read in full: a file whose test comes from a module the script cannot follow to the
 // suite's test runner, a file that uses that test other than by calling it or one of its members by name (passed to a
@@ -934,6 +938,11 @@ export function unitCounts(suite){
 // test is added above them, while a title changes only when its test does.
 // A behaviour no test pins names where it comes from instead, after "no test:", by file and line or lines, files named
 // from the repository: no test: ui/src/App.jsx:775-797, ui/src/components/ThreadSidebar.jsx:115
+// The new UI's side of a row is two more cells, which stay empty until the new UI has the behaviour (--carried lists those):
+//   spec item   CONV-PLAN-01, WIRE-PLAN-01        the items of docs/ui-spec that state it, each a heading of a chapter
+//   new test    ui-next/e2e/plans.spec.js "CONV-PLAN-01 a: a running turn's plan"…; tests/relay-turn-plan.test.mjs (all 9)
+// A new test is cited as a classic one is, its file always named from the repository: a browser test or a unit test of the
+// new UI, or a test of the server, which both UIs use.
 const PATH_JOIN=" › ";
 const testPath=test=>[...test.describe,test.title].join(PATH_JOIN);
 const FILE_NAME=/^`?([\w.\/-]+\.(?:spec|test)\.[cm]?[jt]sx?)`?/;
@@ -941,13 +950,21 @@ const NO_TEST="no test:";
 const SOURCE_LINES=/^`?([\w.\/-]+?):(\d+)(?:-(\d+))?`?(?=[\s,;]|$)/;
 // A unit test file's name as the ledger cites it: tests/<name>.test.mjs.
 const UNIT_CITE=/^tests\/[^/]+\.test\.mjs$/;
+// The test files the new test column may name: ui-next/e2e/<name>.spec.js, which Playwright runs, and
+// ui-next/src/<folders>/<name>.test.ts and tests/<name>.test.mjs, which Node's test runner runs.
+const NEW_TEST_FILE=/^(?:ui-next\/e2e\/[\w.-]+\.spec\.js|ui-next\/src\/(?:[\w-]+\/)*[\w.-]+\.test\.ts|tests\/[\w.-]+\.test\.mjs)$/;
+// An item of the spec: its id, <CHAPTER>-<AREA>-<nn> or PERF-P1, and the heading of a chapter that gives it.
+const SPEC_ITEM=/^[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+$/;
+const ITEM_HEADING=/^#{1,6}\s+([A-Z][A-Z0-9]*(?:-[A-Z0-9]+)+)(\s.*)?$/;
 
 export function parseSources(cell){
   const refs=[],sources=[],problems=[],text=String(cell||"");
-  let index=0,file=null,noTest=false;
+  let index=0,file=null,before=0,noTest=false;
+  // A file that no title follows cites nothing, so it is named rather than read as an empty cell.
+  const endFile=()=>{if(file&&refs.length===before)problems.push(file+" with no title after it; quote the test's title, or write (all n)");file=null};
   while(index<text.length){
     const char=text[index];
-    if(char===";"){file=null;index++;continue}
+    if(char===";"){endFile();index++;continue}
     if(/[\s,]/.test(char)){index++;continue}
     if(text.startsWith(NO_TEST,index)){
       if(noTest||refs.length){problems.push("\"no test:\" in a cell that names "+(noTest?"it already":"tests"));break}
@@ -971,11 +988,25 @@ export function parseSources(cell){
     const all=/^\(all (\d+)\)/.exec(text.slice(index));
     if(all){if(file)refs.push({file,all:Number(all[1])});else problems.push("(all "+all[1]+") with no spec file before it");index+=all[0].length;continue}
     const name=FILE_NAME.exec(text.slice(index));
-    if(name){file=name[1];index+=name[0].length;continue}
+    if(name){endFile();file=name[1];before=refs.length;index+=name[0].length;continue}
     problems.push("cannot read \""+text.slice(index,index+40)+"\"");break;
   }
+  if(index>=text.length)endFile();
   if(noTest&&!sources.length&&!problems.length)problems.push("\"no test:\" names no file:line");
   return {refs,sources,problems};
+}
+
+// The new UI's side of a row: the spec items it names (items), the tests its new test cell cites (tests), and what of the
+// two cells cannot be read (unread).
+function parseCarried(itemCell,testCell){
+  const items=[],unread=[],tests=parseSources(testCell);
+  if(itemCell)for(const part of itemCell.split(",").map(text=>text.trim())){
+    if(SPEC_ITEM.test(part))items.push(part);
+    else unread.push("spec item: cannot read \""+part+"\"; name items by their ids, separated by commas");
+  }
+  for(const problem of tests.problems)unread.push("new test: "+problem);
+  if(tests.sources.length)unread.push("new test: \"no test:\" belongs to the classic sources; a new test is a test");
+  return {items,tests:tests.refs,unread};
 }
 
 function splitRow(line){
@@ -991,26 +1022,29 @@ function splitRow(line){
 
 // Reads the ledger's table rows: a row is a table line whose first cell is an id LEDGER-<area>-<n>, and its citations
 // come from the column the table's header names "classic sources". A row must name a source there: the tests that pin
-// its behaviour, or the file:line it comes from after "no test:".
+// its behaviour, or the file:line it comes from after "no test:". Its spec items and new tests come from the columns of
+// those names, which a table may leave out, as it may the milestone, the behaviour and the status. lost names the rows that
+// are in no such table, which the script cannot read at all.
 export const LEDGER_ID=/^LEDGER-[A-Z][A-Z0-9]*-\d+$/;
 export function parseLedger(text){
-  const rows=[],problems=[];let header=null;
+  const rows=[],problems=[],lost=[];let header=null;
   String(text||"").split(/\r?\n/).forEach((line,index)=>{
     if(!line.trim().startsWith("|")){header=null;return}
     const cells=splitRow(line.trim()),names=cells.map(cell=>cell.toLowerCase());
-    if(names.includes("classic sources")){header={sources:names.indexOf("classic sources"),status:names.indexOf("status")};return}
+    if(names.includes("classic sources")){header=new Map(names.map((name,column)=>[name,column]));return}
     if(!/^LEDGER-/.test(cells[0]))return;
     const number=index+1;
     if(!LEDGER_ID.test(cells[0]))problems.push("line "+number+": "+cells[0]+" is not an id of the form LEDGER-<AREA>-<n>");
-    if(!header){problems.push("line "+number+": "+cells[0]+" is in a table with no \"classic sources\" column");return}
-    const sources=parseSources(cells[header.sources]);
-    for(const problem of sources.problems)problems.push("line "+number+" ("+cells[0]+"): "+problem);
+    if(!header){lost.push("line "+number+": "+cells[0]+" is in a table with no \"classic sources\" column");problems.push(lost.at(-1));return}
+    const cell=name=>header.has(name)?cells[header.get(name)]||"":"";
+    const sources=parseSources(cell("classic sources")),carried=parseCarried(cell("spec item"),cell("new test"));
+    for(const problem of [...sources.problems,...carried.unread])problems.push("line "+number+" ("+cells[0]+"): "+problem);
     if(!sources.refs.length&&!sources.sources.length&&!sources.problems.length)problems.push("line "+number+" ("+cells[0]+"): the row names no source; cite the tests that pin it, or write no test: and the file:line it comes from");
-    rows.push({id:cells[0],line:number,refs:sources.refs,sources:sources.sources,status:header.status>=0?cells[header.status]||"":""});
+    rows.push({id:cells[0],line:number,refs:sources.refs,sources:sources.sources,status:cell("status"),milestone:cell("milestone"),behaviour:cell("behaviour"),...carried});
   });
   const seen=new Map();
   for(const row of rows){if(seen.has(row.id))problems.push("line "+row.line+": "+row.id+" is also the id of line "+seen.get(row.id));else seen.set(row.id,row.line)}
-  return {rows,problems};
+  return {rows,problems,lost};
 }
 
 function refText(ref){
@@ -1031,12 +1065,74 @@ function lineCount(path){
   catch{return null}
 }
 
+// The items of the spec by id, each with whether its heading marks it Removed: every heading of a chapter in docs/ui-spec
+// that begins with an item's id. A repository without the folder has none.
+export function specItems(repository){
+  const dir=join(repository,"docs","ui-spec"),items=new Map();
+  let chapters=[];
+  try{chapters=readdirSync(dir).filter(name=>name.endsWith(".md")).sort()}catch{return items}
+  for(const chapter of chapters)for(const line of readFileSync(join(dir,chapter),"utf8").split(/\r?\n/)){
+    const heading=ITEM_HEADING.exec(line);
+    if(heading&&!items.has(heading[1]))items.set(heading[1],{chapter,removed:/\bRemoved\b/.test(heading[2]||"")});
+  }
+  return items;
+}
+
+// The tests of a file the new test column names, or why it can name none there (fault). modules shares what the files of one
+// run import, kept apart for each of the two runners.
+export function newTestFile(repository,file,modules=new Map()){
+  if(!NEW_TEST_FILE.test(file))return {fault:" is no test file of the new UI or the server (ui-next/e2e/*.spec.js, ui-next/src/**/*.test.ts or tests/*.test.mjs)"};
+  if(!isFile(join(repository,file)))return {fault:": there is no such file"};
+  const runner=file.startsWith("ui-next/e2e/")?PLAYWRIGHT:NODE_TEST;
+  if(!modules.has(runner))modules.set(runner,new Map());
+  try{return {tests:specTests(readFileSync(join(repository,file),"utf8"),file,{dir:repository,modules:modules.get(runner),runner}).tests}}
+  catch(error){return {fault:": the file cannot be parsed: "+(error?.message||error)}}
+}
+
+// What does not hold in the rows' spec items and new tests, as one list of { row, text } for each column. An item must be a
+// heading of a chapter, and not one marked Removed, which states nothing any more. A new test must name what it says it
+// names, as a classic source must, and that test must run: one marked skip, fixme or todo pins nothing. Only the test files
+// the rows name are read, so this costs little while few rows name one.
+function checkCarried(rows,repository){
+  const items=[],tests=[],files=new Map(),byFile=new Map(),modules=new Map();
+  const known=rows.some(row=>row.items.length)?specItems(repository):new Map();
+  const marks=test=>test.conditions.filter(item=>/^(skip|fixme|todo)$/.test(item.kind)&&item.when==="always");
+  for(const row of rows){
+    for(const id of row.items){
+      const item=known.get(id);
+      if(!item)items.push({row,text:id+" is no heading of a chapter in docs/ui-spec"});
+      else if(item.removed)items.push({row,text:id+" is marked Removed in "+item.chapter});
+    }
+    for(const ref of row.tests){
+      if(!files.has(ref.file)){files.set(ref.file,newTestFile(repository,ref.file,modules));byFile.set(ref.file,files.get(ref.file).tests)}
+      const {fault}=files.get(ref.file),found=citedTests(ref,byFile),idle=found.find(test=>test.skipped||marks(test).length);
+      if(fault)tests.push({row,text:refText(ref)+fault});
+      else if(ref.all!=null&&found.length!==ref.all)tests.push({row,text:refText(ref)+": the file has "+found.length+" tests"});
+      else if(ref.all==null&&found.length!==1)tests.push({row,text:refText(ref)+(found.length?" matches "+found.length+" tests; a title names one":" matches no test")});
+      else if(idle)tests.push({row,text:refText(ref)+": the test "+quoteTitle(idle.title)+" never runs, as it is marked "+(idle.skipped||marks(idle)[0].kind)});
+    }
+  }
+  return {items,tests};
+}
+
+// The rows of the milestones named that the new UI does not carry yet, which --carried lists: every row to keep that names no
+// spec item, no new test, or one that does not hold (checkCarried), with why. wanted is every row to keep of those
+// milestones, and lost the rows the script cannot read, since one of them may be theirs.
+export function carriedRows(ledgerText,milestones,{repository=root}={}){
+  const {rows,lost}=parseLedger(ledgerText),faults=new Map();
+  const wanted=rows.filter(row=>milestones.includes(row.milestone)&&!/^drop\b/.test(row.status)),{items,tests}=checkCarried(wanted,repository);
+  for(const {row,text} of [...items,...tests]){if(!faults.has(row))faults.set(row,[]);faults.get(row).push(text)}
+  const left=wanted.map(row=>({row,why:[!row.items.length&&"no spec item",!row.tests.length&&"no new test",...row.unread,...(faults.get(row)||[])].filter(Boolean)})).filter(item=>item.why.length);
+  return {wanted,left,lost,ok:!left.length&&!lost.length};
+}
+
 // Checks the ledger against the suites (one list of the e2e suite's and the unit suite's files): every test must be cited,
 // and every citation must name what it says it names (one test for a title, every test of the file for (all n)). outside
 // lists helper modules that declare tests (testsOutsideSpecs, testsOutsideUnitFiles), which the ledger cannot cite and the
 // check therefore refuses. A test file whose tests the script cannot all see (uncountable) fails the check too, whatever
 // the ledger cites, since a test it cannot see no row can cite. The file:line sources of rows no test pins must name lines
-// of a file of the repository (repository, this one by default).
+// of a file of the repository (repository, this one by default), and so must the spec items and the new tests hold there
+// (checkCarried); a row may leave those two cells empty.
 export function checkLedger(suite,ledgerText,{outside=[],repository=root}={}){
   const {rows,problems}=parseLedger(ledgerText);
   for(const item of outside){
@@ -1060,10 +1156,12 @@ export function checkLedger(suite,ledgerText,{outside=[],repository=root}={}){
     if(count==null){sources.push(where+": there is no such file");continue}
     if(source.from<1||source.to<source.from||source.to>count)sources.push(where+": "+(source.to<source.from?"the lines run backwards":"the file has "+count+" lines"));
   }
+  const carried=checkCarried(rows,repository),place=({row,text})=>row.id+" (line "+row.line+"): "+text;
   const uncited=suite.flatMap(file=>file.tests.filter(test=>!cited.has(test)).map(test=>({test,cite:citation(test,file.tests)})));
   const twice=[...cited].filter(([,ids])=>new Set(ids).size>1).map(([test,ids])=>({test,ids:[...new Set(ids)]}));
   const uncountable=suite.filter(file=>file.problems?.length).map(file=>({file:file.file,problems:file.problems}));
-  return {rows,uncited,missing,sources,problems,twice,uncountable,ok:!uncited.length&&!missing.length&&!sources.length&&!problems.length&&!uncountable.length};
+  return {rows,uncited,missing,sources,problems,twice,uncountable,items:carried.items.map(place),tests:carried.tests.map(place),
+    ok:!uncited.length&&!missing.length&&!sources.length&&!problems.length&&!uncountable.length&&!carried.items.length&&!carried.tests.length};
 }
 
 const quoteTitle=text=>"\""+text.replace(/[\\"|`*_<>\[\]]/g,"\\$&")+"\"";
@@ -1210,6 +1308,8 @@ function checkReport(result,suites,ledgerPath){
   lines.push("Ledger "+ledgerPath+": "+result.rows.length+" rows cite "+parts.join(" and ")+".");
   const noTest=result.rows.filter(row=>row.sources.length).length;
   if(noTest)lines.push(noTest+" of the rows name"+(noTest>1?"":"s")+" no test and the file:line "+(noTest>1?"they come":"it comes")+" from instead.");
+  const withItem=result.rows.filter(row=>row.items.length).length,withTest=result.rows.filter(row=>row.tests.length).length;
+  if(withItem||withTest)lines.push("The new UI's side: "+withItem+" of the rows name a spec item and "+withTest+" a new test.");
   if(result.uncited.length){
     lines.push("","Tests no row cites ("+result.uncited.length+"):");
     for(const {test,cite} of result.uncited)lines.push("  "+test.file+":"+test.line+"  cite as: "+cite);
@@ -1221,6 +1321,14 @@ function checkReport(result,suites,ledgerPath){
   if(result.sources.length){
     lines.push("","Sources that name no lines of a file ("+result.sources.length+"):");
     for(const item of result.sources)lines.push("  "+item);
+  }
+  if(result.items.length){
+    lines.push("","Spec items that no chapter states ("+result.items.length+"):");
+    for(const item of result.items)lines.push("  "+item);
+  }
+  if(result.tests.length){
+    lines.push("","New tests that do not hold ("+result.tests.length+"):");
+    for(const item of result.tests)lines.push("  "+item);
   }
   if(result.problems.length){
     lines.push("","Ledger lines that cannot be read ("+result.problems.length+"):");
@@ -1237,13 +1345,31 @@ function checkReport(result,suites,ledgerPath){
   return lines.join("\n");
 }
 
-const USAGE="Usage: node scripts/ui-ledger.mjs [--list | --json | --check] [--dir <e2e folder>] [--root <repository>] [--ledger <ledger.md>]";
+// How many rows of each milestone the new UI carries, and the rows it does not carry yet, each with why and with the start of
+// its behaviour.
+function carriedReport(result,milestones,ledgerPath){
+  const lines=[],start=text=>text.length>100?text.slice(0,100).replace(/\s+\S*$/,"")+"…":text;
+  const counts=milestones.map(name=>{const all=result.wanted.filter(row=>row.milestone===name).length;return name+" "+(all-result.left.filter(({row})=>row.milestone===name).length)+" of "+all});
+  lines.push("Ledger "+ledgerPath+", rows to keep that name a spec item and a new test: "+counts.join(", ")+".");
+  if(result.left.length){
+    lines.push("","Rows the new UI does not carry yet ("+result.left.length+"):");
+    for(const {row,why} of result.left)lines.push("  "+row.id+" (line "+row.line+", "+row.milestone+"): "+why.join("; ")+". "+start(row.behaviour));
+  }
+  if(result.lost.length){
+    lines.push("","Ledger lines that cannot be read ("+result.lost.length+"):");
+    for(const item of result.lost)lines.push("  "+item);
+  }
+  return lines.join("\n");
+}
+
+const USAGE="Usage: node scripts/ui-ledger.mjs [--list | --json | --check] [--carried <milestones, as in M1,M2>] [--dir <e2e folder>] [--root <repository>] [--ledger <ledger.md>]";
 
 // Returns the exit code: 0, 1 when --check finds a test no row cites, a citation that names no test, a row that names no
-// source or a source that names no lines of a file, 2 when the arguments, a suite or the ledger cannot be read. An unknown
-// argument is refused, so that a mistyped --check never passes as a plain count.
+// source, a source that names no lines of a file, a spec item no chapter states or a new test that does not hold, or when
+// --carried finds a row the new UI does not carry yet, 2 when the arguments, a suite or the ledger cannot be read. An
+// unknown argument is refused, so that a mistyped --check never passes as a plain count, and so is a milestone no row has.
 export function main(argv=process.argv.slice(2),{log=console.log,cwd=process.cwd()}={}){
-  const flags=new Set(["--list","--json","--check"]),values=new Set(["--dir","--root","--ledger"]),options={};
+  const flags=new Set(["--list","--json","--check"]),values=new Set(["--dir","--root","--ledger","--carried"]),options={};
   for(let index=0;index<argv.length;index++){
     const arg=argv[index];
     if(flags.has(arg))options[arg]=true;
@@ -1251,11 +1377,24 @@ export function main(argv=process.argv.slice(2),{log=console.log,cwd=process.cwd
     else{log("Unknown or incomplete argument "+JSON.stringify(arg)+".\n"+USAGE);return 2}
   }
   if([...flags].filter(flag=>options[flag]).length>1){log("Pick one of --list, --json and --check.\n"+USAGE);return 2}
+  // An empty list of milestones is one no row has, never a run without --carried.
+  const milestones=options["--carried"]?.split(",").map(name=>name.trim());
+  if(milestones&&(options["--list"]||options["--json"])){log("--carried goes alone or with --check.\n"+USAGE);return 2}
   // A run that names neither suite reads both of this repository's; one that names a suite reads only what it names.
   const both=!options["--dir"]&&!options["--root"],shown=path=>relative(cwd,path).replace(/\\/g,"/")||".";
   const dir=options["--dir"]||both?resolve(cwd,options["--dir"]||join(root,"ui","e2e")):null;
   const repository=options["--root"]||both?resolve(cwd,options["--root"]||root):null;
   const ledgerPath=resolve(cwd,options["--ledger"]||join(root,"docs","ui-spec","ledger.md"));
+  let ledger=null,carried=null;
+  if(options["--check"]||milestones){try{ledger=readFileSync(ledgerPath,"utf8")}catch(error){log("Cannot read the ledger "+ledgerPath+": "+(error?.message||error));return 2}}
+  if(milestones){
+    const result=carriedRows(ledger,milestones,{repository:repository||root});
+    const strange=milestones.filter(name=>!result.wanted.some(row=>row.milestone===name));
+    if(strange.length){log("No row to keep has the milestone "+strange.map(name=>JSON.stringify(name)).join(" or ")+".\n"+USAGE);return 2}
+    carried={code:result.ok?0:1,report:carriedReport(result,milestones,shown(ledgerPath))};
+    // The rows alone need neither suite read.
+    if(!options["--check"]){log(carried.report);return carried.code}
+  }
   let e2e=null,unit=null,e2eOutside=[],unitOutside=[];
   if(dir){try{e2e=suiteTests(dir);e2eOutside=testsOutsideSpecs(dir)}catch(error){log("Cannot read the suite in "+dir+": "+(error?.message||error));return 2}}
   if(repository){try{unit=unitTests(repository);unitOutside=testsOutsideUnitFiles(repository,unit)}catch(error){log("Cannot read the unit tests in "+repository+": "+(error?.message||error));return 2}}
@@ -1269,11 +1408,10 @@ export function main(argv=process.argv.slice(2),{log=console.log,cwd=process.cwd
   }
   if(options["--list"]){log(listReport(suite));return 0}
   if(options["--check"]){
-    let text;
-    try{text=readFileSync(ledgerPath,"utf8")}catch(error){log("Cannot read the ledger "+ledgerPath+": "+(error?.message||error));return 2}
-    const result=checkLedger(suite,text,{outside,repository:repository||root});
+    const result=checkLedger(suite,ledger,{outside,repository:repository||root});
     log(checkReport(result,{e2e,unit},shown(ledgerPath)));
-    return result.ok?0:1;
+    if(carried)log("\n"+carried.report);
+    return result.ok&&!carried?.code?0:1;
   }
   log([e2e?countsReport(e2e,shown(dir),e2eOutside):null,unit?unitCountsReport(unit,shown(repository),unitOutside):null].filter(Boolean).join("\n\n"));
   return 0;

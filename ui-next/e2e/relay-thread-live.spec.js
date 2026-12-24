@@ -69,6 +69,65 @@ test("WIRE-RESUME-01: a Cursor turn stays live through a fresh page with its ori
   }
 });
 
+test("CONV-STEP-01, CONV-STEP-03 d: a harness's tool reads as running under the name it came with, takes its better name and its kind on the same row while it runs, and one the turn's end left running reads done",async({page})=>{
+  const cleanups=[],scope={after:step=>cleanups.push(step)};
+  try{
+    const command="node -e \"console.log('tour')\"",grok={version:1,name:"run_terminal_command",kind:"execute",namespace:"grok_build",label:"Run Command",read_only:false};
+    const fx=await scriptedAcp(scope,{
+      initialize:{protocolVersion:1,agentCapabilities:{loadSession:true}},
+      sessionNew:{sessionId:"test-grok"},
+      prompts:[{steps:[
+        {update:{sessionUpdate:"tool_call",toolCallId:"call-run",title:"run_terminal_command",rawInput:{command,description:"Print the tour"},_meta:{"x.ai/tool":grok}}},
+        {waitForRelease:"name"},
+        {update:{sessionUpdate:"tool_call_update",toolCallId:"call-run",kind:"execute",title:`Execute \`${command}\``,rawInput:{variant:"Bash",command,description:"Print the tour",is_background:false},_meta:{"x.ai/tool":{...grok,input:{command}}}}},
+        {waitForRelease:"end"},
+        {update:{sessionUpdate:"tool_call_update",toolCallId:"call-run",status:"completed",rawOutput:{type:"Bash",output:[...Buffer.from("tour\n")],output_for_prompt:"exit: 0\ntour\n",exit_code:0,command,truncated:false,signal:null,timed_out:false}}},
+        {update:{sessionUpdate:"tool_call",toolCallId:"call-read",title:"read_file",rawInput:{path:"greet.py"},status:"in_progress"}},
+        {waitForRelease:"finish"},
+        {update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"It printed tour."}}},
+      ]}],
+    });
+    const relay=await acpRelay(scope,"grok",fx,{harnessTextSegments:["grok"]});
+    const go=name=>writeFile(fx.env.TREBELL_ACP_SCENARIO+".released-"+name,"",{flag:"wx"});
+    const {thread}=await relay.rpc("thread/start",{cwd:fx.root,permissionProfile:"full"});
+    const bridge=await bridgeToRelay(page,{wsUrl:relay.url});
+    await routeNativeModels(page);
+    await page.goto(`/next/thread/${thread.id}`);
+    await expect.poll(()=>bridge.sent("thread/turns/list").length).toBe(1);
+    await relay.rpc("turn/start",{threadId:thread.id,input:[{type:"text",text:"Print the tour"}]});
+    const steps=page.locator('[data-tb="turn.item"]:has([data-tb="step.toggle"])'),run=page.locator('[data-tb-item-id="call-run"]'),read=page.locator('[data-tb-item-id="call-read"]');
+    await expect(hook(run,"step.label")).toHaveText("run_terminal_command");
+    await expect(run).toHaveAttribute("data-tb-state","running");
+    const key=await run.getAttribute("data-tb-row-id"),clock=await hook(run,"step.clock").getAttribute("data-tb-clock");
+    await run.evaluate(row=>{window.__tbRun=row});
+    await go("name");
+    await expect(hook(run,"step.label")).toHaveText(`Execute \`${command}\``);
+    await expect(run).toHaveAttribute("data-tb-kind","commandExecution");
+    await expect(run).toHaveAttribute("data-tb-state","running");
+    await expect(run).toHaveAttribute("data-tb-row-id",key);
+    await expect(hook(run,"step.clock")).toHaveAttribute("data-tb-clock",clock);
+    expect(await run.evaluate(row=>row===window.__tbRun),"the same row, renamed in place").toBe(true);
+    await expect(steps).toHaveCount(1);
+    await go("end");
+    await expect(run).toHaveAttribute("data-tb-state","done");
+    await expect(read).toHaveAttribute("data-tb-state","running");
+    await expect(steps).toHaveCount(2);
+    // The turn ends without the read's end: its row settles with the turn.
+    await go("finish");
+    const line=hook(page,"turn.working");
+    await expect(line).toHaveAttribute("data-tb-outcome","finished");
+    await expect(line).toHaveAttribute("data-tb-steps","2");
+    await line.click();
+    await hook(page,"turn.group").click();
+    await expect(read).toHaveAttribute("data-tb-state","done");
+    await hook(run,"step.toggle").click();
+    await expect(hook(run,"step.command"),"opened, the line it really ran").toHaveText(command);
+    await expect(hook(run,"step.output")).toHaveText("tour");
+  }finally{
+    for(const close of cleanups.reverse())await close();
+  }
+});
+
 test("REQUEST-FORM-01: a live viewer takes over a typed ACP form and the scripted harness gets the exact answer",async({page})=>{
   const cleanups=[],scope={after:step=>cleanups.push(step)};
   try{

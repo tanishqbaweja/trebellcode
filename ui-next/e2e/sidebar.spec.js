@@ -635,6 +635,57 @@ test("SIDEBAR-EMPTY-01 a to c: the still placeholder shows until the list answer
   await expect(hook(page,"sidebar.listFailed")).toHaveCount(0);
 });
 
+test("SIDEBAR-EMPTY-01: Retry reads Retrying and takes no press while the list is read again, and is Retry again when that read fails too",async({page})=>{
+  const reading=Promise.withResolvers();
+  let reads=0;
+  await agentStandIn(page,{answer:async method=>{
+    if(method!=="trebell/threads/list")return undefined;
+    if(++reads>1)await reading.promise;
+    throw rpcError("database is locked");
+  }});
+  await page.goto("/next/");
+  const retry=hook(page,"sidebar.retry");
+  await expect(retry).toHaveText("Retry");
+  await retry.click();
+  await expect(retry).toHaveText("Retrying");
+  await expect(retry).toBeDisabled();
+  reading.resolve();
+  await expect(retry).toHaveText("Retry");
+  await expect(retry).toBeEnabled();
+  await expect(hook(page,"sidebar.listFailed")).toContainText("database is locked");
+  expect(reads).toBe(2);
+});
+
+test("SIDEBAR-LIST-01 h: the row of a thread opened from its address, from a search then cleared, from the palette and by a key is in view each time, and a list the person scrolled away stays there",async({page})=>{
+  const now=Date.now(),id=index=>`th-${String(index).padStart(4,"0")}`;
+  const feed=standInFeed(Array.from({length:1000},(_,index)=>feedRecord(id(index),{activityAtMs:now-index*1_000})));
+  const socket=await agentStandIn(page,{answer:feedAnswers(feed)});
+  const current=async index=>{
+    await expect(row(page,id(index))).toHaveAttribute("aria-current","page");
+    const list=await hook(page,"sidebar.list").boundingBox(),box=await row(page,id(index)).boundingBox();
+    expect(box.y).toBeGreaterThanOrEqual(list.y-1);expect(box.y+box.height).toBeLessThanOrEqual(list.y+list.height+1);
+  };
+  await page.goto(`/next/thread/${id(500)}`);
+  await current(500);
+  const search=hook(page,"sidebar.search");
+  await search.fill(id(800));await row(page,id(800)).click();
+  await hook(page,"sidebar.searchClear").click();
+  await current(800);
+  await page.keyboard.press("Control+k");await page.keyboard.type(id(200));
+  await page.locator(`[data-tb="palette.item"]`).filter({hasText:id(200)}).first().click();
+  await current(200);
+  await row(page,id(200)).focus();
+  for(const index of [199,198,197]){await page.keyboard.press("Control+Shift+[");await current(index);await row(page,id(index)).focus()}
+  // From here on the list is the person's.
+  const box=await hook(page,"sidebar.list").boundingBox();
+  await page.mouse.move(box.x+box.width/2,box.y+box.height/2);await page.mouse.wheel(0,100_000);
+  await expect(row(page,id(999))).toBeVisible();
+  const top=()=>hook(page,"sidebar.list").evaluate(list=>list.scrollTop),before=await top();
+  socket.frame("trebell/threads/changed",feed.change(id(998),{title:"Renamed far below"}));
+  await expect(row(page,id(998))).toContainText("Renamed far below");
+  expect(await top()).toBe(before);
+});
+
 test("SIDEBAR-MENU-01, COMPONENT-MENU-01: a second press on the row's menu button closes its menu and gives the keyboard to the row; a press on another row's button moves the menu there",async({page})=>{
   const now=Date.now();
   const feed=standInFeed([feedRecord("th-a",{activityAtMs:now-1_000}),feedRecord("th-b",{activityAtMs:now-2_000})]);

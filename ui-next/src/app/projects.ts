@@ -91,6 +91,8 @@ export function adoptProjects(projects: readonly Project[]): void {
 }
 
 export const knownProjects = (): readonly Project[] => current.state === "ready" ? current.projects : [];
+/** Where a new draft goes that names no project: the one used last, or General chat with none. Undefined until the list is read. */
+export const lastUsedFolder = (): Folder | null | undefined => current.state === "ready" ? (current.projects[0] ?? null) : undefined;
 
 export async function openFolder(path: string): Promise<Project> {
   return projectOf((await request("/api/projects", fetch, path))["project"]);

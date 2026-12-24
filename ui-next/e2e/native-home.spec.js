@@ -230,6 +230,14 @@ test("SIDEBAR-FOOTER-01: the active provider and connection follow bootstrap and
   expect(writes).toEqual([]);
 });
 
+for (const [what, rules, key] of [["its key", [], "Ctrl+,"], ["the key the person gave it", [{ command: "settings", key: "Ctrl+Alt+S" }], "Ctrl+Alt+S"], ["no key once the person took it away", [{ command: "settings", key: "" }], ""]]) test(`SIDEBAR-FOOTER-01: Settings shows ${what} beside its name, and Usage, whose command has none, only its name`, async ({ page }) => {
+  await workspace(page, { bootstrap: () => native, settings: { keybindingRules: rules } });
+  await expect(hook(page, "sidebar.settings")).toHaveText(`Settings${key}`);
+  await expect(hook(page, "sidebar.usage")).toHaveText("Usage");
+  await page.keyboard.press("Control+,");
+  await expect(hook(page, "dialog.classicSettings")).toHaveCount(key === "Ctrl+," ? 1 : 0);
+});
+
 test("SIDEBAR-FOOTER-01: another harness owns its name and status, including a server still starting", async ({ page }) => {
   let active = { agentRuntime: "opencode", agentRuntimeReady: false, agentRuntimeStatus: { serverStarting: true, message: "Waiting for the server" } };
   const { selections } = await workspace(page, { bootstrap: () => active });

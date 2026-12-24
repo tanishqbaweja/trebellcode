@@ -25,14 +25,12 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
   // The list names a claimed row, even if another window chose a later one. The feed can arrive before that list.
   const claimed = items.find(item => item.starting);
   const starting = useTrebell(state => state.feed.records[threadId]?.run === "starting" && composerTurn(state, threadId) === "none");
-  // A message whose start failed waits for the person, and says why until it goes.
-  const unsent = items.find(item => item.notStarted)?.notStarted;
-  const held = useTrebell(state => {
+  // Nothing starts by itself behind a turn that did not complete, or a message the server could not start.
+  const waiting = useTrebell(state => {
     const key = state.turns.byThread[threadId]?.at(-1);
     const status = key && state.turns.byKey[key]?.status;
-    return status === "cancelled" || status === "failed";
+    return status === "cancelled" || status === "failed" || (status === "completed" && items.some(item => item.notStarted && !item.starting));
   });
-  const waiting = held || !!unsent;
   useEffect(() => {
     const adapter = appTimeline();
     return current && adapter ? queue.watch(adapter, environment) : undefined;
@@ -44,6 +42,21 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
     if (!first) return undefined;
     return bindSendNow(threadId, () => { if (!off && !stopping && joins) queue.sendNow(first); });
   }, [threadId, first, queue, off, stopping, joins]);
+  // Send now and Remove take their own message out of the list. The keyboard goes on to the same button of the next one, or of the one
+  // before, and to the text box once none is left, unless the person has put it elsewhere meanwhile (KEYS-RETURN-01).
+  const pressed = useRef<{ readonly id: string; readonly at: number; readonly hook: string } | null>(null);
+  const list = useRef<HTMLOListElement>(null);
+  useLayoutEffect(() => {
+    const was = pressed.current;
+    if (!was || !ready || items.some(item => item.id === was.id)) return;
+    pressed.current = null;
+    if (document.activeElement !== document.body || document.querySelector("[data-tb-layer]")) return;
+    const row = list.current?.children[Math.min(was.at, items.length - 1)];
+    for (const next of [row?.querySelector<HTMLElement>(`[data-tb="${was.hook}"]`), document.querySelector<HTMLElement>('[data-tb="composer.input"]')]) {
+      next?.focus({ preventScroll: true });
+      if (next && document.activeElement === next) return;
+    }
+  }, [items, ready]);
   const previous = useRef(edit?.session);
   useLayoutEffect(() => {
     if (previous.current === edit?.session) return;
@@ -60,7 +73,7 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
         <div className={styles.queue} data-tb="queue" data-tb-state={waiting ? "waiting" : "following"}>
           {waiting && items.length > 0 && <p>{t("queue.waiting")}</p>}
           {items.length > 0 && (
-            <ol aria-label={t("queue.label")}>
+            <ol ref={list} aria-label={t("queue.label")}>
               {items.map((item, at) => {
                 const editing = item.id === edit?.original.id;
                 const onWay = (sending && busy === item.id) || (claimed ? claimed === item : starting && !waiting && at === 0);
@@ -69,12 +82,19 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
                   <li key={item.id} data-tb="queue.item" data-tb-queue-id={item.id} data-tb-state={onWay ? "sending" : editing ? "editing" : "waiting"}>
                     <span className={styles.text} data-tb-data="" title={draft.text} dir="auto">{draft.text}</span>
                     {draft.attachments.length > 0 && <span>{t("queue.files", { count: draft.attachments.length })}</span>}
-                    <button type="button" disabled={off || editing || stopping || !joins || (!draft.text.trim() && !draft.attachments.length)} data-tb="queue.sendNow" onClick={pressOnce(() => queue.sendNow(item))}>
+                    <button type="button" disabled={off || editing || stopping || (!draft.text.trim() && !draft.attachments.length)}
+                      aria-disabled={joins ? undefined : true} title={joins ? undefined : t("queue.sendNow.off", { harness: props.harness })}
+                      data-tb="queue.sendNow" onClick={pressOnce(() => {
+                        if (!joins) return;
+                        pressed.current = { id: item.id, at, hook: "queue.sendNow" };
+                        queue.sendNow(item);
+                      })}>
                       {t(onWay ? "queue.sending" : "queue.sendNow")}
                     </button>
                     <button type="button" disabled={off || !!edit} data-tb="queue.edit" onClick={pressOnce(() => queue.edit(item))}>{t("queue.edit")}</button>
-                    <button type="button" disabled={off || editing} data-tb="queue.remove" onClick={pressOnce(() => queue.remove(item))}>{t("queue.remove")}</button>
+                    <button type="button" disabled={off || editing} data-tb="queue.remove" onClick={pressOnce(() => { pressed.current = { id: item.id, at, hook: "queue.remove" }; queue.remove(item); })}>{t("queue.remove")}</button>
                     {items.length > 1 && <Move queue={queue} item={item} up={at > 0} down={at < items.length - 1} off={off || editing} />}
+                    {item.notStarted && !onWay && <p className={styles.why} data-tb="queue.notSent">{t("queue.notSent")} <span data-tb-data="" dir="auto">{item.notStarted}</span></p>}
                   </li>
                 );
               })}
@@ -84,9 +104,7 @@ export function ThreadComposer(props: ComposerProps & { readonly threadId: strin
             <button type="button" disabled={!current} onClick={pressOnce(() => void queue.refresh())}>{t("action.retry")}</button>
           </p>}
           {changed && <p role="status">{t("queue.changed")}</p>}
-          {unsent && (!note || note === unsent)
-            ? <p role="status" data-tb="composer.note" data-tb-kind="queue">{t("queue.notStarted")} <span data-tb-data="">{unsent}</span></p>
-            : note && <p role="status" data-tb="composer.note" data-tb-kind="queue"><span data-tb-data="">{note}</span></p>}
+          {note && <p role="status" data-tb="composer.note" data-tb-kind="queue"><span data-tb-data="">{note}</span></p>}
         </div>
       )}
       <Composer key={edit ? "editing" : "draft"} {...props} editing={edit ? {

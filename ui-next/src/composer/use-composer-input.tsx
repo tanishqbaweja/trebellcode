@@ -140,6 +140,8 @@ export function useComposerInput(props: ComposerProps, draft: Draft, input: RefO
       const result = send();
       // A model picker may take focus now or once the file is in. Neither should see repeats of the Enter that asked for it.
       if (keyboard && (result === "asked" || result === "waiting")) ignorePressRest(true);
+      // A press on Send leaves the keyboard on the button, which is Stop from here on. What the person types next is the next message.
+      if (!keyboard && result === "sent") input.current?.focus();
     }
   };
   const keyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {

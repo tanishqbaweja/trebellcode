@@ -96,6 +96,9 @@ test("SIDEBAR-SEARCH-01: match every word across title and project name, open fo
   assert.deepEqual(keys("work"), []);
   assert.deepEqual(keys("manual"), ["section:active", "row:a"]);
   assert.deepEqual(keys("  "), ["section:active", "row:a", "row:c", "section:settled"]);
+  // What matches keeps the list's own order.
+  const newest = sidebarSections(["c", "b", "a"], records);
+  assert.deepEqual(listEntries(newest, {}, { query: "re", records, projects }).map(entry => entry.key), ["section:active", "row:c", "row:a", "section:settled", "row:b"]);
 });
 
 test("SIDEBAR-LIST-01 d: of 1,000 rows only those within a view's height of the view are drawn, and the list's height reaches the last", () => {
