@@ -14,6 +14,7 @@ import { TEXT_SEGMENT, classicAnswer, classicFrame, isFinalTextSegment, isNative
 import { compactionsOfTurns, createThreadCompactions } from "./thread-compactions.mjs";
 import { diffChanges } from "./turn-changes.mjs";
 import { stepChanges } from "./step-changes.mjs";
+import { createPictureStore, picturesOf } from "./tool-pictures.mjs";
 import { runtimeHarnessLabel } from "./runtime-instructions.mjs";
 import { OpenCodeAgentSession, remapOpenCodeTurns } from "./opencode-agent-session.mjs";
 import { OpenCode2AgentSession } from "./opencode2-agent-session.mjs";
@@ -360,7 +361,11 @@ export async function contextualAgentPrompt(input=[],additionalContext={},{parts
 
 // A tool's locations and a plan's entries are lists of objects; an entry that is not one (null, a string) is left out, not the update.
 const acpEntries=list=>(Array.isArray(list)?list:[]).filter(entry=>entry&&typeof entry==="object"&&!Array.isArray(entry));
+// pictures: those of the call's answer, as the thread keeps them (tool-pictures.mjs).
 function acpToolItem(update,newId=randomUUID){
+  const item=callItem(update,newId);return update.pictures?.length?{...item,pictures:update.pictures}:item;
+}
+function callItem(update,newId){
   const id=String(update.toolCallId||newId()),locations=acpEntries(update.locations);
   // A call ACP calls pending has not started yet (its input still streams, it waits on its approval, or a Muse Code workflow's agent is
   // only scheduled): its row reads pending, as a plan's step that has not started does. One still pending when its turn completed did
@@ -1246,6 +1251,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // The last context reading of each thread whose turn runs, kept on the thread when the turn ends (finishTurn).
   const tokenReadings=new Map();
+  const pictures=createPictureStore(threadStore.path?dirname(threadStore.path):null);
+  // The pictures a call's answer holds are kept as files of its thread, once it has ended, and its item names them.
+  function withPictures(threadId,update){
+    if(update.status!=="completed"&&update.status!=="failed")return update;
+    const found=[...(update.pictures??[]),...picturesOf(update.content)];return found.length?{...update,pictures:pictures.keep(threadId,found)}:update;
+  }
+  // A fork has its source's pictures as its own, whatever becomes of that thread.
+  function forkThread(source,options){const made=materializeAgentFork(threadStore,source,options);pictures.copy(source.id,made.stored.id);return made}
   const threadCompactions=createThreadCompactions({threadStore,peek:peekThread,emit,emitSegment,now,newId});
   // Each running turn's phase and its usage so far, by thread, which its end lets go (sendPhase and nativeTurnWork below).
   const turnPhases=new Map(),turnUsage=new Map();
@@ -2892,7 +2905,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // The text before the call is a segment of its own, stored before the call's item (cutSegments).
       if(turnId)cutSegments(source||toolSession,threadId,turnId,String(update.toolCallId||""));
       const key=threadId+":"+String(update.toolCallId||"");
-      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId});const {item}=lifecycle;
+      const lifecycle=agentToolLifecycle(withPictures(threadId,refusedUpdate(key,update)),liveToolOutput.get(key)||"",{newId});const {item}=lifecycle;
       const start=toolStart(threadId,turnId,item.id);
       const pending=turnId&&writeToolItem(threadId,String(update.toolCallId||""),turnId,item,{done:lifecycle.terminal});
       const startedAtMs=now();
@@ -2907,7 +2920,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       else if(lifecycle.output)liveToolOutput.set(key,lifecycle.output);
     }else if(type==="tool_call_update"){
       const key=threadId+":"+String(update.toolCallId||"");
-      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId});const {item}=lifecycle;
+      const lifecycle=agentToolLifecycle(withPictures(threadId,refusedUpdate(key,update)),liveToolOutput.get(key)||"",{newId});const {item}=lifecycle;
       // A Native call that failed only because the close cut off its approval did not run: its row reads not run and says why.
       if(item.type==="dynamicToolCall"&&item.status==="failed"&&item.rawOutput?.error===APPROVAL_CUT_OFF){item.status="notRun";item.rawOutput=APPROVAL_CUT_OFF}
       const callTurnId=turnId&&toolUpdateTurn(threadId,String(update.toolCallId||""),turnId);if(turnId&&!callTurnId)return;
@@ -3429,7 +3442,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(runtimeSession instanceof ClaudeAgentSession){closedSessions.add(runtimeSession);const deleted=runtimeSession.delete();cancelThreadRequests(params.threadId);await deleted.catch(()=>{})}else if(runtimeSession)await closeThreadSession(runtimeSession,params.threadId).catch(()=>{});
       for(const [id,entry] of queuedWindows)if(entry.threadId===params.threadId)queuedWindows.delete(id);
       for(const row of agentQueue(state,params.threadId))queueNotStarted.delete(row.id);
-      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
+      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);pictures.forget(params.threadId);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
     }
     if(method==="thread/section/move"){
       // The thread goes where beforeThreadId says (thread-section-order.mjs), and the place is kept with the thread. Neither a move nor
@@ -3728,7 +3741,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(source.status?.type==="active")throw new Error("Stop the running Native turn before forking this thread.");
         const providerSessionId=`native_${newId()}`;
         const providerMeta={...(source.providerMeta||{}),nativeFork:{sourceThreadId:source.id,sourceSessionId:source.providerSessionId||null,createdAt:now()}};
-        const materialized=materializeAgentFork(threadStore,source,{runtime:"native",providerSessionId,providerMeta,excludeTurns:Boolean(params.excludeTurns)});
+        const materialized=forkThread(source,{runtime:"native",providerSessionId,providerMeta,excludeTurns:Boolean(params.excludeTurns)});
         emit("thread/started",{thread:materialized.thread});return {thread:materialized.thread};
       }
       // Muse Code refuses a fork of its completed turns (InvalidCut; Muse 1.4.13 answers forkBoundaryInvalid), so a Muse Code fork
@@ -3739,7 +3752,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(source.status?.type==="active")throw new Error("Stop the running Muse Code turn before forking this thread.");
         const {setup:_setup,historyHandoff:_handoff,...kept}=source.providerMeta||{};
         const providerMeta={...kept,historyHandoff:{status:"pending",runtime:"muse",fork:true,forkedFromThreadId:source.id,previousSessionId:source.providerSessionId||null,sessionId:null,reason:"forked",at:now()}};
-        const materialized=materializeAgentFork(threadStore,source,{runtime:"muse",providerSessionId:"",freshSession:true,providerMeta,excludeTurns:Boolean(params.excludeTurns)});
+        const materialized=forkThread(source,{runtime:"muse",providerSessionId:"",freshSession:true,providerMeta,excludeTurns:Boolean(params.excludeTurns)});
         emit("thread/started",{thread:materialized.thread});return {thread:materialized.thread};
       }
       const runtimeSession=sessions.get(source.id)||await ensureSession(source,context,{});
@@ -3755,7 +3768,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const providerMeta={...(source.providerMeta||{}),setup:fork};
       // A Claude fork carries only its own pending fork: the source's rewind backup belongs to the source thread.
       if(runtimeSession instanceof ClaudeAgentSession){delete providerMeta.claudeFork;delete providerMeta.claudeRewindBackup;if(fork.lazyFork)providerMeta.claudeFork=fork.lazyFork}
-      const materialized=materializeAgentFork(threadStore,forkSource,{runtime,providerSessionId,providerMeta,excludeTurns:Boolean(params.excludeTurns)});
+      const materialized=forkThread(forkSource,{runtime,providerSessionId,providerMeta,excludeTurns:Boolean(params.excludeTurns)});
       emit("thread/started",{thread:materialized.thread});return {thread:materialized.thread};
     }
     if(method==="turn/start"){
@@ -4318,6 +4331,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     await Promise.all(closes);return closes.length;
   }
   return {reset:closeSessions,closeRuntimeSessions,
+  // A picture an item of a thread names (item.pictures), as a file and its type, or null.
+  picture:(threadId,id)=>pictures.file(threadId,id),
   // A turn of a Codex thread began, whoever started it: the windows of the new UI hear it from here on. A deleted thread is let go.
   codexTurnStarted(threadId){if([...socketContexts].some(readsCodex))codex?.noticed(String(threadId))},
   codexThreadGone(threadId){

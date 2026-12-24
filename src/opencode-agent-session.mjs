@@ -13,6 +13,7 @@ import { isDocumentTextPath } from "./document-text.mjs";
 import { attachmentLine } from "./attachment-line.mjs";
 import { PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
 import { retryNotice } from "./retry-notice.mjs";
+import { picturesOf } from "./tool-pictures.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { NATIVE_PROMPT_PROVENANCE } from "./native-request-metrics.mjs";
 import { normalizePermissionKind, normalizePermissionMode, permissionDisposition, permissionRefusalWords } from "./permission-policy.mjs";
@@ -1360,8 +1361,8 @@ export class OpenCodeAgentSession{
         const answers=Array.isArray(state.metadata?.answers)?state.metadata.answers:null;
         const output=read?unwrapOpenCodeRead(state.output):question?openCodeQuestionText(input.questions,answers,state.status==="error"?state.error:answers?"":state.output):state.output??(status==="in_progress"?openCodeRunOutput(part.tool,state.metadata):null);
         const notAllowed=status==="failed"?this.refusedCalls.get(String(part.callID||"")):undefined,exitCode=openCodeExitCode(part.tool,state.metadata);
-        const changes=openCodeChanges(part.tool,input,status==="completed"?state.metadata:null);
-        const update={sessionUpdate:state.status==="pending"?"tool_call":"tool_call_update",toolCallId:part.callID||part.id,title:openCodeToolTitle(part.tool,{title:state.title,input,cwd:this.cwd}),kind:toolKind(part.tool),status,rawInput:input,rawOutput:output||state.error||null,...(read||question?{textOutput:true}:{}),...(notAllowed?{notAllowed}:{}),...(exitCode===null?{}:{exitCode}),...(changes?{changes}:{}),...(status==="completed"?openCodeCutOutput(part.tool,state.metadata):{})};
+        const changes=openCodeChanges(part.tool,input,status==="completed"?state.metadata:null),pictures=picturesOf(state.attachments);
+        const update={sessionUpdate:state.status==="pending"?"tool_call":"tool_call_update",toolCallId:part.callID||part.id,title:openCodeToolTitle(part.tool,{title:state.title,input,cwd:this.cwd}),kind:toolKind(part.tool),status,rawInput:input,rawOutput:output||state.error||null,...(read||question?{textOutput:true}:{}),...(notAllowed?{notAllowed}:{}),...(exitCode===null?{}:{exitCode}),...(changes?{changes}:{}),...(pictures.length?{pictures}:{}),...(status==="completed"?openCodeCutOutput(part.tool,state.metadata):{})};
         this.onUpdate?.({sessionId:this.sessionId,update});
         // The task tool names the subagent's session once it has created it.
         if(part.tool==="task"&&part.state?.metadata?.sessionId)await this.#applyChildRules(part.state.metadata.sessionId);

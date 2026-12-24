@@ -9,6 +9,7 @@ import { normalizePermissionKind, normalizePermissionMode } from "./permission-p
 import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
+import { picturesOf } from "./tool-pictures.mjs";
 import { isUserResponseTimeout } from "./user-response-timeout.mjs";
 
 const STOPPED=Symbol("opencode2-stopped");
@@ -753,7 +754,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     if(event.type==="session.tool.called"){const id=String(data.id),call=this.#toolCall(id);call.input=data.input&&typeof data.input==="object"?data.input:{};this.#toolRow("tool_call_update",id,call,call.name==="question"?{status:"in_progress",rawOutput:questionRow(call,null,"")}:{status:"in_progress"});return}
     if(event.type==="session.tool.progress"){const id=String(data.id),call=this.#toolCall(id),output=openCodeRunOutput(call.name,data.metadata);if(output!==null)this.#toolRow("tool_call_update",id,call,{status:"in_progress",rawOutput:output});return}
     // A command's row carries the exit code OpenCode kept for it (openCodeExitCode): one that exited non-zero reads as failed.
-    if(event.type==="session.tool.success"){const id=String(data.id),call=this.#toolCall(id),output=outputText(data.content);this.toolCalls.delete(id);this.#toolRow("tool_call_update",id,call,{status:"completed",metadata:data.metadata,rawOutput:call.name==="read"?unwrapOpenCodeRead(output):questionRow(call,data.metadata?.answers,output),...exitCodeOf(call,data.metadata),...openCodeCutOutput(call.name,data.metadata)});return}
+    if(event.type==="session.tool.success"){const id=String(data.id),call=this.#toolCall(id),output=outputText(data.content),pictures=picturesOf(data.content);this.toolCalls.delete(id);this.#toolRow("tool_call_update",id,call,{status:"completed",...(pictures.length?{pictures}:{}),metadata:data.metadata,rawOutput:call.name==="read"?unwrapOpenCodeRead(output):questionRow(call,data.metadata?.answers,output),...exitCodeOf(call,data.metadata),...openCodeCutOutput(call.name,data.metadata)});return}
     // A question whose answer OpenCode refused fails with the message the session cancelled it with, and its row says it in the person's words.
     if(event.type==="session.tool.failed"){const id=String(data.id),call=this.#toolCall(id),failure=errorText(data.error),refused=this.refusedAnswers.get(failure);this.toolCalls.delete(id);this.refusedAnswers.delete(failure);this.#toolRow("tool_call_update",id,call,{status:"failed",rawOutput:refused||questionRow(call,null,failure),...exitCodeOf(call,data.metadata)});return}
     if(event.type==="session.execution.succeeded"&&turn&&sessionID===this.sessionId){turn.settle?.();return}

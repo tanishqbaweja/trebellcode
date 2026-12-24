@@ -10,6 +10,7 @@ import { bmpToPng } from "./bmp-image.mjs";
 import { claudeCapabilities, claudeModelCatalog, claudeSlashCommands } from "./claude-capabilities.mjs";
 import { claudeCommandResult, followClaudeCommand } from "./claude-command-output.mjs";
 import { claudeNormalSpeedNote, claudeOtherModelNote } from "./claude-notes.mjs";
+import { picturesOf } from "./tool-pictures.mjs";
 import { documentTextPath, isDocumentTextPath } from "./document-text.mjs";
 import { fileUriPath } from "./file-uri.mjs";
 import { NativeAttachedFiles } from "./native-attached-files.mjs";
@@ -1458,10 +1459,10 @@ export class ClaudeAgentSession{
     const stopped=Boolean(block.is_error)&&CUT_OFF_KINDS.has(unrun);
     // A TodoWrite that failed shows, as the call it is, once it ends. A subagent's row opens to its report as written (textOutput).
     const todo=this.todoCalls.delete(block.tool_use_id),subagent=this.subagentCalls.delete(block.tool_use_id);
-    const said=toolResultText(block.content).replace(TOOL_ERROR,"$1"),run=tool.kind==="execute"?claudeCommandResult(said,structured,printed):null;
+    const pictures=picturesOf(block.content),said=toolResultText(block.content).replace(TOOL_ERROR,"$1"),run=tool.kind==="execute"?claudeCommandResult(said,structured,printed):null;
     const {output,...ended}=run??{output:subagent?claudeSubagentReport(structured,said):said};
     if(tool.changes&&!block.is_error)tool.changes=this.#editChanges(tool.rawInput,structured)??tool.changes;
-    if(!todo||(block.is_error&&!stopped))this.#emit({sessionUpdate:todo?"tool_call":"tool_call_update",toolCallId:block.tool_use_id,...tool,status:block.is_error?"failed":"completed",rawOutput:output,...ended,...(subagent?{textOutput:true}:{}),...(stopped?{stopped:true}:{}),...(notAllowed&&block.is_error?{notAllowed}:{})});
+    if(!todo||(block.is_error&&!stopped))this.#emit({sessionUpdate:todo?"tool_call":"tool_call_update",toolCallId:block.tool_use_id,...tool,status:block.is_error?"failed":"completed",rawOutput:output,...ended,...(pictures.length?{pictures}:{}),...(subagent?{textOutput:true}:{}),...(stopped?{stopped:true}:{}),...(notAllowed&&block.is_error?{notAllowed}:{})});
     const ran=!block.is_error&&!unrun;
     // A wake-up Claude scheduled is kept by the process it scheduled it in (#scheduleIdle), until it fires; one that ended the loop
     // instead (stop) leaves none.

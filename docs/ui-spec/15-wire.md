@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-steps): WIRE-PICTURE-01, new: a call names the pictures it answered with, which the thread keeps as files.
 - 2026-12-24 (S2-steps): WIRE-SHAPE-01: a turn says which Thinking level its message went with (`effort`). WIRE-SHAPE-02: Codex's calls to its helpers read as steps.
 - 2026-12-24 (S2-steps): WIRE-COMPACT-01, new: a compaction says how full the context was before it and is after it, and one a harness makes by itself is an item of its turn.
 - 2026-12-24 (S2-steps): WIRE-CHANGES-01, new: a turn that ended says what it did to files, all together (`changes`), and `trebell/turn/changes` brings a harness's own word on it that comes later.
@@ -623,6 +624,29 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - b. Given a classic window on the same turn, then its frames and reads are what they were.
 - **Test hooks:** schemas `turnChanges`, `turnChangesUpdated`.
 - **Sources:** `tests/turn-changes.test.mjs`; CONV-CHANGES-01; LEDGER-CONV-22, LEDGER-CONV-45, LEDGER-CONV-97, LEDGER-CONV-139.
+
+### WIRE-PICTURE-01 The pictures a tool answered with
+
+- **Milestone:** M2.
+- **What is sent, and when:** a call whose answer holds pictures names them in `pictures`, in order, once it has ended: `{id}` for one the thread keeps, read from `GET /api/thread-picture?threadId=...&id=...`; `{path}` for a file on the thread's own disk, read as any file of a folder is (`/api/workspace/raw`); `{url}`, the picture itself, for a thread of Codex's, which keeps it there.
+- **States:** none / one or more.
+- **Data:** the image parts of each harness's answers: Claude Code's `image` blocks, OpenCode 1.x's `attachments` and OpenCode 2's `file` parts, the Agent Client Protocol's `image` content, MCP's `image` and `resource` parts, Trebell Native's and Codex's `inputImage` parts; the store of a thread's pictures (`createPictureStore`, `src/tool-pictures.mjs`).
+- **Rules:**
+  - The thread keeps a picture as a file named by its contents, in a folder of its own beside the threads' database. It goes when the thread is deleted, and a fork has its own copy. PNG, JPEG, GIF and WebP are pictures; SVG and anything else is not.
+  - At most 12 pictures of one answer are kept, each up to 24 MB.
+  - No frame and no read of a relay thread that a window with `segments` gets holds a picture as text. What Trebell Native gives its model again when a thread starts anew stays with the stored call.
+  - The route answers only for a picture the named thread keeps, with its own type and nothing that could run.
+- **Example:**
+
+  ```
+  ← {"method":"item/completed","params":{"threadId":"th-41","turnId":"tu-8","item":{"type":"mcpToolCall","id":"call-4","server":"browser","tool":"screenshot","arguments":{},"status":"completed","answer":"Two shots.","pictures":[{"id":"5f0c7a1e9b1d4c35a2f86e0d7b9c3a4415263748596a7b8c9d0e1f2031425364.png"}]},"completedAtMs":1765350301000}}
+  ```
+
+- **Checks:**
+  - a. Given a tool of Claude Code's, OpenCode's (1.x and 2), Cursor's and Trebell Native's that answers with a picture, then the item names one picture, the thread keeps its bytes, and neither the frames nor a read hold it as text.
+  - b. Given the thread deleted, then its pictures are gone, and no name asked for reaches outside its folder.
+- **Test hooks:** schema `stepPicture`.
+- **Sources:** `tests/tool-pictures.test.mjs`; `tests/harness-pictures.test.mjs`; CONV-PICTURE-01.
 
 ### WIRE-COMPACT-01 A compaction and what it freed
 

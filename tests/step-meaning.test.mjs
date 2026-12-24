@@ -71,8 +71,8 @@ test("CONV-STEP-02, WIRE-SHAPE-02: a connected service's call goes by the servic
   const github=stepCall(call("mcp__github__create_issue",{title:"Offsets"},{rawOutput:"Created #12"}));
   assert.deepEqual(github,{type:"mcpToolCall",id:"call-1",server:"github",tool:"create_issue",arguments:{title:"Offsets"},status:"completed",answer:"Created #12"});assert.ok(known.safeParse(github).success);
   assert.deepEqual(stepCall(call("mcp__trebell_repository__search_code",{query:"slugify"},{rawOutput:"src/a.js:1"})).namespace,"trebell_repo","Trebell's own tools go by what they do");
-  const parts=[{type:"text",text:"First."},{type:"image",data:"aGk=",mimeType:"image/png"},{type:"text",text:"Second."}];
-  assert.deepEqual(stepCall({type:"mcpToolCall",id:"m",server:"docs",tool:"read",arguments:{},status:"completed",result:{content:parts,structuredContent:null}}),{type:"mcpToolCall",id:"m",server:"docs",tool:"read",arguments:{},status:"completed",answer:"First.\nSecond.",contentItems:[parts[1]]},"what is no text stays");
+  const parts=[{type:"text",text:"First."},{type:"image",data:"aGk=",mimeType:"image/png"},{type:"audio",data:"aGk=",mimeType:"audio/wav"},{type:"text",text:"Second."}];
+  assert.deepEqual(stepCall({type:"mcpToolCall",id:"m",server:"docs",tool:"read",arguments:{},status:"completed",result:{content:parts,structuredContent:null}}),{type:"mcpToolCall",id:"m",server:"docs",tool:"read",arguments:{},status:"completed",answer:"First.\nSecond.",contentItems:[parts[2]],pictures:[{url:"data:image/png;base64,aGk="}]},"what is no text stays, and a picture stands apart");
   assert.equal(answerText({contentItems:[{type:"content",content:{type:"text",text:"As ACP wraps it"}}]}),"As ACP wraps it");assert.equal(answerText({contentItems:[{type:"inputText",text:"As Codex names it"}]}),"As Codex names it");
   assert.equal(answerText({error:{message:"The server is gone."}}),"The server is gone.");assert.equal(answerText({rawOutput:{matches:3}}),"","data that is no text is no answer");
   const data=call("lookup",{},{rawOutput:{matches:3}});assert.equal(stepCall(data),data,"and stays as it came");

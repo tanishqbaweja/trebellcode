@@ -1062,6 +1062,13 @@ export class AcpAgentSession{
     if(tool)this.#keepTool(tool.id,tool.merged);
   }
 
+  // Cursor tells of a picture it made apart from the call that made it, by the call's id and the file. The call's step shows it.
+  #madePicture(params){
+    const id=text(params?.toolCallId),path=["filePath","file_path","path"].map(key=>text(params?.[key])).find(Boolean),held=this.tools.get(id);if(!path||!held)return;
+    const merged=mergeAcpToolUpdate(held,{toolCallId:id,pictures:[...(held.pictures??[]).filter(picture=>picture.path!==path),{path}]});this.#keepTool(id,merged);
+    this.onUpdate?.({sessionId:this.sessionId,update:{...acpToolFrame(merged),sessionUpdate:"tool_call_update"}});
+  }
+
   // A note the harness sends about itself (session.notices), as a skill it had to skip: it is no part of its reply. One that comes before
   // the turn's prompt waits for it, and one in the middle of the reply for the end of those words.
   #note(update){
@@ -1105,6 +1112,7 @@ export class AcpAgentSession{
     if(method==="elicitation/complete"){this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"elicitation_complete",elicitationId:params.elicitationId||null}});return}
     // Cursor's todo list also arrives as a notification.
     if(this.runtime==="cursor"&&method==="cursor/update_todos"){this.#emitTodos(params?.todos,params?.merge===true);return}
+    if(this.runtime==="cursor"&&method==="cursor/generate_image")return this.#madePicture(params);
     if(this.runtime!=="grok")return;
     if(GROK_PROMPT_COMPLETE.has(method)){
       if(params.sessionId&&params.sessionId!==this.sessionId)return;
@@ -1264,6 +1272,7 @@ export class AcpAgentSession{
         return {outcome:{outcome:"accepted"}};
       }
       if(method==="cursor/update_todos"){this.#emitTodos(params?.todos,params?.merge===true);return {}}
+      if(method==="cursor/generate_image")this.#madePicture(params);
       if(method==="cursor/task"||method==="cursor/generate_image")return {};
     }
     throw Object.assign(new Error(`Unsupported ACP client request: ${method}`),{code:-32601});

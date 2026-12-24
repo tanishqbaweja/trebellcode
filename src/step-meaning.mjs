@@ -1,4 +1,5 @@
 import { readFile } from "./step-file.mjs";
+import { pictureInline, pictureOf, picturesOf } from "./tool-pictures.mjs";
 
 // What a call of a harness's tool does, so that its step can say it in plain words (docs/ui-spec/03-conversation.md CONV-STEP-01), and what
 // it answered, as text (CONV-STEP-02). Each harness names its tools its own way (Claude Code's WebFetch, Muse Code's web_search, OpenCode's
@@ -111,11 +112,17 @@ export function answerText({rawOutput,result,contentItems,error}){
   if(typeof result==="string")return result.trimEnd();
   return (partsText(record(result)?.content)||partsText(contentItems)||partsText(rawOutput)||partsText(record(rawOutput)?.content)||text(record(error)?.message)).trimEnd();
 }
-// A call with its answer as text. The parts it was read from stay behind, but for those that are no text (a picture).
+// A call with its answer as text and its pictures. The parts they were read from stay behind.
 function answered(item){
-  const answer=answerText(item);if(!answer)return item;
-  const {rawOutput:_raw,contentItems,result,...rest}=item,others=[contentItems,record(result)?.content].flatMap(parts=>Array.isArray(parts)?parts:[]).filter(part=>!isTextPart(part));
-  return {...rest,answer,...(others.length?{contentItems:others}:{})};
+  const {rawOutput,contentItems,result,...rest}=item,parts=[contentItems,record(result)?.content,rawOutput,record(rawOutput)?.content].flatMap(given=>Array.isArray(given)?given:[]),pictures=item.pictures??picturesOf(parts).map(pictureInline),answer=answerText(item);
+  if(!answer&&!pictures.length)return item;
+  const others=parts.filter(part=>!isTextPart(part)&&!pictureOf(part));
+  return {...rest,...(answer?{answer}:{}),...(others.length?{contentItems:others}:{}),...(pictures.length?{pictures}:{})};
+}
+// One of Trebell's own tools keeps its answer as it gave it, but for the pictures, which the thread keeps apart.
+function withoutPictures(item){
+  const parts=Array.isArray(item.contentItems)?item.contentItems:[];if(!parts.some(pictureOf))return item;
+  return {...item,contentItems:parts.filter(part=>!pictureOf(part)),pictures:item.pictures??picturesOf(parts).map(pictureInline)};
 }
 
 // A read is the file it read, whose text its answer holds: it comes once.
@@ -175,7 +182,7 @@ export function stepCall(item){
   const namespace=text(item.namespace),tool=text(item.tool);
   if(namespace===REPOSITORY)return stepCall({...item,namespace:"trebell_repo"});
   if(namespace.startsWith("trebell_")){
-    const name=`${namespace}/${tool}`;if(NAMED_BY_WINDOW.has(name))return withFile(item)??item;
+    item=withoutPictures(item);const name=`${namespace}/${tool}`;if(NAMED_BY_WINDOW.has(name))return withFile(item)??item;
     const does=NATIVE_AS.has(name)?callMeaning(NATIVE_AS.get(name),item.arguments):null;
     return {...item,does:does??{act:"own",what:`${capital(toolNameWords(namespace.slice("trebell_".length)))}: ${toolNameWords(tool).toLowerCase()}`}};
   }

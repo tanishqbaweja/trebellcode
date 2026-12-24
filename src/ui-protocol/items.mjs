@@ -77,10 +77,14 @@ export const fileChangeEntry=z.object({
 });
 // answer: why a change that failed did not go through, in its harness's words.
 export const fileChangeItem=z.object({type:z.literal("fileChange"),id:itemId,startedAtMs,changes:z.array(fileChangeEntry),status:toolStatus,answer:z.string().optional()});
+// The pictures a call's answer holds (WIRE-PICTURE-01, src/tool-pictures.mjs): one the thread keeps (id), a file on its own disk (path), or
+// one that comes whole (url).
+export const stepPicture=z.union([z.object({id:z.string().min(1)}),z.object({path:z.string().min(1)}),z.object({url:z.string().startsWith("data:image/")})]);
+const pictures=z.array(stepPicture).optional();
 export const mcpToolCallItem=z.object({
   type:z.literal("mcpToolCall"),id:itemId,server:z.string(),tool:z.string(),
   // answer: what it answered, as text (src/step-meaning.mjs); an answer that is data comes as its result.
-  arguments:z.unknown().optional(),answer:z.string().optional(),result:z.unknown().optional(),status:toolStatus,
+  arguments:z.unknown().optional(),answer:z.string().optional(),result:z.unknown().optional(),pictures,status:toolStatus,
   // What the server's tool said last of how far it is, while the call runs.
   progress:z.string().optional(),
 });
@@ -104,6 +108,7 @@ export const dynamicToolCallItem=z.object({
   // The file a read showed (src/step-file.mjs): its own text, the number of its first line where it is known, and what its harness said of it.
   file:z.object({path:z.string(),text:z.string(),from:z.int().positive().optional(),note:z.string().optional()}).optional(),
   contentItems:z.array(contentItem).nullable().optional(),
+  pictures,
   success:z.boolean().nullable().optional(),
   // The file one of Trebell's tools changed.
   changes:z.array(fileChangeEntry).optional(),
