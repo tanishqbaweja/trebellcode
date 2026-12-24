@@ -9,7 +9,7 @@ import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { bmpToPng } from "./bmp-image.mjs";
 import { claudeCapabilities, claudeModelCatalog, claudeSlashCommands } from "./claude-capabilities.mjs";
 import { claudeCommandResult, followClaudeCommand } from "./claude-command-output.mjs";
-import { claudeNormalSpeedNote, claudeOtherModelNote } from "./claude-notes.mjs";
+import { claudeModelName, claudeNormalSpeedNote, claudeOtherModelNote } from "./claude-notes.mjs";
 import { picturesOf } from "./tool-pictures.mjs";
 import { documentTextPath, isDocumentTextPath } from "./document-text.mjs";
 import { fileUriPath } from "./file-uri.mjs";
@@ -33,7 +33,8 @@ const loadClaudeAgentSdk=()=>claudeAgentSdk??=import("@anthropic-ai/claude-agent
 
 // One long-lived streaming-input Claude Code query per thread: every prompt is an SDK
 // user message offered to the live process (so steering, interrupts and background tasks work), and the process is replaced
-// only when its launch policy (permission mode, tools, model, effort, agent) changes, after Stop, rewind or idle release.
+// only when its launch policy (permission mode, tools, agent) changes, after Stop, rewind or idle release. Another model, effort or
+// speed reaches the process that runs (#tell).
 export const CLAUDE_READ_ONLY_TOOLS=Object.freeze(["Read","Glob","Grep"]);
 export const CLAUDE_IDLE_RELEASE_MS=30*60_000;
 // How long a turn's background agents and commands keep the idle Claude Code process: Trebell's own choice, eight hours, the same as
@@ -65,6 +66,13 @@ const CLAUDE_QUESTIONS_UNANSWERED="The user closed these questions in Trebell Co
 // servers that each take their whole time, where 2.1.2's 90 s held nine; a registration that runs out fails the prompt saying so.
 const MCP_ANSWER_BOUND_MS=120_000;
 export const CLAUDE_MCP_REGISTRATION_TIMED_OUT=`Claude Code did not finish connecting this thread's MCP servers within ${MCP_ANSWER_BOUND_MS/60_000} minutes. Send the message again; if it keeps timing out, check the MCP servers in Settings.`;
+// What a running Claude Code can be told, of what its query was opened with (#queryKey), and how long it has to take each.
+const TOLD_LIVE=new Set(["model","effort","fast"]);
+const TELL_BOUND_MS=8_000;
+function onlyTold(key,wanted){
+  const now=JSON.parse(key),next=JSON.parse(wanted),differs=name=>JSON.stringify(now[name])!==JSON.stringify(next[name]);
+  return key!==wanted&&[...new Set([...Object.keys(now),...Object.keys(next)])].every(name=>TOLD_LIVE.has(name)||!differs(name));
+}
 // How long a steer holds its message, counted from the steer, while the root turn's foreground subagents move to the background:
 // Trebell's own 8 s. Claude Code moves them at once when it can, and the person's message waits no longer than that when it cannot.
 const STEER_HOLD_MS=8_000;
@@ -942,6 +950,53 @@ export class ClaudeAgentSession{
   setReasoningEffort(effort){const value=String(effort||"").trim().toLowerCase();this.reasoningEffort=CLAUDE_EFFORTS.has(value)?value:null;return this.reasoningEffort}
   setServiceTier(tier){const next=String(tier||"").trim().toLowerCase()==="fast"?"fast":null;if(next!==this.serviceTier)this.said.delete("speed");this.serviceTier=next;return this.serviceTier}
   setCollaborationMode(mode){this.collaborationMode=mode==="plan"?"plan":"default";return this.collaborationMode}
+  /**
+   * What the person picked while a turn runs, for the rest of it (WIRE-CLAUDE-01): the model, the effort and the speed, each where it is
+   * given, null for Claude Code's own. True once Claude Code has them, and the turn says which model goes on. False when no turn runs or
+   * Claude Code did not take all of them: the next message brings the rest. One pick at a time, so two in a row end as the last one.
+   */
+  async goOnWith(picks={}){const live=this.live;return live?this.#inTurnWith(live,()=>this.#goOn(live,picks)):false}
+  async #goOn(live,{model,effort,serviceTier,modelLabel=null}){
+    const turn=live.closed?null:this.#liveTurn(live);if(!turn)return false;
+    const before=this.model,moves=model!==undefined&&(model||null)!==before;
+    if(model!==undefined)await this.setModel(model);
+    if(effort!==undefined)this.setReasoningEffort(effort);
+    if(serviceTier!==undefined)this.setServiceTier(serviceTier);
+    // From here a reply of another model is what the person asked for (#answeredBy).
+    if(moves)turn.modelPicked=true;
+    const took=await this.#tellNow(live),has=JSON.parse(live.key),moved=moves&&(has.model||null)===(sdkModel(this.model)||null);
+    // The session says of itself what its process has.
+    if(moves&&!moved)this.model=before;
+    this.reasoningEffort=has.effort||null;this.serviceTier=has.fast?"fast":null;
+    if(moved&&this.#liveTurn(live)===turn)this.#emit({sessionUpdate:"tool_call",toolCallId:`claude-notice:${randomUUID()}`,title:`From here on Claude Code works with ${modelLabel||claudeModelName(this.model)||"its default model"}.`,kind:"other",status:"completed",rawInput:{},rawOutput:{level:"info"}});
+    return took;
+  }
+  // Tells the running Claude Code what the person changed of the model, the effort and the speed, which leaves its turn and its background
+  // work alone. False when it does not take one (an older Claude Code), which only a new process brings.
+  #tell(live){return this.#inTurnWith(live,()=>this.#tellNow(live))}
+  // One thing said to a process after the other (live.telling: the end of the last).
+  #inTurnWith(live,say){
+    const said=live.telling.then(say);
+    live.telling=said.then(()=>{},()=>{});return said;
+  }
+  async #tellNow(live){
+    if(live.closed)return false;
+    const now=JSON.parse(live.key),next=JSON.parse(this.#queryKey()),differs=name=>JSON.stringify(now[name])!==JSON.stringify(next[name]);
+    // The key can change meanwhile by the session's own word (a fork that got its id), which stays.
+    const took=(...names)=>{const key=JSON.parse(live.key);for(const name of names)key[name]=next[name];live.key=JSON.stringify(key)};
+    try{
+      if(differs("model")){
+        await withTimeout(live.query.setModel(next.model??undefined),TELL_BOUND_MS);took("model");
+        // Its init named the model before; the next one names this one, whose window is asked for by the name it was told (#contextWindow).
+        live.model=null;live.toldModel=next.model||"default";
+        // Auto needs a model that has it: one the last model had no Auto for comes back with this one.
+        if(next.permissionMode==="auto"&&live.permissionMode!=="auto")await withTimeout(live.query.setPermissionMode("auto"),TELL_BOUND_MS).then(()=>{live.permissionMode=live.openedPermissionMode="auto"},()=>{});
+      }
+      const settings={...(differs("effort")?{effortLevel:next.effort}:{}),...(differs("fast")?{fastMode:next.fast||null}:{})};
+      if(Object.keys(settings).length){await withTimeout(live.query.applyFlagSettings(settings),TELL_BOUND_MS);took("effort","fast")}
+      return true;
+    }catch{return false}
+  }
 
   // Stop: interrupt the running turn at once, then end the process (and with it any background work), and on Windows the programs
   // its commands started too (#watchWork). A message steered in that Claude Code had not taken yet is named on the turn's end
@@ -1090,6 +1145,8 @@ export class ClaudeAgentSession{
   // opening: the prompt's (see prompt); null once Stop or close ended the opening before a process was started for it.
   async #ensureLive(opening=null){
     if(!this.sdk)await this.#loadSdk();
+    // Another model, effort or speed goes to the process that runs; anything else of its launch policy opens a new one below.
+    if(this.live&&!this.live.closed&&onlyTold(this.live.key,this.#queryKey()))await this.#tell(this.live);
     const key=this.#queryKey(),live=this.live;
     if(live&&!live.closed&&live.key===key){
       // Claude can switch itself to Plan (EnterPlanMode, a denied ExitPlanMode): a process left there goes back to the mode it opened
@@ -1168,7 +1225,8 @@ export class ClaudeAgentSession{
     // that wait on their subagent (no result yet); subagentMoves: the moves to the background steers asked for, by call. id: what the
     // turn keys of its background tasks' rows start with (#taskRow). costBase and modelBase: the process's running cost and per-model
     // totals as its last result gave them (#usage).
-    const live={id:randomUUID(),query:runtime,input,key,fork,proc,resumed:!fork&&this.startedOnce?this.sessionId:null,closed:false,sawInit:false,echoes:false,costBase:0,modelBase:{},backgroundTasks:new Map(),subagents:new Map(),foregroundSubagents:new Set(),subagentMoves:new Map(),permissionMode:policy.permissionMode,openedPermissionMode:policy.permissionMode,failure:null,stopped:false,pump:null,workTree:new Map(),treeTimer:null,treeListing:null,treeListedAt:0};
+    // telling: the end of what it is being told (#tell).
+    const live={id:randomUUID(),query:runtime,input,key,telling:Promise.resolve(),fork,proc,resumed:!fork&&this.startedOnce?this.sessionId:null,closed:false,sawInit:false,toldModel:null,echoes:false,costBase:0,modelBase:{},backgroundTasks:new Map(),subagents:new Map(),foregroundSubagents:new Set(),subagentMoves:new Map(),permissionMode:policy.permissionMode,openedPermissionMode:policy.permissionMode,failure:null,stopped:false,pump:null,workTree:new Map(),treeTimer:null,treeListing:null,treeListedAt:0};
     holder.live=live;this.live=live;
     live.pump=this.#pump(live);
     Promise.resolve(runtime.initializationResult?.()).then(init=>{
@@ -1292,9 +1350,9 @@ export class ClaudeAgentSession{
       notices:new Set(),compact:false,compactFailure:null,
       // steerIds: each steered message's parts by its uuid; taken: the uuids Claude Code's frames say the turn took in; stillQueued: the
       // uuids Stop's interrupt said Claude Code still held in its queue (null: it did not say). planShown: the turn showed Claude's plan
-      // (ExitPlanMode), which ends it. modelMoved: Claude Code told of its own that another model goes on.
+      // (ExitPlanMode), which ends it. modelMoved: Claude Code told of its own that another model goes on; modelPicked: the person did.
       // compactionId: the compaction Claude Code makes in it; compactionDone: it said that one succeeded.
-      steerIds:new Map(),taken:new Set(),stillQueued:null,planShown:false,modelMoved:false,compactionId:null,compactionDone:false,
+      steerIds:new Map(),taken:new Set(),stillQueued:null,planShown:false,modelMoved:false,modelPicked:false,compactionId:null,compactionDone:false,
     };
   }
   // Output Claude produces on its own while no prompt runs (a background task or agent finished): a turn of its own.
@@ -1749,7 +1807,7 @@ export class ClaudeAgentSession{
   // asked once per model; the meter shows the percentage once it answers. A Claude Code that cannot say leaves the token count alone,
   // and a process that ended first leaves the question to the next one.
   #contextWindow(live){
-    const model=String(live?.model||"");if(!model)return null;
+    const model=String(live?.model||live?.toldModel||"");if(!model)return null;
     const known=this.contextWindows.get(model);if(known)return known.value;
     const entry={value:null};this.contextWindows.set(model,entry);
     Promise.resolve().then(()=>live.query.getContextUsage({detail:"summary"})).then(answer=>{
@@ -1777,7 +1835,7 @@ export class ClaudeAgentSession{
   }
   // The model that writes this reply, by its first word of it. A move Claude Code tells of itself (model_refusal_fallback) is said already.
   #answeredBy(live,turn,answered){
-    if(typeof answered!=="string"||answered==="<synthetic>")return;
+    if(typeof answered!=="string"||answered==="<synthetic>"||turn.modelPicked)return;
     const note=claudeOtherModelNote({picked:this.model,runs:live.model,answered});
     if(note&&turn.modelMoved)this.said.set("model",note);else this.#say("model",note);
   }

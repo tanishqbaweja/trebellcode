@@ -790,7 +790,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.slash.new` | Start a new thread | `/new` |
 | `composer.slash.feedback` | Send OpenAI this thread and its logs, with your words | `/feedback`, on a Codex thread |
 | `composer.slash.feedbackSent` | OpenAI has your feedback. | The composer's note once Codex has sent it |
-| `composer.levels.now` | Codex goes on with it from its next step. | After a model, level or speed picked while a Codex turn runs, which took it (COMPOSER-HARNESS-01) |
+| `composer.levels.now` | {harness} goes on with it from its next step. | After a model, level or speed picked while a turn of Codex or Claude Code runs, which took it (COMPOSER-HARNESS-01) |
 | `composer.levels.next` | This turn goes on as it is. Your next message uses it. | The same, where the turn could not take it |
 | `composer.plan.prompt` | Create a clear execution plan, then carry it out. | The words `/plan` puts in the draft |
 | `composer.slash.failed` | Could not run {command}. | The note line, followed by the reason |

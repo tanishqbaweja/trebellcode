@@ -121,7 +121,10 @@ export interface ComposerProps {
   readonly pickers?: ReactNode;
   /** Another harness than Trebell Native: which one, whether it has a Plan mode, can take a message into its running turn, and can end a compaction between turns. */
   readonly relay?: { readonly runtime: ComposerRuntime; readonly plans: boolean; readonly steers: boolean; readonly stopsCompaction?: boolean };
-  /** Keeps a level or speed picked in a Codex thread as the thread's own, which Codex goes on with; a model too while its turn runs. */
+  /**
+   * Hands on a model, level or speed as it is picked: for the turn that runs, where the harness takes them on the way (Codex, Claude Code),
+   * and to a Codex thread at rest, which keeps its level and speed itself.
+   */
   readonly onLevels?: (levels: ThreadLevels) => void;
   /** The access levels the harness will not run at, each with why. */
   readonly limits?: AccessLimits;
@@ -269,6 +272,8 @@ export function Composer(props: ComposerProps) {
   const wanted = picks.agent ?? ownAgent ?? "";
   const agent = agents.some(item => item.name === wanted) ? wanted : "";
   const ownLevels = threadLevels(ownRecord);
+  // A level or speed picked is for the thread's own model: what Codex keeps for the thread, or what a turn that runs goes on with.
+  const takesLevels = shownModel !== null && (ownLevels ? shownModel.id === ownLevels.model : turn !== "none" && shownModel.id === ownModel);
   const thinking = thinkingChoice(withOwnLevels(saved, provider, shownModel, ownLevels), provider, shownModel, runtime);
   const speed = speedChoice(withOwnLevels(saved, provider, shownModel, ownLevels), provider, shownModel, runtime);
   const access = accessChoice({ picked: picks.access, thread: threadId === null ? null : { access: ownAccess }, defaultAccess: saved.defaultAccess });
@@ -393,7 +398,8 @@ export function Composer(props: ComposerProps) {
       send(chosen);
     } else if (turn !== "none" && chosen !== null) {
       const { thinking: effort, speed: serviceTier } = sendPicks(chosen);
-      props.onLevels?.({ model: chosen.id, modelLabel: chosen.label, ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}) });
+      // Codex goes on at a level of its own for a model without a pick. Claude Code would keep the last one, so it is told that there is none.
+      props.onLevels?.({ model: chosen.id, modelLabel: chosen.label, ...(effort || !ownLevels ? { effort } : {}), ...(serviceTier || !ownLevels ? { serviceTier } : {}) });
     }
     input.current?.focus();
     return true;
@@ -625,13 +631,13 @@ export function Composer(props: ComposerProps) {
             {thinking !== null && shownModel !== null && (
               <ThinkingPicker choice={thinking} open={openPicker === "thinking"} onOpen={openPickerOf("thinking")} onPick={level => {
                 savedSource.saveThinking(provider, shownModel.id, level || null, runtime);
-                if (shownModel.id === ownLevels?.model) props.onLevels?.({ effort: level || null });
+                if (takesLevels) props.onLevels?.({ effort: level || null });
               }} />
             )}
             {speed !== null && shownModel !== null && (
               <SpeedPicker choice={speed} open={openPicker === "speed"} onOpen={openPickerOf("speed")} onPick={tier => {
                 savedSource.saveSpeed(provider, shownModel.id, tier || speed.standard, runtime);
-                if (shownModel.id === ownLevels?.model) props.onLevels?.({ serviceTier: tier || speed.standard });
+                if (takesLevels) props.onLevels?.({ serviceTier: tier || (ownLevels ? speed.standard : null) });
               }} />
             )}
             {props.relay && <HarnessOptions runtime={runtime} mode={mode} onMode={value => owner.picks.pickMode(draftKey, value)} agents={agents} agent={agent} onAgent={value => owner.picks.pickAgent(draftKey, value)}

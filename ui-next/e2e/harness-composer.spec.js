@@ -274,6 +274,18 @@ for(const [harness,mode] of [["claude","steer"],["muse","steer"],["cursor","queu
   expect(socket.sent("turn/interrupt")).toEqual([]);noSideEffects();
 });
 
+test("COMPOSER-HARNESS-01, WIRE-CLAUDE-01: a model, level or speed picked while Claude Code works goes to the turn that runs, as the note line and the turn's own line say, and one picked at rest goes with the next message alone",async({page})=>{
+  let changed=true;const {socket}=await watch(page,{harness:"claude",answer:method=>method==="thread/settings/update"?{thread:{id:threadId},changed}:undefined}),told=()=>socket.sent("thread/settings/update").map(({params})=>params),note=hook(page,"composer.note");
+  const pick=async(picker,choice)=>{await hook(page,"composer."+picker).click();await page.locator(`[data-tb="composer.${picker}.option"]`).filter({hasText:choice}).first().click()};
+  await composing(page,"claude");await pick("thinking","Low");await expect(hook(page,"composer.thinking")).toHaveAttribute("data-tb-level","low");expect(told()).toEqual([]);await expect(note).toHaveCount(0);
+  await input(page).fill("First");await input(page).press("Enter");const {clientMessageId}=await sentOnce(socket);running(socket,clientMessageId,"First");await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-turn-id","running");
+  await pick("thinking","High");await expect(note).toHaveText("Claude Code goes on with it from its next step.");await pick("speed","Standard");await pick("model","Simple");
+  await expect.poll(told).toEqual([{threadId,effort:"high"},{threadId,serviceTier:null},{threadId,model:"simple",modelLabel:"Simple",effort:null,serviceTier:null}]);
+  socket.frame("trebell/turn/phase",{threadId,turnId:"running",phase:{kind:"working",startedAtMs:Date.now()},model:"simple",modelLabel:"Simple"});await expect(hook(page,"turn.meta")).toContainText("Claude Code, Simple");
+  // One it does not take waits for the next message.
+  changed=false;await pick("model","Parser Fast");await expect(note).toHaveText("This turn goes on as it is. Your next message uses it.");await input(page).fill("And the docs");await input(page).press("Enter");expect(await sentOnce(socket,2)).toMatchObject({followUp:"steer"});
+});
+
 for(const phase of ["waiting","failed"])test(`CONV-STOP-01: Stop ends exactly the running turn, once, while the setup check is ${phase}`,async({page})=>{
   let refresh=null;
   const {socket,noSideEffects}=await watch(page,{setup:()=>refresh?.promise??active});

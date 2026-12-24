@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-claude): WIRE-CLAUDE-01: what a running Claude Code is told, a picked model, level and speed.
 - 2026-12-24 (M3-spec): What step 3 sends, all of it for windows that take the new features alone. New items: WIRE-USAGE-02, WIRE-JOB-01, WIRE-HARNESS-01 and WIRE-CONNECT-01, with the features `usage`, `jobs`, `harnesses`, `addedHarnesses` and `connections` in WIRE-HELLO-01; their examples stand as lists until the contract has their schemas. WIRE-SHAPE-01: which limit ended a turn, `stepsRemoved` on a turn, `broughtIn` on a thread and `cut` on a message. WIRE-SHAPE-02: `without` on a notice. WIRE-RESUME-01: what the thread goes without. WIRE-USAGE-01: what the turn and the thread cost. WIRE-CODEX-01: Codex's own list waits for the person's yes. WIRE-SUBMIT-01: a new thread's own switches; a harness that is switched off takes no new thread; a thread of Trebell Native keeps its provider. WIRE-SUBMIT-02 and WIRE-SUBMIT-04: the step `worktree` also makes a removed worktree again, and `worktree-failed` when it cannot. WIRE-COEXIST-01: the keys of Settings, Usage and the update notice, and the last model of Trebell Native kept for each provider. WIRE-COEXIST-02: a patch of `nextUi` is merged one key deep, a save that cannot be written changes nothing, and which shared keys Settings writes and how; `mcpServers` is a view. Reason: 09-settings (S3-10 to S3-19), 10-usage and 11-welcome (S3-2, S3-70 to S3-81), 17-harnesses (S3-20 to S3-36), 18-connections (S3-40 to S3-53) and 19-providers (S3-60 to S3-67).
 - 2026-12-24 (S2-flow): WIRE-SEGMENT-01: a stretch that is a plan the harness proposes says so (check f).
 - 2026-12-24 (S2-flow): WIRE-COEXIST-04: the server wakes snoozed threads, settles those whose pull requests are done and carries on Codex turns a restart cut off, while no classic window is open. `serverRuns` is gone: a classic window needs no word of it.
@@ -1038,6 +1039,31 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - d. Given an account with Daybreak Blue for a model, then the option shows, the turn names it once picked, and a value the model does not offer is not sent.
 - **Test hooks:** `tests/codex-threads-settings.test.mjs`.
 - **Sources:** OpenAI's configuration reference and the app-server protocol of Codex 0.179.0; COMPOSER-HARNESS-01.
+
+### WIRE-CLAUDE-01 What a Claude Code that runs is told
+
+- **Milestone:** M2.
+- **What is sent, and when:** one Claude Code takes all messages of a thread, from the first until it has rested long enough. `thread/settings/update` with `{threadId, model, modelLabel, effort, serviceTier}`, each only where it was picked and null for Claude Code's own, hands the turn that runs what the person picked. `changed` in the answer says whether that Claude Code took all of it.
+- **States:** taken / not taken (no turn runs, or a Claude Code too old to be told).
+- **Data:** `setModel` and `applyFlagSettings` of Claude Code's own SDK (`effortLevel` and `fastMode`, where null clears what was said); `goOnWith` in `src/claude-agent-session.mjs` and `src/agent-relay.mjs`.
+- **Rules:**
+  - A pick is kept nowhere: the next message names the model, the level and the speed itself. At rest nothing is told and `changed` is false.
+  - A message at rest brings another model, level or speed to the same Claude Code, whose background commands and agents go on. Another access level, Plan mode or another agent needs a new Claude Code, and so does one too old to be told. That is refused while background work runs, since it would end it.
+  - A model the turn goes on with is the turn's and the thread's from there on: `trebell/turn/phase` names it (`model`, `modelLabel`), and the turn says "From here on Claude Code works with Claude Sonnet 5." A reply of the model before that was on its way is not called Claude Code's own choice.
+  - Two picks in a row end as the last one.
+- **Example:** another model picked while a turn runs:
+
+  ```
+  → {"id":94,"method":"thread/settings/update","params":{"threadId":"th-41","model":"claude-sonnet-5","modelLabel":"Claude Sonnet 5","effort":null,"serviceTier":null}}
+  ← {"method":"trebell/turn/phase","params":{"threadId":"th-41","turnId":"tu-7","phase":{"kind":"working","startedAtMs":1766600000000},"model":"claude-sonnet-5","modelLabel":"Claude Sonnet 5"}}
+  ```
+
+- **Checks:**
+  - a. Given a turn that runs, when another model and level are picked, then Claude Code is told each once and `changed` is true; the next message with the same picks tells nothing more and starts no other Claude Code.
+  - b. Given a background command and a message with another model, level and speed, then the same Claude Code gets all three and the command goes on. Given one with another access level, then it is refused with the reason and the command goes on too.
+  - c. Given a Claude Code that takes none of them, then a message at rest starts a new one with them, while a pick in a turn answers `changed` false and changes nothing of the turn.
+- **Test hooks:** `tests/claude-told.test.mjs`, `tests/claude-told-relay.test.mjs`.
+- **Sources:** `src/claude-agent-session.mjs:40`, `:928`, `:1070`, as of `49bb6f62`; COMPOSER-HARNESS-01.
 
 ### WIRE-SUBMIT-01 `trebell/turn/submit`
 

@@ -78,13 +78,13 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
   const commands = useMemo(() => codex
     ? { ...appComposerCommands, feedback: async (reason: string) => { await appTimeline()?.sendFeedback(threadId, reason); } }
     : appComposerCommands, [codex, threadId]);
-  // A pick made while Codex works says whether the turn that runs takes it or the next message does.
-  const keepLevels = useCallback((levels: ThreadLevels) => {
-    const working = composerTurn(trebellStore.getState(), threadId) !== "none";
-    void appTimeline()?.keepLevels(threadId, levels).then(taken => {
-      if (working) session.drafts.update(draftKey, draft => ({ ...draft, note: { kind: "command", lines: [{ id: taken ? "composer.levels.now" : "composer.levels.next" }] } }));
+  // A pick made while Codex or Claude Code works says whether the turn that runs takes it or the next message does.
+  const levelsPicked = useCallback((levels: ThreadLevels) => {
+    const working = composerTurn(trebellStore.getState(), threadId) !== "none", timeline = appTimeline();
+    void (codex ? timeline?.keepLevels(threadId, levels) : working ? timeline?.goOnWith(threadId, levels) : undefined)?.then(taken => {
+      if (working) session.drafts.update(draftKey, draft => ({ ...draft, note: { kind: "command", lines: [taken ? { id: "composer.levels.now", values: { harness: name } } : { id: "composer.levels.next" }] } }));
     });
-  }, [threadId, session, draftKey]);
+  }, [codex, name, threadId, session, draftKey]);
   return (
     <section className={styles.thread} data-tb="thread" data-tb-thread-id={threadId}>
       {inBrowser && (
@@ -110,7 +110,7 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
         harness={name}
         relay={relayOf(harness)}
         limits={limits}
-        {...(codex ? { onLevels: keepLevels } : {})}
+        {...(codex || harness === "claude" ? { onLevels: levelsPicked } : {})}
         pickers={<ThreadProfile threadId={threadId} harness={harness} profile={profile ?? null} session={session} draftKey={draftKey} />}
         models={models}
         saved={appSavedPicks}

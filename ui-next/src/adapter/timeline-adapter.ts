@@ -975,6 +975,11 @@ export class TimelineAdapter {
     await this.#request("trebell/turn/continue", { threadId, turnId });
   }
 
+  /** The model, level or speed picked for the turn that runs (WIRE-CLAUDE-01), which the thread keeps nowhere. Answers whether the turn took them. */
+  async goOnWith(threadId: string, levels: { readonly effort?: string | null; readonly serviceTier?: string | null; readonly model?: string; readonly modelLabel?: string | null }): Promise<boolean> {
+    return asRecord(await this.#request("thread/settings/update", { threadId, ...levels }).catch(() => null))?.["changed"] === true;
+  }
+
   /** /feedback on a Codex thread: Codex sends OpenAI the thread and its logs, with the person's words. */
   async sendFeedback(threadId: string, reason: string): Promise<void> {
     await this.#request("trebell/thread/feedback", { threadId, reason: reason || null });

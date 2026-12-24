@@ -2115,6 +2115,17 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(STOP_PHASES.has(phase.kind))threadFeed?.touch(id);
   }
   const phaseOf=(threadId,turnId)=>{const own=turnPhases.get(String(threadId));return own?.turnId===turnId?own.phase:null};
+  // The model, the effort and the speed the person picked while a turn runs, where its harness takes them on the way (Claude Code): a model
+  // it goes on with is the turn's and the thread's from here, and each window that has the turn is told. Says whether the turn took them.
+  async function goOnWith(threadId,{model,modelLabel=null,effort,serviceTier}){
+    const session=sessions.get(threadId),turn=lastTurnOf(threadId);if(!(session instanceof ClaudeAgentSession)||turn?.status!=="inProgress")return false;
+    const changed=await session.goOnWith({modelLabel,...(model!==undefined?{model}:{}),...(effort!==undefined?{effort}:{}),...(serviceTier!==undefined?{serviceTier}:{})});
+    if(!model||session.model!==model)return changed;
+    threadStore.update(threadId,{model});const running=lastTurnOf(threadId);
+    const goesOn=running?.id===turn.id&&running.status==="inProgress"?threadStore.updateTurn(threadId,turn.id,{model,modelLabel}):null;
+    if(goesOn)emitFeature("phases","trebell/turn/phase",{threadId,turnId:turn.id,phase:phaseOf(threadId,turn.id)??{kind:"working",startedAtMs:goesOn.startedAtMs??now()},model,modelLabel});
+    return changed;
+  }
   // A wait ends when the loop sends its call again: the call's phase comes back, from that moment (the provider call starts).
   function callSentAgain(threadId){
     const own=turnPhases.get(String(threadId));if(own?.phase.kind!=="retry-wait"||!own.call)return;
@@ -3564,6 +3575,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     if(method==="thread/section/move")return {thread:moveToSection(params)};
     if(method==="thread/settings/update"){
+      // What a turn that runs should go on with (WIRE-CLAUDE-01) is kept nowhere: the next message names it itself.
+      if(["model","effort","serviceTier"].some(name=>params[name]!==undefined)&&params.settings===undefined&&params.collaborationMode===undefined){
+        const changed=await goOnWith(String(params.threadId),params),thread=threadMetadata(params.threadId);if(!thread)throw new Error("Thread not found");
+        return {thread,changed};
+      }
       // The composer sends a collaboration mode change as a top-level collaborationMode (the shape Codex takes).
       const current=threadMetadata(params.threadId);const nextSettings={...(current?.settings||{}),...(params.settings||{}),...(params.collaborationMode?.mode?{collaborationMode:params.collaborationMode}:{})};
       const thread=threadStore.update(params.threadId,{settings:nextSettings,...(Object.prototype.hasOwnProperty.call(params.settings||{},"agent")?{agent:params.settings.agent||null}:{})});

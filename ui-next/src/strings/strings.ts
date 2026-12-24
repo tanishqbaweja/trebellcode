@@ -542,7 +542,7 @@ const STRINGS = {
   "composer.slash.new": "Start a new thread",
   "composer.slash.feedback": "Send OpenAI this thread and its logs, with your words",
   "composer.slash.feedbackSent": "OpenAI has your feedback.",
-  "composer.levels.now": "Codex goes on with it from its next step.",
+  "composer.levels.now": "{harness} goes on with it from its next step.",
   "composer.levels.next": "This turn goes on as it is. Your next message uses it.",
   "composer.plan.prompt": "Create a clear execution plan, then carry it out.",
   "composer.slash.failed": "Could not run {command}.",

@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-claude): COMPOSER-HARNESS-01: a model, level or speed picked while Claude Code works reaches the turn that runs, and no longer costs its background work (check f).
 - 2026-12-24 (M3-spec): COMPOSER-HARNESS-02 and COMPOSER-PICKS-01: a draft starts as "New threads start with" in Settings says, for its project too, or on the second choice while a plan is used up; harnesses that are switched off are not offered, and a profile shows its colour. The classic UI's Default model counts in the classic UI alone. COMPOSER-HARNESS-03: the picker is named Profile, as a profile is not an account, and serves Codex too. COMPOSER-MODEL-01: the picker of a Trebell Native thread lists the models of the thread's own provider, then opens those of every other provider with a key; a model the installed version of a harness does not know stands last with the version it needs, and a project's own models are listed. COMPOSER-SEND-01 and COMPOSER-SLASH-01: Configure and `/model` open Settings at the provider's key or the harness's row, and a skill that is switched off is not in the menu. COMPOSER-CONTEXT-01: the meter's tooltip says what the turn and the thread cost. COMPOSER-DRAFT-01: a draft keeps the servers and skills switched for it. Reason: 10-usage (USAGE-COUNT-01), 17-harnesses, 18-connections (CONNECT-SKILLS-01, CONNECT-SCOPE-01) and 19-providers.
 - 2026-12-24 (S2-flow): COMPOSER-SEND-01: behind a turn that ended with a proposed plan the empty composer's button is Carry it out (CONV-PROPOSAL-01).
 - 2026-12-24 (S2-flow): COMPOSER-CONTINUE-01: a stopped or failed turn goes on without a message.
@@ -329,7 +330,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Mode and Agent are the thread's own until the person picks (COMPOSER-PICKS-01). An agent the harness no longer lists is shown and sent as Default.
   - Thinking, Speed and options are kept for each harness and model apart: a pick for a Cursor model never changes a Native model of the same name.
   - What the app's default harness is, does or fails to do changes nothing here (PRIN-NATIVE-01).
-  - A model, level or speed picked while a Codex turn runs goes to that turn too, from its next step on. The composer says whether the turn took it or the next message will.
+  - A model, level or speed picked while a turn of Codex or Claude Code runs goes to that turn too, from its next step on. The composer says whether the turn took it or the next message will.
+  - Another model, level or speed never costs a Claude Code thread its background work: the Claude Code that runs is told, and only one too old for that is started again, which it says it will not do while such work runs (WIRE-CLAUDE-01).
   - Codex keeps a thread's level and speed itself (WIRE-CODEX-03). An open Codex thread shows its own while the composer is on its model, and a pick changes the thread's as well as the one saved for the model. On another model the saved picks show. Codex's speeds have the names Codex gives them. The speed of the person's own Codex settings shows until one is picked and is never sent; Standard, once picked, is.
 - **Checks:**
   - a. Given Codex as the app's default, for each of the seven harnesses: when its thread opens, then its composer has the keyboard and names its model, its profile's list is asked for once, and a message goes as one submit with that harness, no provider and the thread's own access level.
@@ -337,6 +339,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given Antigravity listing a stand-in model until its first session, when its real list comes, then the open composer shows the thread's model again and keeps the draft.
   - d. Given a dropped connection, then the draft and the keyboard stay, and Send works again once the new socket grants the harness; without the grant the thread is open for reading.
   - e. Given a Codex thread that last ran at High and Fast, then its composer shows both and the next message names High; given Default picked, then the thread goes on at its model's own level.
+  - f. Given a Claude Code turn that runs a command, when the person picks another model, then the running Claude Code is told, the note line says "Claude Code goes on with it from its next step.", the turn says "From here on Claude Code works with Claude Sonnet 5." and its line names that model; given a level picked at rest, then nothing is sent until the next message.
 - **Test hooks:** `data-tb="composer.mode"`, `data-tb="composer.agent"`, `data-tb="composer.modelOption"` with `data-tb-option`.
 - **Sources:** `ui/src/harness-turn-options.js`; `ui/src/App.jsx:1242-1255`; `src/turn-start-params.mjs`; PRIN-NATIVE-01; LEDGER-COMP-63, LEDGER-COMP-70, LEDGER-COMP-75, LEDGER-COMP-78, LEDGER-COMP-82, LEDGER-COMP-90, LEDGER-COMP-121, LEDGER-COMP-126.
 
