@@ -58,6 +58,8 @@ const ACP_QUOTA_EXCEEDED=-32003,ANTIGRAVITY_QUOTA=/\bquota\b|RESOURCE_EXHAUSTED/
 // Google's refusals of a request that holds more than it takes. Every message sends the conversation again, so once an attachment made it
 // that big, each one fails.
 const ANTIGRAVITY_TOO_BIG=/payload size exceeds|request (?:entity |body )?(?:is |was )?too large|input token count\b.{0,40}\bexceeds/i;
+// The ways a connection to Google that broke under a prompt is said, by the program and by the server before it.
+const CONNECTION_BROKE=/connection (?:was |has been )?(?:reset|refused|aborted|lost|closed|broken)|forcibly closed|server disconnected|unexpected EOF|broken pipe|i\/o timeout|handshake timeout|no such host|getaddrinfo|network is unreachable|stream (?:error|closed)|deadline exceeded|\bUNAVAILABLE\b/i;
 // After Grok's prompt_complete, how long to wait for the session/prompt answer that carries the detail.
 const GROK_COMPLETION_GRACE_MS=3000;
 const GROK_STOP_WAIT_MS=15_000;
@@ -848,7 +850,11 @@ export class AcpAgentSession{
         if(active.cancelled&&(this.dead||!this.client||this.client.closed))return {stopReason:"cancelled"};
         // A prompt that went silent fails with why (#silenced), not with the stopped connection's words.
         if(active.silence)throw active.silence;
-        throw promptFailure(this,error);
+        const failure=promptFailure(this,error);
+        // Antigravity's process can fail each message after one whose connection broke, so the next one starts it again and takes the
+        // conversation up.
+        if(failure===error&&this.runtime==="antigravity"&&!error?.usageLimit&&CONNECTION_BROKE.test(String(error?.message))){this.dead=true;this.deadError=error;void this.client?.stop().catch(()=>{})}
+        throw failure;
       }finally{
         silence?.stop();
         if(this.activePrompt===active)this.activePrompt=null;

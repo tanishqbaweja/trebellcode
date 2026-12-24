@@ -48,6 +48,13 @@ test("WIRE-ACP-01: a conversation that grew too big for Antigravity to send goes
   const still=await ask("And in colour?");assert.equal(still.status,"failed","one whose own message is too big fails, and is not sent for ever");assert.match(still.error.message,/exceeds the limit/);assert.equal(world.store.get(threadId()).turns.length,3);
 });
 
+test("WIRE-ACP-01: after a connection of Antigravity's broke under a turn, the next message starts it again and goes on in the same conversation",{timeout:90_000},async t=>{
+  const {world,turns,threadId,handed}=await threadOf(t,"antigravity",["Name a colour.","Name an animal.","Name a tree.","Name a fish."],{acp:{live:true},prompts:[{steps:[say("Blue.")]},{error:{code:-32603,message:"Internal error: read tcp 10.0.0.2:51612: connection reset by peer"}},{steps:[say("Oak.")]},{error:{code:-32603,message:"The model gave no answer."}}]});
+  assert.deepEqual(turns.map(turn=>[turn.status,turn.error?.message??null]),[["completed",null],["failed","Internal error: read tcp 10.0.0.2:51612: connection reset by peer"],["completed",null],["failed","The model gave no answer."]]);
+  const log=await world.stand.fx.log(),of=method=>log.filter(entry=>entry.method===method);assert.equal(of("initialize").length,2,"no other failure starts it again");assert.equal(of("session/new").length,1);
+  assert.deepEqual([...of("session/load"),...of("session/resume")].map(entry=>entry.params.sessionId),["scripted-session"]);assert.deepEqual(await handed(),[]);assert.equal(world.store.get(threadId()).turns.length,4);
+});
+
 test("WIRE-LIMIT-01: a used-up allowance ends an Antigravity turn as a usage limit, with when it resets where the harness says so, and a classic window reads the words alone",{timeout:90_000},async t=>{
   const at="2026-12-25T06:30:00Z",{turns,world,window,threadId}=await threadOf(t,"antigravity",["One.","Two."],{prompts:[{error:{code:-32003,message:"The 5-hour limit is reached.",data:{resetsAt:at}}},{error:{code:-32603,message:"Individual quota reached. Resets in 2h."}}]});
   assert.deepEqual(turns.map(turn=>turn.error),[{message:"The 5-hour limit is reached.",usageLimit:true,limit:{windowMins:null,resetsAtMs:Date.parse(at),more:null}},{message:"Individual quota reached. Resets in 2h.",usageLimit:true}]);
