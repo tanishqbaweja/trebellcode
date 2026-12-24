@@ -1,6 +1,6 @@
 import { createStore } from "zustand/vanilla";
 import type { TimelineAdapter } from "../adapter/timeline-adapter";
-import { RpcUnansweredError } from "../socket/agent-socket";
+import { RpcAnswerError, RpcUnansweredError } from "../socket/agent-socket";
 import { trebellStore } from "../store/store";
 import { t } from "../strings/strings";
 import { serverUploader } from "./browser-files";
@@ -25,7 +25,12 @@ interface QueueView {
 }
 
 const initial: QueueView = { items: [], ready: false, readError: null, note: null, busy: null, sending: false, edit: null };
-const reason = (error: unknown): string => error instanceof Error && error.message ? error.message : t("error.noMessage");
+// A harness that cannot take a queued message now says what happens to it instead: it stays queued (the error's data).
+function reason(error: unknown): string {
+  const { queued } = (error instanceof RpcAnswerError ? error.data ?? {} : {}) as { queued?: unknown };
+  if (typeof queued === "string" && queued) return queued;
+  return error instanceof Error && error.message ? error.message : t("error.noMessage");
+}
 const sameInput = (a: QueuedMessage, b: QueuedMessage | undefined): boolean => !!b && JSON.stringify(a.input) === JSON.stringify(b.input);
 const targetOf = (threadId: string, item: QueuedMessage) => ({ threadId, queuedSubmissionId: item.id, expectedInput: item.input });
 const hasMessage = (input: QueuedMessage["input"]): boolean => input.some(part => part.path || part.text?.trim());

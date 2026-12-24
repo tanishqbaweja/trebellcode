@@ -3,6 +3,7 @@ import test from "node:test";
 import { TimelineAdapter } from "../adapter/timeline-adapter";
 import { RpcAnswerError } from "../socket/agent-socket";
 import { trebellStore } from "../store/store";
+import { withTurnRecord } from "../store/timeline";
 import { serverUploader } from "./browser-files";
 import { DraftStore, threadDraftKey } from "./drafts";
 import { NativeQueue } from "./native-queue";
@@ -171,4 +172,26 @@ test("COMPOSER-QUEUE-01: a refused Send now returns to its place before the next
   assert.equal(queue.view.getState().note, "Not accepted");
   assert.deepEqual(queue.view.getState().items.map(item => item.id), ["back", "second"]);
   stop();
+});
+
+test("COMPOSER-QUEUE-01, LEDGER-COMP-81: a queued message its harness cannot take now stays queued and says so in the words for a queued one", async () => {
+  const calls: string[] = [];
+  const item = { ...queued("a"), clientMessageId: "client-a" };
+  const { adapter, queue } = setup(async (method, params) => {
+    calls.push(method + (params.fromQueuedSubmissionId ? " moved" : ""));
+    if (method === "thread/queue/list") return { data: [item], nextCursor: null };
+    if (method === "thread/queue/delete") return { deleted: true };
+    if (method === "turn/steer") throw new RpcAnswerError(method, { code: -31000, message: "The message was not sent.", data: { queued: "It stays queued and goes once the report ends." } });
+    return { queuedSubmission: item };
+  });
+  trebellStore.setState(withTurnRecord(trebellStore.getState(), threadId, { id: "report", status: "inProgress", items: [] }));
+  const stop = queue.watch(adapter, null);
+  await tick();
+  queue.sendNow(queue.view.getState().items[0]!);
+  for (let turn = 0; turn < 6; turn += 1) await tick();
+  assert.equal(queue.view.getState().note, "It stays queued and goes once the report ends.");
+  assert.deepEqual(queue.view.getState().items.map(entry => entry.id), ["a"]);
+  assert.deepEqual(calls.filter(call => call !== "thread/queue/list"), ["thread/queue/delete", "turn/steer moved", "thread/queue/add moved"]);
+  stop();
+  trebellStore.setState({ turns: { byKey: {}, byThread: {} } });
 });

@@ -3013,7 +3013,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(!held||held.id!==params.fromQueuedSubmissionId)throw Object.assign(new Error("This queued message is no longer available."),{code:-32602});
       context.queuedForSteer.delete(threadId);
       if(method==="thread/queue/add")return request(context,method,{threadId,input:held.input,clientUserMessageId:held.clientUserMessageId,dynamicToolNamespaces:held.dynamicToolNamespaces},{clientMessageId:held.clientMessageId,...(held.send?{send:held.send}:{})});
-      try{return await request(context,method,{threadId,input:held.input,expectedTurnId:params.expectedTurnId},{clientId:held.clientMessageId})}
+      // It keeps the access level it was queued with, which a harness may not be able to give a turn that already runs (Muse Code).
+      const level=held.send?.permissionMode?{permissionProfile:held.send.permissionMode}:{};
+      try{return await request(context,method,{threadId,input:held.input,expectedTurnId:params.expectedTurnId,...level},{clientId:held.clientMessageId})}
       catch(error){if(isOpen(context)&&!context.queuedForSteer.has(threadId))context.queuedForSteer.set(threadId,held);throw error}
     }
     threadRequests.set(threadId,(threadRequests.get(threadId)||0)+1);

@@ -228,3 +228,23 @@ test("COMPOSER-QUEUE-01: a queued message whose profile was turned off stays in 
   assert.deepEqual((await window.request("thread/queue/list",{threadId})).data.map(row=>row.clientMessageId),["waiting"]);
   assert.equal((await world.sent()).length,1);
 });
+
+// Muse Code writes a report of its own on the host it started at the thread's level. That host cannot run another level's message.
+test("COMPOSER-QUEUE-01: a message sent now from the queue at another access level while Muse Code writes its report stays queued and says why, never reaches that host, and goes by itself at its own level afterwards",{timeout:120_000},async t=>{
+  const world=await harnessWorld(t,"muse",{environment:{MUSE_FAKE_WORKFLOW_MS:"40",MUSE_FAKE_REPORT_HOLD:"1"}}),window=await world.open(),{draft,send,ended,store}=world;
+  const first=await send(window,draft("first",world.project,{permissionMode:"full",text:"Please run workflow alpha-beta"})),{threadId}=first;await ended(window,first.turnId);
+  const {params:{turn:report}}=await window.waitFor(frame=>frame.method==="turn/started"&&frame.params.threadId===threadId&&frame.params.turn.id!==first.turnId);
+  const queued=await send(window,draft("supervised",{threadId},{text:"Now with approvals.",followUp:"queue"}));assert.equal(queued.step,"queue",JSON.stringify(queued));
+  const rows=async()=>(await window.request("thread/queue/list",{threadId})).data,[row]=await rows();
+  assert.deepEqual(await window.request("thread/queue/delete",{threadId,queuedSubmissionId:row.id,expectedInput:row.input,forSteer:true}),{deleted:true});
+  const transfer={threadId,input:row.input,fromQueuedSubmissionId:row.id};
+  await assert.rejects(window.request("turn/steer",{...transfer,expectedTurnId:report.id}),error=>/stays queued/.test(error.data?.queued)&&!/stays queued/.test(error.message));
+  await window.request("thread/queue/add",transfer);
+  assert.deepEqual((await rows()).map(item=>[item.clientMessageId,item.send.permissionMode]),[["supervised","supervised"]]);
+  assert.equal((await world.sent()).some(text=>text.includes("Now with approvals.")),false);
+  assert.equal(store.get(threadId).turns.at(-1).status,"inProgress","the report goes on");
+  await world.release(threadId);
+  const {params:{turn}}=await window.waitFor(frame=>frame.method==="turn/completed"&&messageOf(frame.params.turn)?.clientId==="supervised",60_000);
+  assert.equal(turn.status,"completed");onlyOnce(await world.sent(),"Now with approvals.");
+  assert.equal(starts(world).at(-1).permissionProfile,"supervised");assert.equal(store.get(threadId).providerMeta.permissionProfile,"supervised");assert.deepEqual(await rows(),[]);
+});
