@@ -18,6 +18,8 @@ export interface NativeModel {
 /** Trebell Native's models: their state for Send's reasons, the provider they are of, the list newest first, and the list's default. */
 export interface NativeModels {
   readonly state: ModelsState;
+  /** On a relay, the settings provider is not the owner of the catalog. */
+  readonly relay?: boolean;
   /** The id of the provider Trebell Native calls (openai, anthropic), whose models these are; null when the server named none. */
   readonly provider: string | null;
   readonly models: readonly NativeModel[];
@@ -39,15 +41,17 @@ const NO_ROW: Readonly<Record<string, unknown>> = Object.freeze({});
  * Trebell Native's models from the server's answer to GET /api/models: ok is whether it answered with success. A failed answer gives the
  * server's reason; a list of another harness's, or an empty one, gives none to use (with the server's reason when it named one).
  */
-export function nativeModelsOf(answer: unknown, ok: boolean): NativeModels {
+export function nativeModelsOf(answer: unknown, ok: boolean, relay?: { runtime: "cursor"; provider: string | null }): NativeModels {
   const body = isRecord(answer) ? answer : {};
   const metadata = isRecord(body["metadata"]) ? body["metadata"] : {};
   const reason = text(body["error"]);
-  const provider = text(body["provider"]) ?? text(metadata["provider"]);
+  const provider = relay ? relay.provider : text(body["provider"]) ?? text(metadata["provider"]);
   const none = (state: ModelsState["state"]): NativeModels => ({ state: { state, reason }, provider, models: [], defaultModel: null });
   if (!ok) return none("failed");
   const listed = Array.isArray(body["models"]) ? body["models"].filter((id): id is string => typeof id === "string" && id !== "") : [];
-  if (body["agentRuntime"] !== "native" || body["ready"] === false || listed.length === 0) return none(reason === null ? "empty" : "failed");
+  const runtime = relay?.runtime ?? "native";
+  if (relay && (body["ready"] !== true || reason || (metadata["agentRuntime"] ?? runtime) !== runtime)) return none("failed");
+  if (body["agentRuntime"] !== runtime || body["ready"] === false || listed.length === 0) return none(reason === null ? "empty" : "failed");
   const rows = Array.isArray(metadata["models"]) ? metadata["models"].filter(isRecord) : [];
   const rowOf = (id: string): Readonly<Record<string, unknown>> => rows.find(row => row["id"] === id) ?? NO_ROW;
   const models = newestFirst(listed, rows as readonly CatalogRow[]).map(id => {
@@ -55,5 +59,5 @@ export function nativeModelsOf(answer: unknown, ok: boolean): NativeModels {
     return { id, label: text(row["name"]) ?? text(row["display_name"]) ?? id, row };
   });
   const defaultModel = text(body["defaultModel"]);
-  return { state: { state: "ready", reason: null }, provider, models, defaultModel: defaultModel !== null && listed.includes(defaultModel) ? defaultModel : null };
+  return { state: { state: "ready", reason: null }, provider, models, ...(relay ? { relay: true } : {}), defaultModel: defaultModel !== null && listed.includes(defaultModel) ? defaultModel : null };
 }

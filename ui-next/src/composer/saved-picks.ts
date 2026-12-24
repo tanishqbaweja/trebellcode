@@ -6,11 +6,14 @@ export type AccessLevel = SubmitParams["permissionMode"];
 export const ACCESS_LEVELS: readonly AccessLevel[] = Object.freeze(["supervised", "edits", "auto", "full", "read-only"]);
 export const isAccessLevel = (value: unknown): value is AccessLevel => typeof value === "string" && (ACCESS_LEVELS as readonly string[]).includes(value);
 
-/** Thinking and Speed use the same key as the classic UI: native:<provider>:<model>. */
-export const savedKey = (provider: string | null, model: string): string => modelOptionKey("native", provider, model);
+/** Settings keep one entry per harness, provider and model, as in the classic UI. */
+export type ComposerRuntime = "native" | "cursor";
+export const savedKey = (provider: string | null, model: string, runtime: ComposerRuntime = "native"): string => modelOptionKey(runtime, provider, model);
+export type OptionMap = Readonly<Record<string, Readonly<Record<string, string>>>>;
 export interface SavedLevels {
   readonly efforts: Readonly<Record<string, string>>;
   readonly tiers: Readonly<Record<string, string>>;
+  readonly options?: OptionMap;
 }
 
 // What the composer reads and writes of Trebell's settings (WIRE-COEXIST-02): the Thinking level and the Speed kept for each model, in
@@ -32,9 +35,10 @@ export interface SavedPicksSource {
   /** Wakes listener whenever the saved picks change; returns the way to stop. */
   subscribe(listener: () => void): () => void;
   /** Keeps the Thinking level picked for a model of a provider; null is Default, which clears the model's saved level. */
-  saveThinking(provider: string | null, model: string, level: string | null): void;
+  saveThinking(provider: string | null, model: string, level: string | null, runtime?: ComposerRuntime): void;
   /** Keeps the Speed picked for a model of a provider; null is Standard, which clears the model's saved speed. */
-  saveSpeed(provider: string | null, model: string, tier: string | null): void;
+  saveSpeed(provider: string | null, model: string, tier: string | null, runtime?: ComposerRuntime): void;
+  saveOption?(model: string, option: string, value: string | null): void;
 }
 
 export const LOADING_PICKS: SavedPicks = Object.freeze({ state: "loading", efforts: Object.freeze({}), tiers: Object.freeze({}), defaultModel: null, defaultAccess: null });
@@ -55,6 +59,7 @@ export function savedPicksOf(settings: unknown): SavedPicks {
     state: "ready",
     efforts: savedMap(body["modelReasoningEfforts"]),
     tiers: savedMap(body["modelServiceTiers"]),
+    ...(isRecord(body.modelOptionValues) ? { options: Object.fromEntries(Object.entries(body.modelOptionValues).map(([key, picks]) => [key, savedMap(picks)])) } : {}),
     defaultModel,
     ...(body["followUpMode"] === "steer" || body["followUpMode"] === "queue" ? { followUpMode: body["followUpMode"] } : {}),
     defaultAccess: isAccessLevel(body["defaultPermissionMode"]) ? body["defaultPermissionMode"] : null,

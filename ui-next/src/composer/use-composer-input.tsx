@@ -26,7 +26,8 @@ export function useComposerInput(props: ComposerProps, draft: Draft, input: RefO
   const index = history && history.entries[history.index] === draft.text ? history.index : -1;
   const dismissed = draft.menuDismissed;
   const visible = focused && !pickerOpen && !dismissed && index < 0;
-  const command = !props.editing && !dismissed && index < 0 ? commandAt(draft.text) : null;
+  // A relay owns its slash commands. Do not replace its /plan with Native's planning prompt.
+  const command = !props.editing && !props.relay && !dismissed && index < 0 ? commandAt(draft.text) : null;
   const options = command ? commandOptions(command.name, threadId !== null && !!onCompact, commands) : [];
   const paths = draft.chips.map(chip => chip.path);
   const failed = draft.mentionFailure;

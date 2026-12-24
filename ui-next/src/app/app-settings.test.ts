@@ -35,6 +35,37 @@ const settled = (): Promise<void> => new Promise(resolve => setTimeout(resolve, 
 
 const SAVED = { modelReasoningEfforts: { "native:openai:gpt-5.6": "low", "native:anthropic:claude-opus-5": "max" }, modelServiceTiers: { "native:openai:gpt-6-luna": "fast" }, defaultPermissionMode: "auto", defaultModel: "gpt-5.6", appearance: "dark" };
 
+test("WIRE-COEXIST-02: Cursor edits name the harness and individual model option, not a stale sibling or Native pick", async () => {
+  const { fetch, calls } = server();
+  const source = createSettingsSource(fetch);
+  const key = "cursor:openai:gpt-5.6";
+  const read = source.read();
+  calls[0]?.answer(200, { ...SAVED, modelOptionValues: { [key]: { context: "300k", thinking: "true" } } });
+  await read;
+  source.saveThinking("openai", "gpt-5.6", "high", "cursor");
+  source.saveSpeed("openai", "gpt-5.6", "fast", "cursor");
+  assert.equal(source.get().efforts[key], "high");
+  assert.equal(source.get().efforts["native:openai:gpt-5.6"], "low");
+  assert.equal(source.get().tiers[key], "fast");
+  await settled();
+  assert.deepEqual(calls[1]?.changed, [key]);
+  calls[1]?.answer(200, calls[1]?.body);await settled();
+  assert.deepEqual(calls[2]?.changed, [key]);
+  calls[2]?.answer(200, calls[2]?.body);await settled();
+  assert.deepEqual(source.get().options?.[key], { context: "300k", thinking: "true" });
+  source.saveOption(key, "context", "1m");await settled();
+  assert.deepEqual(calls[3]?.changed, [{ model: key, option: "context" }]);
+  assert.equal(source.get().options?.[key]?.context, "1m");
+  // This reply never arrived. A later edit must not carry the earlier one back over a second window's change.
+  calls[3]?.interrupt();await settled();
+  source.saveOption(key, "thinking", null);await settled();
+  assert.deepEqual(calls[4]?.changed, [{ model: key, option: "thinking" }]);
+  assert.deepEqual(calls[4]?.body, { modelOptionValues: {} });
+  calls[4]?.answer(200, { modelOptionValues: { [key]: { context: "300k" } } });await settled();
+  assert.deepEqual(source.get().options?.[key], { context: "1m" });
+  assert.equal(calls.length, 5);
+});
+
 test("COMPOSER-FOLLOW-01: the app reads Steer from the saved settings", async () => {
   const { fetch, calls } = server();
   const source = createSettingsSource(fetch);

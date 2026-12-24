@@ -8,6 +8,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-22 (U2-3): SIDEBAR-OPEN-01 keeps a Cursor thread passive until the person chooses Reply in Cursor.
+
 - 2026-12-21 (U2-1): SIDEBAR-OPEN-01 opens supported relay conversations without starting a session. The note alone is still right for an unsupported owner.
 - First written for `spec-M1-3` (R1-4).
 
@@ -175,7 +177,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - One open at a time in a window: a newer open drops the older one's answer, so the lane never shows a thread the person left.
   - Opening a thread is not activity: its row keeps its place (SIDEBAR-LIST-01).
-  - For an owner in this socket's `relayThreads`, the lane reads the live conversation without a session start (WIRE-RESUME-01). Its cards, folds, clocks, scroll position, paging and Retry work as in a Native conversation. Only Native gets a composer or a read ahead on hover.
+  - For an owner in this socket's `relayThreads`, the lane reads the live conversation without a session start (WIRE-RESUME-01). Its cards, folds, clocks, scroll position, paging and Retry work as in a Native conversation. Only Native gets a composer on open or a read ahead on hover. Reply in Cursor is a separate press in the viewer when both the server and the confirmed selection allow it.
   - The thread left keeps its draft (COMPOSER-DRAFT-01), its place and its folds (CONV-SCROLL-04) and its waiting requests (REQUEST-PLACE-01) for when it shows again; nothing of it acts on the thread opened.
   - The thread commands act on the thread the header names, which is the one asked for last, also while it opens (KEYS-TABLE-01).
   - A thread listed only from Trebell's catalog opens with its whole stored record: the lane reads the thread itself, never only its feed record.

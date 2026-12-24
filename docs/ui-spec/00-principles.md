@@ -4,6 +4,8 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 **Changelog.**
 
+- 2026-12-22 (U2-3): PRIN-NATIVE-01 keeps reading a thread separate from the deliberate press to reply on its selected Cursor profile.
+
 - 2026-12-21 (U2-1): PRIN-NATIVE-01 separates watching a supported relay thread from choosing a harness or sending a message.
 
 - 2026-12-21 (M1 integration): PRIN-NATIVE-01 distinguishes a listed thread from the active harness. A catalog may outlive the selection that produced it.
@@ -28,6 +30,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - The new UI never changes the active harness by itself, only on the person's press.
   - In M2 a thread whose owner the agent socket lists in `relayThreads` opens for viewing, even under a different active harness. Show its saved and live items in the same conversation, with the owner's name and "Back to classic" in place of a composer until sending is supported. A waiting question or approval can be answered in its row. Never offer Stop, a queue, an account action or a harness change for this read.
   - Use the owner in the feed or the thread's own record. Missing ownership does not mean Native, and missing access does not mean Full access. Do not infer either from a model list.
+  - Reply in Cursor appears for an idle existing thread only with this socket's separate `relaySubmit` grant, a confirmed settings provider and matching active profile. Both the selected workspace and the thread must be explicitly on this computer. A recoverable interrupted turn is not idle. The press opens the composer without sending. A loss of support returns to viewing, keeping the draft. Never change the harness to make a reply possible.
   - A model list cannot confirm a selection. A Native thread opened while a different harness is active keeps its own draft and offers Switch to Trebell Native. Send stays off until the server confirms the switch. A refresh during selection must be applied before enabling the composer.
   - What the new UI sends for a Native turn is what the classic UI sends for the same input (the shared parameter modules of S1-4a and S1-4b; `tests/native-one-config-parity.test.mjs` keeps the benchmark runner's requests unchanged).
 - **Checks:**

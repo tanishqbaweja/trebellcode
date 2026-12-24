@@ -197,6 +197,12 @@ const STRINGS = {
   "projects.failed": "Could not load the projects.",
   "harness.notNative": "In this version the new UI runs Trebell Native threads. The active harness is {harness}.",
   "harness.switchNative": "Switch to Trebell Native",
+  "harness.reply": "Reply in {harness}",
+  "composer.mode.default": "Agent",
+  "composer.mode.plan": "Plan",
+  "composer.mode": "Working mode",
+  "composer.relayHint": "Type a message, @ for files",
+  "composer.off.turnRunning": "Wait for the current turn to finish",
   "harness.otherThread": "This thread runs on {harness}, so it opens in the classic UI.",
 
   "lane.opening": "Opening thread",

@@ -1,7 +1,7 @@
 import { workspaceFetch } from "./startup-reads";
 import { applySettingsMode } from "../appearance/appearance";
 import { setCommandRules } from "../keys/commands";
-import { LOADING_PICKS, savedKey, savedMap, savedPicksOf, withSaved, type SavedPicks, type SavedPicksSource } from "../composer/saved-picks";
+import { LOADING_PICKS, savedKey, savedMap, savedPicksOf, withSaved, type ComposerRuntime, type SavedPicks, type SavedPicksSource } from "../composer/saved-picks";
 
 // Thinking and Speed saves still post one map in the classic shape (WIRE-COEXIST-02). Only the model keys in the header
 // are edits. This lets the server apply them to its latest map, including a reset whose entry is absent from the body.
@@ -17,6 +17,7 @@ export type Fetch = (url: string, init?: { readonly method?: string; readonly he
 /** The settings source with its read: read() reads the settings, unless they were read or a read is on its way. */
 export interface SettingsSource extends SavedPicksSource {
   read(): Promise<void>;
+  saveOption(model: string, option: string, value: string | null): void;
 }
 
 /** What a map reads with the picks not yet saved over it. */
@@ -45,6 +46,7 @@ export function createSettingsSource(fetchSettings: Fetch, onSettings?: (setting
   let read: SavedPicks = LOADING_PICKS;
   // The picks not yet saved, or whose save has not answered: each model's key with its value, null for Default or Standard.
   const pending: Record<Kind, Map<string, Change>> = { efforts: new Map(), tiers: new Map() };
+  const options = new Map<string, Map<string, Change>>();
   let shown: SavedPicks = LOADING_PICKS;
   let reading: Promise<void> | null = null;
   let saves: Promise<void> = Promise.resolve();
@@ -52,6 +54,11 @@ export function createSettingsSource(fetchSettings: Fetch, onSettings?: (setting
 
   const update = (): void => {
     shown = { ...read, efforts: withPending(read.efforts, pending.efforts), tiers: withPending(read.tiers, pending.tiers) };
+    if (options.size) {
+      const current = { ...read.options };
+      for (const [key, fields] of options) current[key] = withPending(current[key] ?? {}, fields);
+      shown = { ...shown, options: current };
+    }
     for (const listener of [...listeners]) listener();
   };
   const readSettings = (): Promise<void> => {
@@ -75,8 +82,8 @@ export function createSettingsSource(fetchSettings: Fetch, onSettings?: (setting
     return reading;
   };
   // A pick shows at once, and is saved after the saves before it, once the settings are read.
-  const keep = (kind: Kind, provider: string | null, model: string, value: string | null): void => {
-    pending[kind].set(savedKey(provider, model), { value, submitted: false });
+  const keep = (kind: Kind, provider: string | null, model: string, value: string | null, runtime?: ComposerRuntime): void => {
+    pending[kind].set(savedKey(provider, model, runtime), { value, submitted: false });
     update();
     saves = saves.then(async () => {
       await readSettings();
@@ -115,8 +122,34 @@ export function createSettingsSource(fetchSettings: Fetch, onSettings?: (setting
         listeners.delete(listener);
       };
     },
-    saveThinking: (provider, model, level) => keep("efforts", provider, model, level),
-    saveSpeed: (provider, model, tier) => keep("tiers", provider, model, tier),
+    saveThinking: (provider, model, level, runtime) => keep("efforts", provider, model, level, runtime),
+    saveSpeed: (provider, model, tier, runtime) => keep("tiers", provider, model, tier, runtime),
+    saveOption: (model, option, value) => {
+      // A sibling option can be newer in another window. Post just the field the person edited.
+      const fields = options.get(model) ?? new Map<string, Change>();
+      const edit = { value, submitted: false };
+      fields.set(option, edit);
+      options.set(model, fields);
+      update();
+      saves = saves.then(async () => {
+        await readSettings();
+        if (read.state !== "ready" || fields.get(option) !== edit) return;
+        try {
+          const headers = { "content-type": "application/json", "x-trebell-model-picks": encodeURIComponent(JSON.stringify([{ model, option }])) };
+          const body = JSON.stringify({ modelOptionValues: value === null ? {} : { [model]: { [option]: value } } });
+          const response = await fetchSettings("/api/settings", { method: "POST", headers, body });
+          if (!response.ok) return;
+          const saved = savedPicksOf(await response.json()).options;
+          if (!saved) return;
+          read = { ...read, options: saved };
+          if (fields.get(option) === edit && (saved[model]?.[option] ?? null) === value) fields.delete(option);
+          if (!fields.size) options.delete(model);
+          update();
+        } catch {
+          // Never replay a lost acknowledgement on the next edit. The local choice still goes with this draft.
+        }
+      });
+    },
   };
 }
 

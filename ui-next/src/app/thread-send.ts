@@ -11,8 +11,9 @@ import { desktopTools } from "../requests/window-tools";
  * The submit of a send to a thread. Its model is null only for a follow-up sent while no model is chosen, which the server takes (a
  * follow-up goes to the running turn's model).
  */
-export function threadSubmit(clientMessageId: string, send: ComposerSend & { readonly threadId: string }): SubmitParams {
-  return composerSubmit(clientMessageId, send, { threadId: send.threadId });
+export function threadSubmit(clientMessageId: string, send: ComposerSend & { readonly threadId: string }, cursor?: { plan: boolean }): SubmitParams {
+  const params = composerSubmit(clientMessageId, send, { threadId: send.threadId });
+  return cursor ? { ...params, harness: "cursor", provider: null, modelOptions: send.picks.modelOptions ?? {}, collaborationMode: cursor.plan ? "plan" : "default" } : params;
 }
 
 /** The start screen and an open thread send the same picks. Only their targets differ. */

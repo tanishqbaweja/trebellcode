@@ -429,7 +429,7 @@ export class TimelineAdapter {
     for (const [clientMessageId, held] of this.#unanswered) {
       if (held.sending) continue;
       // A server that no longer takes the submit cannot be asked again: the window stops waiting for the send, whose turn may have started.
-      if (!this.#can("submit")) {
+      if (!this.#can("submit") || (held.params.harness !== "native" && !this.#store.getState().connection.relaySubmit.includes(held.params.harness))) {
         this.#unanswered.delete(clientMessageId);
         held.stop?.();
         this.#write(state => withSendUnanswered(state, clientMessageId));
@@ -670,6 +670,12 @@ export class TimelineAdapter {
     const sync = this.#store.getState().sync;
     const current = threadId === null ? undefined : sync.byThread[threadId];
     if (threadId !== null && (sync.holdingFrames || (current !== undefined && current !== "current"))) return false;
+    if (params.harness !== "native") {
+      const state = this.#store.getState();
+      if (!threadId || current !== "current" || params.followUp !== null || params.harness !== "cursor" ||
+          !state.connection.relaySubmit.includes(params.harness) || !state.connection.relayThreads.includes(params.harness) ||
+          threadOwner(state, threadId) !== params.harness || state.threads.byId[threadId]?.status.type !== "idle") return false;
+    }
     this.#write(state =>
       withSendStarted(state, {
         clientMessageId,

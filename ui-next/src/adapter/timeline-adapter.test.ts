@@ -929,6 +929,27 @@ const sendState = (store: TrebellStore, clientMessageId: string): string => {
   return send.refused ? `refused: ${String(send.reason)}` : send.unanswered ? "unanswered" : send.submissionId === null ? "waiting" : `answered ${send.submissionId}`;
 };
 
+test("WIRE-RESYNC-02: a relay reader cannot start a send or replay one after its per-socket send grant disappears", async () => {
+  const { store, adapter, of } = handSocket();
+  const patch = store.getState().patchConnection;
+  const thread = { id: THREAD, runtime: "cursor", status: { type: "idle" as const } };
+  store.setState({ threads: { byId: { [THREAD]: thread }, order: [] }, sync: { byThread: { [THREAD]: "current" } } });
+  patch({ status: "ready", protocol: 1, features: SUBMIT_FEATURES, relayThreads: ["cursor"], relaySubmit: [] });
+  adapter.connected(SUBMIT_FEATURES);
+  const params = { ...submitted("cursor-1"), harness: "cursor", provider: null };
+  assert.equal(adapter.submit(params), false, "view only");
+  patch({ relaySubmit: ["cursor"] });
+  assert.equal(adapter.submit({ ...params, target: { general: true } }), false);
+  assert.equal(adapter.submit({ ...params, followUp: "queue" }), false);
+  assert.equal(adapter.submit({ ...params, followUp: "steer" }), false);
+  assert.equal(adapter.submit(params), true);
+  const first = of("trebell/turn/submit")[0];
+  first?.unanswered("closed");adapter.dropped();await settle();
+  patch({ relaySubmit: [] });adapter.connected(SUBMIT_FEATURES);await settle();
+  assert.deepEqual(of("trebell/turn/submit").map(call => call.params), [params]);
+  assert.equal(sendState(store, "cursor-1"), "unanswered");
+});
+
 test("WIRE-SUBMIT-01 j, WIRE-RESYNC-02: a submit the drop left unanswered is sent again after the reconnect, as it was and under the same client id, and the window goes on from the answer", async () => {
   const { store, adapter, of } = handSocket();
   adapter.connected(SUBMIT_FEATURES);

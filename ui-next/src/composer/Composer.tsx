@@ -25,6 +25,7 @@ import { onModelPickerCommand } from "./model-picker-command";
 import { pasteRoute } from "./paste";
 import type { DraftPicks } from "./picks";
 import { AccessPicker, ModelPicker, SpeedPicker, ThinkingPicker } from "./Pickers";
+import { RelayOptions, relayOptionsOf } from "./RelayOptions";
 import type { SavedPicks, SavedPicksSource } from "./saved-picks";
 import { composerButton, sendReasonText, type ComposerButton, type ComposerStatus, type ModelsState } from "./send-state";
 import { submitDraftOf } from "./sent-drafts";
@@ -66,6 +67,7 @@ export interface SendPicks {
   /** The Speed; null is Standard. */
   readonly speed: string | null;
   readonly permissionMode: AccessLevel;
+  readonly modelOptions?: Readonly<Record<string, string>>;
 }
 
 /**
@@ -103,7 +105,9 @@ export interface ComposerProps {
   readonly commands?: ComposerCommands;
   /** The harness's name, as the model picker and Send's reasons name it. */
   readonly harness: string;
-  /** Trebell Native's models, which the model picker offers. */
+  /** An explicitly enabled, existing-thread reply, never a Native follow-up. */
+  readonly relay?: { readonly runtime: "cursor"; readonly plan: boolean; readonly setPlan: (plan: boolean) => void };
+  /** The current harness's catalog. */
   readonly models: NativeModels;
   /** The settings' saved picks: the Thinking levels and Speeds kept for each model, and the default model and access level. */
   readonly saved: SavedPicksSource;
@@ -172,19 +176,18 @@ function useSaved(source: SavedPicksSource): SavedPicks {
   return useSyncExternalStore(subscribe, read, read);
 }
 
-/** The harness the composer sends to: Trebell Native, in M1. */
-const HARNESS = "native";
 const LOADING: ModelsState = Object.freeze({ state: "loading", reason: null });
 
 /** Which of the footer's pickers is open; one at a time. */
-type OpenPicker = "model" | "thinking" | "speed" | "access" | null;
+type OpenPicker = "model" | "thinking" | "speed" | "access" | "mode" | `option:${string}` | null;
 
 export function Composer(props: ComposerProps) {
   const { session: owner, editing, store, draftKey, threadId, place, inProject, harness, models, saved: savedSource, switching, onSend, onStop, onConfigure, onReadThread = null, onDraw = countComposer } = props;
   const session = editing?.session ?? owner;
   const draft = useDraft(session, draftKey);
   const picks = useDraftPicks(owner, draftKey);
-  const lastModel = useLastModel(owner, HARNESS);
+  const runtime = props.relay?.runtime ?? "native";
+  const lastModel = useLastModel(owner, runtime);
   const saved = useSaved(savedSource);
   const followUpMode = saved.followUpMode ?? props.followUpMode;
   const ownModel = useTrebellStore(store, state => (threadId === null ? null : threadModel(state, threadId)));
@@ -231,11 +234,11 @@ export function Composer(props: ComposerProps) {
   const threadState: ThreadReadState = failedRead && onReadThread ? "failed" : props.waitingForHarness || refreshing || (readState === "failed" && onReadThread === null) ? "opening" : readState;
   // What the pickers show, and so what a send goes with (COMPOSER-PICKS-01): the person's picks, else the thread's own, else the defaults,
   // which only a new draft lands on.
-  const provider = models.provider ?? ownProvider;
-  const model = modelChoice({ catalog: models, picked: picks.model, thread: ownModel === null ? null : { id: ownModel, label: ownModelLabel }, last: lastModel, fallback: saved.defaultModel, opening: threadState !== "read" });
+  const provider = props.relay ? models.provider : models.provider ?? ownProvider;
+  const model = modelChoice({ catalog: models, picked: picks.model, thread: ownModel === null ? null : { id: ownModel, label: ownModelLabel }, last: lastModel, fallback: props.relay ? null : saved.defaultModel, opening: threadState !== "read" });
   const shownModel = model.id === null ? null : (models.models.find(item => item.id === model.id) ?? null);
-  const thinking = thinkingChoice(saved, provider, shownModel);
-  const speed = speedChoice(saved, provider, shownModel);
+  const thinking = thinkingChoice(saved, provider, shownModel, runtime);
+  const speed = speedChoice(saved, provider, shownModel, runtime);
   const access = accessChoice({ picked: picks.access, thread: threadId === null ? null : { access: ownAccess }, defaultAccess: saved.defaultAccess });
   const modelsReady = models.state.state === "ready";
   // A send waits for the settings, as for the models.
@@ -269,7 +272,7 @@ export function Composer(props: ComposerProps) {
   const attaching = draft.files.find(file => file.state === "attaching");
   const uploading = draft.files.reduce((count, file) => file.state === "uploading" ? count + 1 : count, 0);
   const button = composerButton(
-    { connected, sending, sendingMode: sendMode, turn, followUpMode, switching, setupBlock: props.setupBlock, models: modelsState, thread: threadState },
+    { connected, sending, sendingMode: sendMode, turn, followUpMode, switching, setupBlock: props.setupBlock, models: modelsState, thread: threadState, idleOnly: !!props.relay },
     { length: draft.text.length, blank: !/\S/.test(draft.text), files: draft.files.length, uploading },
     stopPressed,
   );
@@ -283,9 +286,10 @@ export function Composer(props: ComposerProps) {
 
   /** What a send goes with: the model given, its Thinking level and Speed as saved, and the access level shown. */
   const sendPicks = (chosen: NativeModel | null): ComposerSend["picks"] => {
-    const level = thinkingChoice(saved, provider, chosen)?.level ?? "";
-    const tier = speedChoice(saved, provider, chosen)?.tier ?? "";
-    return { model: chosen?.id ?? null, modelLabel: chosen?.label ?? null, provider, thinking: level || null, speed: tier || null, permissionMode: access };
+    const level = thinkingChoice(saved, provider, chosen, runtime)?.level ?? "";
+    const tier = speedChoice(saved, provider, chosen, runtime)?.tier ?? "";
+    return { model: chosen?.id ?? null, modelLabel: chosen?.label ?? null, provider, thinking: level || null, speed: tier || null, permissionMode: access,
+      ...(props.relay && chosen ? { modelOptions: relayOptionsOf(saved, provider, chosen) } : {}) };
   };
   /**
    * Sends the draft, as Send would: with the model shown, or the one just picked from the list a send opened. A send that starts a turn
@@ -316,14 +320,14 @@ export function Composer(props: ComposerProps) {
     const sent = submitDraftOf(draft);
     // The draft leaves the composer the moment the person sends; the model it goes with is the last one used, where a new draft starts.
     session.drafts.clear(draftKey);
-    if (chosen !== null && button.mode === "send") session.picks.used(HARNESS, chosen.id);
+    if (chosen !== null && button.mode === "send") session.picks.used(runtime, chosen.id);
     onSend({ draftKey, threadId, draft: sent, followUp: button.mode === "send" ? null : button.mode, picks: sendPicks(chosen) });
     return "sent";
   };
   // A model picked: this composer's, and the harness's last model. A send that waited for it goes with it now. The keyboard goes to the
   // text box either way.
   const pickModel = (id: string): boolean => {
-    session.picks.pickModel(draftKey, HARNESS, id);
+    session.picks.pickModel(draftKey, runtime, id);
     const chosen = models.models.find(item => item.id === id) ?? null;
     if (asking) {
       setAsking(false);
@@ -472,7 +476,7 @@ export function Composer(props: ComposerProps) {
           data-tb="composer.input"
           dir="auto"
           rows={1}
-          placeholder={t("composer.hint")}
+          placeholder={t(props.relay ? "composer.relayHint" : "composer.hint")}
           value={draft.text}
           {...editor.input}
           onPaste={onPaste}
@@ -533,11 +537,12 @@ export function Composer(props: ComposerProps) {
           ) : <>
             <ModelPicker models={models} choice={model} harness={harness} asking={asking} open={openPicker === "model"} onOpen={openPickerOf("model")} onPick={pickModel} />
             {thinking !== null && shownModel !== null && (
-              <ThinkingPicker choice={thinking} open={openPicker === "thinking"} onOpen={openPickerOf("thinking")} onPick={level => savedSource.saveThinking(provider, shownModel.id, level || null)} />
+              <ThinkingPicker choice={thinking} open={openPicker === "thinking"} onOpen={openPickerOf("thinking")} onPick={level => savedSource.saveThinking(provider, shownModel.id, level || null, runtime)} />
             )}
             {speed !== null && shownModel !== null && (
-              <SpeedPicker choice={speed} open={openPicker === "speed"} onOpen={openPickerOf("speed")} onPick={tier => savedSource.saveSpeed(provider, shownModel.id, tier || null)} />
+              <SpeedPicker choice={speed} open={openPicker === "speed"} onOpen={openPickerOf("speed")} onPick={tier => savedSource.saveSpeed(provider, shownModel.id, tier || null, runtime)} />
             )}
+            {props.relay && <RelayOptions relay={props.relay} model={shownModel} provider={provider} source={savedSource} saved={saved} open={openPicker} show={setOpenPicker} />}
             <AccessPicker access={access} open={openPicker === "access"} onOpen={openPickerOf("access")} onPick={level => session.picks.pickAccess(draftKey, level)} />
             {inProject && (
               <span className={styles.workspace} data-tb="composer.workspace">

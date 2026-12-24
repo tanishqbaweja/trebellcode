@@ -27,6 +27,18 @@ const model = (catalog: NativeModels, id: string): NativeModel => {
 };
 const pick = (patch: Partial<Parameters<typeof modelChoice>[0]>) => modelChoice({ catalog: OPENAI, picked: null, thread: null, last: null, fallback: null, ...patch });
 
+test("COMPOSER-EFFORT-01: identical model ids in Cursor and Native have distinct levels and only advertised relay options", () => {
+  const key = "cursor:openai:gpt-6-luna", other = "native:openai:gpt-6-luna";
+  const saved = { efforts: { [key]: "high", [other]: "max" }, tiers: { [other]: "fast" } };
+  const entry = model(OPENAI, "gpt-6-luna");
+  assert.equal(thinkingChoice(saved, "openai", entry, "cursor"), null);
+  assert.equal(speedChoice(saved, "openai", entry, "cursor"), null);
+  const offered = { ...entry, row: { reasoningEfforts: ["low", "high"], serviceTiers: ["fast"] } };
+  assert.deepEqual(thinkingChoice(saved, "openai", offered, "cursor"), { levels: ["low", "high"], level: "high", measured: null, offersDefault: true });
+  assert.deepEqual(speedChoice(saved, "openai", offered, "cursor"), { tiers: ["fast"], tier: "" });
+  assert.equal(thinkingChoice(saved, "openai", entry)?.level, "max");
+});
+
 test("COMPOSER-PICKS-01: the person's pick wins over the thread's own model and every default, and a thread shows its own model while nothing is picked", () => {
   assert.deepEqual(pick({ picked: "gpt-5", thread: { id: "gpt-5.6", label: "GPT-5.6" }, last: "gpt-6-luna", fallback: "gpt-6-luna" }), { id: "gpt-5", label: "GPT-5", source: "picked" });
   assert.deepEqual(pick({ thread: { id: "gpt-5.6", label: null }, last: "gpt-5", fallback: "gpt-5" }), { id: "gpt-5.6", label: "GPT-5.6", source: "thread" }, "the list's name for the thread's model");

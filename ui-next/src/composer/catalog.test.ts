@@ -34,6 +34,18 @@ test("COMPOSER-SEND-01: Trebell Native's list is ready with its models' names; a
   assert.equal(nativeModelsOf({ ...CATALOG, defaultModel: "gone" }, true).defaultModel, null, "a default the list does not offer is none");
 });
 
+test("COMPOSER-MODEL-01: a Cursor catalog keeps the settings provider separate from the harness name and rejects stale lists", () => {
+  const cursor = { ...CATALOG, agentRuntime: "cursor", metadata: { ...CATALOG.metadata, provider: "cursor", agentRuntime: "cursor" } };
+  const parsed = nativeModelsOf(cursor, true, { runtime: "cursor", provider: "openai" });
+  assert.equal(parsed.state.state, "ready");
+  assert.equal(parsed.provider, "openai");
+  assert.equal(parsed.defaultModel, CATALOG.defaultModel);
+  for (const other of [CATALOG, { ...cursor, ready: false }, { ...cursor, error: "Unavailable" }, { ...cursor, metadata: { agentRuntime: "native" } }]) {
+    assert.deepEqual(nativeModelsOf(other, true, { runtime: "cursor", provider: "openai" }).models, []);
+  }
+  assert.deepEqual(nativeModelsOf(cursor, true).models, []);
+});
+
 test("PRIN-NATIVE-01: a listed model cannot enable Send when the selected Native catalog says it is not ready", () => {
   const unavailable = nativeModelsOf({ ...CATALOG, ready: false, error: "Provider is not ready" }, true);
   assert.deepEqual(unavailable.state, { state: "failed", reason: "Provider is not ready" });

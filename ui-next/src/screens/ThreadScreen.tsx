@@ -24,9 +24,10 @@ import { t } from "../strings/strings";
 import styles from "./Screen.module.css";
 import start from "./Start.module.css";
 import { HarnessActions } from "./Home";
+import { RelayReply } from "./RelayReply";
 
-// A thread's address waits for its owner. The list or a safe record read names it, never a session start. Only Native gets a
-// composer. A relay viewer shares the conversation and its request cards, but no send, queue or harness controls.
+// The feed or a safe record read names the owner, never a session start. A relay thread opens as a viewer.
+// Reply is a separate, explicit action and requires the current socket's send grant.
 
 /** Whether the thread is in a project, whose own folder its composer names: a General chat is not. */
 function inProjectOf(state: TrebellState, threadId: string): boolean {
@@ -88,10 +89,7 @@ function Viewer({ threadId, owner }: { readonly threadId: string; readonly owner
         onRetryOpen={id => { if (owner) appTimeline()?.showThread(id); else appTimeline()?.readThreadRecord(id); }}
         onReadEarlier={owner ? () => { appTimeline()?.readEarlier(threadId); } : null}
       />
-      {owner && <div className={styles.viewer} data-tb="harness.relayThread">
-        <span>{owner}</span>
-        <ClassicLink>{t("action.backToClassic")}</ClassicLink>
-      </div>}
+      {owner && <RelayReply key={threadId} threadId={threadId} owner={owner} />}
     </section>
   );
 }

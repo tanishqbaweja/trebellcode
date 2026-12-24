@@ -83,7 +83,7 @@ export function ModelPicker({ models, choice, harness, asking, open, onOpen, onP
       {key && <TipKey>{key}</TipKey>}
     </>
   ));
-  const provider = nameOf(PROVIDER_NAMES, models.provider);
+  const provider = models.relay ? null : nameOf(PROVIDER_NAMES, models.provider);
   const options: PickerOption[] = models.models.map(model => ({
     value: model.id,
     checked: model.id === choice.id,

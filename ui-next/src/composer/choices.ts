@@ -79,11 +79,11 @@ export interface ThinkingChoice {
 }
 
 /** Thinking for a model (COMPOSER-EFFORT-01), or null for none: no model chosen, or one that takes no level, which shows no Thinking. */
-export function thinkingChoice(saved: SavedLevels, provider: string | null, model: NativeModel | null): ThinkingChoice | null {
+export function thinkingChoice(saved: SavedLevels, provider: string | null, model: NativeModel | null, runtime: "native" | "cursor" = "native"): ThinkingChoice | null {
   if (model === null) return null;
-  const levels = supportedReasoningEfforts("native", provider, model.id, model.row) as string[];
+  const levels = supportedReasoningEfforts(runtime, provider, model.id, model.row) as string[];
   if (levels.length === 0) return null;
-  const picker = reasoningEffortPicker({ modelReasoningEfforts: saved.efforts }, "native", provider, model.id, model.row) as { value: string; defaultOption: boolean; defaultLevel: string | null };
+  const picker = reasoningEffortPicker({ modelReasoningEfforts: saved.efforts }, runtime, provider, model.id, model.row) as { value: string; defaultOption: boolean; defaultLevel: string | null };
   return { levels, offersDefault: picker.defaultOption, measured: picker.defaultLevel, level: levels.includes(picker.value) ? picker.value : "" };
 }
 
@@ -96,11 +96,11 @@ export interface SpeedChoice {
 }
 
 /** Speed for a model (COMPOSER-EFFORT-01), or null for none: no model chosen, or one with no faster speed, which shows no Speed. */
-export function speedChoice(saved: SavedLevels, provider: string | null, model: NativeModel | null): SpeedChoice | null {
+export function speedChoice(saved: SavedLevels, provider: string | null, model: NativeModel | null, runtime: "native" | "cursor" = "native"): SpeedChoice | null {
   if (model === null) return null;
-  const tiers = supportedModelServiceTiers("native", provider, model.id, model.row) as string[];
+  const tiers = supportedModelServiceTiers(runtime, provider, model.id, model.row) as string[];
   if (tiers.length === 0) return null;
-  const configured = (configuredModelServiceTier({ modelServiceTiers: saved.tiers }, "native", provider, model.id) as string | null) ?? "";
+  const configured = (configuredModelServiceTier({ modelServiceTiers: saved.tiers }, runtime, provider, model.id) as string | null) ?? "";
   return { tiers, tier: tiers.includes(configured) ? configured : "" };
 }
 

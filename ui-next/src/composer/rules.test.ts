@@ -69,6 +69,14 @@ test("COMPOSER-SEND-01: Send is ready for a draft with text or a file, and off, 
   assert.deepEqual(composerButton(READY, draft("Notes", 1, 1)), { kind: "send", mode: "send", state: "off", reason: "uploading" });
 });
 
+test("COMPOSER-FOLLOW-01: an ordinary relay send grant never offers Queue or Steer during the turn", () => {
+  for (const followUpMode of ["queue", "steer"] as const) {
+    const running = { ...READY, followUpMode, turn: "running" as const, idleOnly: true };
+    assert.deepEqual(composerButton(running, draft("Next")), { kind: "send", mode: "send", state: "off", reason: "turn-running" });
+    assert.deepEqual(composerButton(running, draft("")), { kind: "stop", stopping: false });
+  }
+});
+
 test("COMPOSER-SEND-01: Send waits for the connection first, then a send on its way, a harness switch and the models, each with its reason", () => {
   const text = draft("Fix the offsets");
   assert.equal(composerButton({ ...READY, connected: false }, text).reason, "connecting");

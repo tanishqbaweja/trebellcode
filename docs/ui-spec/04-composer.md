@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-22 (U2-3): COMPOSER-SEND-01 distinguishes a passive viewer from an existing Cursor thread the person chose to reply to. Its choices belong to its own harness, never to a matching Native model.
 - 2026-12-22 (M1 review): COMPOSER-SEND-01 keeps a held button press bound to the original action and target.
 
 - 2026-12-21 (M1 integration): Drafts retain their destination across windows. A new send waits for setup and all relevant permissions. A stale queue edit must not overwrite another window's change.
@@ -306,6 +307,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A send while the connection is down is not lost: Send is off and the draft stays until the connection is back.
   - A socket handshake alone does not refresh permissions. Send, Queue and Steer wait for a known harness and the thread's own access (COMPOSER-ACCESS-01), including the resume and newest history after a reconnect. Keep the draft while they wait. A new Send also waits for the first settings read for Thinking and Speed. These waits do not block a Stop with a confirmed target.
   - A second thread's own resume cannot release a send while the reconnect still holds its newer permission frames. If a selection or refresh fails, keep the draft. A rejected model catalog cannot authorise a send merely because a model id matches.
+  - For a supported Cursor reply, use the thread's own access, its profile's models, and only the levels and options offered by the chosen model. Plan and Agent are turn modes, not text added to a message. Never send a Native provider or apply the last Native picks to a relay model. A changed setup, owner or send grant cannot redirect a pending press. Keep the local draft when delivery is refused.
+  - The initial Cursor grant allows only ordinary sends on an existing idle local thread. Its catalog read names the confirmed profile, provider and local workspace. A draft typed while a turn runs stays put: the button does not offer Queue or Steer. A setup recheck or a failed check blocks a new message, not Stop of the current turn. On reconnect, never retry an unanswered relay submit on a socket that no longer accepts it.
   - Send's reason is in its tooltip and in its name for a screen reader.
 - **Checks:**
   - a. Given the socket not yet ready, then Send is off and its tooltip reads "Connecting to Trebell's server"; once it is ready and the reads have succeeded, Send is on for a valid draft.

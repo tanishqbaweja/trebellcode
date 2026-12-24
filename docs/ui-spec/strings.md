@@ -6,8 +6,8 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-22 (U2-3): Record the deliberate relay reply, mode picker and reason a second turn cannot start.
 - 2026-12-22 (M2 integration): `conv.turn.metaNoModel` keeps a known access level visible when the harness does not name a model.
-
 - 2026-12-22 (U2-2): Added the form card's title, actions and field checks. An answer line never repeats the values sent.
 
 - 2026-12-21 (M1 integration): Record the setup checks and queue messages as shown by the integrated app.
@@ -100,6 +100,12 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 |---|---|---|
 | `harness.notNative` | In this version the new UI runs Trebell Native threads. The active harness is {harness}. | The lane while another harness is active |
 | `harness.switchNative` | Switch to Trebell Native | Its action |
+| `harness.reply` | Reply in {harness} | Opens the composer on a supported existing thread without changing the harness |
+| `composer.relayHint` | Type a message, @ for files | A reply in the relay's own conversation |
+| `composer.mode` | Working mode | Agent or Plan for a Cursor turn |
+| `composer.mode.default` | Agent | Cursor's ordinary working mode |
+| `composer.mode.plan` | Plan | Cursor's planning mode |
+| `composer.off.turnRunning` | Wait for the current turn to finish | The server only accepts idle replies |
 | `harness.otherThread` | This thread runs on {harness}, so it opens in the classic UI. | The lane for a thread of another harness, with Back to classic |
 | `panel.noThread` | Open a thread to see its details here | The right panel with no thread open |
 | `lane.opening` | Opening thread | The lane while a thread not in the cache opens, from 200 ms |

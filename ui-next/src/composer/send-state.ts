@@ -30,6 +30,7 @@ export interface ComposerStatus {
   /** The thread's turn: none, running, or stopping (the server took its Stop). */
   readonly turn: "none" | "running" | "stopping";
   readonly followUpMode: "queue" | "steer";
+  readonly idleOnly?: boolean;
   readonly switching: boolean;
   readonly setupBlock?: "checking" | "unconfirmed" | "inactive" | null;
   readonly models: ModelsState;
@@ -45,7 +46,7 @@ export interface DraftMeasure {
   readonly uploading: number;
 }
 
-export type SendReason = "connecting" | "sending" | "empty" | "too-long" | "uploading" | "switching" | "opening" | "open-failed" | "models-loading" | "no-models" | NonNullable<ComposerStatus["setupBlock"]>;
+export type SendReason = "connecting" | "sending" | "turn-running" | "empty" | "too-long" | "uploading" | "switching" | "opening" | "open-failed" | "models-loading" | "no-models" | NonNullable<ComposerStatus["setupBlock"]>;
 export type SendMode = "send" | "queue" | "steer";
 
 /** The button: Stop, which has no reason to be off, or Send (Queue, Steer) in its state with the reason it is off. */
@@ -59,7 +60,7 @@ export function composerButton(status: ComposerStatus, draft: DraftMeasure, stop
   if (empty && (status.turn !== "none" || status.sending)) return { kind: "stop", stopping: stopPressed || status.turn === "stopping" };
   // The word says what a press does: Send, or while the turn runs Queue or Steer by the setting. While a press is on its way it keeps
   // that press's word, whatever the turn or the setting does meanwhile (COMPOSER-FOLLOW-01); without it, the turn's state gives it.
-  const turnMode: SendMode = status.turn === "none" ? "send" : status.followUpMode;
+  const turnMode: SendMode = status.turn === "none" || status.idleOnly ? "send" : status.followUpMode;
   const mode: SendMode = status.sending ? (status.sendingMode ?? turnMode) : turnMode;
   const off = (reason: SendReason) => ({ kind: "send" as const, mode, state: "off" as const, reason });
   if (!status.connected) return off("connecting");
@@ -71,6 +72,7 @@ export function composerButton(status: ComposerStatus, draft: DraftMeasure, stop
   if (status.setupBlock) return off(status.setupBlock);
   if (status.thread === "opening") return off("opening");
   if (status.thread === "failed") return off("open-failed");
+  if (status.idleOnly && status.turn !== "none") return off("turn-running");
   if (mode === "send" && status.models.state === "loading") return off("models-loading");
   if (mode === "send" && (status.models.state === "empty" || status.models.state === "failed")) return off("no-models");
   return { kind: "send", mode, state: "ready", reason: null };
@@ -83,6 +85,8 @@ export function sendReasonText(reason: SendReason, over: number, harness: string
       return t("composer.off.connecting");
     case "sending":
       return t("composer.off.sending");
+    case "turn-running":
+      return t("composer.off.turnRunning");
     case "empty":
       return t("composer.off.empty");
     case "too-long":

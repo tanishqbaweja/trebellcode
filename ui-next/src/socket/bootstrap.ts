@@ -5,6 +5,10 @@ import { trebellStore } from "../store/store";
 
 interface Setup {
   harness: string | null;
+  instanceId: string | null;
+  environmentId: string | null | undefined;
+  /** The classic model settings key includes the selected provider even for an external harness. */
+  pickProvider: string | null;
   status: string;
   ready: boolean;
   starting: boolean;
@@ -17,7 +21,7 @@ interface Setup {
 }
 
 export const setup = createStore<Setup>(() => ({
-  harness: null, status: "", ready: false, starting: false, needsKey: false, provider: null, providerName: null, switching: false, switchError: null, refresh: "checking",
+  harness: null, instanceId: null, environmentId: undefined, pickProvider: null, status: "", ready: false, starting: false, needsKey: false, provider: null, providerName: null, switching: false, switchError: null, refresh: "checking",
 }));
 
 /** Keep the last visible catalog during a reconnect, but never send on its authority. */
@@ -74,7 +78,9 @@ function applyBootstrap(data: Record<string, unknown>, catalog?: unknown): void 
   // A thread may already be reading the first catalog. Only a change of scope or unusable setup invalidates that read.
   if (catalog || (changed && (previous.harness !== null || unavailable))) resetNativeModels(!unavailable, catalog, provider);
   else confirmNativeProvider(provider);
-  setup.setState({ harness, status, ready, starting, needsKey, provider, providerName, refresh: "current", switchError: changed ? null : previous.switchError });
+  const environmentId = data.activeEnvironment === null ? null : text(record(data.activeEnvironment).id) ?? undefined;
+  setup.setState({ harness, instanceId: text(data.agentRuntimeInstanceId), environmentId, pickProvider: text(data.provider),
+    status, ready, starting, needsKey, provider, providerName, refresh: "current", switchError: changed ? null : previous.switchError });
   if (provider && !providerName) void readProviderName(provider, generation);
 }
 

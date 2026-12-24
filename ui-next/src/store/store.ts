@@ -38,6 +38,8 @@ export interface ConnectionState {
   readonly features: readonly string[];
   /** Owners of existing threads this socket can read without starting their harness. */
   readonly relayThreads: readonly string[];
+  /** Existing-thread send grants, valid only for the socket that supplied them. */
+  readonly relaySubmit: readonly string[];
   readonly serverProtocols: readonly number[];
   /** The server's version, from /api/bootstrap as the app starts and from the hello's answer, kept for the error screen's report. */
   readonly serverVersion: string | null;
@@ -251,6 +253,7 @@ export const INITIAL_CONNECTION: ConnectionState = Object.freeze({
   protocol: null,
   features: Object.freeze([]),
   relayThreads: Object.freeze([]),
+  relaySubmit: Object.freeze([]),
   serverProtocols: Object.freeze([]),
   serverVersion: null,
   clockOffsetMs: null,
