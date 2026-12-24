@@ -473,7 +473,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     }
   }
   // A follow-up sent into the running turn (COMPOSER-FOLLOW-01), shown there as the person's message under its client id. Answers "missed"
-  // when that turn was over before the harness took it.
+  // when that turn was over before the harness took it, and "queue" when the program that runs takes none.
   async function steerStep(record,thread,turnId,capabilities){
     const {asked}=record;
     if(!capabilities.steering)return refuse(record,"cannot-steer",`${harnessName(asked.harness)} cannot take a message into its running turn. Queue it instead.`);
@@ -482,6 +482,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     try{steered=await request(record.window,"turn/steer",{threadId:thread.id,expectedTurnId:turnId,input:messageInput(record),...harnessThreadOptions(asked.harness,{permissionMode:asked.permissionMode}),...(asked.harness==="codex"?{permissionProfile:asked.permissionMode}:{})},{clientId:record.clientMessageId,submitReceipt:record.receipt,...own(record)})}
     catch(error){
       if(await turnOver(record,thread.id,turnId,error))return "missed";
+      // The harness's program takes none, whatever its kind can (an older Antigravity): the message waits for the next turn.
+      if(error?.rpcData?.cannotSteer){stepEvent(record,"steer","skipped");return "queue"}
       stepEvent(record,"steer","failed");return fail(record,{code:"not-steered",message:plain(error)});
     }
     record.turnId=String(steered?.turnId||turnId);
@@ -601,7 +603,9 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
           running=busy(record.threadId,record);
         }
         if(steer&&running?.turnId===meant){
-          if(await steerStep(record,thread,meant,capabilities)!=="missed")return;
+          const went=await steerStep(record,thread,meant,capabilities);
+          if(went==="queue")return queueStep(record,thread,{projectless,capabilities});
+          if(went!=="missed")return;
           checkRuntime(record,environmentId);running=busy(record.threadId,record);
         }
         if(steer&&!goesNext(record))return;

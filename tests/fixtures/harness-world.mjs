@@ -21,7 +21,7 @@ import { acpRelay, onCleanup, scriptedAcp, select } from "./scripted-acp.mjs";
 import { claudeResult, scriptedClaudeSdk } from "./scripted-claude-sdk.mjs";
 
 export const HARNESSES=Object.freeze(["claude","cursor","grok","opencode","antigravity","muse"]);
-export const STEERED=Object.freeze(["claude","opencode","muse"]);
+export const STEERED=Object.freeze(["claude","opencode","muse","grok"]);
 // What Google's own Antigravity program (agy acp 1.6.2, signed out) says of itself. The stand-in is the server before it unless a test
 // gives it this.
 export const AGY_PROGRAM=Object.freeze({protocolVersion:1,agentInfo:{name:"Antigravity ACP Server",version:"1.6.2"},
@@ -84,7 +84,8 @@ for(const kind of ["cursor","grok","antigravity"])STANDS[kind]=async(t,{hold,pro
     initialize:{protocolVersion:1,agentCapabilities:{loadSession:true,...(kind==="cursor"?{}:{sessionCapabilities:{resume:{}}})}},sessionNew:setup,sessionLoad:setup,sessionResume:setup,cancels:true,
     prompts:prompts||[{steps:[say("Checked."),...(hold?[{waitForRelease:true}]:[])]},{steps:[say("Checked again.")]},{steps:[say("Checked once more.")]}],...acp,
   });
-  const sent=async()=>(await fx.log()).filter(entry=>entry.method==="session/prompt").map(entry=>textOf(entry.params.prompt));
+  // Grok Build takes a message into its running turn with a call of its own.
+  const sent=async()=>(await fx.log()).filter(entry=>entry.method==="session/prompt"||entry.method==="_x.ai/interject").map(entry=>entry.params.text??textOf(entry.params.prompt));
   // release(name) lets go of a step that waits for the release of that name.
   return {model,sent,release:name=>writeFile(join(fx.root,"scenario.json.released"+(name?"-"+name:"")),""),fx,manager:{executable:()=>process.execPath,acpArgs:(_instance,mode)=>launch?.().args??[...fx.args,...(modeArgs?[String(mode)]:[])],childEnv:()=>({...fx.env,...launch?.().env})},session:AcpAgentSession};
 };

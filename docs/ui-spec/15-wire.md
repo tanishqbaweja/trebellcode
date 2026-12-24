@@ -10,6 +10,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 - 2026-12-24 (M3-spec): What step 3 sends, all of it for windows that take the new features alone. New items: WIRE-USAGE-02, WIRE-JOB-01, WIRE-HARNESS-01 and WIRE-CONNECT-01, with the features `usage`, `jobs`, `harnesses`, `addedHarnesses` and `connections` in WIRE-HELLO-01; their examples stand as lists until the contract has their schemas. WIRE-SHAPE-01: which limit ended a turn, `stepsRemoved` on a turn, `broughtIn` on a thread and `cut` on a message. WIRE-SHAPE-02: `without` on a notice. WIRE-RESUME-01: what the thread goes without. WIRE-USAGE-01: what the turn and the thread cost. WIRE-CODEX-01: Codex's own list waits for the person's yes. WIRE-SUBMIT-01: a new thread's own switches; a harness that is switched off takes no new thread; a thread of Trebell Native keeps its provider. WIRE-SUBMIT-02 and WIRE-SUBMIT-04: the step `worktree` also makes a removed worktree again, and `worktree-failed` when it cannot. WIRE-COEXIST-01: the keys of Settings, Usage and the update notice, and the last model of Trebell Native kept for each provider. WIRE-COEXIST-02: a patch of `nextUi` is merged one key deep, a save that cannot be written changes nothing, and which shared keys Settings writes and how; `mcpServers` is a view. Reason: 09-settings (S3-10 to S3-19), 10-usage and 11-welcome (S3-2, S3-70 to S3-81), 17-harnesses (S3-20 to S3-36), 18-connections (S3-40 to S3-53) and 19-providers (S3-60 to S3-67).
 - 2026-12-24 (S2-flow): WIRE-SEGMENT-01: a stretch that is a plan the harness proposes says so (check f).
+- 2026-12-24 (S2-acp2): WIRE-ACP-01, new: a message into a running turn of Grok Build or Antigravity.
 - 2026-12-24 (S2-acp2): WIRE-ACP-02, new: what goes to Antigravity (videos, other encodings, a Thinking level of its own).
 - 2026-12-24 (S2-flow): WIRE-COEXIST-04: the server wakes snoozed threads, settles those whose pull requests are done and carries on Codex turns a restart cut off, while no classic window is open. `serverRuns` is gone: a classic window needs no word of it.
 - 2026-12-24 (S2-flow): WIRE-CODEX-01: a message sent into a Codex turn is an item at once, `steer-<client id>`, with `waits` until Codex reads it. WIRE-CONTINUE-01: a message its harness never took in is sent again after a Stop too (check d).
@@ -814,6 +815,20 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - c. Given a Claude Code turn still running after its second request, when a timeline window opens the thread, then the thread's `tokenUsage` is that request's, while a classic window reads none until the turn has ended.
 - **Test hooks:** schemas `tokenUsageUpdated` and `tokenUsage`; to come with S3-79: `threadCost`.
 - **Sources:** `src/native-agent-loop.mjs:2297`; `src/native-agent-session.mjs:911`, `:923`; `src/agent-relay.mjs:2146-2168`.
+
+### WIRE-ACP-01 A turn of Cursor, Grok Build or Antigravity
+
+- **Milestone:** M2.
+- **What is sent, and when:** the three speak the Agent Client Protocol with the server, which gives the windows their turns in this chapter's shapes. What they can do differs, and the server goes by what the program that runs says of itself, so an older one keeps working.
+- **States:** a turn that runs / one its harness ended.
+- **Data:** `src/acp-agent-session.mjs`. Google's own Antigravity program (`agy acp`) names itself "Antigravity ACP Server"; the server before it does not.
+- **Rules:**
+  - **A message into the turn** (COMPOSER-FOLLOW-01) goes to Grok Build with its own call (`_x.ai/interject`), as text, its files named by their lines, and to Google's Antigravity program as a prompt sent while the first one runs. The turn then ends once the last of them is answered. Neither says when its model read the message, so it has no `waits`. Cursor takes none, and nor does the Antigravity server before Google's program: there the message is queued, whatever the window asked for.
+- **Checks:**
+  - a. Given a running Grok Build turn, then a message with a picture goes in as text that names the picture's file, and one that is a command comes back; given a running turn of Google's Antigravity program, then the turn ends once both messages are answered.
+  - b. Given the Antigravity server before that program, then a message sent into its turn is in the queue and goes next.
+- **Test hooks:** `tests/harness-steering.test.mjs`.
+- **Sources:** the protocol's pages (agentclientprotocol.com: prompt turn); Google's page on its program's ACP server (antigravity.google/docs/ide/extensions/acp); Grok Build's own guide, which it installs (15-agent-mode).
 
 ### WIRE-ACP-02 What goes to Antigravity
 

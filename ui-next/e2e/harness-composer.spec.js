@@ -247,7 +247,7 @@ test("COMPOSER-PICKS-01: a thread keeps its own Plan mode and agent across a rel
   expect(await sentOnce(socket,2)).toMatchObject({collaborationMode:"plan",providerAgent:null});noSideEffects();
 });
 
-for(const [harness,mode] of [["claude","steer"],["muse","steer"],["cursor","queue"],["grok","queue"]])test(`COMPOSER-FOLLOW-01: during a ${names[harness]} turn a message is ${mode==="steer"?"steered, as the setting says":"queued, since the harness cannot take it into the turn, and its Send now is off and says why"}`,async({page})=>{
+for(const [harness,mode] of [["claude","steer"],["muse","steer"],["grok","steer"],["antigravity","steer"],["cursor","queue"]])test(`COMPOSER-FOLLOW-01: during a ${names[harness]} turn a message is ${mode==="steer"?"steered, as the setting says":"queued, since the harness cannot take it into the turn, and its Send now is off and says why"}`,async({page})=>{
   const rows=[],row=text=>({id:"row-"+text,clientMessageId:"queued-"+text,input:[{type:"text",text,textElements:[]}]});
   const {socket,noSideEffects}=await watch(page,{harness,queue:()=>rows});
   await composing(page,harness);await input(page).fill("First");await input(page).press("Enter");

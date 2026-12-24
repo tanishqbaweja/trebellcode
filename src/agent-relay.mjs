@@ -2331,6 +2331,17 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const stretch=relay?.open?{at:turn.open.at,offset:relay.open.offset}:null;
     if(!threadStore.keepLiveTurn?.(threadId,turnId,{reply,stretch,delivered:undelivered.get(String(threadId))!==turnId,...(items.length?{items}:{})}))log("Could not keep a running turn's record for a restart");
   }
+  // The messages a harness is just taking into its running turn (turn/steer), by the turn. A turn that ends by itself waits for them, so one
+  // whose end comes in the same breath as the harness's yes still has the message in it. A call that never answers holds no turn for long.
+  const joining=new Map(),JOINING_WAIT_MS=1000;
+  function joinsTurn(turnId){
+    const under=joining.get(turnId)??joining.set(turnId,new Set()).get(turnId);let stands;const joined=new Promise(resolve=>{stands=resolve});under.add(joined);
+    return()=>{under.delete(joined);if(!under.size)joining.delete(turnId);stands()};
+  }
+  function onceJoined(turnId){
+    const under=joining.get(turnId);if(!under)return null;
+    let timer;return Promise.race([Promise.all(under),new Promise(resolve=>{timer=setTimeout(resolve,JOINING_WAIT_MS)})]).finally(()=>clearTimeout(timer));
+  }
   // resend: what sends the turn once more when the harness turned out not to have the conversation (claudeLostSessionResend);
   // that second send settles without one. generation: the relay's sessions the turn began in (a close or reset ends them).
   function settlePrompt({thread,turn,session,promptPromise,model=null,context=null,resend=null,generation=sessionGeneration}){
@@ -2376,7 +2387,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       emit("error",{threadId:thread.id,turnId:turn.id,message});emit("turn/completed",{threadId:thread.id,turn:completed});
       return true;
     };
-    const settlement=promptPromise.then(result=>{
+    const settlement=promptPromise.then(result=>(result?.stopReason==="cancelled"?null:onceJoined(turn.id)?.then(()=>result))??result).then(result=>{
       // A message steered into the turn that its harness never took in is marked not sent whatever ended the turn: a turn Force stop
       // ended before its prompt settled (Claude Code's own Stop can take longer than the wait before Force stop is offered) lost it
       // without a word, as did one the retry watch stopped.
@@ -4069,13 +4080,18 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const thread=threadStore.get(params.threadId);if(!thread)throw new Error("Thread not found");
       // Claude Code and OpenCode take the message into the running turn at once: Claude Code as a "now" priority
       // user message, OpenCode as a message sent into its busy session. OpenCode in a remote environment runs over ACP, which has none.
-      // Muse Code takes it as turn/steer naming the running turn.
-      const steerable=thread.runtime==="claude"?ClaudeAgentSession:thread.runtime==="opencode"&&!(sessions.get(thread.id) instanceof AcpAgentSession)?OpenCodeAgentSession:thread.runtime==="muse"?MuseAgentSession:null;
+      // Muse Code takes it as turn/steer naming the running turn. Grok Build and Google's own Antigravity program take it over ACP
+      // (AcpAgentSession.steer), which the Antigravity server before that program did not: the message is for the queue then.
+      const steerable=thread.runtime==="claude"?ClaudeAgentSession:thread.runtime==="opencode"&&!(sessions.get(thread.id) instanceof AcpAgentSession)?OpenCodeAgentSession:thread.runtime==="muse"?MuseAgentSession:thread.runtime==="grok"||thread.runtime==="antigravity"?AcpAgentSession:null;
       if(steerable){
         const label=runtimeHarnessLabel(thread.runtime);
         const activeTurn=[...(thread.turns||[])].reverse().find(turn=>turn?.status==="inProgress");if(!activeTurn)throw new Error(`${label} has no active turn to steer.`);
         if(params.expectedTurnId&&String(params.expectedTurnId)!==String(activeTurn.id))throw new Error(`The active ${label} turn changed before steering could be applied.`);
         const session=sessions.get(thread.id);if(!(session instanceof steerable))throw new Error(`The active ${label} session is unavailable for steering.`);
+        if(session instanceof AcpAgentSession&&!session.steers){
+          const refusal=`This version of ${label} cannot take a message into its running turn.`;
+          throw Object.assign(new Error(refusal),{code:MESSAGE_NOT_SENT,rpcData:{queued:refusal,cannotSteer:true}});
+        }
         // A Muse Code message in a mode its host cannot take while Muse writes its report there is refused before it goes, as turn/start
         // refuses it (MuseAgentSession.modeRefusal), so the person keeps the draft and the report goes on; one in the host's mode goes in.
         // The refusal carries the words for a follow-up of Trebell's queue sent now, which stays queued (data.queued). So is one that
@@ -4083,10 +4099,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const profile=agentPermissionProfilePatch(params).permissionProfile,museRefusal=session instanceof MuseAgentSession?session.modeRefusal(profile)||session.commandSteerRefusal(params.input):null;
         if(museRefusal)throw Object.assign(new Error(museRefusal),{code:MESSAGE_NOT_SENT,rpcData:{queued:session.modeRefusal(profile,{queued:true})||session.commandSteerRefusal(params.input,{queued:true})}});
         // The message goes under the id its item keeps, which a stopped Claude Code turn names it by when Claude Code never took it in.
-        const messageId=newId(),text=textOfInput(params.input||[]),result=await session.steer(await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome}),{messageId});
-        const item={type:"userMessage",id:`steer-${messageId}`,clientId:internal.clientId||null,content:[{type:"text",text:redactSecretText(text||"Mid-turn steering input",{environment:threadStore.env||process.env})},...fileInputs(params.input)]};
-        threadStore.addItem(thread.id,activeTurn.id,item,internal.submitReceipt?{submitReceipt:internal.submitReceipt}:{});emit("item/completed",{threadId:thread.id,turnId:activeTurn.id,item,completedAtMs:now()});
-        return {turnId:activeTurn.id,itemId:item.id,accepted:Boolean(result?.accepted),pending:Number(result?.pending)||0};
+        const messageId=newId(),text=textOfInput(params.input||[]),prompt=await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome}),stands=joinsTurn(activeTurn.id);
+        try{
+          const result=await session.steer(prompt,{messageId});
+          const item={type:"userMessage",id:`steer-${messageId}`,clientId:internal.clientId||null,content:[{type:"text",text:redactSecretText(text||"Mid-turn steering input",{environment:threadStore.env||process.env})},...fileInputs(params.input)]};
+          threadStore.addItem(thread.id,activeTurn.id,item,internal.submitReceipt?{submitReceipt:internal.submitReceipt}:{});emit("item/completed",{threadId:thread.id,turnId:activeTurn.id,item,completedAtMs:now()});
+          return {turnId:activeTurn.id,itemId:item.id,accepted:Boolean(result?.accepted),pending:Number(result?.pending)||0};
+        }finally{stands()}
       }
       if(thread.runtime!=="native")throw Object.assign(new Error(`${thread.runtime||runtime} does not expose in-flight steering through ACP`),{code:-32601});
       const activeTurn=[...(thread.turns||[])].reverse().find(turn=>["inProgress","running","starting"].includes(turn?.status));if(!activeTurn)throw new Error("Trebell Native has no active turn to steer.");

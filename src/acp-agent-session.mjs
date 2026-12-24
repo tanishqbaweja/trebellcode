@@ -40,6 +40,11 @@ const TOOL_STATE_LIMIT=1000;
 // The notes a harness sent about itself that wait for the next turn to stand in.
 const NOTES_HELD=20;
 const GROK_CANCEL_META=Object.freeze({cancelTrigger:"ctrl_c"});
+// Grok Build's own call for a message into the running turn: the step in progress finishes, and the model reads the message next. It takes
+// the message as text.
+const GROK_INTERJECT="_x.ai/interject";
+// How long a turn whose first prompt was answered waits, with nothing heard, for the answer of a prompt sent into it (steer).
+const STEERED_ANSWER_WAIT_MS=5000;
 const GROK_TASK_PROMPT_PREFIX="task-completed-";
 const GROK_RATE_LIMIT_CODE=-32003;
 // ACP's auth_required error: the harness is signed out.
@@ -108,8 +113,17 @@ function acpDocumentLine(part){
 export function acpDocumentTextParts(parts){
   return (Array.isArray(parts)?parts:[]).flatMap(part=>part?.type==="resource_link"&&part[PROMPT_TEXT_PATH]?[part,acpDocumentLine(part)]:[part]);
 }
+// A message as text alone, for a harness that takes only that into a running turn: an image or a file is named by its line.
+export function acpPartsAsText(parts){
+  return (Array.isArray(parts)?parts:[]).map(part=>{
+    if(part?.type==="text")return String(part.text||"");
+    if(part?.type==="image")return part[PROMPT_IMAGE_PATH]?attachmentLine("image",basename(part[PROMPT_IMAGE_PATH]),part[PROMPT_IMAGE_PATH]):unsentImageLine();
+    return part?.type==="resource_link"?acpDocumentLine(part).text:"";
+  }).filter(line=>line.trim()).join("\n\n");
+}
+
 // Google's own Antigravity program (`agy acp`, from version 1.5 on) names itself so. The server Trebell ran before it says it is
-// antigravity-acp, and has no Thinking level of its own.
+// antigravity-acp, and takes no message into a turn, compacts nothing and has no Thinking level of its own.
 const isAgyProgram=result=>Boolean(result?.agentCapabilities?._meta?.antigravity)||text(result?.agentInfo?.name)==="Antigravity ACP Server";
 
 // ---- What an Antigravity message carries as content
@@ -782,7 +796,8 @@ export class AcpAgentSession{
       this.preparing=null;this.activePrompt=active;this.#showNotes();
       const compactions=this.compactions,silence=this.#watchSilence(active,this.client);
       try{
-        const result=this.runtime==="grok"?await this.#grokPrompt(parts,active,messageId):await this.client.prompt(this.sessionId,parts,{messageId});
+        const answered=this.runtime==="grok"?await this.#grokPrompt(parts,active,messageId):await this.client.prompt(this.sessionId,parts,{messageId});
+        const result=await this.#steeredEnd(active,answered);
         this.#promptTaken(active);this.#showNotes();
         // A /compact the harness finished (as the relay counts one: neither stopped nor refused) leaves it without the notes, so the
         // next ordinary prompt carries them again; a compaction that came during this prompt took the ones it carried.
@@ -864,6 +879,45 @@ export class AcpAgentSession{
   #promptTaken(active){
     const notify=active?.taken;if(!notify)return;
     active.taken=null;try{notify()}catch{}
+  }
+
+  // ---- A message into the running turn
+  // Grok Build has a call of its own for it, and Google's Antigravity program takes a prompt sent while one runs ("Sending a prompt while a
+  // turn runs steers that turn instead of starting a new one", its page on ACP). Neither says when its model read the message.
+  get steers(){return this.runtime==="grok"||(this.runtime==="antigravity"&&isAgyProgram(this.initializeResult))}
+  async steer(parts,{messageId=null}={}){
+    const active=this.activePrompt,over=()=>!active||active.cancelled||this.activePrompt!==active||this.dead||!this.client;
+    if(!this.steers)throw new SessionRefusalError(`${this.label} cannot take a message into its running turn.`);
+    if(over())throw new SessionRefusalError(`${this.label} has no running turn to steer.`);
+    // A harness runs a command only as a message of its own.
+    const said=text((Array.isArray(parts)?parts:[]).find(part=>part?.type==="text")?.text);
+    if(said.startsWith("/")&&this.commandNames.has(said.slice(1).split(/\s/)[0]))throw new SessionRefusalError(`${this.label} runs a command only as a message of its own. Queue it instead.`);
+    if(this.runtime==="grok"){
+      await this.client.request(GROK_INTERJECT,{sessionId:this.sessionId,text:acpPartsAsText(parts)});
+      this.#heard();return {accepted:true,pending:0};
+    }
+    const content=await this.#antigravityParts(parts);
+    if(over())throw new SessionRefusalError(`${this.label} has no running turn to steer.`);
+    // It is answered with the turn it went into. One the harness refuses (a file it cannot take) never went in: the turn goes on without it.
+    const sent=this.client.prompt(this.sessionId,content,{messageId}).then(result=>({result}),error=>({error}));
+    const steered={messageId,sent};(active.steered??=[]).push(steered);
+    this.#heard();
+    const early=await Promise.race([sent,new Promise(resolve=>{setTimeout(resolve,250).unref?.()})]);
+    if(early?.error){active.steered.splice(active.steered.indexOf(steered),1);throw early.error}
+    return {accepted:true,pending:0};
+  }
+  // A turn that prompts were sent into ends once the last of them is answered too. One the harness leaves open, with nothing heard for
+  // STEERED_ANSWER_WAIT_MS, holds the turn no longer.
+  async #steeredEnd(active,result){
+    for(const {sent} of active.steered??[]){
+      for(let heard=null;heard!==active.heardAt;){
+        heard=active.heardAt;
+        const answer=await Promise.race([sent,new Promise(resolve=>{setTimeout(resolve,STEERED_ANSWER_WAIT_MS).unref?.()})]);
+        if(answer?.result&&!active.cancelled)result={...result,...answer.result};
+        if(answer)break;
+      }
+    }
+    return result;
   }
 
   // Races session/prompt against Grok's own completion signals, keyed by the prompt id Trebell sends.

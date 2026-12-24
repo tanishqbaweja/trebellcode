@@ -46,10 +46,11 @@ const RUNTIME_CAPABILITY_OVERRIDES=Object.freeze({
   // Cursor's plan mode is the composer's Plan mode; Read only runs in its ask mode.
   // ACP harnesses run their own file and shell tools; only Antigravity reads files through Trebell, and none writes through it.
   cursor:Object.freeze({fork:"runtime",mcpInjection:true,detachedTasks:true,multiModelFanout:true,delegation:true,collaborationModes:true}),
-  // Grok compacts with its own /compact command. Grok and Antigravity have no rewind of their own: a
-  // revert cuts the thread and starts a fresh session.
-  grok:Object.freeze({fork:"runtime",rewind:true,compaction:true,mcpInjection:true,detachedTasks:true,multiModelFanout:true,delegation:true}),
-  antigravity:Object.freeze({fork:"runtime",rewind:true,mcpInjection:true,clientFilesystem:true,detachedTasks:true,multiModelFanout:true,delegation:true}),
+  // Grok compacts with its own /compact command and takes a message into its running turn with a call of its own (_x.ai/interject). Google's
+  // Antigravity program (agy acp) takes one too; the server before it does not, which its session says as it is asked
+  // (AcpAgentSession.steers). Neither has a rewind of its own: a revert cuts the thread and starts a fresh session.
+  grok:Object.freeze({fork:"runtime",rewind:true,compaction:true,steering:true,mcpInjection:true,detachedTasks:true,multiModelFanout:true,delegation:true}),
+  antigravity:Object.freeze({fork:"runtime",rewind:true,steering:true,mcpInjection:true,clientFilesystem:true,detachedTasks:true,multiModelFanout:true,delegation:true}),
   // Muse Code takes a message into its running turn (turn/steer), Trebell's MCP servers into its sessions, and reports its tokens,
   // context and the work it runs past a turn. It compacts with session/compact, between turns, which a Stop ends. A fork is a thread
   // whose next message starts a fresh Muse Code session with the earlier messages handed over; it has no rewind (rollback unavailable),
