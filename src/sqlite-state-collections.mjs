@@ -228,6 +228,15 @@ export class SqliteStateCollections{
   }
   /** What the turns of a thread used and what their harness said it cost, a row for each part. */
   threadParts(threadId){return this.#withDb(db=>db.prepare("SELECT * FROM state_usage_parts WHERE thread_id=? AND outside=0 ORDER BY at,record_id,part").all(String(threadId)))}
+  /**
+   * What each model used since a moment, a row for each day, speed and length: its turns, its tokens by kind and, by named, the cost its harness
+   * said, 1 for a sum of them, 0 for one of nothing and null where it said none.
+   */
+  usedModels(since){
+    return this.#withDb(db=>db.prepare(`SELECT runtime,provider,model,speed,over_tokens,split,at/86400000 AS day,cost_usd>0 AS named,SUM(cost_usd) AS cost,MAX(at) AS last,
+      COUNT(DISTINCT CASE WHEN part=0 AND kind='turn' THEN COALESCE(turn_id,record_id) END) AS turns,SUM(new_input) AS new_input,SUM(storing) AS storing,SUM(stored) AS stored,SUM(output) AS output
+      FROM state_usage_parts WHERE at>=? AND outside=0 AND model IS NOT NULL GROUP BY 1,2,3,4,5,6,7,8`).all(since));
+  }
 
   // ---- How long the records are kept
   /** How many records are from before a moment. */

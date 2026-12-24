@@ -78,9 +78,14 @@ function priceFor(record,own,countAs,listedAt){
   for(const model of [record.model,same]){
     if(!model)continue;
     const mine=ownPrice(ownEntry(own,{...record,model}));if(mine)return {by:"yours",of:()=>mine};
-    const listed=listedAt({...record,model});if(listed)return {by:"public",of:part=>rates(listed,part)};
+    const listed=listedAt({...record,model});if(listed)return {by:"public",listed,of:part=>rates(listed,part)};
   }
   return null;
+}
+/** What a model counts at: {by, price, listed}, the usual four prices with whose they are and the maker's row they come from, or null without one. */
+export function countedPrice(of,{own=[],countAs=[],listed=publicPriceOf}={}){
+  const price=priceFor(of,own,countAs,listed);if(!price)return null;
+  const usual=price.of({speed:null,over:0});return {by:price.by,price:Object.fromEntries(PRICED_KINDS.map(kind=>[kind,usual[kind]])),listed:price.listed??null};
 }
 // A request at Fast counts at the prices of Fast, and one with a long prompt whole at those of its length. Where the maker names none for a speed
 // or a length, it counts at the usual ones.
@@ -104,6 +109,8 @@ export function turnCost(record,{own=[],countAs=[],listed=publicPriceOf}={}){
   // A turn that failed before its first answer used nothing, which costs nothing whatever the price is.
   if(!price&&named===null&&split&&record&&!usedAny(record))return {amount:0,about:false,by:null,kinds:null,saved:0};
   if(!price)return {amount:named,about:false,by:named===null?null:"harness",kinds:null,saved:null};
+  // OpenCode says 0 for a model it knows no price of, and for one a plan covers, so its 0 is no word against a price.
+  const says=named!==null&&!(named===0&&record.runtime==="opencode");
   const kinds=Object.fromEntries(PRICED_KINDS.map(kind=>[kind,0]));let saved=0;
   for(const part of partsIn(record)){
     const tokens=part.tokens??tokensByKind(part.usage,record.runtime),at=price.of(part),newInput=at.newInput??0,storing=at.storing??newInput,stored=at.stored??newInput;
@@ -111,7 +118,7 @@ export function turnCost(record,{own=[],countAs=[],listed=publicPriceOf}={}){
     if(at.stored===null)saved=null;
     else if(saved!==null)saved+=(tokens.stored*(newInput-stored)+tokens.storing*(newInput-storing))/1e6;
   }
-  if(named!==null)return {amount:named,about:false,by:"harness",kinds:null,saved};
+  if(says)return {amount:named,about:false,by:"harness",kinds:null,saved};
   return {amount:PRICED_KINDS.reduce((sum,kind)=>sum+kinds[kind],0),about:true,by:price.by,kinds,saved};
 }
 

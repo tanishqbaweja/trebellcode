@@ -25,6 +25,7 @@ export * from "./rpc.mjs";
 export * from "./stream.mjs";
 export * from "./submit.mjs";
 export * from "./timeline.mjs";
+export * from "./usage.mjs";
 
 // The window's requests: their params, their answer's result and, where the spec gives one, the error a read answers with.
 export const WINDOW_REQUESTS=Object.freeze({

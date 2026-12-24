@@ -34,6 +34,8 @@ import { isRetiredProviderModel, removeRetiredProviderData } from "./legacy-prov
 import { nativeContextWindows } from "./native-context-windows.mjs";
 import { withNormalizedModelCapabilities } from "./model-capabilities.mjs";
 import { withCustomModels } from "./custom-model-catalog.mjs";
+import { withOwnModel } from "./own-models.mjs";
+import { priceRows, USED_DAYS } from "./price-rows.mjs";
 import { AgentRuntimeManager, normalizeAgentRuntime } from "./agent-runtime-manager.mjs";
 import { ANTIGRAVITY_API_KEY_METHOD, prepareAntigravityHome, signInAntigravityProfile } from "./antigravity-auth.mjs";
 import { codexSkillIn, createHarnessSkills } from "./harness-skills.mjs";
@@ -2464,6 +2466,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(harnessCatalogs.size>24)harnessCatalogs.delete(harnessCatalogs.keys().next().value);
     return kept;
   }
+  // Every list of models that was read since the server started. Asking for it reads none.
+  const knownLists=()=>[submitCatalog,...harnessCatalogs.values()].map(kept=>kept.known()).filter(Boolean);
+  // Whether a harness, for Trebell Native a provider, lists a model by itself, or null while no list of it was read.
+  function modelListed({runtime,provider,model}){
+    const lists=knownLists().filter(list=>list.agentRuntime===runtime&&(runtime!=="native"||list.provider===provider)&&list.models.length);
+    return lists.length?lists.some(list=>list.models.includes(model)&&!list.metadata?.models?.some(row=>row?.id===model&&row.custom)):null;
+  }
   // The submit's own read of a list (src/turn-submit.mjs turnModel). What the active harness shares with it is not read twice.
   function modelsForSend({harness=null,profile=null,provider=null,fresh=false}={}){
     if(!harness||(harness==="native"&&selectedAgentRuntime==="native"&&(!provider||provider===selectedProvider)))return submitCatalog.models({fresh});
@@ -3055,6 +3064,14 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     }
     // How many records a time of so many days would delete, for the question before it is set.
     if(url.pathname==="/api/usage/keep"&&req.method==="GET")return json(res,200,{records:state.usageOlderThan(url.searchParams.get("days"))});
+    // What models cost (PROVIDER-PRICE-01): those that ran lately with those the person set a price for, or the ones ?find= names.
+    if(url.pathname==="/api/model-prices"&&req.method==="GET")return json(res,200,priceRows({used:state.usedModels(Date.now()-USED_DAYS*86_400_000),...state.turnPrices(),lists:knownLists(),find:(url.searchParams.get("find")||"").trim().slice(0,200)}));
+    if(url.pathname==="/api/own-models"&&req.method==="POST"){
+      try{
+        const {customModels}=state.updateSettings(withOwnModel(state.settings(),await readJsonBody(req,64*1024),{listed:modelListed}));
+        agentRelay?.costsChanged?.();return json(res,200,{customModels});
+      }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(error?.code?{code:error.code}:{}),...(error?.field?{field:error.field}:{})})}
+    }
     if(url.pathname==="/api/traces"&&req.method==="GET"){
       return json(res,200,{items:eventJournal.list({
         threadId:url.searchParams.get("threadId")||null,

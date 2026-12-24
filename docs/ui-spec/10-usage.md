@@ -714,7 +714,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - d. Given a server that answers "the usage file is read-only" to the clearing, then everything stays, and the line says that and "Could not clear the records." (LEDGER-USAGE-21).
   - e. Given 90 days picked in Storage with 3,120 older records, then the question names 3,120; Escape leaves Always; confirmed, they are gone at once and the line reads "They are kept for 90 days."
   - f. Given a thread at $3.00 of a goal of $5.00, when the records are cleared, then Usage has none of it and the goal still reads $3.00.
-- **Test hooks:** `data-tb="usage.records"` with `data-tb-count` and `data-tb-since`; `data-tb="usage.clear"` with `data-tb-state="idle|clearing|failed"`; `data-tb="dialog.clearUsage"` and `data-tb="dialog.keepUsage"` with `dialog.confirm` and `dialog.cancel`; `settings.row` with `data-tb-setting="storage.usage"`; schema `usageKeep`.
+- **Test hooks:** `data-tb="usage.records"` with `data-tb-count` and `data-tb-since`; `data-tb="usage.clear"` with `data-tb-state="idle|clearing|failed"`; `data-tb="dialog.clearUsage"` and `data-tb="dialog.keepUsage"` with `dialog.confirm` and `dialog.cancel`; `settings.row` with `data-tb-setting="storage.usage"`; schema `usageKeepResult`.
 - **Sources:** `src/sqlite-state-collections.mjs:9`, `:68-74`, `:166-176`; `src/trebell-state.mjs:634-683`; `ui/src/components/UsagePage.jsx:190-201`, `:244-246`; SETTINGS-STORAGE-01; LEDGER-USAGE-14, LEDGER-USAGE-21.
 
 ## The server work of this chapter

@@ -41,6 +41,14 @@ test("PROVIDER-PRICE-01 d: what the harness said a turn cost goes before every p
   assert.deepEqual([turnCost({...turn,cost:{amount:0,currency:"USD"}}).amount,turnCost({...turn,cost:{amount:0,currency:"USD"}}).by],[0,"harness"]);
 });
 
+test("PROVIDER-PRICE-01: OpenCode says 0 for a model it knows no price of, so there a price counts, and without one its 0 stands",()=>{
+  const turn=(model,amount)=>({runtime:"opencode",provider:null,model,at:AT,usage:usage(1_000_000,0),cost:{amount,currency:"USD"}});
+  assert.deepEqual([turnCost(turn("openai/gpt-5.5",0)).amount,turnCost(turn("openai/gpt-5.5",0)).by],[5,"public"]);
+  assert.deepEqual([turnCost(turn("local/qwen",0)).amount,turnCost(turn("local/qwen",0)).by],[0,"harness"]);
+  assert.equal(turnCost(turn("local/qwen",0),{own:[own("opencode",null,"local/qwen",[.3,null,null,1])]}).by,"yours");
+  assert.deepEqual([turnCost(turn("openai/gpt-5.5",.01)).amount,turnCost(turn("openai/gpt-5.5",.01)).by],[.01,"harness"]);
+});
+
 test("PROVIDER-PRICE-01 e and f, P-314, LEDGER-USAGE-9: the person's price counts for that model of that harness alone, for Trebell Native on that provider, and once it is taken back the public one does",()=>{
   const glm=native({provider:"hcnsec",model:"glm-5.3",usage:usage(1_000_000,1_000_000)}),price=own("native","hcnsec","glm-5.3",[.6,null,null,2.2]);
   assert.deepEqual([turnCost(glm).amount,turnCost(glm).by],[null,null]);

@@ -4,13 +4,14 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { harnessBilling } from "../src/harness-auth.mjs";
 import { OpenCodeTurnUse } from "../src/opencode-turn-use.mjs";
+import { usageRecord } from "../src/ui-protocol/index.mjs";
 import { codexWorld, until } from "./fixtures/codex-world.mjs";
 import { harnessWorld } from "./fixtures/harness-world.mjs";
 import { answered, nativeTurns, readParser, untilStopped, used } from "./fixtures/native-turns.mjs";
 
 const LONG={timeout:60_000},counts=(inputTokens,outputTokens,cachedInputTokens=0,cacheWriteInputTokens=0)=>({inputTokens,cachedInputTokens,cacheWriteInputTokens,outputTokens});
 const say=text=>({update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text}}});
-const told=(world,...fields)=>world.state.usage({days:1}).records.map(record=>Object.fromEntries(fields.map(name=>[name,record[name]])));
+const told=(world,...fields)=>world.state.usage({days:1}).records.map(record=>{usageRecord.parse(record);return Object.fromEntries(fields.map(name=>[name,record[name]]))});
 
 test("USAGE-COUNT-01, S3-65, P-191: a Trebell Native turn's record holds its model calls apart by speed and by the length of their prompts, and is billed by use",LONG,async t=>{
   const w=await nativeTurns(t),window=await w.open();

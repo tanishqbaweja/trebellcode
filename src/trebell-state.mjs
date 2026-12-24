@@ -698,6 +698,12 @@ export class TrebellStateStore {
   }
   /** The parts of a thread's records, a row for each (usagePartRows). usageVersion is another number once any record changed. */
   threadParts(threadId){const id=String(threadId||"");return this.collections?this.collections.threadParts(id):this.state.usageRecords.filter(item=>item.threadId===id).flatMap(usagePartRows)}
+  /** What each model used since a moment (SqliteStateCollections.usedModels). */
+  usedModels(since){
+    if(this.collections)return this.collections.usedModels(since);
+    return this.state.usageRecords.filter(({at})=>at>=since).flatMap(usagePartRows).filter(({model})=>model!==null)
+      .map(row=>({...row,day:Math.floor(row.at/86_400_000),named:row.cost_usd===null?null:Number(row.cost_usd>0),cost:row.cost_usd,last:row.at,turns:Number(row.part===0&&row.kind==="turn")}));
+  }
   /** What a cost hangs on beside the public prices: the person's models with their prices, and which count as another. The same objects until one changes. */
   turnPrices(){const {customModels,modelsCountAs}=this.state.settings;return {own:Array.isArray(customModels)?customModels:NOTHING,countAs:Array.isArray(modelsCountAs)?modelsCountAs:NOTHING}}
   threadUsage(threadId,{since=0}={}){
