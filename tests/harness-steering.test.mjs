@@ -2,9 +2,11 @@
 // own, Google's own Antigravity program with a prompt sent while one runs, and the Antigravity server before that program not at all.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AcpAgentSession } from "../src/acp-agent-session.mjs";
+import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { AGY_PROGRAM, harnessWorld, onlyOnce } from "./fixtures/harness-world.mjs";
 
 const say=text=>({update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text}}});
@@ -60,4 +62,12 @@ test("COMPOSER-FOLLOW-01: the Antigravity server before Google's program takes n
   await world.release();assert.equal((await world.ended(window,turnId)).status,"completed");
   const next=(await window.waitFor(frame=>frame.method==="turn/completed"&&frame.params.turn.id!==turnId)).params.turn;assert.deepEqual(words(next),[["more","Read the docs too."]]);
   onlyOnce(await world.sent(),"Read the docs too.");
+});
+
+test("COMPOSER-FOLLOW-01: a classic window hears that the Antigravity server before Google's program takes no message into a turn, so it queues one, and that the program takes it",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-agy-capabilities-"));t.after(()=>rm(root,{recursive:true,force:true}));
+  const manager=new AgentRuntimeManager({env:{TREBELL_HOME:root},platform:"win32"}),current=join(root,"agent-runtimes","antigravity","current");
+  const says=()=>{const {steering,usageReporting,contextReporting,rewind,compaction}=manager.capabilities("antigravity");return {steering,usageReporting,contextReporting,rewind,compaction}};
+  await mkdir(current,{recursive:true});await writeFile(join(current,"agy_acp_server.exe"),"the server");assert.deepEqual(says(),{steering:false,usageReporting:false,contextReporting:false,rewind:true,compaction:true});
+  await writeFile(join(current,"agy.exe"),"the program");assert.deepEqual(says(),{steering:true,usageReporting:true,contextReporting:true,rewind:true,compaction:true});
 });

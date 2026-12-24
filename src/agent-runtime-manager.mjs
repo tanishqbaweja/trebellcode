@@ -13,7 +13,7 @@ import { redactSecretText, withoutSecretEnvironment } from "./secret-redactor.mj
 import { buildRuntimeEnvironment, isHarnessCredentialName, normalizeApprovedEnvironmentKeys, runtimeEnvironmentKeys, withPlacedHomeFolders } from "./runtime-environment.mjs";
 import { HARNESS_API_KEY, HARNESS_KEY_VARIABLES, HARNESS_SIGN_IN, harnessApiKeyProfileRefusal, harnessAuthMethod, harnessKeyEnvironment, harnessKeyMissingMessage, harnessRemoteKeyMessage, harnessTakesApiKey, normalizeHarnessAuthMethod } from "./harness-auth.mjs";
 import { MODEL_PROVIDERS, ProviderManager } from "./provider-manager.mjs";
-import { antigravityArgs, installedAntigravity } from "./antigravity-program.mjs";
+import { antigravityArgs, installedAntigravity, isAntigravityServer } from "./antigravity-program.mjs";
 import { installAntigravityRuntime, readAntigravityInstall } from "./antigravity-runtime-installer.mjs";
 import { afterAntigravitySignIn, ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_KEY_READY, ANTIGRAVITY_SIGN_IN_NEEDED, ANTIGRAVITY_SIGNED_IN, antigravityEnvironment, antigravityHome, antigravityIpv6Failure, antigravitySignInState, forgetAntigravitySignIn } from "./antigravity-auth.mjs";
 import { discoverOpenCode2ModelCatalog, discoverOpenCodeModelCatalog } from "./opencode-agent-session.mjs";
@@ -562,8 +562,10 @@ export class AgentRuntimeManager{
   capabilities(instanceOrKind=this.activeInstance()){
     const kind=typeof instanceOrKind==="string"
       ?(RUNTIMES[instanceOrKind]?instanceOrKind:this.instances().find(item=>item.id===instanceOrKind)?.kind)
-      :instanceOrKind?.kind;
-    return runtimeCapabilities(kind||this.activeRuntime());
+      :instanceOrKind?.kind,runtime=kind||this.activeRuntime(),capabilities=runtimeCapabilities(runtime);
+    // The Antigravity server installed before Google's own program takes no message into its turn, so a classic window queues one, and it
+    // counts nothing.
+    return runtime==="antigravity"&&isAntigravityServer(installedAntigravity(this.env,this.platform))?{...capabilities,steering:false,usageReporting:false,contextReporting:false}:capabilities;
   }
   instances(){
     const configured=Array.isArray(this.state?.settings()?.agentRuntimeInstances)?this.state.settings().agentRuntimeInstances:[];
