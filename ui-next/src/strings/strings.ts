@@ -805,7 +805,16 @@ export function format(entry: StringEntry, values?: StringValues): string {
   });
 }
 
+// Where t finds an id. In the build every string stands where it is used, t is given the text itself, and this holds only the ids a module
+// hands on first (scripts/strings-in-place.mjs), so the app's first load does not carry the words of all its parts (PERF-BUDGET-01).
+const BY_ID: Record<string, StringEntry> = STRINGS;
+
+/** Adds strings by id. The build alone calls it, for a module that names an id without giving it to t itself. */
+export function placeStrings(entries: Readonly<Record<string, StringEntry>>): void {
+  Object.assign(BY_ID, entries);
+}
+
 /** The string with this id, its placeholders filled from values. */
 export function t(id: StringId, values?: StringValues): string {
-  return format(STRINGS[id], values);
+  return format(BY_ID[id] ?? id, values);
 }

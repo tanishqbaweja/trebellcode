@@ -269,11 +269,15 @@ test("B11-next: the new UI's bundle stays within its budget",{timeout:240_000},a
     const early=Object.entries(built.modules).filter(([name])=>initial.has(name)).flatMap(([,chunk])=>chunk.modules)
       .filter(({id,bytes})=>bytes>0&&/(?:^|\/)src\/(?:model-reasoning-effort\.mjs|model-service-tier\.mjs|composer\/attach\.ts)$/.test(id));
     assert.deepEqual(early.map(module=>module.id),[],"the first paint is independent of the picker rules and upload machinery");
+    // Each part brings its own words (scripts/strings-in-place.mjs): a line of the conversation's is in its part alone, and nowhere by its id.
+    const words=[];
     // Neither the boot code nor a lazy screen should install the perf build's probe or run its counters.
     for(const {file,kind} of report.files)if(kind==="js"){
       const code=await readFile(join(nextOutDir,"assets",file),"utf8");
+      if(code.includes("Cut off when Trebell restarted"))words.push(file);assert.equal(code.includes("conv.text.restartCut"),false,`${file} holds a string's id`);
       assert.equal(/__tbPerf|rowRenders|(?:sidebar|composer|header|panel)Renders/.test(code),false,`${file} includes the perf probe`);
     }
+    assert.equal(words.length,1);assert.equal(initial.has("assets/"+words[0]),false,"the first load holds no line of the conversation's");
     for(const [part,limits] of Object.entries(B11_NEXT))for(const [measure,limit] of Object.entries(limits))assert.ok(report[part][measure]<=limit,`${part} ${measure} ${report[part][measure]} is over ${limit}`);
   }finally{rmSync(nextBuildDir,{recursive:true,force:true,maxRetries:8,retryDelay:100})}
 });
