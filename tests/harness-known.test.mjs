@@ -87,5 +87,5 @@ test("HARNESS-LIST-01: what was known of a profile is not shown for it once its 
   // The save answers with a check of every harness, which this one holds back. The windows are told before that.
   window.frames.length=0;const saved=w.api("/api/agent-runtimes",{action:"upsert",instance:{id:"claude-work",kind:"claude",displayName:"Work"}});
   await window.waitFor(frame=>frame.params?.list===true);release(said("2.1.330 (Claude Code)"));await saved;
-  const all=await settled(w,"claude");assert.deepEqual(all.statuses.filter(status=>status.kind==="claude").map(status=>[status.id,status.state]).sort(),[["claude-default","ready"],["claude-work","ready"]]);
+  const all=await settled(w,"claude");assert.deepEqual(all.statuses.filter(status=>status.kind==="claude").map(status=>[status.id,status.state]),[["claude-default","ready"],["claude-work","ready"]],"the profile it runs in by itself stands first");
 });

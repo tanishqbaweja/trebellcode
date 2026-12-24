@@ -11,6 +11,7 @@ import { readAgentRuntimeUsage } from "./agent-usage-limits.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
 import { redactSecretText, withoutSecretEnvironment } from "./secret-redactor.mjs";
 import { endProcessTree } from "./end-process-tree.mjs";
+import { harnessProfile } from "./harness-profile.mjs";
 import { harnessRows, harnessState } from "./harness-state.mjs";
 import { buildRuntimeEnvironment, isHarnessCredentialName, normalizeApprovedEnvironmentKeys, runtimeEnvironmentKeys, withPlacedHomeFolders } from "./runtime-environment.mjs";
 import { HARNESS_API_KEY, HARNESS_KEY_VARIABLES, HARNESS_SIGN_IN, harnessApiKeyProfileRefusal, harnessAuthMethod, harnessKeyEnvironment, harnessKeyMissingMessage, harnessRemoteKeyMessage, harnessTakesApiKey, normalizeHarnessAuthMethod } from "./harness-auth.mjs";
@@ -1423,8 +1424,11 @@ export class AgentRuntimeManager{
     if(instance.kind==="native"||(!asked&&this.harnessOff(instance)))return null;
     const held=this.#known.get(instance.id);
     if(!refresh&&!asked&&held?.profile===JSON.stringify(instance)&&this.now()-held.at<KNOWN_REUSE_MS)return null;
+    if(refresh&&instance.kind==="muse")this.#museCatalogDue(instance);
     const check=(async()=>{
-      const status=await this.probe(instance,{environmentId:null,fresh:true,refresh});
+      let status=await this.probe(instance,{environmentId:null,fresh:true,refresh});
+      // A server that is still starting is waited out, so that its answer changes the state with nobody asking again.
+      if(status.serverStarting)status=await this.probe(instance,{environmentId:null,fresh:true,starting:true});
       void this.#learnUpdate(instance,status);
     })().catch(error=>{this.#learn(instance,null,{id:instance.id,kind:instance.kind,name:RUNTIMES[instance.kind].name,available:false,installed:true,version:null,account:null,message:String(error?.message||error),found:{version:"spawn",said:error?.message}})})
       .finally(()=>{this.#checks.delete(instance.id);this.#tell({status:this.knownStatus(instance)})});
@@ -1443,8 +1447,10 @@ export class AgentRuntimeManager{
   statusHere(instance,environmentId){return instance&&this.#here(environmentId)?this.knownStatus(instance):null}
   /** What is known of every harness of this computer, at once. The checks that are due go on behind it, and refresh makes each of them due. */
   known({refresh=false}={}){
-    const instances=this.instances();
-    if(refresh){this.#museCatalogDue();for(const instance of instances)if(!this.harnessOff(instance))this.#startReleaseRead(instance)}
+    // The profile a harness runs in by itself stands before its others.
+    const all=this.instances(),settings=this.state?.settings?.()||{},own=new Set(Object.keys(RUNTIMES).map(harness=>harnessProfile({instances:all,settings,harness})?.id??`${harness}-default`));
+    const instances=[...all.filter(item=>own.has(item.id)),...all.filter(item=>!own.has(item.id))];
+    if(refresh)for(const instance of instances)if(!this.harnessOff(instance))this.#startReleaseRead(instance);
     const checks=instances.map(instance=>this.#check(instance,{refresh}));
     // One installed since Trebell started is on the PATH its installer wrote: those the checks did not find are looked for again there.
     if(refresh)void Promise.all([this.#readPathAgain(),...checks]).then(([added])=>{if(added?.length)for(const instance of instances)if(this.#known.get(instance.id)?.value?.installed===false)this.#check(instance,{refresh:true})}).catch(()=>{});
@@ -1717,7 +1723,7 @@ export class AgentRuntimeManager{
     // Settings says what failed and to press its Refresh. A refused session start and a failure's advice (withProbeAdvice) say Muse's
     // own words (reason): the conversation has no Refresh, and its next message checks again (probe's starting).
     try{catalog=await this.#museCatalog(instance,version)}
-    catch(error){const reason=String(error?.message||error).trim().slice(0,400);return answer({...known,available:false,reason,message:`Muse Code could not list its models: ${/[.!?…]$/.test(reason)?reason:reason+"."} Press Refresh to check it again.`,found:{list:"failed",said:reason}})}
+    catch(error){const reason=String(error?.message||error).trim().slice(0,400);return answer({...known,available:false,reason,message:`Muse Code could not list its models: ${/[.!?…]$/.test(reason)?reason:reason+"."} Press Refresh to check it again.`,found:error?.timedOutSeconds?{list:"timeout",seconds:error.timedOutSeconds}:{list:"failed",said:reason}})}
     const onKey=this.authMethod(instance)===HARNESS_API_KEY;
     const found={models:catalog.models.length};
     if(!catalog.models.length)return answer({...known,available:false,found,message:onKey?"Muse Code listed no models for the Meta Model API key. Check the key, then press Refresh.":"Muse Code listed no models. Sign in with muse login, then press Refresh."});
@@ -1736,7 +1742,7 @@ export class AgentRuntimeManager{
     if(current?.pending)return await current.pending;
     if(current&&!current.error)return current.value;
     if(current&&this.now()-current.at<PROBE_REUSE_MS)throw current.error;
-    const pending=readMuseModelCatalog({command,env:this.#statusEnv(this.childEnv(instance)),authMethod:this.authMethod(instance),cwd:process.cwd()}),entry={key,pending,value:cached?.value||null};
+    const pending=readMuseModelCatalog({command,env:this.#statusEnv(this.childEnv(instance)),authMethod:this.authMethod(instance),cwd:process.cwd(),slower:this.checkTime()}),entry={key,pending,value:cached?.value||null};
     this.#museCatalogs.set(instance.id,entry);
     try{
       const value=await pending;

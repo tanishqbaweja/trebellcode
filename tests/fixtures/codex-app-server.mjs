@@ -159,7 +159,8 @@ const hear=(connection,thread)=>{if(!loaded.has(thread.id))loaded.set(thread.id,
 const running=id=>{const live=loaded.get(id);if(!live)throw refuse(`thread not found: ${id}`);return live};
 const METHODS={
   initialize:()=>({userAgent:"fake-codex/0.179.0",codexHome:process.env.CODEX_HOME||""}),
-  "account/read":()=>({account:{type:"chatgpt",email:"person@example.com",planType:"pro"},requiresOpenaiAuth:true}),
+  // scenario.account: another answer than a ChatGPT account's, or {fails: why} for none.
+  "account/read":()=>{if(scenario.account?.fails)throw refuse(scenario.account.fails,-32603);return scenario.account||{account:{type:"chatgpt",email:"person@example.com",planType:"pro"},requiresOpenaiAuth:true}},
   "account/rateLimits/read":()=>{if(!scenario.rateLimits)throw refuse("chatgpt authentication required to read rate limits",-32600);return scenario.rateLimits},
   "config/read":()=>{if(scenario.configFails)throw refuse(scenario.configFails,-32603);return {config:{service_tier:scenario.serviceTier??null,...scenario.config}}},"configRequirements/read":()=>({requirements:scenario.requirements??null}),
   "model/list":()=>({data:(scenario.models||[["gpt-6-astra",["low","medium","high"],"medium"],["gpt-5.6-sol",["low","medium"],"low"]]).map(([id,efforts,level],index)=>({id,model:id,displayName:id.toUpperCase(),description:"A test model",hidden:false,isDefault:index===0,supportedReasoningEfforts:efforts.map(reasoningEffort=>({reasoningEffort,description:""})),defaultReasoningEffort:level,serviceTiers:[{id:"priority",name:"Fast",description:"Quicker"}],inputModalities:["text","image"],...scenario.modelFacts?.[id]})),nextCursor:null}),
