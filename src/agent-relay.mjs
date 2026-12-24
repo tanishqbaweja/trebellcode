@@ -1086,7 +1086,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(turnId&&sharedRuntimeCapabilities(threadMetadata(threadId)?.runtime).steering)try{return await request(context,"turn/steer",{threadId,expectedTurnId:turnId,input},{clientId})}
     catch(error){log("The person's words could not go into their turn, so they are queued: "+(error?.message||error))}
     await request(context,"thread/queue/add",{threadId,input,clientUserMessageId:"trebell-queue-"+newId()},{clientMessageId:clientId});
-    if(!turnId)await autoStartNextQueued(threadId,context);
+    if(turnId)return;
+    // A thread can still count as at work for a moment after its turn ended. A turn that starts meanwhile starts the queue as it ends.
+    for(let left=50;left>0&&!closing&&(threadMetadata(threadId)?.status?.type==="active"||submissions.underWay(threadId));left--)await delay(100);
+    await autoStartNextQueued(threadId,context);
   }
   // One approval, question or form its harness withdrew, having settled it itself (Muse Code's approval/resolved, its reviewer's
   // decision among them, and userInput/settled; Claude Code's cancel of a request a hook answered): answered as cancelled and taken off
