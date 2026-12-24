@@ -1,0 +1,61 @@
+import { t, type StringId } from "../strings/strings";
+import type { HarnessStatus } from "./status";
+
+// A harness's state in words (HARNESS-STATE-01), the same wherever it is told: a word, and the sentence that says what it means. The server
+// gives the state, why and the note, and the window has the words.
+
+const WORDS: Readonly<Record<HarnessStatus["state"], StringId>> = {
+  off: "harnesses.state.off",
+  checking: "harnesses.state.checking",
+  "not-installed": "harnesses.state.notInstalled",
+  installing: "action.install.doing",
+  "signed-out": "harnesses.state.signedOut",
+  "signing-in": "action.signIn.doing",
+  "no-key": "harnesses.state.noKey",
+  "key-refused": "harnesses.state.keyRefused",
+  "wrong-version": "harnesses.state.wrongVersion",
+  starting: "harnesses.state.starting",
+  "no-models": "harnesses.state.noModels",
+  "not-answering": "harnesses.state.notAnswering",
+  ready: "harnesses.state.ready",
+};
+const ABOUT: Readonly<Partial<Record<HarnessStatus["state"], StringId>>> = {
+  off: "harnesses.about.off",
+  "not-installed": "harnesses.about.notInstalled",
+  "signed-out": "harnesses.about.signedOut",
+  "no-key": "harnesses.about.noKey",
+  "key-refused": "harnesses.about.keyRefused",
+  starting: "harnesses.about.starting",
+  "no-models": "harnesses.about.noModels",
+};
+const WHY: Readonly<Record<NonNullable<HarnessStatus["why"]>, StringId>> = {
+  unfinished: "harnesses.why.unfinished",
+  companion: "harnesses.why.companion",
+  "no-provider": "harnesses.why.noProvider",
+  "timed-out": "harnesses.why.timedOut",
+  ended: "harnesses.why.ended",
+  "cannot-start": "harnesses.why.cannotStart",
+  "account-unread": "harnesses.why.accountUnread",
+  "models-unread": "harnesses.why.modelsUnread",
+  "server-password": "harnesses.why.serverPassword",
+  "server-closed": "harnesses.why.serverClosed",
+  "server-away": "harnesses.why.serverAway",
+  "no-ipv6": "harnesses.why.noIpv6",
+  "no-folder": "harnesses.why.noFolder",
+};
+const NOTES: Readonly<Partial<Record<NonNullable<HarnessStatus["note"]>, StringId>>> = {
+  "own-endpoint": "harnesses.note.ownEndpoint",
+  "own-provider": "harnesses.note.ownProvider",
+  "sign-in-unchecked": "harnesses.note.signInUnchecked",
+};
+
+export const stateWord = ({ state }: Pick<HarnessStatus, "state">): string => t(WORDS[state]);
+
+/** What a state means: the sentence, and under it what the program, its provider or the server said, which is no word of the window's own. */
+export function stateAbout(status: HarnessStatus, harness: string, provider: string | null): { readonly words: string | null; readonly said: string | null } {
+  const { state, why, note, seconds, said = null, detail = null } = status;
+  const id = why !== null ? WHY[why] : state === "ready" ? note !== null ? NOTES[note] : undefined : ABOUT[state];
+  // The server's sentence stands in for one this window has no words for.
+  if (id === undefined || (why === "timed-out" && seconds === undefined)) return { words: null, said: state === "checking" || (state === "ready" && note === null) ? null : detail };
+  return { words: t(id, { harness, provider: provider ?? harness, count: seconds ?? 0 }), said };
+}

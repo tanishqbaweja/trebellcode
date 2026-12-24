@@ -1993,6 +1993,7 @@ Installing, Updating, Removing and Signing in are the running forms of the actio
 |---|---|---|
 | `harnesses.use` | Use {harness} | The switch in a harness's row and in Projects |
 | `harnesses.use.about` | Offers it for new threads. While it is off, its threads stay and go on. | Its sentence, also for a profile's own switch |
+| `harnesses.use.here` | Which ones new threads can start in. The threads of one that is off stay and go on. | Under Harnesses in Projects, over the switches |
 
 ### Installing (HARNESS-INSTALL-01)
 

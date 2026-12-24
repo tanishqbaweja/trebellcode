@@ -3,6 +3,7 @@ import { VERSION } from "../build-info";
 import { followShownThread } from "../conversation/follow-shown-thread";
 import { RequestInbox } from "../requests/inbox";
 import { windowTools } from "../requests/window-tools";
+import { harnessChanged } from "../harness/status";
 import { followAttention } from "../shell/attention";
 import { trebellStore } from "../store/store";
 import { readBootstrap } from "./bootstrap";
@@ -72,6 +73,7 @@ export function startConnection(): () => void {
     },
     onNotification: message => {
       if (message.method === "serverRequest/resolved") tools.resolved(message.params);
+      else if (message.method === "trebell/harness/changed") harnessChanged(message.params);
       adapter.receive(message);
     },
   });

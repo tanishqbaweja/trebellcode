@@ -426,6 +426,7 @@ export function normalizeAgentRuntime(value){
   return RUNTIMES[id]?id:"codex";
 }
 
+export {run as runHarnessProgram};
 async function run(command,args=[],{env=process.env,cwd=process.cwd(),timeoutMs=5000}={}){
   return await new Promise(resolve=>{
     let stdout="",stderr="",settled=false,timedOut=false;

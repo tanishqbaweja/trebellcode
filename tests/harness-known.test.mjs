@@ -6,21 +6,19 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { createGuiServer, offlineE2eFetch } from "../src/gui-server.mjs";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
+import { ended, harnessPrograms, ranOut, said } from "./fixtures/harness-programs.mjs";
 import { nextHello, openWindow, submitOf } from "./fixtures/next-window.mjs";
 
 async function freePort(){const server=createServer();await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));const {port}=server.address();await new Promise(resolve=>server.close(resolve));return port}
-const said=stdout=>({ok:true,code:0,error:null,stdout,stderr:""}),missing={ok:false,code:null,error:"spawn ENOENT",stdout:"",stderr:""};
-/** answers: what a program answers, by its name and first word ("claude --version"): a result, or a function that gives one. Any other is not there. */
 async function world(t,{answers={},settings={}}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-harness-known-")),home=join(root,"home"),empty=join(root,"empty");for(const folder of [home,empty,join(root,"parser")])await mkdir(folder,{recursive:true});
   // No harness of the computer the test runs on is on this PATH.
   const env={...Object.fromEntries(Object.entries(process.env).filter(([name])=>name.toUpperCase()!=="PATH")),PATH:empty,TREBELL_HOME:home,TREBELL_HISTORY_DISABLE_CLAUDE:"1",TREBELL_E2E_OFFLINE:"1"};delete env.CLAUDE_CONFIG_DIR;
-  const ran=[],closes=[];t.after(async()=>{for(const close of closes.reverse())await close();await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100})});
-  const harnessRun=async(command,args,{timeoutMs}={})=>{const asked=`${basename(command).replace(/\.(?:exe|cmd|bat)$/i,"")} ${args[0]}`;ran.push([asked,timeoutMs]);const answer=answers[asked];return typeof answer==="function"?answer(timeoutMs):answer??missing};
-  const gui=await createGuiServer({port:await freePort(),appPort:await freePort(),mock:true,mockAgentRelay:true,env,fetchFn:offlineE2eFetch(),harnessRun});closes.push(()=>gui.close());
+  const {ran,run}=harnessPrograms(answers),closes=[];t.after(async()=>{for(const close of closes.reverse())await close();await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100})});
+  const gui=await createGuiServer({port:await freePort(),appPort:await freePort(),mock:true,mockAgentRelay:true,env,fetchFn:offlineE2eFetch(),harnessRun:run});closes.push(()=>gui.close());
   const api=async(path,body)=>{const response=await fetch(gui.url+path,body===undefined?{}:{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});return response.json()};
   if(Object.keys(settings).length)await api("/api/settings",settings);
   const open=async hello=>{const window=await openWindow(gui.url.replace(/^http/,"ws")+"/api/agent/ws",hello);closes.push(()=>window.close());return window};
@@ -32,8 +30,7 @@ const changes=(window,kind)=>window.frames.filter(frame=>frame.method==="trebell
 
 test("HARNESS-LIST-01 a, WIRE-HARNESS-01 a and d: the list answers at once, every window that asked is told of each harness as its check ends, however slow another is, and a classic window of none",async t=>{
   let answerClaude;const slow=new Promise(resolve=>{answerClaude=resolve});
-  const w=await world(t,{answers:{"claude --version":()=>slow,"claude auth":said('{"loggedIn":true,"email":"sam@example.com"}'),"cursor-agent --version":{ok:false,code:1,error:null,stdout:"",stderr:"Error: Cannot find module 'index.js'\n    at x"},
-    "opencode --version":()=>({ok:false,code:null,error:"probe timed out",stdout:"",stderr:""})}});
+  const w=await world(t,{answers:{"claude --version":()=>slow,"claude auth":said('{"loggedIn":true,"email":"sam@example.com"}'),"cursor-agent --version":ended("Error: Cannot find module 'index.js'\n    at x"),"opencode --version":ranOut}});
   const [one,two,classic]=[await w.open(nextHello()),await w.open(nextHello()),await w.open(null)];
   const first=await w.known();assert.deepEqual(first.definitions.map(item=>item.id),["native","codex","claude","cursor","grok","opencode","antigravity","muse"]);
   assert.deepEqual([first.of("native").state,...first.statuses.filter(status=>status.kind!=="native").map(status=>[status.state,status.checking,status.checkedAtMs])],["ready",...Array(7).fill(["checking",true,null])]);
@@ -77,7 +74,7 @@ test("HARNESS-USE-01 a and b, SETTINGS-SOURCE-01: a harness that is switched off
 });
 
 test("HARNESS-TIME-01: a check gets as many times its limit as the person gives it, and says the limit it ran out of; any other number is refused",async t=>{
-  const w=await world(t,{answers:{"cursor-agent --version":ms=>ms>=10_000?said("2026.12.15"):{ok:false,code:null,error:"probe timed out",stdout:"",stderr:""},"cursor-agent about":said('{"userEmail":"sam@example.com"}'),"opencode --version":()=>({ok:false,code:null,error:"probe timed out",stdout:"",stderr:""})}});
+  const w=await world(t,{answers:{"cursor-agent --version":ms=>ms>=10_000?said("2026.12.15"):ranOut,"cursor-agent about":said('{"userEmail":"sam@example.com"}'),"opencode --version":ranOut}});
   await w.known();const before=await settled(w,"cursor","opencode");assert.deepEqual([before.of("cursor").why,before.of("cursor").seconds],["timed-out",6]);
   assert.deepEqual(await w.api("/api/settings",{harnessCheckTime:3}),{error:"harnessCheckTime takes 1, 2 or 4.",code:"setting-refused",setting:"harnessCheckTime"});
   await w.api("/api/settings",{harnessCheckTime:4});w.ran.length=0;await w.known(true);const after=await until(async()=>{const all=await w.known();return all.of("cursor").state==="ready"&&all.of("opencode").seconds===40&&all},"both to be asked again");

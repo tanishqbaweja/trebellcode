@@ -11,10 +11,11 @@ import { showSection, type OpenSettings, type Way } from "./open";
 import { Projects } from "./projects/Projects";
 import { usePicked } from "./projects/place";
 import type { PlaceKey } from "./places";
+import { Harnesses } from "./harnesses/Harnesses";
 import { findSettings } from "./search";
 import { CHANGED, sectionOf, SECTIONS } from "./sections";
 import { SettingRow } from "./SettingRow";
-import { isChanged, present, SETTINGS, type Setting } from "./table";
+import { isChanged, nameOf, present, rowName, SETTINGS, type Setting } from "./table";
 import { settingsValues, useSettings } from "./values";
 import styles from "./SettingsBody.module.css";
 
@@ -27,8 +28,12 @@ const REST_MS = 120;
 /** How long a setting keeps its place while something above it still loads (LEDGER-SET-14). */
 const HOLD_MS = 10_000;
 
-/** The row a way leads to: in Projects the one of the place it names, which the section may still have to turn to. */
-const rowOf = (within: HTMLElement, { setting, place }: Way): HTMLElement | null => within.querySelector<HTMLElement>(`${place ? `[data-tb-place="${CSS.escape(place)}"] ` : ""}[data-tb-setting="${setting}"]`);
+/** The row a way leads to: in Projects the one of the place it names, which the section may still have to turn to, and else a harness's own in that harness's row. */
+function rowOf(within: HTMLElement, { setting, place }: Way): HTMLElement | null {
+  const known = SETTINGS.find(({ id }) => id === setting), name = known ? rowName(known) : setting;
+  const harness = known?.of !== undefined && name !== setting ? `[data-tb-harness="${known.of}"]` : "";
+  return within.querySelector<HTMLElement>(place ? `[data-tb-place="${CSS.escape(place)}"] [data-tb-setting="${name}"]` : `[data-tb-setting="${name}"]${harness}`);
+}
 
 /** Brings a setting into view: one taller than the view by its top, a shorter one in the middle. */
 function reveal(row: HTMLElement): void {
@@ -63,21 +68,27 @@ function land(row: HTMLElement, list: HTMLElement, focus: boolean, mark: (settin
 export function SectionBody({ section, go, onReady }: { readonly section: string; readonly go: OpenSettings["go"]; readonly onReady: () => void }) {
   const settings = useMemo(() => SETTINGS.filter(setting => sectionOf(setting.id) === section), [section]);
   useEffect(onReady, [onReady]);
-  return section === CHANGED.id ? <Changed /> : <SettingsList section={section} settings={settings} go={go} Under={UNDER[section]} />;
+  return section === CHANGED.id ? <Changed /> : <SettingsList section={section} settings={settings} go={go} List={LISTS[section]} />;
 }
-/** What a section holds under its settings. */
-const UNDER: Readonly<Record<string, ComponentType<{ readonly marked: string | null }>>> = { projects: Projects };
+/** What a list of a section's own is given: the row that is marked, and the way that led here. */
+export interface ListProps {
+  readonly marked: string | null;
+  readonly go: Way | null;
+}
+/** The lists that some sections hold between their settings and the fold. */
+const LISTS: Readonly<Record<string, ComponentType<ListProps>>> = { harnesses: Harnesses, projects: Projects };
 
 /** A section's settings in their order, the fold last. */
-export function SettingsList({ section, settings: all, go, Under }: {
+export function SettingsList({ section, settings: all, go, List }: {
   readonly section: string;
   readonly settings: readonly Setting[];
   readonly go: OpenSettings["go"];
-  readonly Under?: ComponentType<{ readonly marked: string | null }> | undefined;
+  readonly List?: ComponentType<ListProps> | undefined;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const values = useSettings(shown => shown);
-  const settings = present(all, values);
+  // A harness's own settings stand in its row.
+  const settings = present(all, values).filter(setting => setting.of === undefined);
   const more = settings.filter(setting => setting.place === "more");
   const failed = useStore(settingsValues.store, state => state.failed);
   const changed = more.filter(setting => isChanged(setting, values)).length;
@@ -112,11 +123,12 @@ export function SettingsList({ section, settings: all, go, Under }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- Once for each way into a setting.
   }, [go]);
 
-  const rows = (some: readonly Setting[]) => some.map(setting => <SettingRow key={setting.id} setting={setting} marked={marked === setting.id} />);
+  const rows = (some: readonly Setting[]) => some.map(setting => <SettingRow key={setting.id} setting={setting} marked={marked === rowName(setting)} />);
   const Caret = unfolded ? CaretDownIcon : CaretRightIcon;
   return (
     <div ref={list} className={styles.rows} data-tb-page={section}>
       {rows(settings.filter(setting => setting.place === "first"))}
+      {List && <List marked={marked} go={go} />}
       {more.length > 0 && (
         <>
           <button type="button" className={styles.more} data-tb="settings.more" data-tb-changed={changed} aria-expanded={unfolded} onClick={pressOnce(() => {
@@ -129,7 +141,6 @@ export function SettingsList({ section, settings: all, go, Under }: {
           {unfolded && rows(more)}
         </>
       )}
-      {Under && <Under marked={marked} />}
     </div>
   );
 }
@@ -171,7 +182,7 @@ export function RailResults({ query, index, onIndex, enter, onEntered }: {
         {found.map((result, position) => (
           <li key={result.id} id={`tb-setting-${String(position)}`} role="option" aria-selected={position === at} data-tb="settings.result" data-tb-setting={result.id}
             onClick={pressOnce(() => into(result))}>
-            <span>{t(result.name)}</span>
+            <span>{nameOf(result)}</span>
             <small>{t(SECTIONS.find(section => section.id === sectionOf(result.id))!.name)}</small>
           </li>
         ))}

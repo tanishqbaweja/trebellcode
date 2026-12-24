@@ -8,6 +8,8 @@ import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus";
 import { WaveformIcon } from "@phosphor-icons/react/dist/csr/Waveform";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { formatSize } from "../format/sizes";
+import { HarnessAbout } from "../harness/HarnessAbout";
+import { notReady, useStatus } from "../harness/status";
 import { countComposer } from "../perf";
 import { pressOnce } from "../press/press-once";
 import type { SubmitDraft, TokenUsage } from "../protocol/wire";
@@ -332,6 +334,8 @@ export function Composer(props: ComposerProps) {
   const overBy = Math.max(0, draft.text.length - MAX_DRAFT_CHARS);
   // The models note: what the composer would send with is not there, when a send would need it (a follow-up goes to the turn's model).
   const modelsNote = turn === "none" && !sending && (models.state.state === "failed" || models.state.state === "empty");
+  // Where the harness itself is the reason, its state says why.
+  const known = useStatus(models.profile), why = notReady(known) ? known : null;
   // A thread whose model the list no longer offers says so, and asks for a model.
   const modelGone = model.source === "gone" && model.label !== null;
   // A thread whose read failed says so, with Retry.
@@ -577,7 +581,7 @@ export function Composer(props: ComposerProps) {
             )}
             {modelsNote && (
               <p data-tb="composer.note" data-tb-kind="models">
-                <NoteText lines={[{ id: models.state.state === "failed" ? "composer.off.modelsFailed" : "composer.off.noModels", values: { harness }, ...(models.state.reason ? { reason: models.state.reason } : {}) }]} />{" "}
+                {why ? <>{t("notice.harnessNotReady", { harness })}<HarnessAbout status={why} harness={harness} /></> : <NoteText lines={[{ id: models.state.state === "failed" ? "composer.off.modelsFailed" : "composer.off.noModels", values: { harness }, ...(models.state.reason ? { reason: models.state.reason } : {}) }]} />}{" "}
                 <button type="button" className={styles.configure} data-tb="composer.configure" onClick={pressOnce(() => onConfigure())}>
                   {t("composer.configure")}
                 </button>

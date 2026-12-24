@@ -1616,7 +1616,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       agentRuntimeReady:mock||runtimeReady,
       agentRuntimeStatus:activeAgentStatus,
       // What is known of it as Settings lists it, whose state the new UI says in its own words (HARNESS-STATE-01).
-      harnessStatus:agentRuntimes.statusHere(activeAgentInstance),
+      harnessStatus:mock?null:agentRuntimes.statusHere(activeAgentInstance),
       provider:selectedProvider,
       providerReady:providerReady(),
       appServerReady:appReady,

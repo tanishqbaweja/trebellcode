@@ -165,7 +165,7 @@ test("WIRE-SOCKET-01 b: the page opens the agent socket on its own origin, sends
   expect(first.messages.map(message=>message.method)).toEqual(["initialize","trebell/hello","initialized"]);
   expect(first.messages[0].params.clientInfo).toEqual({name:"trebell-code-next",title:"Trebell Code",version});
   // The app handles approvals, questions and tool calls, gives a form an explicit refusal, and can send in each of these harnesses.
-  expect(first.messages[1].params).toEqual({protocol:1,accepts:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],answers:["item/tool/requestApproval","item/tool/requestUserInput","mcpServer/elicitation/request","item/tool/call"],
+  expect(first.messages[1].params).toEqual({protocol:1,accepts:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"],answers:["item/tool/requestApproval","item/tool/requestUserInput","mcpServer/elicitation/request","item/tool/call"],
     harnessSends:["native","codex","claude","cursor","grok","opencode","antigravity","muse"]});
   // A drop is seen in the store, and the page connects again and says hello again.
   await page.evaluate(()=>{

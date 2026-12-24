@@ -1,10 +1,11 @@
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
-import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useProjects } from "../app/projects";
 import { selectFeedRecords, selectThreadList, selectThreadOrder, useTrebellStore } from "../store/store";
 import { useRegionDraw } from "../perf";
 import { pressOnce } from "../press/press-once";
+import { useMayPulse } from "../shell/motion";
 import { t, type StringId } from "../strings/strings";
 import { drawnRange, entryOffsets, scrollToShow } from "./drawn";
 import { RowMenu, menuHasItem, type MenuAnchor } from "./RowMenu";
@@ -42,18 +43,6 @@ function tokenHeight(element: Element, name: string, fallback: number): number {
   return Number.isFinite(value) && value > 0 ? value : fallback;
 }
 
-/** Whether the person asked for reduced motion: then no mark pulses (PRIN-MOTION-01). */
-function watchMotion(changed: () => void): () => void {
-  const media = typeof window.matchMedia === "function" ? window.matchMedia("(prefers-reduced-motion: reduce)") : null;
-  media?.addEventListener("change", changed);
-  document.addEventListener("visibilitychange", changed);
-  return () => {
-    media?.removeEventListener("change", changed);
-    document.removeEventListener("visibilitychange", changed);
-  };
-}
-const motionAllowed = (): boolean => document.visibilityState !== "hidden" && !(typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
-
 /** The open row menu: the thread it is for and where it opened. */
 interface OpenMenu {
   readonly threadId: string;
@@ -89,7 +78,7 @@ export function SidebarList({ source, shown, query = "" }: { readonly source: Si
   const folded = useTrebellStore(store, state => state.layout.sidebar.folded);
   const list = useTrebellStore(store, selectThreadList);
   const current = source.useCurrentThread();
-  const canPulse = useSyncExternalStore(watchMotion, motionAllowed, () => true);
+  const canPulse = useMayPulse();
   const sections = useMemo(() => sidebarSections(order, records), [order, records]);
   const entries = useMemo(() => listEntries(sections, folded, { query, records, projects: projects.state === "ready" ? projects.projects : [] }), [sections, folded, query, records, projects]);
   const [heights, setHeights] = useState<Heights>(DRAWN_HEIGHTS);

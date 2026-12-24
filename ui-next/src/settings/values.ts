@@ -1,5 +1,5 @@
 import { createStore, useStore } from "zustand";
-import type { StringId } from "../strings/strings";
+import type { StringId, StringValues } from "../strings/strings";
 
 // Settings as this window shows them, and how a change of one is saved (SETTINGS-SAVE-01): the app's own, and those of a place, a project or
 // a system, that has values of its own (places.ts). A change shows at once, before the server has it. Each setting has one request on its way
@@ -11,12 +11,17 @@ export type Settings = Readonly<Record<string, unknown>>;
 export type Patch = Readonly<Record<string, unknown>>;
 export type Fetch = (url: string, init?: { readonly method?: string; readonly headers?: Record<string, string>; readonly body?: string }) => Promise<Pick<Response, "ok" | "status" | "json">>;
 
-/** A change of one setting, by its id. */
-export interface Change {
-  readonly id: string;
-  readonly patch: Patch;
-  /** The setting's name, for a notice. */
+/** What a change posts. Settings that share one value, such as a list of what is off, each work their part of it out from the settings as they are when it is sent. */
+export type Making = Patch | ((settings: Settings) => Patch);
+/** A setting's name, for a notice, and what it holds. */
+interface Named {
   readonly name: StringId;
+  readonly named?: StringValues | undefined;
+}
+/** A change of one setting, by its id. */
+export interface Change extends Named {
+  readonly id: string;
+  readonly patch: Making;
 }
 /** How settings are read, and a change of them is sent: it gives the settings as they are then held, or nothing where the answer does not say. */
 export interface Transport {
@@ -24,10 +29,8 @@ export interface Transport {
   write(patch: Patch): Promise<unknown>;
 }
 
-export interface Failure {
-  readonly patch: Patch;
-  /** The setting's name, for a notice. */
-  readonly name: StringId;
+export interface Failure extends Named {
+  readonly patch: Making;
   readonly reason: string;
 }
 export interface SettingsValues {
@@ -56,6 +59,16 @@ export function withPatch(settings: Settings, patch: Patch): Settings {
 /** Several changes as one. */
 export const together = (patches: readonly Patch[]): Patch =>
   patches.reduce((all, patch) => ({ ...all, ...patch, ...(isRecord(all["nextUi"]) && isRecord(patch["nextUi"]) ? { nextUi: { ...all["nextUi"], ...patch["nextUi"] } } : {}) }), {});
+
+const patchOn = (patch: Making, settings: Settings): Patch => (typeof patch === "function" ? patch(settings) : patch);
+/** One change after another as one. */
+const thenAlso = (first: Making, next: Making): Making => {
+  if (typeof first !== "function" && typeof next !== "function") return together([first, next]);
+  return settings => {
+    const patch = patchOn(first, settings);
+    return together([patch, patchOn(next, withPatch(settings, patch))]);
+  };
+};
 
 /** The failed saves that no row on screen says, for the notices: the app's settings' and every place's, whose key stands before the setting's. */
 export interface Unsaid {
@@ -87,7 +100,7 @@ export function createValues(transport: Transport, now: () => number = Date.now,
   let readAt = 0;
 
   const draw = (more: Partial<SettingsValues> = {}): void =>
-    store.setState({ ...more, shown: saved && changes.reduce((settings, change) => withPatch(settings, change.patch), saved) });
+    store.setState({ ...more, shown: saved && changes.reduce((settings, change) => withPatch(settings, patchOn(change.patch, settings)), saved) });
   const take = (settings: Settings): void => {
     answers += 1;
     readAt = now();
@@ -115,7 +128,8 @@ export function createValues(transport: Transport, now: () => number = Date.now,
 
   // One request for what was changed together. What was changed of one of them meanwhile goes after the answer, with what that did not take.
   const run = async (sent: readonly Change[]): Promise<void> => {
-    const began = answers, patch = together(sent.map(change => change.patch));
+    const began = answers, held = saved ?? {};
+    const patch = sent.reduce<Patch>((all, change) => together([all, patchOn(change.patch, withPatch(held, all))]), {});
     let reason: string | null = null;
     try {
       accept(began, await transport.write(patch), patch);
@@ -127,7 +141,7 @@ export function createValues(transport: Transport, now: () => number = Date.now,
       const next = flights.get(change.id);
       if (next) {
         flights.set(change.id, null);
-        again.push(reason === null ? next : { ...next, patch: together([change.patch, next.patch]) });
+        again.push(reason === null ? next : { ...next, patch: thenAlso(change.patch, next.patch) });
       } else {
         flights.delete(change.id);
         ended.set(change.id, change);
@@ -137,9 +151,15 @@ export function createValues(transport: Transport, now: () => number = Date.now,
     const { saving, failed } = store.getState();
     draw({
       saving: { ...Object.fromEntries(Object.entries(saving).filter(([id]) => !ended.has(id))), ...Object.fromEntries(again.map(({ id }) => [id, now()])) },
-      ...(reason === null ? {} : { failed: { ...failed, ...Object.fromEntries([...ended].map(([id, change]) => [id, { patch: change.patch, name: change.name, reason }])) } }),
+      ...(reason === null ? {} : { failed: { ...failed, ...Object.fromEntries([...ended].map(([id, change]) => [id, { patch: change.patch, name: change.name, named: change.named, reason }])) } }),
     });
-    for (const change of again) void run([change]);
+    for (const change of again) send([change]);
+  };
+  // Changes that share a value go one after the other, each worked out from what the one before left. The others go at once.
+  let sharing: Promise<void> = Promise.resolve();
+  const send = (sent: readonly Change[]): void => {
+    if (sent.some(({ patch }) => typeof patch === "function")) sharing = sharing.then(() => run(sent));
+    else void run(sent);
   };
 
   /** Saves several settings with one request. One of them with a request on its way goes after that. */
@@ -147,29 +167,29 @@ export function createValues(transport: Transport, now: () => number = Date.now,
     const ids = new Set(all.map(({ id }) => id));
     const drawn = (change: Change): Change => {
       const before = changes.find(({ id }) => id === change.id);
-      return before ? { ...change, patch: together([before.patch, change.patch]) } : change;
+      return before ? { ...change, patch: thenAlso(before.patch, change.patch) } : change;
     };
     changes = [...changes.filter(({ id }) => !ids.has(id)), ...all.map(drawn)];
     const { saving, failed } = store.getState();
     draw({ failed: Object.fromEntries(Object.entries(failed).filter(([id]) => !ids.has(id))), saving: { ...saving, ...Object.fromEntries(all.map(({ id }) => [id, saving[id] ?? now()])) } });
     const free = all.filter(change => {
       const next = flights.get(change.id);
-      flights.set(change.id, next === undefined ? null : next === null ? change : { ...change, patch: together([next.patch, change.patch]) });
+      flights.set(change.id, next === undefined ? null : next === null ? change : { ...change, patch: thenAlso(next.patch, change.patch) });
       return next === undefined;
     });
-    if (free.length > 0) void run(free);
+    if (free.length > 0) send(free);
   };
 
   return {
     store,
     reading,
     /** Saves a change of the setting id. */
-    save: (id: string, patch: Patch, name: StringId): void => saveAll([{ id, patch, name }]),
+    save: (id: string, patch: Making, name: StringId, named?: StringValues): void => saveAll([{ id, patch, name, named }]),
     saveAll,
     /** Sends once more what a failed save would have saved. */
     retry(id: string): void {
       const failure = store.getState().failed[id];
-      if (failure) saveAll([{ id, patch: failure.patch, name: failure.name }]);
+      if (failure) saveAll([{ id, patch: failure.patch, name: failure.name, named: failure.named }]);
     },
     /** Tells that the setting's row is on screen, until the function it gives is called. */
     show(id: string): () => void {

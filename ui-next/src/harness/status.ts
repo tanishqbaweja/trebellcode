@@ -1,0 +1,53 @@
+import { create } from "zustand";
+import type { HARNESS_NOTES, HARNESS_REASONS, HARNESS_STATES } from "../../../src/ui-protocol/harnesses.mjs";
+
+// What the server knows of the harnesses of this computer, by profile (HARNESS-STATE-01, WIRE-HARNESS-01). It comes with the app's start,
+// with a harness's models, with the list in Settings, and by itself as a check ends anywhere, so every place says the same of a harness.
+
+export interface HarnessStatus {
+  /** The profile's id. */
+  readonly id: string;
+  readonly kind: string;
+  readonly state: (typeof HARNESS_STATES)[number];
+  readonly why: (typeof HARNESS_REASONS)[number] | null;
+  readonly note: (typeof HARNESS_NOTES)[number] | null;
+  /** The limit a check ran out of. */
+  readonly seconds?: number;
+  /** What the program printed, or its provider said. */
+  readonly said?: string | null;
+  /** The server's own sentence, for a why this window does not know. */
+  readonly detail?: string | null;
+  readonly checking: boolean;
+  readonly checkedAtMs: number | null;
+  /** Whether a message can go to it. */
+  readonly available: boolean;
+  readonly authenticated?: boolean | null;
+  readonly version?: string | null;
+  readonly account?: { readonly label?: unknown; readonly connectedProviders?: unknown } | null;
+  readonly update?: { readonly latest?: string | null; readonly newer?: boolean; readonly canUpdate?: boolean } | null;
+  /** The provider Trebell Native calls. */
+  readonly provider?: string | null;
+}
+interface Known {
+  readonly of: Readonly<Record<string, HarnessStatus>>;
+  /** Counts the times the list itself changed: a profile came, went or changed, or a harness was switched off or on. */
+  readonly lists: number;
+}
+export const useKnown = create<Known>(() => ({ of: {}, lists: 0 }));
+
+/** Keeps a status the server gave, if it is one, and gives it back. */
+export function learnStatus(value: unknown): HarnessStatus | null {
+  const status = value as HarnessStatus | null | undefined;
+  if (typeof status?.id !== "string" || typeof status.state !== "string") return null;
+  useKnown.setState(({ of }) => ({ of: { ...of, [status.id]: status } }));
+  return status;
+}
+/** Takes what the server says by itself of a harness, or of the list. */
+export function harnessChanged(params: unknown): void {
+  const { status, list } = (params ?? {}) as { readonly status?: unknown; readonly list?: unknown };
+  if (list === true) useKnown.setState(({ lists }) => ({ lists: lists + 1 }));
+  else learnStatus(status);
+}
+export const useStatus = (profile: string | null | undefined): HarnessStatus | null => useKnown(({ of }) => (profile ? (of[profile] ?? null) : null));
+/** Whether a status says that the harness cannot be used as it is, which its sentence explains. */
+export const notReady = (status: HarnessStatus | null): status is HarnessStatus => status !== null && !["ready", "checking", "off"].includes(status.state);

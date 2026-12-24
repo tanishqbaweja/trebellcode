@@ -100,6 +100,12 @@
   color: var(--text-2);
 }
 
+/* What a section says beside its name, where no window stands around it. */
+.aside {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .differ > button,
 .link,
 .back,

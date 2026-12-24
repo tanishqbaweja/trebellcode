@@ -42,7 +42,7 @@ function handshake(port,waitMs){
     socket.once("open",async()=>{
       try{
         const initialized=await ask("initialize",{clientInfo:{name:"trebell-code-next",title:"Trebell Code",version:"0.0.0-test"},capabilities:{experimentalApi:true}});
-        const hello=await ask("trebell/hello",{protocol:1,accepts:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],answers:[]});
+        const hello=await ask("trebell/hello",{protocol:1,accepts:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"],answers:[]});
         socket.send(JSON.stringify({method:"initialized",params:{}}));
         const listed=await ask("thread/list",{limit:200,sortKey:"updated_at",sortDirection:"desc"});
         clearTimeout(timer);socket.close();resolve({initialized,hello,listed});

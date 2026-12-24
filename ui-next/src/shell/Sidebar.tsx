@@ -8,6 +8,8 @@ import { TrebellMark } from "../brand/TrebellMark";
 import { useCommandKey, type CommandId } from "../keys/commands";
 import { useRegionDraw } from "../perf";
 import { pressOnce } from "../press/press-once";
+import { HarnessTip } from "../harness/about";
+import { useStatus } from "../harness/status";
 import { openClassic, openSettings } from "../settings/open";
 import { clearFailure } from "../sidebar/actions";
 import { FailureLine } from "../sidebar/Feedback";
@@ -54,7 +56,10 @@ const CONNECTION_WORDS = {
 export function HarnessButton() {
   const source = useSidebarSource(appSidebarSource);
   const socket = useTrebellStore(source.store, selectConnectionStatus);
-  const { harness, ready, status, starting, provider, providerName, needsKey } = useStore(setup);
+  const { harness, profile, status, provider, providerName, needsKey, ...told } = useStore(setup);
+  // What is known of the harness now counts over what the app's start said of it.
+  const known = useStatus(profile), knows = known !== null && known.state !== "checking";
+  const ready = knows ? known.state === "ready" : told.ready, starting = knows ? known.state === "starting" : told.starting;
   const state = !harness ? "starting" : socket === "dropped" || socket === "stopped" ? "disconnected"
     : socket !== "ready" || starting ? "connecting" : ready ? "connected" : "disconnected";
   const word = t(CONNECTION_WORDS[state]);
@@ -64,7 +69,7 @@ export function HarnessButton() {
   const detail = native ? providerName ?? provider : t("sidebar.harness.agent");
   const { handlers, tip } = useTooltip(() => <>
     <TipLine>{word}</TipLine>
-    {!ready && status && <TipLine data>{status}</TipLine>}
+    {!ready && (knows && label ? <HarnessTip status={known} harness={label} /> : status && <TipLine data>{status}</TipLine>)}
     {native && detail && <TipLine data>{detail}</TipLine>}
     {label && <TipLine>{t("sidebar.harness.configure", { harness: label })}</TipLine>}
   </>);

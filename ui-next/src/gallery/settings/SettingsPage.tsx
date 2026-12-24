@@ -1,5 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { HarnessAbout, HarnessTip } from "../../harness/HarnessAbout";
+import { learnStatus } from "../../harness/status";
 import { pressOnce } from "../../press/press-once";
+import { harnessList } from "../../settings/harnesses/list";
 import { CHANGED, SECTIONS } from "../../settings/sections";
 import { RailResults, SectionBody, SettingsList } from "../../settings/SettingsBody";
 import { PARTS, PartsContext, type OwnControl } from "../../settings/parts";
@@ -7,6 +10,7 @@ import type { Setting } from "../../settings/table";
 import { settingsValues } from "../../settings/values";
 import { t } from "../../strings/strings";
 import styles from "../Gallery.module.css";
+import { SAMPLE_LIST, SAMPLE_STATES } from "./harness-samples";
 
 // The gallery's page of Settings: a sample setting for each kind of control and each way a row can stand (SETTINGS-ROW-01), then every
 // section as its window shows it, and the results of a search. The samples are saved like any setting, so a test answers /api/settings.
@@ -39,9 +43,18 @@ const SAMPLES: readonly Setting[] = [
 ];
 
 const nothing = (): void => {};
+/** One harness's row stands open. */
+const SAMPLE_WAY = { setting: "harnesses.codex", focus: false, count: 1 };
 const SAMPLE_PARTS = { ...PARTS, "sample.own": { Own: Press } };
 
+/** The harnesses a drawing without a server shows. In a browser the page reads the server's own over them. */
+function drawSampleHarnesses(): void {
+  for (const status of SAMPLE_LIST.statuses) learnStatus(status);
+  harnessList.setState({ state: "ready", reason: "", definitions: SAMPLE_LIST.definitions, profiles: SAMPLE_LIST.instances });
+}
+
 export function SettingsGalleryPage() {
+  useState(drawSampleHarnesses);
   useEffect(() => {
     const landed = settingsValues.reading();
     void fetch("/api/settings").then(async response => { if (response.ok) landed(await response.json()); }, nothing);
@@ -53,9 +66,17 @@ export function SettingsGalleryPage() {
       {[...SECTIONS, CHANGED].map(({ id, name }) => (
         <section key={id}>
           <h2>{t(name)}</h2>
-          <SectionBody section={id} go={null} onReady={nothing} />
+          <SectionBody section={id} go={id === "harnesses" ? SAMPLE_WAY : null} onReady={nothing} />
         </section>
       ))}
+      <ul data-tb="gallery.harnessStates">
+        {SAMPLE_STATES.map(status => (
+          <li key={status.id} data-tb-state={status.id}>
+            <HarnessTip status={status} harness={t("harness.opencode")} />
+            <p>{t("notice.harnessNotReady", { harness: t("harness.opencode") })}<HarnessAbout status={status} harness={t("harness.opencode")} /></p>
+          </li>
+        ))}
+      </ul>
       <RailResults query="thread" index={0} onIndex={nothing} enter={false} onEntered={nothing} />
       <RailResults query="zzz" index={0} onIndex={nothing} enter={false} onEntered={nothing} />
     </main>

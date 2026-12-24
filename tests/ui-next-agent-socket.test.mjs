@@ -107,7 +107,7 @@ test("a fresh connection sends initialize, trebell/hello and initialized, each a
   // A bare socket without the app's handlers still advertises nothing. The app names the four requests it can answer.
   // It asks to send in every harness this build can drive. The server's answer decides, socket by socket.
   assert.deepEqual(hello.params,{protocol:1,accepts:[...HELLO_FEATURES],answers:[],harnessSends:[...HARNESS_SENDERS]});
-  assert.deepEqual(HELLO_FEATURES,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]);
+  assert.deepEqual(HELLO_FEATURES,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"]);
   assert.deepEqual(ANSWERED_REQUESTS,["item/tool/requestApproval","item/tool/requestUserInput","mcpServer/elicitation/request","item/tool/call"]);
   assert.deepEqual(changes.map(change=>change.status).filter(Boolean),["connecting","initializing","hello","ready"]);
   assert.deepEqual({hello:state.hello,protocol:state.protocol,features:state.features,attempt:state.attempt,error:state.error},{hello:"noHello",protocol:null,features:[],attempt:0,error:null});
@@ -190,7 +190,7 @@ test("Trebell's own relay answers the window's handshake, and the window is read
   // The relay answers the hello (S1-6): version 1, with the features of the window's it has, the timeline reads, Native's text as
   // segments (S1-7a), its turn's phases (S1-7b), the submit (S1-10a) and the thread feed (S1-11).
   assert.deepEqual({hello:connection.hello,protocol:connection.protocol,features:connection.features,serverVersion:connection.serverVersion},
-    {hello:"answered",protocol:1,features:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],serverVersion:"socket-test"});
+    {hello:"answered",protocol:1,features:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"],serverVersion:"socket-test"});
   // The connection carries requests: one the relay knows is answered.
   assert.ok(await socket.request("thread/list",{limit:1}));
 });

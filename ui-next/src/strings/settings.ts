@@ -84,4 +84,7 @@ export const SETTINGS_STRINGS = {
   "settings.from.useGeneralAll.question": "Let every project follow “{setting}” again?",
   "settings.from.useGeneralAll.about": { one: "{count} project or system loses its own value.", other: "{count} projects and systems lose their own values." },
   "settings.projects.failed": "Could not read what your projects do their own way.",
+  "settings.section.harnesses": "Harnesses",
+  "settings.section.harnesses.about": "The programs that do the work",
+  "settings.readAt": "Read at {time}",
 } as const satisfies Record<string, StringEntry>;

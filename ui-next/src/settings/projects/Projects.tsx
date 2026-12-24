@@ -12,7 +12,8 @@ import type { OwnControl, Parts } from "../parts";
 import { hasOwn, placeKey, places, type Place, type PlaceKey } from "../places";
 import { ScopeContext, useOwn, useScopeOf } from "../scope";
 import { SettingRow } from "../SettingRow";
-import { present, SETTINGS } from "../table";
+import type { ListProps } from "../SettingsBody";
+import { present, PROJECT_SETTINGS } from "../table";
 import { useSettings } from "../values";
 import { placeOf, useOwnPick, usePicked, usePlaces } from "./place";
 import styles from "../SettingsBody.module.css";
@@ -43,7 +44,7 @@ function PlaceSettings({ place, marked }: { readonly place: Place; readonly mark
   const own = useOwn(placeKey(place));
   const values = useSettings(shown => shown);
   const list = useRef<HTMLDivElement>(null);
-  const all = present(SETTINGS, values).filter(setting => setting.project);
+  const all = present(PROJECT_SETTINGS, values);
   const theirs = all.filter(setting => hasOwn(own, setting.project!)), rest = all.filter(setting => !theirs.includes(setting));
   // A row that moves to the other group takes the keyboard along, also when the button that moved it is gone.
   const held = useRef<string | null>(null);
@@ -65,7 +66,7 @@ function PlaceSettings({ place, marked }: { readonly place: Place; readonly mark
 }
 
 /** What stands under the picker: the place's settings, or why there are none. */
-export function Projects({ marked }: { readonly marked: string | null }) {
+export function Projects({ marked }: Pick<ListProps, "marked">) {
   useOwnPick();
   const list = useProjects();
   const { place } = usePlaces();

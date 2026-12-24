@@ -6,7 +6,7 @@ import { t } from "../../strings/strings";
 import { showSection } from "../open";
 import { CHANGED, sectionOf, SECTIONS } from "../sections";
 import { SaveFailed } from "../SettingRow";
-import { isChanged, isOwn, present, SETTINGS, type ValueSetting } from "../table";
+import { isChanged, isOwn, nameOf, present, rowName, SETTINGS, type ValueSetting } from "../table";
 import { valueWords } from "../value-words";
 import { settingsValues, useSettings, type Settings } from "../values";
 import styles from "../SettingsBody.module.css";
@@ -15,7 +15,7 @@ import styles from "../SettingsBody.module.css";
 // in Projects. What the person filled in, such as keys, servers and models, is no change and is never emptied by it.
 
 const changedOnes = (values: Settings): readonly ValueSetting[] => present(SETTINGS, values).filter((setting): setting is ValueSetting => !isOwn(setting) && isChanged(setting, values));
-const putBack = (settings: readonly ValueSetting[]): void => settingsValues.saveAll(settings.map(setting => ({ id: setting.id, patch: setting.change(setting.came), name: setting.name })));
+const putBack = (settings: readonly ValueSetting[]): void => settingsValues.saveAll(settings.map(setting => ({ id: setting.id, patch: setting.change(setting.came), name: setting.name, named: setting.named })));
 
 /** The rail's foot: how many settings are not as they came. */
 export function ChangedFoot({ open, onOpen }: { readonly open: boolean; readonly onOpen: () => void }) {
@@ -35,7 +35,7 @@ export function Changed() {
   const changed = changedOnes(values);
   // Put back takes its own entry away. The keyboard goes to the next one, or with none left stays in the list.
   const next = (id: string): void => {
-    const all = [...(list.current?.querySelectorAll<HTMLElement>('[data-tb="settings.changedItem"]') ?? [])], at = all.findIndex(item => item.dataset["tbSetting"] === id);
+    const all = [...(list.current?.querySelectorAll<HTMLElement>('[data-tb="settings.changedItem"]') ?? [])], at = all.findIndex(item => item.dataset["tbId"] === id);
     (all[at + 1] ?? all[at - 1])?.querySelector<HTMLElement>('[data-tb="settings.putBack"]')?.focus();
   };
   useEffect(() => { if (document.activeElement === document.body) list.current?.focus({ preventScroll: true }); }, [changed.length]);
@@ -63,13 +63,13 @@ export function Changed() {
 }
 
 function ChangedItem({ setting, values, onGone }: { readonly setting: ValueSetting; readonly values: Settings; readonly onGone: () => void }) {
-  const { id, name, came } = setting;
+  const { id, came } = setting;
   const failure = useStore(settingsValues.store, state => state.failed[id] ?? null);
   useEffect(() => settingsValues.show(id), [id]);
   return (
-    <li className={styles.row} data-tb="settings.changedItem" data-tb-setting={id}>
+    <li className={styles.row} data-tb="settings.changedItem" data-tb-setting={rowName(setting)} data-tb-harness={setting.of} data-tb-id={id}>
       <div className={styles.words}>
-        <button type="button" className={styles.link} onClick={pressOnce(() => showSection(sectionOf(id), { setting: id, focus: true }))}>{t(name)}</button>
+        <button type="button" className={styles.link} onClick={pressOnce(() => showSection(sectionOf(id), { setting: id, focus: true }))}>{nameOf(setting)}</button>
         <p>{t("settings.changed.now", { value: valueWords(setting, setting.read(values)) })}</p>
         <p>{t("settings.changed.came", { value: valueWords(setting, came) })}</p>
       </div>

@@ -124,6 +124,29 @@ test("SETTINGS-CHANGED-01: several settings are put back with one request, and a
   assert.deepEqual([shown(), state().failed, state().saving], [{ followUpMode: "queue", nextUi: {} }, {}, {}]);
 });
 
+test("HARNESS-USE-01, SETTINGS-SAVE-01: settings that share one list go one after the other, each from what the one before left, so a failure of one never takes another along", async () => {
+  const off = (harness: string) => (settings: Settings) => ({ harnessesOff: [...(settings["harnessesOff"] as readonly string[] ?? []), harness] });
+  for (const status of [200, 500]) {
+    const { values, asked, shown, state } = server();
+    values.reading()({ harnessesOff: [] });
+    values.save("harnesses.codex.use", off("codex"), "harnesses.use", { harness: "Codex" });
+    values.save("harnesses.cursor.use", off("cursor"), "harnesses.use", { harness: "Cursor" });
+    assert.deepEqual(shown(), { harnessesOff: ["codex", "cursor"] });
+    await Promise.resolve();
+    assert.deepEqual(asked.map(({ body }) => body), [{ harnessesOff: ["codex"] }], "the second waits for the first");
+    await asked[0]!.answer(status === 200 ? { harnessesOff: ["codex"] } : { error: "disk is full" }, status);
+    const both = status === 200 ? ["codex", "cursor"] : ["cursor"];
+    assert.deepEqual([asked[1]?.body, shown()], [{ harnessesOff: both }, { harnessesOff: both }]);
+    await asked[1]!.answer({ harnessesOff: both });
+    assert.deepEqual([shown(), Object.keys(state().failed)], [{ harnessesOff: both }, status === 200 ? [] : ["harnesses.codex.use"]]);
+    if (status === 200) continue;
+    assert.deepEqual([state().failed["harnesses.codex.use"]?.name, state().failed["harnesses.codex.use"]?.named], ["harnesses.use", { harness: "Codex" }]);
+    values.retry("harnesses.codex.use");
+    await Promise.resolve();
+    assert.deepEqual(asked[2]?.body, { harnessesOff: ["cursor", "codex"] }, "sent again from what holds now");
+  }
+});
+
 test("CONNECT-GIT-01: a setting of two parts loses neither when the second is changed while the first is on its way, also when the first fails", async () => {
   for (const status of [200, 500]) {
     const { values, asked, shown } = server();

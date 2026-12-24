@@ -58,7 +58,7 @@ async function relayOn(t){
 test("WIRE-HELLO-01 a: the agent socket answers a hello that accepts every feature with version 1, the features the relay has, its version and its clock",async t=>{
   const {open}=await relayOn(t);
   const window=await open({protocol:1,accepts:[...HELLO_FEATURES],answers:[]});
-  assert.deepEqual(withoutId(window.hello),{result:{protocol:1,features:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],server:{version:"hello-test"},serverNowMs:NOW_MS}});
+  assert.deepEqual(withoutId(window.hello),{result:{protocol:1,features:["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"],server:{version:"hello-test"},serverNowMs:NOW_MS}});
   assert.deepEqual(frameIssues(window.hello,{from:"server",method:"trebell/hello"}),[]);
 });
 

@@ -8,9 +8,9 @@ import { hasOwn } from "./places";
 import { sameValue } from "./same-value";
 import { useScope, useShown } from "./scope";
 import { Source, Differ } from "./source";
-import { isChanged, isOwn, type OwnSetting, type Setting, type SettingValue, type ValueSetting, type Words } from "./table";
+import { isChanged, isOwn, nameOf, rowName, type OwnSetting, type Setting, type SettingValue, type ValueSetting, type Words } from "./table";
 import { valueWords } from "./value-words";
-import { useSettings, type Failure, type Patch, type Settings } from "./values";
+import { useSettings, type Failure, type Making, type Patch, type Settings } from "./values";
 import styles from "./SettingsBody.module.css";
 
 // One setting, one row (SETTINGS-ROW-01): its name and what it does, its control, and under it what there is to say of it, how its save went
@@ -47,15 +47,15 @@ function Row({ setting, words, marked, state, reason, slow = false, failure = nu
   readonly back?: ReactNode;
   readonly children: ReactNode;
 }) {
-  const { id, name, about, control, takes, project } = setting;
+  const { id, about, control, takes, project } = setting;
   const { Line, Below } = useParts(id);
   const wide = isWide(setting);
   const group = control.kind === "switches";
   return (
-    <div className={wide ? `${styles.row} ${styles.wide}` : styles.row} data-tb="settings.row" data-tb-setting={id} data-tb-state={state} data-tb-marked={marked || undefined}
+    <div className={wide ? `${styles.row} ${styles.wide}` : styles.row} data-tb="settings.row" data-tb-setting={rowName(setting)} data-tb-harness={setting.of} data-tb-state={state} data-tb-marked={marked || undefined}
       role={group ? "group" : undefined} aria-labelledby={group ? `${words}n` : undefined}>
       <div className={styles.words}>
-        <p id={`${words}n`} className={styles.name}>{t(name)}</p>
+        <p id={`${words}n`} className={styles.name}>{nameOf(setting)}</p>
         {about && <p id={`${words}a`}>{t(about)}</p>}
         {Line && <Line />}
         {project && <Source setting={setting} keys={project} />}
@@ -78,13 +78,13 @@ function Row({ setting, words, marked, state, reason, slow = false, failure = nu
 const takenAway = (keys: readonly string[]): Patch => Object.fromEntries(keys.map(key => [key, undefined]));
 
 /** A setting's change where it is made: a place gets each part of a setting of several for itself, so none of them follows the general one. */
-export function changeHere(setting: ValueSetting, value: SettingValue, inPlace: boolean, shown: Settings): Patch {
+export function changeHere(setting: ValueSetting, value: SettingValue, inPlace: boolean, shown: Settings): Making {
   const change = setting.change(value);
-  return inPlace && setting.project ? { ...Object.fromEntries(setting.project.map(key => [key, shown[key]])), ...change } : change;
+  return inPlace && setting.project && typeof change !== "function" ? { ...Object.fromEntries(setting.project.map(key => [key, shown[key]])), ...change } : change;
 }
 
 function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonly marked: boolean }) {
-  const { id, name, control, came, project } = setting;
+  const { id, name, named, control, came, project } = setting;
   const words = useId();
   const { place, values } = useScope();
   const shown = useShown();
@@ -105,7 +105,7 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
   const reason = shown === null ? null : (setting.off?.(shown) ?? null);
   const off = shown === null || reason !== null;
   const change = (next: SettingValue): void => {
-    if (shown !== null && !sameValue(next, value)) values.save(id, changeHere(setting, next, place !== null, shown), name);
+    if (shown !== null && !sameValue(next, value)) values.save(id, changeHere(setting, next, place !== null, shown), name, named);
   };
   // In a project what is its own can be taken away, and here what is not as it came can be put back.
   const hasIts = place !== null && project !== undefined && hasOwn(own ?? undefined, project);
@@ -114,13 +114,13 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
   const shared = { labelledBy: `${words}n`, describedBy: [setting.about && `${words}a`, reason && `${words}r`].filter(Boolean).join(" ") || undefined, off };
   const on = value as Readonly<Record<string, boolean>>;
   const back = !changed || off ? null : place ? (
-    <button type="button" className={styles.back} data-tb="settings.useGeneral" aria-describedby={`${words}n`} onClick={pressOnce(() => values.save(id, takenAway(project ?? []), name))}>{t("settings.from.useGeneral")}</button>
+    <button type="button" className={styles.back} data-tb="settings.useGeneral" aria-describedby={`${words}n`} onClick={pressOnce(() => values.save(id, takenAway(project ?? []), name, named))}>{t("settings.from.useGeneral")}</button>
   ) : (
     <button type="button" className={styles.back} data-tb="settings.putBack" aria-describedby={`${words}n`} title={t("settings.putBack.tip", { value: valueWords(setting, came) })} onClick={pressOnce(() => change(came))}>{t("action.putBack")}</button>
   );
   return (
     <Row setting={setting} words={words} marked={marked} state={state} reason={reason} slow={slow} failure={failure} onRetry={() => values.retry(id)} back={back}>
-      {control.kind === "choice" && <Choice {...shared} control={control} value={value as string} name={t(name)} onChange={change} />}
+      {control.kind === "choice" && <Choice {...shared} control={control} value={value as string} name={nameOf(setting)} onChange={change} />}
       {control.kind === "switch" && <Switch {...shared} on={value === true} onChange={change} />}
       {control.kind === "number" && (
         <Field {...shared} numeric saved={value === null ? "" : String(value)} parse={text => numberOf(text, control)} placeholder={control.empty && t(control.empty)} unit={control.unit && t(control.unit)} onChange={change} />
@@ -130,7 +130,7 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
         <ul className={styles.switches}>
           {control.switches.map(each => (
             <li key={each.value}>
-              <span><span id={words + each.value}>{t(each.name)}</span>{each.note && <small id={`${words}${each.value}n`}>{t(each.note)}</small>}</span>
+              <span><span id={words + each.value}>{t(each.name, each.named)}</span>{each.note && <small id={`${words}${each.value}n`}>{t(each.note)}</small>}</span>
               <Switch on={on[each.value] === true} option={each.value} labelledBy={words + each.value} describedBy={each.note ? `${words}${each.value}n` : undefined} off={off} onChange={next => change({ ...on, [each.value]: next })} />
             </li>
           ))}

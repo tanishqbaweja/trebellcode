@@ -5,7 +5,7 @@ import { appSavedPicks, panelAnimationMs, readAppSettings } from "../app/app-set
 import { dockDraft } from "../app/draft-arrival";
 import { draftProject, locationOf } from "../app/draft-project";
 import { followDraftSend, restorePrevious, usePreviousDraft } from "../app/draft-send";
-import { startOf, useChoicesRead, useHarnessChoices } from "../app/harness-choices";
+import { readHarnessChoices, startOf, useChoicesRead, useHarnessChoices } from "../app/harness-choices";
 import { useSendsTo } from "../app/shown-harness";
 import { useAccessLimits } from "../app/access-limits";
 import { useHarnessModels } from "../app/harness-models";
@@ -64,17 +64,21 @@ function useOrigin(request: DraftRequest) {
 export default function StartScreen({ request }: { readonly request: DraftRequest }) {
   const start = useRef<HTMLElement>(null);
   const session = appComposerSession();
-  // The harness belongs to the draft, as its project does. Picking one changes neither the app's default nor any other thread.
-  const choices = useHarnessChoices();
+  const projects = useProjects();
+  const { target } = request;
+  const project = useMemo(() => projects.state === "ready" && (target === null || isFolder(target)) ? draftProject(projects.projects, target) : undefined, [projects, target]);
+  // The harness belongs to the draft, as its project does, and is one that is switched on there. Picking one changes neither the app's default
+  // nor any other thread.
+  const place = project ?? null;
+  const choices = useHarnessChoices(place);
   const picked = useSyncExternalStore(listener => session.picks.subscribe(NEW_DRAFT_KEY, listener), () => session.picks.get(NEW_DRAFT_KEY).startIn);
   const active = useStore(setup, defaultStart);
-  const runsIn = startOf(choices, picked, session.picks.lastStart, active, useChoicesRead());
+  const runsIn = startOf(choices, picked, session.picks.lastStart, active, useChoicesRead(place));
   const native = runsIn.harness === "native";
-  useSendsTo(runsIn.harness);
   const nativeModels = useNativeModels(NEW_DRAFT_KEY, native);
   const harnessModels = useHarnessModels(runsIn.harness, runsIn.profile);
+  useSendsTo(runsIn.harness, !native && (harnessModels.state.state === "failed" || harnessModels.state.state === "empty"));
   const setupBlock = useStore(setup, nativeSendBlock);
-  const projects = useProjects();
   const sendId = useTrebell(state => composerSendId(state, null));
   // Trebell Native makes its thread at once. Another harness can take seconds: then the message and what the harness does show here
   // as the conversation will show them, in place of the choices that no longer apply.
@@ -87,7 +91,6 @@ export default function StartScreen({ request }: { readonly request: DraftReques
   const previous = usePreviousDraft(session.drafts);
   const [opening, setOpening] = useState(false);
   const origin = useOrigin(request);
-  const { target } = request;
   const [restored] = useState(() => request.number === 0 && session.drafts.get(NEW_DRAFT_KEY) !== EMPTY_DRAFT ? session.drafts.homeTarget : undefined);
   // Resolve the initial choice once. Text typed before the list answers must not inherit a previous draft's destination.
   useLayoutEffect(() => {
@@ -96,7 +99,6 @@ export default function StartScreen({ request }: { readonly request: DraftReques
     else if (projects.state === "ready") selectDraftTarget(request, locationOf(projects.projects[0] ?? null));
     else session.drafts.setHomeTarget("choose");
   }, [target, restored, projects, request, session]);
-  const project = useMemo(() => projects.state === "ready" && (target === null || isFolder(target)) ? draftProject(projects.projects, target) : undefined, [projects, target]);
   const limits = useAccessLimits(runsIn.harness, runsIn.profile, project?.path ?? null);
   const scope = useProjectPicks(appSavedPicks, request, project, opening);
   const focus = (): void => start.current?.querySelector("textarea")?.focus({ preventScroll: true });
@@ -151,7 +153,7 @@ export default function StartScreen({ request }: { readonly request: DraftReques
           {project !== undefined && <h1 className={styles.heading} data-tb="start.heading">{t(project ? "start.heading.project" : "start.heading.general")}</h1>}
           <div className={styles.where}>
             <ProjectPicker projects={projects.projects} selected={project} sending={sendId !== null} opening={opening} onOpening={setOpening} onPick={pick} />
-            <HarnessPicker choices={choices} start={runsIn} sending={sendId !== null} onPick={next => { session.picks.pickStart(NEW_DRAFT_KEY, next); focus(); }} />
+            <HarnessPicker choices={choices} start={runsIn} sending={sendId !== null} onOpen={() => void readHarnessChoices(place)} onPick={next => { session.picks.pickStart(NEW_DRAFT_KEY, next); focus(); }} />
           </div>
           {previous && project !== undefined && !sendId && !opening && (
             <button className={styles.action} type="button" data-tb="start.restore" onClick={pressOnce(restore)}>{t("start.restore")}</button>

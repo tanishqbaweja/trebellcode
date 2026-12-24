@@ -4,7 +4,7 @@ import { t } from "../strings/strings";
 import { findSettings, plainWords, searches } from "./search";
 import { SECTIONS } from "./sections";
 import { sameValue } from "./same-value";
-import { isOwn, SETTINGS } from "./table";
+import { isOwn, nameOf, SETTINGS } from "./table";
 
 // The search of Settings and the one table it reads (SETTINGS-SEARCH-01, SETTINGS-ROW-01).
 const found = (query: string): string[] => findSettings(query, SETTINGS, SECTIONS).map(setting => setting.id);
@@ -21,7 +21,7 @@ test("SETTINGS-SEARCH-01 a, b, f: a setting is found by its name, by other words
 });
 
 test("SETTINGS-SEARCH-01 g: the name of any setting typed whole finds that setting first", () => {
-  for (const setting of SETTINGS) assert.equal(found(t(setting.name))[0], setting.id);
+  for (const setting of SETTINGS) assert.equal(found(nameOf(setting))[0], setting.id);
 });
 
 test("SETTINGS-ROW-01 c: every setting stands once and in a section there is, and what it came with is a value its control can show", () => {
@@ -33,7 +33,8 @@ test("SETTINGS-ROW-01 c: every setting stands once and in a section there is, an
     const { control, came, read, change } = setting;
     assert.ok(sameValue(read({}), came), `${id} reads as it came with nothing saved`);
     if (control.kind === "choice") assert.ok(control.options.some(option => option.value === came), id);
-    assert.ok(Object.keys(change(came)).length > 0, id);
+    const patch = change(came);
+    assert.ok(Object.keys(typeof patch === "function" ? patch({}) : patch).length > 0, id);
   }
 });
 

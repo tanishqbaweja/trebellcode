@@ -165,6 +165,7 @@ function Frame({ open }: { readonly open: OpenSettings }) {
           <header className={styles.head}>
             {narrow && <button type="button" className={styles.back} data-tb="settings.back" onClick={pressOnce(() => { back.current = open.section; showSection(null); })}><CaretLeftIcon aria-hidden="true" focusable="false" />{t("action.back")}</button>}
             <h2>{section && t(section.name)}</h2>
+            <div id="tb-settings-aside" className={styles.aside} />
             <p>{section && t(section.about)}</p>
           </header>
           {section && shown && <Suspense fallback={null}><Section key={section.id} section={section.id} go={open.go} onReady={onReady} /></Suspense>}

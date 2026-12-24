@@ -1,10 +1,11 @@
-import type { StringId, StringValues } from "../strings/strings";
+import { t, type StringId, type StringValues } from "../strings/strings";
 import { ACCESS } from "./access/table";
 import { GENERAL } from "./general/table";
 import { GIT } from "./git/table";
+import { HARNESSES, HARNESSES_OF_A_PROJECT } from "./harnesses/table";
 import { PROJECTS } from "./projects/table";
 import { sameValue } from "./same-value";
-import type { Patch, Settings } from "./values";
+import type { Making, Patch, Settings } from "./values";
 
 // The one table of the app's settings (SETTINGS-ROW-01). The sections, the search, What you changed and Projects read it, so a setting that
 // stands here is in all of them. Each section keeps its settings in a table of its own, which is put together here. What a row draws beside
@@ -20,6 +21,7 @@ export interface Option {
 export interface SwitchOf {
   readonly value: string;
   readonly name: StringId;
+  readonly named?: StringValues;
   readonly note?: StringId;
 }
 export type Control =
@@ -45,7 +47,11 @@ interface Described {
   /** Its section and its name in it, for example general.clock. */
   readonly id: string;
   readonly name: StringId;
+  /** What the name holds. */
+  readonly named?: StringValues;
   readonly about?: StringId;
+  /** The harness it belongs to, in whose row it stands. Its id names that too: harnesses.codex is the row, harnesses.codex.use a setting in it. */
+  readonly of?: string;
   /** With the few settings most people make, or in the fold at the section's end (SETTINGS-FOLD-01). */
   readonly place: "first" | "more";
   /** When a change takes effect, where that is not at once. */
@@ -64,7 +70,9 @@ export interface ValueSetting extends Described {
   readonly control: Control;
   readonly came: SettingValue;
   readonly read: (settings: Settings) => SettingValue;
-  readonly change: (value: SettingValue) => Patch;
+  readonly change: (value: SettingValue) => Making;
+  /** For a value that several settings share: what makes a place follow the general one again in this setting alone. */
+  readonly follow?: (own: Settings, general: Settings) => Patch;
 }
 /** A setting with a control of its own (parts.tsx), such as a list, a key or an action's button, which keeps its value itself or has none. */
 export interface OwnSetting extends Described {
@@ -75,7 +83,14 @@ export interface OwnSetting extends Described {
 }
 export type Setting = ValueSetting | OwnSetting;
 
-export const SETTINGS: readonly Setting[] = [...GIT, ...ACCESS, ...GENERAL, ...PROJECTS];
+export const SETTINGS: readonly Setting[] = [...HARNESSES, ...GIT, ...ACCESS, ...GENERAL, ...PROJECTS];
+/** What Projects shows for a place. The switches of the harnesses are one setting there, since a place has its own list of them or none. */
+export const PROJECT_SETTINGS: readonly Setting[] = [HARNESSES_OF_A_PROJECT, ...SETTINGS.filter(setting => setting.project && !setting.of)];
+
+/** A setting's name as it reads. */
+export const nameOf = ({ name, named }: Pick<Setting, "name" | "named">): string => t(name, named);
+/** What its row goes by on screen: a harness's setting by its part of the row, which reads alike for each harness. */
+export const rowName = ({ id, of }: Pick<Setting, "id" | "of">): string => (of !== undefined && id !== `harnesses.${of}` ? `harness.${id.slice(`harnesses.${of}.`.length)}` : id);
 
 export const isOwn = (setting: Setting): setting is OwnSetting => setting.control.kind === "own";
 /** Whether a setting is not as it came. */

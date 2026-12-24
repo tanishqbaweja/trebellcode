@@ -62,9 +62,9 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
     void readAppSettings();
   }, []);
   useComposerFocus(threadId);
-  useSendsTo(harness);
   const profile = useTrebell(state => profileOf(state, threadId));
   const listed = useHarnessModels(harness, profile);
+  useSendsTo(harness, listed.state.state === "failed" || listed.state.state === "empty");
   const said = useTrebell(state => state.threads.byId[threadId]?.providerMeta);
   const models = useMemo(() => withSessionLists(listed, said), [listed, said]);
   const record = useTrebell(state => state.threads.byId[threadId]);
@@ -111,7 +111,7 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
         relay={relayOf(harness)}
         limits={limits}
         {...(codex ? { onLevels: keepLevels } : {})}
-        pickers={<ThreadProfile threadId={threadId} harness={harness} profile={profile ?? null} session={session} draftKey={draftKey} />}
+        pickers={<ThreadProfile threadId={threadId} harness={harness} profile={profile ?? null} project={project ?? null} session={session} draftKey={draftKey} />}
         models={models}
         saved={appSavedPicks}
         followUpMode="queue"
