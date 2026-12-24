@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { runCall } from "../../ui/e2e/relay-history-harness.js";
 import { hook } from "./helpers.js";
 import { bridgeToRelay, gate, readFileCall, routeNativeModels, startScriptedRelay, streamText } from "./relay-bridge.js";
 
@@ -9,8 +10,9 @@ import { bridgeToRelay, gate, readFileCall, routeNativeModels, startScriptedRela
 // phases show on the working line and the live tool line (CONV-LIVE-01, CONV-LIVE-02), and the turn's text, its tool and its reply stream
 // in order (CONV-ROWS-01 a, CONV-LIVE-03 a); a socket that drops mid-turn reads the thread again and goes on with every character once
 // (WIRE-RESYNC-02 a, CONV-SYNC-02 a); a running thread opened again from the list, also after a reload, shows its turn in order
-// (CONV-SYNC-03 a, WIRE-RESUME-01 a); and Stop cancels a send on its way or stops the running turn (CONV-STOP-01, WIRE-SUBMIT-03). The
-// first test keeps screenshots of the turn as it goes in its output folder.
+// (CONV-SYNC-03 a, WIRE-RESUME-01 a); Stop cancels a send on its way or stops the running turn (CONV-STOP-01, WIRE-SUBMIT-03), whose
+// cut-off text is never its answer; and a thread reads as it did live after a reload and after Trebell restarts. The first test keeps
+// screenshots of the turn as it goes in its output folder.
 
 const COMMENTARY=["I'll read ","the parser ","first."];
 const ANSWER=["The parser counts offsets ","from the start of the file, ","so a column is the number of characters ","since the last line break."];
@@ -253,5 +255,144 @@ test("CONV-STOP-01 a and c, WIRE-SUBMIT-03 a: Stop while the send's checkpoint r
     // Text a Stop cut off stays where it was, and the composer is ready to send again.
     expect(await lastText(page,turnId)).toBe(said(ANSWER[0]));
     await expect(sendButton(page)).toBeVisible();
+  }finally{await harness.close()}
+});
+
+test("CONV-STOP-01 f: text a Stop cut off stays as commentary and never stands as the answer: the turn reads stopped with no reply to copy and no error, also after a reload",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  try{
+    await seedProject(harness);
+    const thread=harness.seedThread("Fix the parser's offsets",[]);
+    const streaming=gate();
+    script.push(async(request,hook)=>{await streamText(hook,ANSWER.slice(0,2));await streaming.at(request);return {text:ANSWER.join("")}});
+    await openThread(page,harness,thread.id);
+    await send(page,"How does the parser count offsets?");
+    await streaming.reached;
+    const turnId=await newestTurn(page);
+    await expect.poll(()=>lastText(page,turnId)).toBe(said(ANSWER.slice(0,2)));
+    await hook(page,"turn.stop").click();
+    const cut=items(page,turnId).filter({hasText:said(ANSWER.slice(0,2))});
+    for(const reloaded of [false,true]){
+      if(reloaded)await page.reload();
+      await expect(workingLine(page,turnId)).toHaveAttribute("data-tb-outcome","stopped",{timeout:20_000});
+      await expect(cut).toHaveAttribute("data-tb-kind","textSegment");
+      await expect(cut).toHaveAttribute("data-tb-phase","commentary");
+      await expect(hook(page,"reply.actions")).toHaveCount(0);
+      await expect(page.locator('[data-tb="turn.end"], [data-tb="turn.error"]')).toHaveCount(0);
+    }
+  }finally{await harness.close()}
+});
+
+test("CONV-FOLD-01, CONV-STEP-03: after a reload and after Trebell restarts, a thread's turns read as they did live, and a command whose approval the restart cut off reads not run and says why",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  try{
+    await seedProject(harness);
+    const thread=harness.seedThread("Fix the parser's offsets",[]);
+    harness.threadStore.update(thread.id,{providerMeta:{...thread.providerMeta,permissionProfile:"supervised"}});
+    script.push(
+      async(_request,hook)=>{await streamText(hook,COMMENTARY,400);hook({type:"tool_call"});return {text:COMMENTARY.join(""),toolCalls:[readFileCall("call_parser","parser.mjs")]}},
+      async(_request,hook)=>{await streamText(hook,ANSWER);return {text:ANSWER.join("")}},
+      ()=>({toolCalls:[runCall("call_count","console.log('counted')")]}),
+    );
+    await openThread(page,harness,thread.id);
+    await send(page,"How does the parser count offsets?");
+    await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","ended",{timeout:20_000});
+    const turnId=await newestTurn(page);
+    const words=()=>workingLine(page,turnId).innerText();
+    const live=await words();
+    expect(live).toMatch(/Finished in \d+s, 1 step/);
+    expect(live).toContain("Trebell Native, GPT-5.6, Supervised");
+    // The turn opened shows the same rows with the same words each time, and is folded again for the next look.
+    const opened=async()=>{
+      await workingLine(page,turnId).click();
+      await expect.poll(()=>kindsOf(page,turnId)).toEqual(["userMessage","textSegment","dynamicToolCall","textSegment"]);
+      const rows=await items(page,turnId).evaluateAll(rows=>rows.map(row=>[row.dataset.tbItemId,row.dataset.tbState??row.dataset.tbPhase,row.innerText]));
+      await workingLine(page,turnId).click();
+      await expect.poll(()=>kindsOf(page,turnId)).toEqual(["userMessage","textSegment"]);
+      return rows;
+    };
+    const rows=await opened();
+    await page.reload();
+    await expect(workingLine(page,turnId)).toHaveAttribute("aria-expanded","false");
+    expect(await words(),"after a reload").toBe(live);
+    expect(await opened()).toEqual(rows);
+    // A command waits on its approval as Trebell quits and starts again: the window connects to the new server by itself.
+    await send(page,"Count the offsets");
+    await expect(hook(page,"request.approval")).toBeVisible({timeout:20_000});
+    const second=await newestTurn(page);
+    await harness.restart();
+    await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready",{timeout:20_000});
+    const command=items(page,second).and(page.locator('[data-tb-item-id="call_count"]'));
+    for(const reloaded of [false,true]){
+      if(reloaded)await page.reload();
+      await expect(workingLine(page,second)).toHaveAttribute("data-tb-outcome","stopped",{timeout:20_000});
+      await expect(workingLine(page,second)).toHaveAttribute("data-tb-failed","0");
+      await expect(hook(page,"request.approval")).toHaveCount(0);
+      await expect(command).toHaveAttribute("data-tb-state","notRun");
+      await expect(hook(command,"step.status")).toHaveText("Not run");
+      await hook(command,"step.toggle").click();
+      await expect(hook(command,"step.body").getByText("Trebell closed before this was approved, so it did not run.",{exact:true})).toHaveCount(1);
+      expect(await words(),"the first turn after the restart").toBe(live);
+    }
+    expect(await opened()).toEqual(rows);
+  }finally{await harness.close()}
+});
+
+test("CONV-MSG-01 a: a message sent with a screenshot and a long log names both under its text, by their kinds, also when its thread is opened again and after a reload",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  try{
+    const image=Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==","base64"),log=Buffer.from("GET /login 500 after the token refresh\n".repeat(40));
+    const files=[{name:"screenshot.png",mimeType:"image/png",buffer:image},{name:"server.log",mimeType:"text/plain",buffer:log}];
+    for(const file of files)await writeFile(join(harness.repo,file.name),file.buffer);
+    let uploads=0;
+    await page.route("**/api/attachments/blob",route=>{const file=files[uploads++];return route.fulfill({json:{name:file.name,path:join(harness.repo,file.name),size:file.buffer.length,mime:file.mimeType}})});
+    const thread=harness.seedThread("Fix the sign-in",[]),other=harness.seedThread("Write the changelog",[{user:"List the changes",items:[{type:"agentMessage",id:"assistant-seed",text:"Offsets and tabs."}]}]);
+    script.push(()=>({text:"I see the screenshot and the log."}));
+    await openThread(page,harness,thread.id);
+    await page.locator('[data-tb="composer"] input[type=file]').setInputFiles(files);
+    await expect(hook(page,"composer.chip")).toHaveCount(2);
+    await send(page,"Here is what I see");
+    const message=page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]'),named=hook(message,"message.file");
+    const check=async()=>{
+      await expect(message).toHaveAttribute("data-tb-state","sent");
+      await expect(message.locator("p[data-tb-data]")).toHaveText("Here is what I see");
+      await expect(named).toHaveText(["screenshot.png","server.log"]);
+      expect(await named.evaluateAll(files=>files.map(file=>file.dataset.tbFileKind))).toEqual(["image","file"]);
+      await expect(named.first().locator("[title]")).toHaveAttribute("title",join(harness.repo,"screenshot.png"));
+    };
+    await check();
+    await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","ended");
+    await page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${other.id}"]`).click();
+    await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id",other.id);
+    await page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${thread.id}"]`).click();
+    await expect(hook(page,"thread")).toHaveAttribute("data-tb-thread-id",thread.id);
+    await check();
+    await page.reload();
+    await check();
+  }finally{await harness.close()}
+});
+
+test("CONV-ERROR-01 b: a turn the harness began by itself that failed before any item shows its line and its error in its place, between two turns and as the thread's first, live and after a reload, and a failure with no words says so",async({page})=>{
+  const {harness}=await startScriptedRelay();
+  try{
+    const failure="Trebell Native could not sign in to the provider. Add the key again in Settings.";
+    const said=(id,text)=>[{type:"agentMessage",id,text}];
+    const between=harness.seedThread("Check in the background",[{user:"Start the background check",items:said("a1","Started it in the background.")},{status:"failed",error:{message:failure}},{user:"Anything new?",items:said("a2","Nothing new yet.")}]);
+    const first=harness.seedThread("Woken first",[{status:"failed",error:{message:failure}},{user:"What happened?",items:said("a3","The background check could not sign in.")}]);
+    const wordless=harness.seedThread("Woken without a word",[{status:"failed"},{user:"What happened?",items:said("a4","It did not say.")}]);
+    await openThread(page,harness,between.id);
+    const rows=()=>page.locator('[data-tb="conv"] [data-tb-row-id]').evaluateAll(rows=>rows.map(row=>[row.getBoundingClientRect().top,row.dataset.tb+(row.dataset.tbKind?":"+row.dataset.tbKind:"")]).sort((a,b)=>a[0]-b[0]).map(([,name])=>name));
+    const message="turn.item:userMessage",line="turn.working",reply="turn.item:agentMessage",error="turn.error";
+    for(const [thread,order,words] of [[between,[message,line,reply,line,error,message,line,reply],failure],[first,[line,error,message,line,reply],failure],[wordless,[line,error,message,line,reply],"The turn failed without saying why."]]){
+      for(const reloaded of [false,true]){
+        if(reloaded)await page.reload();
+        else await page.locator(`[data-tb="sidebar.row"][data-tb-thread-id="${thread.id}"]`).click();
+        await expect(hook(page,"conv")).toHaveAttribute("data-tb-thread-id",thread.id);
+        await expect.poll(rows).toEqual(order);
+        await expect(hook(page,"turn.error")).toHaveText(words);
+        const woken=harness.turns(thread).find(turn=>turn.status==="failed");
+        await expect(workingLine(page,woken.id)).toHaveAttribute("data-tb-outcome","failed");
+      }
+    }
   }finally{await harness.close()}
 });

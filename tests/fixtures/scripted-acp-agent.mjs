@@ -1,6 +1,6 @@
 // A scripted ACP agent over stdio, run by the tests as the harness: it answers from the JSON scenario named by
 // TREBELL_ACP_SCENARIO and logs each message it receives, and each answer to a request of its own, to TREBELL_ACP_LOG.
-// Scenario: {initialize, sessionNew, prompts:[{steps:[{update} | {notify:{method,params}} | {request:{method,params}} | {wait:ms} | {waitForRelease:true}], stopReason,
+// Scenario: {initialize, sessionNew, prompts:[{steps:[{update} | {notify:{method,params}} | {request:{method,params}} | {wait:ms} | {waitForRelease:true or a name}], stopReason,
 // error, hang}]} (hang: the prompt is never answered);
 // "$sessionId" in a step is the session's id; a prompt's error is the JSON-RPC error it is answered with after its steps. errors:
 // {method: JSON-RPC error} answers that method with the error every time. delays: {method: ms} answers that method that much later.
@@ -32,9 +32,11 @@ async function runPrompt(message){
     if(step.notify)send({jsonrpc:"2.0",method:step.notify.method,params:step.notify.params});
     if(step.request)record({reply:step.request.method,message:await request(step.request.method,step.request.params)});
     if(step.wait)await new Promise(resolve=>setTimeout(resolve,step.wait));
-    // The test releases this prompt with a marker in its own scenario folder, after it has inspected the open turn.
+    // The test releases this prompt with a marker in its own scenario folder, after it has inspected the open turn. A prompt that waits
+    // more than once names each wait, and the marker with it.
     if(step.waitForRelease){
-      while(!existsSync(process.env.TREBELL_ACP_SCENARIO+".released")){
+      const marker=process.env.TREBELL_ACP_SCENARIO+".released"+(step.waitForRelease===true?"":"-"+step.waitForRelease);
+      while(!existsSync(marker)){
         if(process.stdin.readableEnded||process.stdin.destroyed)return;
         if(config.cancels&&cancelled.has(sessionId)){cancelled.delete(sessionId);return send({jsonrpc:"2.0",id:message.id,result:{stopReason:"cancelled"}})}
         await new Promise(resolve=>setTimeout(resolve,10));

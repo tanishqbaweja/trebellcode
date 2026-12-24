@@ -275,6 +275,26 @@ test("CONV-ROWS-01 c: the same item id in two turns is two rows, each in its own
   assert.deepEqual(texts.map(row => (row.kind === "text" ? row.turnId : null)), ["tu-1", "tu-2"]);
 });
 
+test("CONV-ROWS-01: an item listed twice in its turn is one row where it first stood, read as it was listed last, one with no id has no row, and a turn of messages alone has no steps", async () => {
+  const step = (id: string, status: string) => ({ type: "commandExecution", id, command: `check ${id}`, status });
+  const message = (id: string) => ({ type: "userMessage", id, clientId: null, content: [{ type: "text", text: "Go on" }] });
+  const store = await play([
+    { at: 0, connection: "ready", features: TIMELINE_FEATURES },
+    { at: 1, show: THREAD },
+    answer(2, { method: "thread/resume", params: { threadId: THREAD }, result: { thread: thread("idle"), turnsBackwardsCursor: null, itemsBackwardsCursor: null } }),
+    newestTurns(3, [
+      { id: "tu-2", status: "completed", itemsView: "full", items: [message("user-tu-2"), segment("reply-tu-2", { phase: "final", text: "Nothing to run." })] },
+      { id: "tu-1", status: "cancelled", itemsView: "full", items: [message("user-tu-1"), step("one", "inProgress"), step("", "completed"), step("two", "completed"), step("one", "failed")] },
+    ]),
+  ]);
+  press(store, "tu-1");
+  const group = rowsOf(store).find(row => row.kind === "group");
+  assert.ok(group);
+  store.getState().choose(THREAD, group.key, true);
+  assert.deepEqual(briefs(store), ["message user-tu-1", "line tu-1", "group 2 (1 failed) open", "step one", "step two", "message user-tu-2", "line tu-2 folded", "text reply-tu-2"]);
+  assert.deepEqual(rowsOf(store).filter(row => row.kind === "turnLine").map(row => [row.turnId, row.steps, row.failed]), [["tu-1", 2, 1], ["tu-2", 0, 0]]);
+});
+
 test("a streamed delta changes no row: the list and every row keep their objects, and a row comes only as its item starts", async () => {
   const select = threadRowsSelector(THREAD);
   const seen: (readonly ConversationRow[])[] = [];

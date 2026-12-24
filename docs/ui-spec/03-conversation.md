@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 - 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
 - 2026-12-24 (S2-sends): CONV-LIVE-01: every harness's start names its real steps, also while a new thread is made.
+- 2026-12-24 (M1-LEDGER): CONV-SCROLL-01: a view that follows the end shows it in the same frame also when a row comes above the last one (check g). CONV-ROWS-01: an item with no id has no row.
 - 2026-12-22 (U2-4): CONV-MSG-01 keeps a reported delivery failure visible after Stop, Force stop and reload. Only the sender can get its draft back.
 - 2026-12-22 (U2-consent): CONV-REQ-01 keeps a permission-only question with the forms and names the scope of an Allow.
 - 2026-12-22 (S2-1): CONV-LIVE-01 follows the actual start of a submitted Cursor session on the same working line before a turn exists.
@@ -53,7 +54,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Data:** a turn's items in the timeline shape, in the order they started (WIRE-SHAPE-01, WIRE-SHAPE-02); the live frames that build them (`item/started`, the deltas, `item/tool/progress`, `item/completed`; WIRE-STREAM-01, WIRE-STREAM-02); reads and frames give the same items in the same order (WIRE-SHAPE-01's rules); today the classic draws a turn's steps in one card with the reply under it (`ui/src/App.jsx:550-576`); an item's id is unique only inside its turn (`ui/src/activity-item.js:22`).
 - **Rules:**
   - Rows keep the order of the turn's items on the server; the UI never sorts them by kind or time.
-  - One item is one row. An item listed twice in a turn is one row, where it first stood; the same id in two turns is two rows. A step group (CONV-GROUP-01) is the one row that stands for several items, and only inside an opened fold.
+  - One item is one row. An item listed twice in a turn is one row, where it first stood; one with no id has none; the same id in two turns is two rows. A step group (CONV-GROUP-01) is the one row that stands for several items, and only inside an opened fold.
   - Every row keeps one key from its first frame to its last: an item's key is its thread, turn and id; a message sent from this window keeps its client id's key from the press on (CONV-MSG-01). The turn's line (the working line, then the fold line) takes its key from the turn's message: the message's client id when it has one (from the press of Send, before the turn exists, and read back from the message's `clientId` after a reload), else the turn's id (a turn a classic window sent, or one imported). The live tool line's key is its turn's, as it shows only once the turn runs. The virtual list keeps measured heights by key (`docs/ui-spec/notes/virtual-list.md`), so a row whose key changed is a new row.
   - An item belongs to the turn that names it: a step that ends after the next turn started still shows in its own turn.
   - An item of a kind the UI does not know shows as one step line naming its kind (WIRE-SHAPE-02).
@@ -678,6 +679,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Data:** the virtual list's following of the end and holding of the row in view (`docs/ui-spec/notes/virtual-list.md`, U1-4); the view is at the end when it is within 48 px of it, the classic's measure (`THREAD_SCROLL_END_THRESHOLD`, `ui/src/thread-scroll.js:1-11`).
 - **Rules:**
   - Following is the person's: only their own moves stop it, and reaching the end starts it again.
+  - A view that follows shows the end in the same frame as the rows change, also when a row comes above the last one: a step over the live tool line, a fold opened at the end.
   - When the view shrinks (the composer grows, a notice arrives, the window narrows), a view that followed stays at the end, and any other keeps the row being read in its place (LAYOUT-COMPOSER-01).
   - Opening or closing a fold, a step or a group keeps the row pressed in its place. Where this meets a fold never stopping the following, at the thread's end, following wins: a fold pressed while the view follows the end keeps it following, with the end in view; the pressed row is held in its place while the person reads earlier rows.
 - **Checks:**
@@ -687,6 +689,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - d. Given a view following the end, when the draft grows from 1 line to 6, then the last row stays wholly in view.
   - e. Given a view reading mid-thread, when a notice arrives, then the row being read stays where it was on screen.
   - f. Given a view following the end, when the person folds or opens the newest turn's work, then the view still follows and the end is in view; given the person reading earlier rows, when they open or close a fold there, then its line stays where it was on screen.
+  - g. Given a view following the end of a running turn, when a step starts, then the live tool line is wholly in view in the same frame.
 - **Test hooks:** `data-tb="conv.scroller"` with `data-tb-follow="true|false|anchored"`.
 - **Sources:** `ui/src/thread-scroll.js:1-11`; `docs/ui-spec/notes/virtual-list.md`; LAYOUT-COMPOSER-01; LEDGER-CONV-10.
 

@@ -326,6 +326,51 @@ test("CONV-REQ-01: a supervised write waits in place, and its answered line and 
   });
 });
 
+test("CONV-STEP-02, CONV-STEP-03: a write the person declined and one the thread's Read only level refused read declined and not allowed, count as no failure and say why when opened, live and after a reload",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  try{
+    const thread=harness.seedThread("Parser notes");
+    harness.threadStore.update(thread.id,{providerMeta:{...thread.providerMeta,permissionProfile:"supervised"}});
+    script.push(
+      ()=>({toolCalls:[writeFileCall("call-declined","notes.txt","hello\n")]}),()=>({text:"I left the notes alone."}),
+      ()=>({toolCalls:[writeFileCall("call-refused","more.txt","hello\n")]}),()=>({text:"This thread only reads."}),
+    );
+    const bridge=await bridgeToRelay(page,harness);
+    await routeNativeModels(page);
+    await page.goto(`/next/thread/${encodeURIComponent(thread.id)}`);
+    const send=async text=>{
+      await hook(page,"composer.input").fill(text);
+      await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");
+      await hook(page,"composer.input").press("Enter");
+    };
+    await send("Write the parser notes");
+    await expect(hook(page,"request.approval")).toBeVisible();
+    await option(page,bridge.requests().find(request=>request.method===approval).id,"decline").click();
+    await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","ended");
+    await hook(page,"composer.access").click();
+    await page.locator('[data-tb-layer="picker"] [data-tb-access="read-only"]').click();
+    await send("Write more notes");
+    await expect(hook(page,"turn.working")).toHaveCount(2);
+    await expect(hook(page,"turn.working").last()).toHaveAttribute("data-tb-state","ended");
+    for(const reloaded of [false,true]){
+      if(reloaded)await page.reload();
+      for(const [index,id,state,status,words,why] of [[0,"call-declined","declined","Declined","Write notes.txt","Not run: it was not approved."],[1,"call-refused","notAllowed","Not allowed","Write more.txt","Not run: Read only does not allow changes or commands."]]){
+        const line=hook(page,"turn.working").nth(index),step=page.locator(`[data-tb-item-id="${id}"]`);
+        await expect(line).toHaveAttribute("data-tb-outcome","finished");
+        await expect(line).toHaveAttribute("data-tb-failed","0");
+        await expect(step,"it folds with its turn").toHaveCount(0);
+        await line.click();
+        await expect(step).toHaveAttribute("data-tb-state",state);
+        await expect(hook(step,"step.status")).toHaveText(status);
+        await expect(hook(step,"step.label")).toHaveText(words);
+        await hook(step,"step.toggle").click();
+        await expect(hook(step,"step.why")).toHaveText(why);
+        await expect(hook(step,"step.output"),"no data of the call beside the reason").toHaveCount(0);
+      }
+    }
+  }finally{await harness.close()}
+});
+
 test("WIRE-RESYNC-02: after the socket drops, classic alone owns the write, and its answer retires the moved card",async({page})=>{
   await withWrite(page,async({bridge,harness,request})=>{
     const classic=await openWindow(harness.wsUrl);

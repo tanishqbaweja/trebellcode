@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commandFacts, commandLine, commandOutput, cutEnd, cutStart, diffLines, fileChangeRows, lastLines, nativeEditChanges, refusalText, textChangeLines, toolText } from "./step-details";
+import { commandFacts, commandLine, commandOutput, cutEnd, cutStart, diffLines, fileChangeRows, lastLines, nativeEditChanges, readableText, refusalText, textChangeLines, toolText } from "./step-details";
 import { exitCodeOf } from "./steps";
 
 // What an opened step shows (CONV-STEP-02), carried over from the classic with its tests (tests/ui-activity-details.test.mjs): a command's
@@ -25,6 +25,15 @@ test("CONV-STEP-02 a: a completed npm test that exited 1 in H:/work/parser after
   assert.equal(commandOutput(run), "ok 4 tests");
   assert.equal(commandOutput({ ...run, aggregatedOutput: "ok 1\n" }), "ok 1\n", "the output streamed into the item comes first");
   assert.equal(commandOutput({ type: "commandExecution", aggregatedOutput: null }), "");
+});
+
+test("CONV-STEP-02: an opened command shows its exit code, folder and duration each only when the server reported it", () => {
+  const none = { line: "npm test", exitCode: null, cwd: "", durationMs: null };
+  assert.deepEqual(commandFacts({ type: "commandExecution", command: "npm test" }), none, "a relay harness's command has none until it reports them: nothing is made up");
+  assert.deepEqual(commandFacts({ type: "commandExecution", command: "npm test", exitCode: null, cwd: "", durationMs: null }), none);
+  assert.deepEqual(commandFacts({ type: "commandExecution", command: "npm test", exitCode: "failed", durationMs: "soon" }), none);
+  assert.deepEqual(commandFacts({ type: "commandExecution", command: "npm test", exitCode: 0, durationMs: -5 }), { ...none, exitCode: 0 });
+  assert.deepEqual(commandFacts({ type: "dynamicToolCall", namespace: "trebell_terminal", tool: "run", arguments: { command: "npm test" } }), none);
 });
 
 test("a command that exited non-zero names its exit code, whatever form the harness gave it in", () => {
@@ -133,6 +142,14 @@ test("CONV-STEP-02 b: a Native exact edit that went through reads as a file chan
   assert.equal(nativeEditChanges({ ...edit, rawOutput: { success: false, error: "Expected 1 exact replacement in src/greet.py, found 0." } }), null);
   assert.equal(nativeEditChanges({ ...edit, tool: "write_file" }), null);
   assert.equal(nativeEditChanges({ ...edit, namespace: "agent" }), null);
+});
+
+test("CONV-STEP-02 c: a harness's tool whose step says its output is text (an OpenCode read) opens to that text, and any other to its arguments and result", () => {
+  const read = { type: "dynamicToolCall", namespace: "agent", tool: "Read notes.txt", arguments: { filePath: "/repo/notes.txt" }, status: "completed", contentItems: null, rawOutput: "1: alpha line\n2: beta line", textOutput: true };
+  assert.equal(toolText(read), "1: alpha line\n2: beta line");
+  assert.equal(toolText({ ...read, textOutput: undefined }), null);
+  assert.equal(toolText({ ...read, rawOutput: { lines: 2 } }), null, "a result that is no text is none");
+  assert.equal(readableText({ ...read, textOutput: undefined, rawOutput: { lines: 2 } }), '{\n  "filePath": "/repo/notes.txt"\n}\n\n{\n  "lines": 2\n}');
 });
 
 test("CONV-STEP-02 c: one of Trebell's tools opens to the text it answered with, and a step that did not run to why", () => {

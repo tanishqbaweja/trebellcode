@@ -223,7 +223,8 @@ test("CONV-TEXT-02 a: a fenced block shows its first two lines with no Copy whil
 // CONV-TEXT-02 b and c: the page's clipboard, which takes what is copied, or refuses it as a browser that blocks the clipboard does.
 function stubClipboard(refuse){
   window.__tbCopied=[];
-  Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{if(refuse)throw new Error("The clipboard refused");window.__tbCopied.push(text)}}});
+  window.__tbRefuse=refuse;
+  Object.defineProperty(navigator,"clipboard",{configurable:true,value:{writeText:async text=>{if(window.__tbRefuse)throw new Error("The clipboard refused");window.__tbCopied.push(text)}}});
   if(refuse)document.execCommand=()=>false;
 }
 const CODE="const offset = index - line.start;\nconst column = offset + 1;";
@@ -252,7 +253,7 @@ test("CONV-TEXT-02 b: Copy copies the code without its fence, reads Copied and k
   await expect(copy).toHaveAttribute("data-tb-state","idle");
 });
 
-test("CONV-TEXT-02 c: when the clipboard refuses, Copy reads Copy failed until the next press, through the end of the stream",async({page})=>{
+test("CONV-TEXT-02 c: when the clipboard refuses, Copy reads Copy failed until the next press and keeps the keyboard, through the end of the stream, and copies once the clipboard allows it",async({page})=>{
   await page.addInitScript(stubClipboard,true);
   await open(page);
   await load(page,"markdownReply");
@@ -261,13 +262,23 @@ test("CONV-TEXT-02 c: when the clipboard refuses, Copy reads Copy failed until t
   await copy.click();
   await expect(copy).toHaveText("Copy failed");
   await expect(copy).toHaveAttribute("data-tb-state","refused");
+  await playTo(page,pieceAt(24,200));
+  await expect(copy).toHaveText("Copy failed");
+  expect(await focused(copy),"the keyboard stays on Copy as more of the reply streams in").toBe(true);
   await playTo(page);
   await expect(item(page,REPLY)).toHaveAttribute("data-tb-phase","final");
   await page.waitForTimeout(1_600);
   await expect(copy).toHaveText("Copy failed");
+  expect(await focused(copy),"and as the turn ends").toBe(true);
   await copy.click();
   await expect(copy).toHaveText("Copy failed");
   expect(await focused(copy)).toBe(true);
+  expect(await page.evaluate(()=>window.__tbCopied)).toEqual([]);
+  // Allowed now, Enter on the same button copies.
+  await page.evaluate(()=>{window.__tbRefuse=false});
+  await page.keyboard.press("Enter");
+  await expect(copy).toHaveText("Copied");
+  expect(await page.evaluate(()=>window.__tbCopied)).toEqual([CODE]);
 });
 
 test("CONV-STREAM-01 b and d: as the reply streams each block, once finished, keeps its element until the turn ends, and the open tail's element goes on as the finished block it held; each paragraph and the code block fade in once, as their words first show, and words on screen never show fainter again; the reply's HTML at the end is the HTML it streamed last",async({page})=>{
@@ -333,7 +344,7 @@ test("CONV-STREAM-01 c (the gallery's part: the thread opened again as after a r
   expect(await page.evaluate(()=>document.getAnimations().length)).toBe(0);
 });
 
-test("CONV-TEXT-01 a (on drawn rows): a reply holding a heading, bold text, a list, a table, a link to https://example.com, a link to src/parser.mjs and a code block shows each as such, the web link opening in a new tab with no opener and the path as text with its target in the tooltip",async({page})=>{
+test("CONV-TEXT-01 a (on drawn rows): a reply holding a heading, bold text, a list, a numbered list, code in a line, a table, a link to https://example.com, a link to src/parser.mjs and a code block shows each as such, the web link opening in a new tab with no opener and the path as text with its target in the tooltip",async({page})=>{
   await open(page);
   await load(page,"markdownKinds");
   await playTo(page);
@@ -342,6 +353,8 @@ test("CONV-TEXT-01 a (on drawn rows): a reply holding a heading, bold text, a li
   await expect(reply.locator("h2")).toHaveText("Where the offsets come from");
   await expect(reply.locator("p strong")).toHaveText("each column");
   await expect(reply.locator("ul > li")).toHaveText(["It finds the line.","It counts the column."]);
+  await expect(reply.locator("ol > li")).toHaveText(["Read line.start.","Take it from the offset."]);
+  await expect(reply.locator("li code")).toHaveText("line.start");
   await expect(reply.locator("table thead th")).toHaveText(["Field","Counted from"]);
   await expect(reply.locator("table tbody tr")).toHaveCount(2);
   await expect(reply.locator("table tbody td")).toHaveText(["line","1","column","1"]);
@@ -361,7 +374,7 @@ test("CONV-TEXT-01 a (on drawn rows): a reply holding a heading, bold text, a li
   const code=reply.locator('[data-tb="code.block"]');
   await expect(code).toHaveAttribute("data-tb-state","closed");
   expect(await code.locator("pre").evaluate(pre=>pre.textContent)).toBe("const column = offset + 1;\n");
-  expect(await reply.evaluate(element=>element.textContent),"no Markdown source shows").not.toMatch(/##|\*\*|\||```|\]\(/);
+  expect(await reply.evaluate(element=>element.textContent),"no Markdown source shows").not.toMatch(/##|\*\*|\||`|\]\(/);
 });
 
 test("CONV-TEXT-02 d: a code line wider than the lane scrolls sideways inside its block, and neither the lane nor the conversation does",async({page})=>{

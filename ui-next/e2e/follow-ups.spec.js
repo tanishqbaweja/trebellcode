@@ -199,6 +199,35 @@ test("COMPOSER-FOLLOW-01: Steer sends a file inside the live turn with one submi
   }finally{start.go();after.go();await harness.close()}
 });
 
+test("CONV-REPLACED-01 d: a message steered into a streaming Native turn folds the text it cut off, with why, and the steered call streams from its first character",async({page})=>{
+  const {harness,script}=await startScriptedRelay();
+  const cut=gate(),answering=gate(),old="The offsets count from the start of the file",next=["Columns count ","from the start of the line."];
+  try{
+    const thread=harness.seedThread("Parser");
+    script.push(
+      async(request,stream)=>{stream({type:"text",delta:old});await cut.at(request);return {text:old}},
+      async(request,stream)=>{stream({type:"text",delta:next[0]});await answering.at(request);stream({type:"text",delta:next[1]});return {text:next.join("")}},
+    );
+    await bridgeToRelay(page,harness);
+    await open(page,thread.id,{followUpMode:"steer"});
+    await send(page,"Where do the offsets count from?");await cut.reached;
+    const texts=page.locator('[data-tb="turn.item"][data-tb-kind="textSegment"]'),replaced=hook(page,"turn.replaced");
+    await expect(texts).toHaveText([old]);
+    await send(page,"I mean the columns","steer");await answering.reached;
+    await expect(replaced).toHaveAttribute("data-tb-reason","steer");
+    await expect(replaced).toHaveAttribute("aria-expanded","false");
+    await expect(replaced).toContainText("You steered the turn");
+    await expect(texts.last()).toHaveText(next[0].trim());
+    await expect(page.getByText(old)).toHaveCount(0);
+    expect(await hook(page,"turn.item").evaluateAll(rows=>rows.map(row=>row.dataset.tbKind))).toEqual(["userMessage","textSegment","userMessage","textSegment"]);
+    answering.go();
+    // The turn folds with the steered call's answer alone in view; the replaced text is never the answer.
+    await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-outcome","finished");
+    await expect(texts).toHaveText([next.join("")]);
+    await expect(texts).toHaveAttribute("data-tb-phase","final");
+  }finally{cut.go();answering.go();await harness.close()}
+});
+
 // Hold individual reads, changes and replies without replacing the page's own socket or composer.
 async function scripted(page,initial,{handlers={},mode="queue",resume=null}={}){
   const feed=standInFeed([feedRecord("a",{run:"working"}),feedRecord("b")]);

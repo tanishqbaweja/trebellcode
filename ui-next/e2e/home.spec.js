@@ -1,7 +1,9 @@
 import { test, expect } from "@playwright/test";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { hook, pageScrolls } from "./helpers.js";
 import { agentStandIn, feedRecord, standInFeed, storedThread, WITH_FEED } from "./agent-stand-in.js";
-import { bridgeToRelay, gate, NATIVE_CATALOG, routeNativeModels, startScriptedRelay } from "./relay-bridge.js";
+import { bridgeToRelay, gate, NATIVE_CATALOG, readFileCall, routeNativeModels, startScriptedRelay } from "./relay-bridge.js";
 
 const input=page=>hook(page,"composer.input");
 const rows=page=>hook(page,"sidebar.row");
@@ -138,6 +140,51 @@ test("LAYOUT-START-01 c, SIDEBAR-NEW-01 b: one project submit creates one curren
     expect(harness.turns({id})).toHaveLength(1);
     expect(harness.turns({id})[0].permissionProfile).toBe("read-only");
   }finally{checkpoint.go();reply.go();await harness.close()}
+});
+
+test("CONV-FOLD-01, CONV-LIVE-01: a new thread's first turn, closed by the person, keeps its own line and its step as they send a follow-up, whose line is open in every frame from the press on and never the first turn's",async({page})=>{
+  const {harness,script}=await startScriptedRelay(),again=gate();
+  try{
+    script.push(()=>({toolCalls:[readFileCall("call-read","parser.mjs")]}),()=>({text:"The offset is three."}),async request=>{await again.at(request);return {toolCalls:[readFileCall("call-again","parser.mjs")]}},()=>({text:"Still three."}));
+    await writeFile(join(harness.repo,"parser.mjs"),"export const offset=3;\n","utf8");
+    await bridgeToRelay(page,harness);
+    await nativePage(page,[project(harness.repo)]);
+    await home(page);
+    await sendMessage(page,"What is the offset?");
+    const lines=hook(page,"turn.working"),line=lines.first();
+    await expect(lines).toHaveAttribute("data-tb-state","ended");
+    const first=await lines.getAttribute("data-tb-turn-id");
+    for(const open of ["true","false"]){await line.click();await expect(line).toHaveAttribute("aria-expanded",open)}
+    // Every frame of the send, from before the press: each line by its own key.
+    await page.evaluate(()=>{
+      const seen=window.__tbLines=[];
+      const frame=()=>{
+        seen.push([...document.querySelectorAll('[data-tb="turn.working"]')].map(line=>({key:line.dataset.tbKey,turn:line.dataset.tbTurnId??null,state:line.dataset.tbState,open:line.getAttribute("aria-expanded")})));
+        window.__tbNextFrame=requestAnimationFrame(frame);
+      };
+      frame();
+    });
+    await sendMessage(page,"Look once more");await again.reached;
+    await expect(lines.last()).toHaveAttribute("data-tb-state","working");
+    again.go();
+    await expect(lines).toHaveCount(2);
+    await expect(lines.last()).toHaveAttribute("data-tb-state","ended");
+    const second=await lines.last().getAttribute("data-tb-turn-id");
+    const frames=await page.evaluate(()=>{cancelAnimationFrame(window.__tbNextFrame);return window.__tbLines});
+    const firstKey=frames[0][0].key,own=frames.flat().filter(seen=>seen.key!==firstKey);
+    expect(new Set(own.map(seen=>seen.key)).size,"the follow-up has one line").toBe(1);
+    expect(new Set(own.map(seen=>seen.turn)),"with no turn until its own exists").toEqual(new Set([null,second]));
+    expect(own.filter(seen=>seen.state!=="ended"&&seen.open!=="true"),"open while it is sent and runs").toEqual([]);
+    expect(frames.flat().filter(seen=>seen.key===firstKey&&(seen.turn!==first||seen.open!=="false")),"the first turn's stays closed").toEqual([]);
+    await expect(line).toHaveAttribute("data-tb-turn-id",first);
+    await expect(line).toHaveAttribute("aria-expanded","false");
+    await expect(line).toHaveAttribute("data-tb-steps","1");
+    const items=()=>hook(page,"turn.item").evaluateAll(rows=>rows.map(row=>[row.dataset.tbTurnId===rows[0].dataset.tbTurnId,row.dataset.tbItemId.startsWith("call-")?row.dataset.tbItemId:row.dataset.tbKind]));
+    expect(await items()).toEqual([[true,"userMessage"],[true,"textSegment"],[false,"userMessage"],[false,"textSegment"]]);
+    // Opened, the first turn's work is its own step alone, between its message and its reply.
+    await line.click();
+    await expect.poll(items).toEqual([[true,"userMessage"],[true,"call-read"],[true,"textSegment"],[false,"userMessage"],[false,"textSegment"]]);
+  }finally{again.go();await harness.close()}
 });
 
 test("LAYOUT-START-01 b: General chat sends once, without asking for a folder, and shows its one row and message with focus docked",async({page})=>{
