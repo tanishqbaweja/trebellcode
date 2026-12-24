@@ -366,11 +366,11 @@ test("WIRE-RESUME-01: an unlisted owner comes from a safe record, then a held st
 
 for(const [label,owner,advertised,features] of [
   ["a malformed list","claude","claude",WITH_FEED],
-  ["a mixed list","claude",["claude","codex"],WITH_FEED],
+  ["a mixed list","claude",["claude","other"],WITH_FEED],
   ["a different relay owner","claude",["muse"],WITH_FEED],
   ["an older timeline-only hello","claude",undefined,["timeline"]],
   ["a server without stream identity","claude",["claude"],WITH_FEED.filter(f=>f!=="streamIdentity")],
-  ["a Codex record","codex",["codex"],WITH_FEED],
+  ["a Codex record of a server that runs no Codex","codex",["claude"],WITH_FEED],
   ["an unknown harness","newer",["other"],WITH_FEED],
 ])test(`WIRE-HELLO-01: ${label} never opens a relay session`,async({page})=>{
   const {socket,check}=await watch(page,{owner,features,advertised:()=>advertised});

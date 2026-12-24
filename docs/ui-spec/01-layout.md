@@ -4,6 +4,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 **Changelog.**
 
+- 2026-12-24 (S2-codex): LAYOUT-NOTICES-01: words about the app's harness show only while the shown composer sends to it.
 - 2026-12-24 (S2-sends): LAYOUT-START-01 gains the harness picker and shows the message on its way when a harness takes time to start. LAYOUT-EMPTY-01 loses the note for a harness that is not Native, since Home always offers a new thread.
 - 2026-12-21 (M1 integration): LAYOUT-ERROR-02 distinguishes a slow harness from an unreachable server. LAYOUT-NOTICES-01 covers a later setup read failing without losing the draft.
 
@@ -154,6 +155,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - A notice goes away by itself once its cause ends (the connection is back, a key is added).
   - Only a notice with no end of its own can be dismissed, and it stays dismissed while the page is open.
   - Notices are ordered: the connection first, then the server's version, then setup.
+  - Native's key and a harness that is not ready are for a person who writes to that harness: they show only while the shown composer sends to it, or no composer shows.
   - A failed refresh of the active harness or provider shows its own notice with Retry. It blocks a new message but leaves the loaded thread and draft in place.
   - The conversation keeps the row being read in its place when the lane changes.
 - **Checks:**
@@ -161,6 +163,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - b. Given three notices, then two show and a third line reads "1 more".
   - c. Given the person reading a row mid-thread, when a notice arrives, then that row stays where it was on screen.
   - d. Given a reconnected socket and no valid setup answer, then the notice offers Retry. Once a fresh setup succeeds the notice goes and the unsent draft is still there.
+  - e. Given Trebell Native without a key, when the person picks Codex for a new thread, then the notice about the key goes, and it is back once they pick Native again.
 - **Test hooks:** `data-tb="notices"`; `data-tb="notice"` with `data-tb-kind="connection|server-version|setup-unconfirmed|native-key|harness-not-ready|mcp-sign-in|update"`; `data-tb="notice.setupRetry"`; `data-tb="notices.more"`.
 - **Sources:** `src/gui-server.mjs:1486-1517`; LEDGER-REC-1, LEDGER-REC-5.
 

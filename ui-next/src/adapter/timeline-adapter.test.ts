@@ -1255,6 +1255,26 @@ test("COMPOSER-HARNESS-01: what a harness says of its session and its models rea
   assert.deepEqual(store.getState().modelChanges, { antigravity: 2 });
 });
 
+test("WIRE-CODEX-03: a level picked in a Codex thread shows at once and is kept on the server, and what another window or Codex itself picks is read", async () => {
+  const { store, adapter, of } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  const thread = (id: string) => ({ id, runtime: "codex", model: "gpt-6-astra", status: { type: "idle" as const }, settings: { effort: "medium", collaborationMode: { mode: "plan" } } });
+  store.setState({ threads: { byId: { [THREAD]: thread(THREAD), other: thread("other") }, order: [] } });
+  adapter.keepLevels(THREAD, { effort: "high" });
+  const [told] = of("thread/settings/update");
+  assert.deepEqual(told?.params, { threadId: THREAD, effort: "high" });
+  assert.deepEqual(store.getState().threads.byId[THREAD]?.settings, { effort: "high", collaborationMode: { mode: "plan" } });
+  told?.unanswered("closed");
+  await settle();
+  assert.deepEqual(store.getState().threads.byId[THREAD]?.settings, { effort: "high", collaborationMode: { mode: "plan" } }, "the next message names it");
+  adapter.receive({ method: "thread/settings/updated", params: { threadId: THREAD, model: "gpt-6-mini", settings: { effort: null, serviceTier: "priority" } } });
+  adapter.receive({ method: "thread/settings/updated", params: { threadId: "never-opened", model: "gpt-6-mini", settings: { effort: "low" } } });
+  const { byId } = store.getState().threads;
+  assert.deepEqual([byId[THREAD]?.model, byId[THREAD]?.settings], ["gpt-6-mini", { effort: null, serviceTier: "priority" }]);
+  assert.deepEqual(byId["other"], thread("other"));
+  assert.deepEqual(Object.keys(byId), [THREAD, "other"]);
+});
+
 test("WIRE-SUBMIT-01 j, WIRE-RESYNC-02: a submit the drop left unanswered is sent again after the reconnect, as it was and under the same client id, and the window goes on from the answer", async () => {
   const { store, adapter, of } = handSocket();
   adapter.connected(SUBMIT_FEATURES);

@@ -1,0 +1,175 @@
+// Codex's turns in the timeline wire (docs/ui-spec/15-wire.md WIRE-CODEX-01): what its app-server says goes in, the frames every harness's
+// turns come in come out, each checked against the wire contract.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { codexItems, codexThreadStatus, codexTurn, createCodexTimeline } from "../src/codex-timeline.mjs";
+import { CODEX_GOAL_LEAD_IN } from "../src/codex-goal-start.mjs";
+import { LIVE_TOOL_OUTPUT_LIMIT } from "../src/native-command-output.mjs";
+import { frameIssues, timelineTurn } from "../src/ui-protocol/index.mjs";
+
+const T0=1_766_550_000_000;
+function followed(options={}){
+  let at=T0;const timeline=createCodexTimeline({threadId:"th",now:()=>at,env:{},...options}),sent=[];
+  const keep=frames=>{for(const frame of frames){assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));sent.push(frame)}return frames};
+  const say=(method,params={},ms=10)=>{at+=ms;return keep(timeline.take({method,params:{threadId:"th",turnId:"u1",...params}}))};
+  return {timeline,sent,say,keep,at:()=>at,
+    begin:(turn={})=>say("turn/started",{turnId:undefined,turn:{id:"u1",status:"inProgress",items:[],startedAt:Math.floor(T0/1000),...turn}}),
+    end:(turn={})=>say("turn/completed",{turnId:undefined,turn:{id:"u1",status:"completed",items:[],durationMs:900,...turn}}),
+    started:(item,more={})=>say("item/started",{item,startedAtMs:at,...more}),completed:(item,more={})=>say("item/completed",{item,completedAtMs:at,...more})};
+}
+const completed0=say=>say("item/completed",{item:{type:"userMessage",id:"m1",content:[{type:"text",text:"Go"}]},completedAtMs:T0});
+const brief=frames=>frames.map(({method,params})=>[method.split("/").slice(1).join("/"),params.item?.id??params.itemId??params.turn?.id??params.phase?.kind??null,params.delta??params.item?.phase??params.item?.status??null]);
+// What a window that applies every frame holds of each item's text.
+function shown(frames){
+  const items=new Map();
+  for(const {method,params} of frames){
+    if(params.item)items.set(params.item.id,structuredClone(params.item));
+    const item=items.get(params.itemId);if(!item||!method.endsWith("elta"))continue;
+    const field=method.includes("reasoning")?"content":method.includes("commandExecution")?"aggregatedOutput":"text";
+    if(field==="content"){while(item.content.length<=params.contentIndex)item.content.push("");assert.equal(params.offset,item.content[params.contentIndex].length,"the offset is where the part ends");item.content[params.contentIndex]+=params.delta}
+    else{assert.equal(params.offset,item[field].length,"the offset is where the text ends");item[field]+=params.delta}
+  }
+  return items;
+}
+
+test("WIRE-CODEX-01: a turn streams in order: the person's message, a thought, text on its way, a command with its output, an edit and the answer, and its end holds every item",()=>{
+  const {timeline,sent,say,begin,end,started,completed}=followed();
+  timeline.expect({model:"gpt-6",permissionProfile:"edits"});
+  assert.deepEqual(brief(begin()),[["started","u1",null],["turn/phase","working",null]]);
+  const ask={type:"userMessage",id:"m1",clientId:"client-1",content:[{type:"text",text:"Fix the parser",text_elements:[]}]};started(ask);completed(ask);
+  started({type:"reasoning",id:"r1",summary:[],content:[]});
+  say("item/reasoning/summaryPartAdded",{itemId:"r1",summaryIndex:0});say("item/reasoning/summaryTextDelta",{itemId:"r1",summaryIndex:0,delta:"**Look"});say("item/reasoning/summaryTextDelta",{itemId:"r1",summaryIndex:0,delta:" first**"});
+  say("item/reasoning/summaryPartAdded",{itemId:"r1",summaryIndex:1});say("item/reasoning/summaryTextDelta",{itemId:"r1",summaryIndex:1,delta:"Then fix"});
+  completed({type:"reasoning",id:"r1",summary:["**Look first**","Then fix"],content:[]});
+  started({type:"agentMessage",id:"a1",text:"",phase:"commentary"});say("item/agentMessage/delta",{itemId:"a1",delta:"I read "});say("item/agentMessage/delta",{itemId:"a1",delta:"it first."});completed({type:"agentMessage",id:"a1",text:"I read it first.",phase:"commentary"});
+  const command={type:"commandExecution",id:"c1",command:"npm test",cwd:"H:/work",commandActions:[],status:"inProgress",aggregatedOutput:null,exitCode:null};
+  started(command);say("item/commandExecution/outputDelta",{itemId:"c1",delta:"1 failed\n"});say("item/commandExecution/outputDelta",{itemId:"c1",delta:"14 passed\n"});
+  completed({...command,status:"completed",aggregatedOutput:"1 failed\n14 passed\n",exitCode:0,durationMs:40});
+  const edit={type:"fileChange",id:"f1",status:"inProgress",changes:[{path:"a.js",kind:{type:"update",move_path:"b.js"},diff:"@@ -1 +1 @@\n-a\n+b"}]};
+  started(edit);say("item/fileChange/patchUpdated",{itemId:"f1",changes:[...edit.changes,{path:"c.js",kind:{type:"add"},diff:"new\n"}]});completed({...edit,status:"completed"});
+  started({type:"agentMessage",id:"a2",text:"",phase:"final_answer"});say("item/agentMessage/delta",{itemId:"a2",delta:"Fixed."});completed({type:"agentMessage",id:"a2",text:"Fixed.",phase:"final_answer"});
+  const [last]=end();assert.equal(last.method,"turn/completed");
+  const turn=last.params.turn;assert.deepEqual([turn.status,turn.durationMs,turn.model,turn.permissionProfile,turn.error],["completed",900,"gpt-6","edits",null]);
+  assert.deepEqual(turn.items.map(item=>[item.type,item.id,item.phase??item.status??null]),[["userMessage","m1",null],["reasoning","r1",null],["textSegment","a1","commentary"],["commandExecution","c1","completed"],["fileChange","f1","completed"],["textSegment","a2","final"]]);
+  assert.deepEqual(turn.items[0],{type:"userMessage",id:"m1",clientId:"client-1",content:[{type:"text",text:"Fix the parser"}]});
+  assert.equal(turn.items[4].changes[0].movePath,"b.js");
+  // A window that took every frame holds the same.
+  const held=shown(sent);for(const item of turn.items)assert.deepEqual(held.get(item.id),item);
+  assert.deepEqual(sent.filter(frame=>frame.method==="item/tool/progress").map(frame=>frame.params.item.changes.length),[2]);
+  assert.equal(timeline.running(),null);assert.deepEqual(timeline.lastTurn(),{id:"u1",status:"completed"});
+});
+
+test("WIRE-CODEX-01: a message Codex gives no phase shows whole as it comes, and is what follows it says: a step on the way, or the answer",()=>{
+  const {timeline,sent,say,begin,end,started,completed}=followed();begin();
+  started({type:"agentMessage",id:"a1",text:""});say("item/agentMessage/delta",{itemId:"a1",delta:"Let me "});
+  assert.deepEqual(brief(completed({type:"agentMessage",id:"a1",text:"Let me look."})),[["agentMessage/delta","a1","look."]],"its last words show, still open");
+  assert.equal(timeline.live().items[0].phase,null);
+  assert.deepEqual(brief(started({type:"webSearch",id:"w1",query:""})).map(([method,id])=>[method,id]),[["completed","a1"],["started","w1"]]);
+  completed({type:"webSearch",id:"w1",query:"",action:{type:"search",queries:["css grid"]}});
+  completed({type:"agentMessage",id:"a2",text:"Done."});
+  assert.deepEqual(end().at(-1).params.turn.items.map(item=>[item.id,item.phase??item.status,item.query??item.text]),[["a1","commentary","Let me look."],["w1","completed","css grid"],["a2","final","Done."]]);
+  const held=shown(sent);assert.deepEqual([held.get("a1").phase,held.get("a2").phase,held.get("a2").text],["commentary","final","Done."]);
+});
+
+test("WIRE-CODEX-01: thoughts keep their parts apart, Codex's summaries and the model's own words, and the end puts none in another's place",()=>{
+  const {sent,say,begin,started,completed}=followed();begin();started({type:"reasoning",id:"r1",summary:[],content:[]});
+  say("item/reasoning/textDelta",{itemId:"r1",contentIndex:0,delta:"raw"});say("item/reasoning/summaryTextDelta",{itemId:"r1",summaryIndex:0,delta:"sum"});say("item/reasoning/textDelta",{itemId:"r1",contentIndex:0,delta:" words"});
+  assert.deepEqual(shown(sent).get("r1").content,["raw words","sum"]);
+  const [done]=completed({type:"reasoning",id:"r1",summary:["summed up"],content:["raw words","more"]});
+  assert.deepEqual(done.params.item.content,["raw words","summed up","more"]);
+  assert.deepEqual(codexItems([{type:"reasoning",id:"r1",summary:["summed up"],content:["raw words"]}])[0].content,["summed up","raw words"],"a stored thought reads its summary first");
+});
+
+test("WIRE-CODEX-01: joined in the middle of its turn, the timeline goes on from what a page gave, and one it never saw start begins where it was joined until its end gives it whole",()=>{
+  const {timeline,sent,say,keep,completed}=followed();
+  timeline.join({id:"u1",status:"inProgress",startedAt:Math.floor(T0/1000)-60,items:[{type:"userMessage",id:"m1",content:[{type:"text",text:"Go"}]},{type:"commandExecution",id:"c1",command:"npm test",commandActions:[],cwd:"H:/work",status:"inProgress",aggregatedOutput:"ok 1\n",exitCode:null}]},{model:"gpt-6"});
+  const live=timeline.live();assert.deepEqual(timelineTurn.safeParse(live).error?.issues??[],[]);
+  assert.deepEqual([live.id,live.phase.kind,live.startedAtMs,live.items.map(item=>item.id)],["u1","working",T0-60_000,["m1","c1"]]);
+  sent.push(...live.items.map(item=>({method:"item/started",params:{item}})));
+  say("item/commandExecution/outputDelta",{itemId:"c1",delta:"ok 2\n"});
+  say("item/agentMessage/delta",{itemId:"a1",delta:"half a sentence"});
+  assert.equal(shown(sent).get("a1").text,"… half a sentence");assert.equal(shown(sent).get("c1").aggregatedOutput,"ok 1\nok 2\n");
+  completed({type:"agentMessage",id:"a1",text:"The first half and half a sentence",phase:null});
+  assert.equal(shown(sent).get("a1").text,"The first half and half a sentence");
+  // Its end gives the steps from before it was joined too.
+  assert.equal(timeline.whole(),false);
+  timeline.fill([{type:"userMessage",id:"m1",content:[{type:"text",text:"Go"}]},{type:"reasoning",id:"r0",summary:["Early"],content:[]},{type:"commandExecution",id:"c1",command:"npm test",commandActions:[],cwd:"H:/work",status:"completed",aggregatedOutput:"ok 1\nok 2\n",exitCode:0},{type:"agentMessage",id:"a1",text:"The first half and half a sentence"}]);
+  const [end]=keep(timeline.take({method:"turn/completed",params:{threadId:"th",turn:{id:"u1",status:"completed",items:[]}}}));
+  assert.deepEqual(end.params.turn.items.map(item=>[item.id,item.phase??item.status??null]),[["m1",null],["r0",null],["c1","completed"],["a1","final"]]);
+});
+
+test("WIRE-CODEX-01, LEDGER-CONV-104: a retry reads retrying with its count, then recovered once Codex goes on, or stopped once the turn ends; a failure says why at the turn's end, a usage limit with where to look",()=>{
+  const {timeline,say,begin,end,started}=followed();begin();completed0(say);
+  const retry=(message,details=null)=>say("error",{willRetry:true,error:{message,codexErrorInfo:null,additionalDetails:details}}).map(frame=>frame.params.retry);
+  const [first]=retry("Reconnecting... 1/5");assert.deepEqual([first.message,first.state,first.afterItemId,first.retryAtMs],["Reconnecting... 1/5","running","m1",null]);
+  const [second]=retry("Reconnecting... 2/5","The stream was cut off.");assert.deepEqual([second.id,second.message,second.startedAtMs,second.updatedAtMs>first.updatedAtMs],[first.id,"The stream was cut off. Codex tries again, 2 of 5.",first.startedAtMs,true]);
+  assert.deepEqual(started({type:"agentMessage",id:"a1",text:"",phase:"final_answer"}).map(frame=>frame.params.retry?.state??frame.params.item.id),["recovered","a1"]);
+  retry("Reconnecting... 1/5");assert.deepEqual(timeline.live().retries.map(entry=>[entry.state,entry.afterItemId]),[["recovered","m1"],["running","a1"]]);
+  assert.deepEqual(say("error",{willRetry:false,error:{message:"usage limit",codexErrorInfo:"usageLimitExceeded"}}),[]);
+  const {turn}=end({status:"failed",error:null}).at(-1).params;
+  assert.deepEqual([turn.status,turn.error,turn.retries.map(entry=>entry.state)],["failed",{message:"usage limit · See Usage for your Codex limits.",usageLimit:true},["recovered","stopped"]]);
+});
+
+test("WIRE-CODEX-01: a Stop ends the turn stopped, what still ran reads stopped, half an answer stays in view, and words on an ended turn change nothing",()=>{
+  const {timeline,keep,say,begin,end,started,completed}=followed();begin();
+  started({type:"commandExecution",id:"c1",command:"sleep 60",commandActions:[],cwd:"H:/work",status:"inProgress"});started({type:"sleep",id:"s1",durationMs:30_000});
+  started({type:"agentMessage",id:"a1",text:"",phase:null});say("item/agentMessage/delta",{itemId:"a1",delta:"So far"});
+  assert.deepEqual(brief(keep(timeline.stop("stopping"))),[["turn/phase","stopping",null]]);
+  const {turn}=end({status:"interrupted"}).at(-1).params;
+  assert.deepEqual([turn.status,turn.error,turn.items.map(item=>[item.id,item.phase??item.status])],["cancelled",null,[["c1","stopped"],["s1","stopped"],["a1","final"]]]);
+  assert.deepEqual([say("item/agentMessage/delta",{itemId:"a1",delta:"late"}),completed({type:"agentMessage",id:"a1",text:"late"}),end(),timeline.stop("stopping"),timeline.cutOff("gone")],[[],[],[],[],[]]);
+  begin({id:"u2"});const cut=keep(timeline.cutOff("Codex stopped.")).at(-1).params.turn;assert.deepEqual([cut.id,cut.status,cut.error],["u2","failed",{message:"Codex stopped."}]);
+});
+
+test("WIRE-CODEX-01, WIRE-PLAN-01: Codex's plan is its turn's, in the place where it came, and its Plan mode's text streams as its own item",()=>{
+  const {timeline,say,begin,end,started,completed}=followed();begin();completed({type:"userMessage",id:"m1",content:[{type:"text",text:"Go"}]});
+  assert.deepEqual(say("turn/plan/updated",{explanation:null,plan:[]}),[]);
+  const [first]=say("turn/plan/updated",{plan:[{step:"Read",status:"completed"},{step:"Fix",status:"inProgress"},{step:"Test",status:"pending"}]});
+  assert.deepEqual([first.method,first.params.plan.steps,first.params.plan.afterItemId],["trebell/turn/plan",[{text:"Read",status:"completed"},{text:"Fix",status:"inProgress"},{text:"Test",status:"pending"}],"m1"]);
+  started({type:"plan",id:"p1",text:""});assert.deepEqual(brief(say("item/plan/delta",{itemId:"p1",delta:"1. Read"})),[["agentMessage/delta","p1","1. Read"]]);completed({type:"plan",id:"p1",text:"1. Read\n2. Fix"});
+  assert.equal(timeline.live().plan.steps.length,3);const {turn}=end().at(-1).params;
+  assert.equal(turn.plan.afterItemId,"m1");assert.deepEqual(turn.items.at(-1),{type:"plan",id:"p1",text:"1. Read\n2. Fix"});
+});
+
+test("WIRE-CODEX-01: what the person should know is a notice in the turn: a model Codex replaced, a safety check, a warning, and an MCP server that failed before the turn began; moderation data never shows",()=>{
+  const {timeline,say,begin,end}=followed();
+  assert.deepEqual(say("mcpServer/startupStatus/updated",{turnId:undefined,name:"docs",status:"failed",trebellThreadNotice:"The MCP server docs did not start."}),[]);
+  assert.deepEqual(begin().at(-1).params.item,{type:"notice",id:"mcp-start-docs",title:"The MCP server docs did not start.",tone:"warning"});
+  assert.equal(say("model/rerouted",{fromModel:"gpt-6",toModel:"gpt-5.6",reason:"highRiskCyberActivity"})[0].params.item.title,"Codex moved this turn from gpt-6 to gpt-5.6 (high risk cyber activity).");
+  const buffering=showBufferingUi=>say("model/safetyBuffering/updated",{model:"gpt-6",showBufferingUi,reasons:[],useCases:[],fasterModel:"gpt-5.6"})[0].params.item;
+  assert.match(buffering(true).title,/for safety .* gpt-5\.6 would answer sooner/);assert.equal(buffering(false).id,buffering(true).id,"one row, whatever its state");
+  assert.match(say("model/verification",{verifications:["trustedAccessForCyber"]})[0].params.item.title,/trusted access for cyber/);
+  assert.deepEqual(say("turn/moderationMetadata",{metadata:{hidden:1}}),[]);say("warning",{turnId:undefined,message:"Low on disk."});
+  assert.equal(timeline.live().model,"gpt-5.6");assert.equal(end().at(-1).params.turn.items.filter(item=>item.type==="notice").length,5);
+});
+
+test("WIRE-CODEX-01: a call that did not name its namespace, a tool's bare output, a wait, a hook's words, a picture and an unknown kind all read as items of the wire",()=>{
+  const items=codexItems([{type:"dynamicToolCall",id:"d1",namespace:null,tool:"look",arguments:{},status:"completed",contentItems:null,success:true},{type:"functionCallOutput",id:"d2",namespace:null,name:"legacy",output:"plain"},{type:"functionCallOutput",id:"d3",name:"legacy",output:[{type:"input_text",text:"parts"}]},
+    {type:"sleep",id:"s1",durationMs:30_000},{type:"hookPrompt",id:"h1",fragments:[{hookRunId:"x",text:"Mind the tests."}]},{type:"imageGeneration",id:"g1",result:"AAAA",status:"completed",savedPath:"H:/pictures/one.png",revisedPrompt:"a fox"},{type:"imageView",id:"v1",path:"H:/a.png"},{type:"brandNew",id:"n1",words:"later"}]);
+  assert.deepEqual(items.map(item=>[item.type,item.namespace,item.tool]).slice(0,4),[["dynamicToolCall","","look"],["dynamicToolCall","","legacy"],["dynamicToolCall","","legacy"],["dynamicToolCall","","Wait 30 s"]]);
+  assert.deepEqual([items[1].contentItems,items[2].contentItems],[[{type:"inputText",text:"plain"}],[{type:"inputText",text:"parts"}]]);
+  assert.deepEqual([items[4],items[5].path,"result" in items[5],items[7]],[{type:"notice",id:"h1",title:"Mind the tests.",tone:"info"},"H:/pictures/one.png",false,{type:"brandNew",id:"n1",words:"later"}]);
+  assert.deepEqual(timelineTurn.safeParse({id:"u",status:"completed",items}).error?.issues??[],[]);
+});
+
+test("WIRE-CODEX-01, LEDGER-CONV-64: a stored message shows as typed with its files, without the lines Codex keeps them by or a goal's instruction, and a stored turn gives its end",()=>{
+  const message=(text,...more)=>codexItems([{type:"userMessage",id:"m",content:[{type:"text",text},...more]}])[0].content;
+  const saved="H:\\home\\attachments\\1766550000000-0a1b2c3d-notes.txt",shot="H:\\home\\attachments\\shot.png";
+  assert.deepEqual(message(`Look at these\n\n[File attachment "notes.txt" at ${saved}]\n[Image attachment "shot.png" at ${shot}]`,{type:"localImage",path:shot}),[{type:"text",text:"Look at these"},{type:"mention",path:saved,name:"notes.txt"},{type:"localImage",path:shot,name:"shot.png"}]);
+  assert.deepEqual(message(`[Image attachment "shot.png" at ${shot}]`,{type:"localImage",path:shot}),[{type:"localImage",path:shot,name:"shot.png"}]);
+  assert.deepEqual(message(CODEX_GOAL_LEAD_IN+"Ship the notes"),[{type:"text",text:"Ship the notes"}]);assert.deepEqual(message("",{type:"image",url:"data:image/png;base64,AAAA"}),[{type:"text",text:"\n[Image]"}]);
+  const turn=codexTurn({id:"u9",status:"interrupted",startedAt:100,completedAt:160,durationMs:60_000,error:null,items:[{type:"agentMessage",id:"a",text:"Half"}]});
+  assert.deepEqual(timelineTurn.safeParse(turn).error?.issues??[],[]);assert.deepEqual([turn.status,turn.startedAtMs,turn.durationMs,turn.items[0].phase],["cancelled",100_000,60_000,"final"]);
+  assert.equal(codexTurn({id:"u9",status:"completed",items:[],itemsView:"notLoaded"}).itemsView,"notLoaded");
+  assert.deepEqual([{type:"notLoaded"},{type:"active",activeFlags:["waitingOnApproval"]},{type:"systemError"}].map(codexThreadStatus),[{type:"idle"},{type:"active",activeFlags:["waitingOnApproval"]},{type:"systemError"}]);
+});
+
+test("WIRE-CODEX-01, WIRE-USAGE-01: usage counts the turn over all its requests and the context by its last one, and a running command's output is kept as for every harness",()=>{
+  const {sent,say,begin,started}=followed();begin();const counts=n=>({totalTokens:n,inputTokens:n,cachedInputTokens:0,outputTokens:0,reasoningOutputTokens:0});
+  say("thread/tokenUsage/updated",{tokenUsage:{total:counts(1000),last:counts(1000),modelContextWindow:200_000}});
+  const [usage]=say("thread/tokenUsage/updated",{tokenUsage:{total:counts(2500),last:counts(1500),modelContextWindow:200_000}});
+  assert.deepEqual([usage.params.turnId,usage.params.tokenUsage.total.inputTokens,usage.params.tokenUsage.last.inputTokens,usage.params.tokenUsage.modelContextWindow],["u1",2500,1500,200_000]);
+  started({type:"commandExecution",id:"c1",command:"yes",commandActions:[],cwd:"H:/work",status:"inProgress"});
+  for(let i=0;i<3;i++)say("item/commandExecution/outputDelta",{itemId:"c1",delta:"y".repeat(LIVE_TOOL_OUTPUT_LIMIT/2)});
+  assert.equal(shown(sent).get("c1").aggregatedOutput.length,LIVE_TOOL_OUTPUT_LIMIT);
+});

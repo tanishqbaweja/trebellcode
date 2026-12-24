@@ -66,6 +66,7 @@ export function codexServiceTierOptions(row={}){
 // The tier a Codex turn sends: the explicit pick (matched by id or by name, so an older saved "fast" still selects
 // Codex's "priority"; "default" is Standard), else the custom model's tier. Without a pick nothing is sent and Codex keeps
 // the thread's own tier: serviceTier goes only for a chosen tier. Models without tiers send only a custom tier.
+/** @param {{configured?: string|null, custom?: string|null, metadata?: object}} [given] @returns {string|null} */
 export function codexServiceTierForTurn({configured=null,custom=null,metadata={}}={}){
   const options=codexServiceTierOptions(metadata);
   const pick=value=>{

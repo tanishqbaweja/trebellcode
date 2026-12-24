@@ -655,6 +655,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.approval.accessNetwork` | Network access | The access a request for more access names |
 | `request.approval.accessFiles` | Filesystem access | The same |
 | `request.approval.accessBoth` | Network and filesystem access | The same |
+| `request.moreFiles` | one: {count} more file; other: {count} more files | Under the files an approval names, where the change touches more |
 | `request.deny` | Deny | An approval card's buttons |
 | `request.allowSession` | Allow session | The same |
 | `request.allowCommands` | Allow commands this session | The same, where the session covers commands |

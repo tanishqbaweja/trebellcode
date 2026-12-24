@@ -1,7 +1,7 @@
 import { reasoningEffortPicker, supportedReasoningEfforts } from "../../../src/model-reasoning-effort.mjs";
-import { configuredModelServiceTier, supportedModelServiceTiers } from "../../../src/model-service-tier.mjs";
+import { codexServiceTierForTurn, codexServiceTierPickerValue, configuredModelServiceTier, CODEX_STANDARD_SERVICE_TIER, modelServiceTierLabel, supportedModelServiceTiers } from "../../../src/model-service-tier.mjs";
 import type { NativeModel, NativeModels } from "./catalog";
-import type { AccessLevel, ComposerRuntime, SavedLevels } from "./saved-picks";
+import { savedKey, withSaved, type AccessLevel, type ComposerRuntime, type SavedLevels } from "./saved-picks";
 export { ACCESS_LEVELS, isAccessLevel, savedKey, type AccessLevel, type SavedLevels } from "./saved-picks";
 
 // What the composer's pickers show, and so what a send goes with (COMPOSER-PICKS-01, COMPOSER-MODEL-01, COMPOSER-EFFORT-01,
@@ -66,6 +66,23 @@ export function modelChoice({ catalog, picked, thread, last, fallback, opening =
   return landed ? { id: landed.id, label: landed.label, source: "landed" } : { id: null, label: null, source: "none" };
 }
 
+/** What Codex goes on with in a thread: its model, and the level and speed it runs that model at. */
+export interface OwnLevels {
+  readonly model: string | null;
+  readonly effort: string | null;
+  readonly serviceTier: string | null;
+}
+
+/**
+ * The saved levels with a Codex thread's own over them. Codex keeps those of a thread itself, so while the composer is on the thread's
+ * model they are what its next message runs with (COMPOSER-HARNESS-01). On another model the ones saved for it are.
+ */
+export function withOwnLevels(saved: SavedLevels, provider: string | null, model: NativeModel | null, own: OwnLevels | null): SavedLevels {
+  if (own === null || model === null || own.model !== model.id) return saved;
+  const key = savedKey(provider, model.id, "codex");
+  return { ...saved, efforts: withSaved(saved.efforts, key, own.effort), tiers: withSaved(saved.tiers, key, own.serviceTier) };
+}
+
 /** Thinking for the shown model. */
 export interface ThinkingChoice {
   /** The levels the model takes, by their ids, in the order the shared module gives them. */
@@ -91,8 +108,14 @@ export function thinkingChoice(saved: SavedLevels, provider: string | null, mode
 export interface SpeedChoice {
   /** The speeds the model has besides Standard: fast. */
   readonly tiers: readonly string[];
-  /** The speed a send goes with: the one saved; "" for Standard, which sends none. */
+  /** The speed shown: the one saved; "" for Standard. */
   readonly tier: string;
+  /** The speed a send names; null for none. Codex runs at the speed of the person's own Codex settings until one is picked, Standard too. */
+  readonly sends: string | null;
+  /** What the harness calls its speeds, where it names them itself. */
+  readonly names: Readonly<Record<string, string>>;
+  /** What picking Standard keeps: null forgets the pick. */
+  readonly standard: string | null;
 }
 
 /** Speed for a model (COMPOSER-EFFORT-01), or null for none: no model chosen, or one with no faster speed, which shows no Speed. */
@@ -101,7 +124,13 @@ export function speedChoice(saved: SavedLevels, provider: string | null, model: 
   const tiers = supportedModelServiceTiers(runtime, provider, model.id, model.row) as string[];
   if (tiers.length === 0) return null;
   const configured = (configuredModelServiceTier({ modelServiceTiers: saved.tiers }, runtime, provider, model.id) as string | null) ?? "";
-  return { tiers, tier: tiers.includes(configured) ? configured : "" };
+  if (runtime === "codex") {
+    const shown = codexServiceTierPickerValue(configured, model.row) as string;
+    return { tiers, tier: shown === CODEX_STANDARD_SERVICE_TIER ? "" : shown, sends: codexServiceTierForTurn({ configured, metadata: model.row }),
+      names: Object.fromEntries(tiers.map(tier => [tier, modelServiceTierLabel(runtime, tier, model.row) as string])), standard: CODEX_STANDARD_SERVICE_TIER };
+  }
+  const tier = tiers.includes(configured) ? configured : "";
+  return { tiers, tier, sends: tier || null, names: {}, standard: null };
 }
 
 /** What the access level is chosen from. */

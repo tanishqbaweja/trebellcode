@@ -1,5 +1,5 @@
 import {test,expect} from "@playwright/test";
-import {agentStandIn,feedRecord,standInFeed,storedThread,rpcError} from "./agent-stand-in.js";
+import {agentStandIn,feedRecord,standInFeed,storedThread,rpcError,WITH_FEED} from "./agent-stand-in.js";
 import {routeNativeModels} from "./relay-bridge.js";
 import {hook} from "./helpers.js";
 
@@ -11,16 +11,18 @@ async function pick(page,id,action,double=false){
   await row(page,id).press("Shift+F10");const item=page.locator(`[data-tb="sidebar.menu.item"][data-tb-action="${action}"]`);
   await expect(item).toBeVisible();if(double)await item.dblclick();else await item.click();
 }
-async function sidebar(page,{refuse=()=>false,hold=null,forkWait=null}={}){
-  const now=Date.now();const feed=standInFeed(["a","b","c"].map((id,i)=>feedRecord(id,{activityAtMs:now-i*1000})));
+async function sidebar(page,{refuse=()=>false,hold=null,forkWait=null,harness="native"}={}){
+  const now=Date.now();const feed=standInFeed(["a","b","c"].map((id,i)=>feedRecord(id,{activityAtMs:now-i*1000,...(id==="b"?{harness}:{})})));
   const meta=[],events=[];
-  const thread=id=>storedThread(id,{name:`Thread ${id}`,model:"gpt-5.6",providerMeta:{permissionProfile:"supervised",modelProvider:"agentrouter"}});
+  const thread=id=>storedThread(id,{name:`Thread ${id}`,...(id==="b"||id==="copy"?{runtime:harness}:{}),model:"gpt-5.6",providerMeta:{permissionProfile:"supervised",modelProvider:"agentrouter"}});
   const change=(id,patch)=>socket.frame("trebell/threads/changed",feed.change(id,patch));
-  const socket=await agentStandIn(page,{answer:async(method,params)=>{
+  const others=harness==="native"?{}:{features:[...WITH_FEED,"submit"],relayThreads:()=>[harness],harnessSends:()=>["native",harness]};
+  const socket=await agentStandIn(page,{...others,answer:async(method,params)=>{
     events.push(method);if(refuse(method,params))throw rpcError("Thread not found");const {threadId:id,sectionId}=params;
     switch(method){
       case "trebell/threads/list":return feed.list(params);
       case "thread/read":return {thread:thread(id)};
+      case "trebell/thread/view":return {thread:{...thread(id),historyMode:"paginated"}};
       case "thread/resume":if(hold)await hold(id);return {thread:thread(id)};
       case "thread/turns/list":return {data:[],nextCursor:null};
       case "thread/section/move":change(id,{section:{kind:sectionId?.toLowerCase()??"active",name:null}});return {thread:thread(id)};
@@ -29,7 +31,7 @@ async function sidebar(page,{refuse=()=>false,hold=null,forkWait=null}={}){
       case "thread/unarchive":change(id,{archived:false});return {thread:thread(id)};
       case "thread/fork":
         if(forkWait)await forkWait;
-        change("copy",feedRecord("copy",{activityAtMs:now+1000}));return {thread:thread("copy")};
+        change("copy",feedRecord("copy",{activityAtMs:now+1000,harness}));return {thread:thread("copy")};
     }
   }});
   await page.route(/\/api\/thread-meta$/,async route=>{
@@ -136,6 +138,17 @@ for(const action of ["archive","pin"])test(`SIDEBAR-UNDO-01: a failed metadata w
   if(action==="archive")await expect.poll(()=>socket.sent("thread/unarchive").length).toBe(1);
   else await expect(section(page,"pinned")).toHaveCount(0);
   await expect(row(page,"a")).toBeVisible();await expect(hook(page,"sidebar.failure")).toHaveCount(0);
+});
+
+test("SIDEBAR-MENU-01 e, SIDEBAR-FORK-01: a Codex thread is pinned, renamed, settled from the keyboard and forked as a Native one, and its fork names nothing of the composer's",async({page})=>{
+  const {socket,meta}=await sidebar(page,{harness:"codex"});
+  await pick(page,"b","pin");await expect(section(page,"pinned")).toBeVisible();await expect(toast(page)).toContainText("Thread pinned");
+  expect(socket.sent("thread/section/move").map(x=>x.params)).toEqual([{threadId:"b",sectionId:"Pinned",beforeThreadId:null}]);await expect.poll(()=>meta).toEqual([{sectionName:"Pinned"}]);
+  await row(page,"b").click();await hook(page,"header.title").click();await hook(page,"header.titleEdit").fill("Offsets");await page.keyboard.press("Enter");
+  await expect.poll(()=>socket.sent("thread/name/set").map(x=>x.params)).toEqual([{threadId:"b",name:"Offsets"}]);
+  await row(page,"b").focus();await page.keyboard.press("Control+Shift+S");await expect.poll(()=>socket.sent("thread/section/move").at(-1).params.sectionId).toBe("Settled");
+  await section(page,"settled").click();await pick(page,"b","fork",true);await expect(page).toHaveURL(/\/next\/thread\/copy$/);
+  expect(socket.sent("thread/fork").map(x=>x.params)).toEqual([{threadId:"b",cwd:"H:/work/parser",threadSource:"trebell-code",excludeTurns:true}]);
 });
 
 test("SIDEBAR-UNDO-01: an older Pin answering late cannot take Undo away from a newer Archive",async({page})=>{

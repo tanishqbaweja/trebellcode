@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-codex): COMPOSER-HARNESS-01 takes Codex in: its thread's own level and speed, which Codex keeps, and its speeds by Codex's names.
 - 2026-12-24 (S2-sends): One composer for every harness. New: COMPOSER-HARNESS-01 (a harness's own models, options, working mode, agent and commands), COMPOSER-HARNESS-02 (where a new thread runs) and COMPOSER-HARNESS-03 (the account a thread goes on with). COMPOSER-SEND-01 loses the reasons of a harness switch. COMPOSER-SLASH-01, COMPOSER-FOLLOW-01 and COMPOSER-QUEUE-01 cover every harness. Replaces U2-3's reply step for Cursor alone.
 - 2026-12-22 (U2-3): COMPOSER-SEND-01 distinguishes a passive viewer from an existing Cursor thread the person chose to reply to. Its choices belong to its own harness, never to a matching Native model.
 - 2026-12-22 (M1 review): COMPOSER-SEND-01 keeps a held button press bound to the original action and target.
@@ -295,7 +296,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 ### COMPOSER-HARNESS-01 A composer in each harness
 
 - **Milestone:** M2.
-- **What the person sees:** a thread of Claude Code, Cursor, Grok Build, OpenCode, Antigravity or Muse Code has the same composer as a Trebell Native one, there as soon as the thread opens: the text box, files, the queue, Send and Stop. The model picker names the harness and the model ("Claude Code, Opus 5"). Beside it show only the choices that harness and model have: Thinking, Speed, the model's own options (Cursor's context size), Mode (Default or Plan, where the harness has a Plan mode) and Agent (Default or one of the agents the harness lists).
+- **What the person sees:** a thread of Codex, Claude Code, Cursor, Grok Build, OpenCode, Antigravity or Muse Code has the same composer as a Trebell Native one, there as soon as the thread opens: the text box, files, the queue, Send and Stop. The model picker names the harness and the model ("Claude Code, Opus 5"). Beside it show only the choices that harness and model have: Thinking, Speed, the model's own options (Cursor's context size), Mode (Default or Plan, where the harness has a Plan mode) and Agent (Default or one of the agents the harness lists).
 - **States:** as COMPOSER-PARTS-01's; the harness's models loading, failed to load (with the server's reason and Configure) or empty.
 - **Data:** the harness's models, agents and commands, `GET /api/models?harness=&profile=` (WIRE-COEXIST-02), with what the thread's session lists over them (`thread/providerMetadata/updated`); a list that changed, `agentRuntime/models/updated`; what each harness can do (`src/runtime-capabilities.mjs`); the thread's mode and agent, its record's `settings.collaborationMode` and `agent`; the submit's `harness`, `modelOptions`, `collaborationMode`, `providerAgent` and `startupProgress` (WIRE-SUBMIT-01).
 - **Rules:**
@@ -304,11 +305,13 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Mode and Agent are the thread's own until the person picks (COMPOSER-PICKS-01). An agent the harness no longer lists is shown and sent as Default.
   - Thinking, Speed and options are kept for each harness and model apart: a pick for a Cursor model never changes a Native model of the same name.
   - What the app's default harness is, does or fails to do changes nothing here (PRIN-NATIVE-01).
+  - Codex keeps a thread's level and speed itself (WIRE-CODEX-03). An open Codex thread shows its own while the composer is on its model, and a pick changes the thread's as well as the one saved for the model. On another model the saved picks show. Codex's speeds have the names Codex gives them. The speed of the person's own Codex settings shows until one is picked and is never sent; Standard, once picked, is.
 - **Checks:**
-  - a. Given Codex as the app's default, for each of the six harnesses: when its thread opens, then its composer has the keyboard and names its model, its profile's list is asked for once, and a message goes as one submit with that harness, no provider and the thread's own access level.
+  - a. Given Codex as the app's default, for each of the seven harnesses: when its thread opens, then its composer has the keyboard and names its model, its profile's list is asked for once, and a message goes as one submit with that harness, no provider and the thread's own access level.
   - b. Given a Claude Code thread last sent in Plan mode with the agent `reviewer`, then after a reload both show, and the next message goes with them.
   - c. Given Antigravity listing a stand-in model until its first session, when its real list comes, then the open composer shows the thread's model again and keeps the draft.
   - d. Given a dropped connection, then the draft and the keyboard stay, and Send works again once the new socket grants the harness; without the grant the thread is open for reading.
+  - e. Given a Codex thread that last ran at High and Fast, then its composer shows both and the next message names High; given Default picked, then the thread goes on at its model's own level.
 - **Test hooks:** `data-tb="composer.mode"`, `data-tb="composer.agent"`, `data-tb="composer.modelOption"` with `data-tb-option`.
 - **Sources:** `ui/src/harness-turn-options.js`; `ui/src/App.jsx:1242-1255`; `src/turn-start-params.mjs`; PRIN-NATIVE-01; LEDGER-COMP-63, LEDGER-COMP-70, LEDGER-COMP-75, LEDGER-COMP-78, LEDGER-COMP-82, LEDGER-COMP-90, LEDGER-COMP-121, LEDGER-COMP-126.
 

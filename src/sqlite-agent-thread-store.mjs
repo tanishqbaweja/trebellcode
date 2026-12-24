@@ -47,6 +47,8 @@ export function writeSubmitReceipt(db,{clientHash,sendHash},threadId,turnId=null
   db.prepare("INSERT INTO agent_submit_receipts(client_hash,send_hash,thread_id,turn_id) VALUES(?,?,?,?)").run(clientHash,sendHash,threadId,turnId);
 }
 // After removal only the id hash remains, so a delayed retry cannot recreate the deleted work.
+// Codex keeps its own messages, so their receipts are written once it has taken them. A queued one had its receipt as it was queued.
+const KEEP_RECEIPT="INSERT INTO agent_submit_receipts(client_hash,send_hash,thread_id,turn_id) VALUES(?,?,?,?) ON CONFLICT(client_hash) DO UPDATE SET thread_id=excluded.thread_id,turn_id=excluded.turn_id";
 const RETIRE_RECEIPTS="UPDATE agent_submit_receipts SET send_hash=NULL,thread_id=NULL,turn_id=NULL WHERE thread_id=?";
 
 export class SqliteAgentThreadStore{
@@ -204,6 +206,7 @@ export class SqliteAgentThreadStore{
   }
   // A fresh submit reads just its key. A lost assignment also checks the one recorded turn, not the rest of
   // the thread, its later messages or another thread that copied the same turn.
+  keepSubmitReceipt({clientHash,sendHash},threadId,turnId){this.#withDb(db=>db.prepare(KEEP_RECEIPT).run(clientHash,sendHash,String(threadId),String(turnId)))}
   submitReceipt(clientHash,openingClientId){
     return this.#withDb(db=>{
       const receipt=db.prepare("SELECT send_hash AS sendHash,thread_id AS threadId,turn_id AS turnId FROM agent_submit_receipts WHERE client_hash=?").get(clientHash);

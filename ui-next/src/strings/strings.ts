@@ -483,6 +483,7 @@ const STRINGS = {
   "request.approval.command": "Command needs approval",
   "request.approval.files": "File changes need approval",
   "request.approval.network": "Network access needs approval",
+  "request.moreFiles": { one: "{count} more file", other: "{count} more files" },
   "request.deny": "Deny",
   "request.allowSession": "Allow session",
   "request.allowCommands": "Allow commands this session",

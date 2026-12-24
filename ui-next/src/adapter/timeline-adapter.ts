@@ -912,24 +912,36 @@ export class TimelineAdapter {
     await this.#request("thread/name/set", { threadId, name });
   }
 
+  /**
+   * The level or speed picked for what a Codex thread goes on with (WIRE-CODEX-03). It shows at once, and the next message names it, so a
+   * server that could not be told now gets it then.
+   */
+  keepLevels(threadId: string, levels: { readonly effort?: string | null; readonly serviceTier?: string | null }): void {
+    this.#write(state => withThreadPatch(state, threadId, { settings: { ...asRecord(state.threads.byId[threadId]?.settings), ...levels } }));
+    this.#request("thread/settings/update", { threadId, ...levels }).catch(() => {});
+  }
+
   /** Goes on with a thread in another profile of its harness. The server checks that one first and says why it cannot be used. */
   async switchProfile(threadId: string, instanceId: string): Promise<void> {
     await this.#request("thread/runtimeInstance/set", { threadId, instanceId });
   }
 
-  /** Fork from the source's stored settings, never the draft's choices. Reading the record starts no session. */
+  /**
+   * Fork from the source's stored settings, never the draft's choices. Reading the record starts no session. Another harness than Trebell
+   * Native copies its own thread, settings and all.
+   */
   async fork(threadId: string): Promise<string> {
     const source = asRecord(asRecord(await this.#request("thread/read", { threadId, includeTurns: false }))?.["thread"]);
-    if (source?.["id"] !== threadId || source["runtime"] !== "native") throw new Error("Thread not found");
+    if (source?.["id"] !== threadId || !isId(source["runtime"])) throw new Error("Thread not found");
     const meta = asRecord(source["providerMeta"]);
     const permissionProfile = meta?.["permissionProfile"] ?? "supervised";
     const answer = await this.#request("thread/fork", {
-      threadId, model: source["model"] ?? null, modelProvider: meta?.["modelProvider"] ?? null, cwd: source["cwd"],
-      permissionProfile, ...permissionPreset(permissionProfile), threadSource: "trebell-code", excludeTurns: true,
+      threadId, cwd: source["cwd"], threadSource: "trebell-code", excludeTurns: true,
+      ...(source["runtime"] === "native" ? { model: source["model"] ?? null, modelProvider: meta?.["modelProvider"] ?? null, permissionProfile, ...permissionPreset(permissionProfile) } : {}),
     });
     const thread = asRecord(asRecord(answer)?.["thread"]);
     const id = thread?.["id"];
-    if (!isId(id) || !thread || thread["runtime"] !== "native") throw new Error("Thread not found");
+    if (!isId(id) || !thread || thread["runtime"] !== source["runtime"]) throw new Error("Thread not found");
     this.#write(state => withThread(state, thread as unknown as TimelineThread));
     return id;
   }
@@ -1339,6 +1351,12 @@ export class TimelineAdapter {
         // under the same name, so a window that opens the thread later reads the same.
         const { threadId, type } = params ?? {};
         if (isId(threadId) && isId(type)) this.#write(state => withThreadPatch(state, threadId, { providerMeta: { ...asRecord(state.threads.byId[threadId]?.providerMeta), [type]: params?.["update"] } }));
+        return;
+      }
+      case "thread/settings/updated": {
+        // What Codex goes on with in the thread: its model, level, speed and working mode.
+        const { threadId, model, settings } = params ?? {};
+        if (isId(threadId) && asRecord(settings)) this.#write(state => withThreadPatch(state, threadId, { settings, ...(isId(model) ? { model } : {}) }));
         return;
       }
       case "thread/runtimeInstance/updated": {

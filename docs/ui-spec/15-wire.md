@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-codex): Codex's threads come to the new UI on the agent socket, in the timeline every harness's come in: WIRE-CODEX-01 (reading and following them), WIRE-CODEX-02 (Codex's requests) and WIRE-CODEX-03 (sharing a thread with a classic window). WIRE-SOCKET-01 and WIRE-HELLO-02: the new UI never opens the Codex socket. WIRE-HELLO-01, WIRE-RESUME-01, WIRE-SUBMIT-01 and WIRE-COEXIST-03 take Codex in. WIRE-SHAPE-02: a running MCP call's `progress`. Reason: a second socket would have needed a second protocol, a second way to send and a second state machine in the window, while the server needs the thread's state to send anyway.
 - 2026-12-24 (S2-plans): WIRE-PLAN-01: a turn keeps the plan or to-do list its harness gives, sent as `trebell/turn/plan` and read as the turn's `plan`. It replaces the `turnPlan` item planned for version 2: beside the items rather than among them, it changes nothing a classic window, the search or a model reads, so it needs no new version.
 - 2026-12-24 (S2-sends): WIRE-HELLO-01, WIRE-SUBMIT-01, WIRE-SUBMIT-02, WIRE-SUBMIT-05 and WIRE-COEXIST-02 let a window send to every harness it names: new threads, replies, queued messages and steering. Each thread runs in its own harness and profile, whichever harness the app has active. One grant, `harnessSends`, replaces the earlier Cursor, Grok Build and Antigravity ones, which no release had.
 - 2026-12-22 (U2-4): WIRE-SHAPE-02 carries the server's delivery note on a steered message, including a report after Force stop or on a later read.
@@ -48,8 +49,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 ### WIRE-SOCKET-01 The sockets and their messages
 
-- **Milestone:** M1 (the agent socket), M2 (the Codex socket).
-- **What is sent, and when:** the new UI loads from `/next/` on Trebell's GUI server, the same origin as the server's API, so the server takes its sockets and changes as Trebell's own pages'. It reads `GET /api/bootstrap` and `GET /api/state`, then opens the agent socket, `/api/agent/ws`, which carries Trebell Native and every relay harness. In M1 it opens the agent socket whatever the active harness is. From M2 it also opens the Codex socket, `/api/codex/ws`, while it shows a Codex thread. A socket's address is built from the page's own origin: `ws:` for an `http:` page, `wss:` for an `https:` one, then the path.
+- **Milestone:** M1.
+- **What is sent, and when:** the new UI loads from `/next/` on Trebell's GUI server, the same origin as the server's API, so the server takes its sockets and changes as Trebell's own pages'. It reads `GET /api/bootstrap` and `GET /api/state`, then opens the agent socket, `/api/agent/ws`, which carries Trebell Native and every other harness, whatever the active harness is. It opens no other socket: the Codex socket, `/api/codex/ws`, is the classic window's, and the server follows Codex's threads for the new UI (WIRE-CODEX-01). A socket's address is built from the page's own origin: `ws:` for an `http:` page, `wss:` for an `https:` one, then the path.
   - Messages: a request `{id, method, params}`, its answer `{id, result}` or `{id, error:{code, message, data}}`, a notification `{method, params}`. The server's own requests to the window (approvals, questions, forms, the agent's calls of Trebell's app tools) are requests with string ids, which the window answers on the same socket.
   - The window's first messages on a socket: `initialize`, with the same params the classic sends; after its answer, `trebell/hello` (WIRE-HELLO-01); after that answer, the `initialized` notification.
 - **States:** connecting / initializing / saying hello / ready / dropped (WIRE-RESYNC-02).
@@ -95,9 +96,9 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Data:** today the relay's `initialize` reads none of its params (`src/agent-relay.mjs:2289`) and `emit` sends one frame to every window (`:1740-1750`); the flag kept per window and the frames shaped per window are S1-6; `serverNowMs` is the server's clock as it answers (S1-6). As of `d6177073`: the hello's params with `answers` (`helloParams`, `src/ui-protocol/hello.mjs:16`), answered and kept with the socket (`answerHello`, `src/window-hello.mjs:27-42`; the relay's hello, `src/agent-relay.mjs:3116-3118`). As of `86814b1f`: the agent socket's features (`AGENT_SOCKET_FEATURES`, `src/window-hello.mjs:17`); each frame shaped for each window by its features (`emit`, `src/agent-relay.mjs:1812-1838`), ids and offsets for a window with `streamIdentity` (`toIdentityWindows`, `:117`), and Native's segments and reasoning items sent only to windows with `segments` (`emitSegment`, `:1842-1845`).
 - **Rules:**
   - The answer's `features` are those the window accepts and the server has. A feature not in the answer stays off, and a feature the window did not name is never switched on.
-  - On the agent socket only, a version 1 result with `timeline`, `segments`, `streamIdentity` and `itemRead` together can also give `relayThreads`. This is a list of distinct owners whose replies the relay is configured to segment, drawn from `claude`, `cursor`, `grok`, `opencode`, `antigravity` and `muse`. Omit it if there are none. A missing, empty or malformed list, another version or a missing feature grants no view. Neither Native nor Codex belongs in the list.
+  - On the agent socket only, a version 1 result with `timeline`, `segments`, `streamIdentity` and `itemRead` together can also give `relayThreads`. This is a list of distinct owners whose replies the relay is configured to segment, drawn from `codex`, `claude`, `cursor`, `grok`, `opencode`, `antigravity` and `muse`. Omit it if there are none. A missing, empty or malformed list, another version or a missing feature grants no view. Native does not belong in the list. `codex` is in it where the server runs Codex.
   - `relayThreads` allows only the read in WIRE-RESUME-01. Neither a send nor a Stop follows from it, even when `submit` is on.
-  - A window that can drive a harness asks for it in `harnessSends`, a distinct list drawn from `native`, `claude`, `cursor`, `grok`, `opencode`, `antigravity` and `muse`. The answer's `harnessSends` names those of them the server takes sends for: `native` with `submit`, and any other only with `submit` and the complete read grant that `relayThreads` gives. Leave it out if there are none. A missing, empty, repeated or unknown entry grants nothing and changes nothing else in the answer. A second hello cannot widen the first one. Ask again after reconnecting.
+  - A window that can drive a harness asks for it in `harnessSends`, a distinct list drawn from `native`, `codex`, `claude`, `cursor`, `grok`, `opencode`, `antigravity` and `muse`. The answer's `harnessSends` names those of them the server takes sends for: `native` with `submit`, and any other only with `submit` and the complete read grant that `relayThreads` gives. Leave it out if there are none. A missing, empty, repeated or unknown entry grants nothing and changes nothing else in the answer. A second hello cannot widen the first one. Ask again after reconnecting.
   - A window granted a harness works in each of that harness's threads under the thread's own harness, whichever one the app has active. A window without the grant is held to the active harness, as every classic window is.
   - The new UI takes `timeline`, `streamIdentity` and `segments` together. A window that takes only some of them is not served in M1: one with `streamIdentity` and without `segments` gets Trebell Native's reply deltas with their ids and offsets but no `item/started` before them, and one with `segments` and without `timeline` gets neither `trebellLiveReply` nor `liveTurn` when it resumes a thread whose turn runs (WIRE-RESUME-01).
   - `answers` names the server's request methods the window answers. Left out, it names none: a window that says hello is never given a request it did not name. A window that never says hello (every classic window) is given every request, as before the hello.
@@ -140,8 +141,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 ### WIRE-HELLO-02 The hello on the Codex socket
 
-- **Milestone:** M1 (answered, with no features), M2 (Codex's features).
-- **What is sent, and when:** the same hello on `/api/codex/ws`. The GUI server's request hook answers it before any Codex app-server sees it, so Codex gets the window's `initialize` as sent and never a `trebell/` method. In M1 the answer has `protocol` 1 and no features; M2 adds Codex's.
+- **Milestone:** M1.
+- **What is sent, and when:** the same hello on `/api/codex/ws`, which the new UI does not use (WIRE-CODEX-01). The GUI server's request hook answers it before any Codex app-server sees it, so Codex gets the window's `initialize` as sent and never a `trebell/` method. The answer has `protocol` 1 and no features.
 - **States:** as WIRE-HELLO-01.
 - **Data:** the Codex relay gives every request with an id to the hook first (`src/codex-relay.mjs:301-313`) and passes `initialize` on as the window sent it (`:322-323`), replaying it to every other app-server the window reaches (`:137-147`); the hook (`handleRequest`, `src/gui-server.mjs:3918`) answers hello from S1-6.
 - **Rules:**
@@ -156,7 +157,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 - **Checks:**
   - a. Given a stand-in Codex app-server recording every message it gets, when a window sends `initialize`, `trebell/hello` and `initialized` on the Codex socket, then the stand-in has `initialize` and `initialized` and no `trebell/hello`.
-  - b. Given M1, then the Codex socket's hello answers with no features.
+  - b. The Codex socket's hello answers with no features.
 - **Test hooks:** schemas `helloParams`, `helloResult`.
 - **Sources:** `src/codex-relay.mjs:137-147`, `:301-313`, `:322-323`; `src/gui-server.mjs:3918`.
 
@@ -630,6 +631,98 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 ## The submit
 
+### WIRE-CODEX-01 Codex's threads in the timeline
+
+- **Milestone:** M2.
+- **What is sent, and when:** a window with `codex` in its `relayThreads` reads and hears Codex's threads on the agent socket in the shapes of every other harness: `trebell/thread/view`, `thread/turns/list`, `trebell/item/read`, and the frames of the running turn. Codex keeps its threads in its own app-servers and speaks its own protocol there. The server is one more window on them (`relay.connect`, `src/codex-relay.mjs`), follows a thread for the new UI (`src/codex-threads.mjs`) and gives what Codex says in this chapter's shapes (`src/codex-timeline.mjs`).
+  - A thread that does not run is only read, from one app-server for all such threads of a profile: opening it starts no process and no queued message. It is followed once a turn of it runs, whoever started that turn, or to send to it.
+  - Codex's messages are `textSegment` items under Codex's own ids: `commentary` and `partial_answer` read commentary, `final_answer` final. A thought is a `reasoning` item whose `content` holds Codex's summary parts and the model's own words, each a part, in the order they came. Codex's plan is the turn's `plan` (WIRE-PLAN-01), and the text of its Plan mode a `plan` item, whose text streams as a segment's does.
+  - Codex numbers no piece of text. The server keeps each open item's text and gives every delta the offset it starts at.
+  - What Codex does not store with a turn, the server keeps: the model and access level it ran with, its plan, its retries, its notices and its last usage (`src/codex-turn-notes.mjs`). A later read carries them.
+- **States:** at rest / followed / its app-server gone.
+- **Data:** Codex's app-server protocol as version 0.179.0 describes it (`codex app-server generate-json-schema`); the threads' records in Trebell's own state, whose `threadSnapshot` every list of threads reads and which the server now writes too.
+- **Rules:**
+  - A message Codex gives no phase shows as it streams, and stays open until what follows says what it was: another item, commentary; the turn's end, final.
+  - The end of a turn holds every item of it. For a turn that was joined on its way, the server reads the steps from before from Codex first. A message joined in its middle starts with "…" until its end gives it whole.
+  - A stored message shows as the person typed it, with its files apart: without the lines Codex keeps them by, and without the instruction a goal's first message has.
+  - A turn that Codex still names running, which nothing here runs, reads stopped.
+  - When an app-server goes during a turn, the turn ends failed with what the app-server said, and the next message starts one again.
+  - A Codex from before pages gives a thread whole. The server pages it.
+- **Example:** Codex tells of a piece of text by its item alone. The frame of it says where it starts:
+
+  ```
+  ← {"method":"item/agentMessage/delta","params":{"threadId":"019a","turnId":"tu-3","itemId":"msg-1","offset":20,"delta":" first."}}
+  ```
+
+- **Checks:**
+  - a. Given a Codex turn that thinks, writes, runs a command, edits, keeps a plan and answers, then each arrives live, in that order, and a later read of the turn holds the same items, plan, model and access level.
+  - b. Given two Codex threads at rest after a restart, when both open, then one process reads both and no thread is resumed.
+  - c. Given a turn a classic window started, when the new UI opens the thread half way through, then it shows every step so far and goes on to the same end; and the next turn of that window shows with no thread opened again.
+  - d. Given a Codex that dies in the middle of a turn, then the turn ends failed with why, what was written stays, and the next message is answered.
+  - e. Given a window without the grant, then `trebell/thread/view` of a Codex thread is refused.
+- **Test hooks:** the schemas of this chapter; `tests/codex-timeline.test.mjs`, `tests/codex-threads.test.mjs` with a stand-in Codex in processes of its own (`tests/fixtures/codex-app-server.mjs`).
+- **Sources:** `ui/src/App.jsx:3949-4175`, `ui/src/thread-history.js`; LEDGER-CONV-64, LEDGER-CONV-67, LEDGER-CONV-89, LEDGER-CONV-95, LEDGER-CONV-97, LEDGER-CONV-98, LEDGER-CONV-192, LEDGER-REC-5.
+
+### WIRE-CODEX-02 Codex's requests
+
+- **Milestone:** M2.
+- **What is sent, and when:** what Codex asks, once Trebell's own rules have answered what they can, reaches the window by the methods of WIRE-REQUEST-01, and the server gives the answer back in Codex's shape (`src/codex-requests.mjs`).
+
+  | Codex asks | The window is asked | A yes, a session's yes, a no |
+  |---|---|---|
+  | To run a command, reach a host or change files | `item/tool/requestApproval` with the command, the host or the files | `accept`, `acceptForSession`, `decline` |
+  | For more access (network, folders) | the same, with a line for each thing it asks for | all of it for the turn or the session, or nothing |
+  | To use an app's or MCP server's tool | the same, with the tool, its values and `approvalOptions` | once, for the session or always, each only where the server of the tool offers it |
+  | Questions | `item/tool/requestUserInput` | the answers, or none |
+  | An MCP server's form | `mcpServer/elicitation/request` | its values, or declined |
+  | An MCP server's page to open | `item/tool/requestApproval` with `trebellLink` | done, or declined |
+  | A check that it is the person | `item/tool/requestApproval` | the signed proof Codex makes on this device, or cancelled |
+
+- **States:** as WIRE-REQUEST-01.
+- **Data:** Trebell's own answers (`resolveCodexServerRequest`, `src/gui-server.mjs`): its policy, "Allow session", Full access's tool calls and Trebell's repository tools.
+- **Rules:**
+  - A request waits for a window that can take it, however long, and outlives the window that showed it. The window that sent the thread's turn is asked first. Only windows with `codex` in their `relayThreads` are asked.
+  - Every connection that follows the thread is asked, a classic window too, and the first answer settles it. When Codex says it is settled, or the turn ends, the card goes.
+  - A call of a window's tool goes to one window only: the one that sent the turn, else the first it reaches.
+  - A device check without its proof is answered as cancelled, never as a yes.
+  - The access level of a message is its own. Codex cannot tell Auto-accept edits from Supervised, so the server keeps the level it was sent with and answers by that.
+- **Example:** none beyond WIRE-REQUEST-01's.
+- **Checks:**
+  - a. Given an approval that waits as its window closes, when the next one opens, then it is asked the same under the same id, and its answer lets the command run.
+  - b. Given "Allow session" on one command, then the next command of the turn asks nothing; given Auto-accept edits, then an edit asks nothing.
+  - c. Given Stop while a card waits, then the card goes and the turn ends stopped.
+- **Test hooks:** `tests/codex-requests.test.mjs`, `tests/codex-threads.test.mjs`.
+- **Sources:** `ui/src/approval-utils.js`, `ui/src/mcp-elicitation.js`, `ui/src/turn-support.js:42-107`; LEDGER-REQ-19, LEDGER-REQ-20, LEDGER-REQ-21, LEDGER-REQ-36, LEDGER-REQ-59, LEDGER-REQ-60, LEDGER-REQ-63, LEDGER-REQ-65.
+
+### WIRE-CODEX-03 Sending to Codex, and sharing a thread with a classic window
+
+- **Milestone:** M2.
+- **What is sent, and when:** a message to Codex is a submit like any other (WIRE-SUBMIT-01). The server names in Codex's `turn/start` the message's client id, the model, the level, the speed where one was picked, the working mode with Codex's own instructions for it, and the approval and sandbox settings of the access level; a file is named by a line under the text, a document's with the file its text is in, and an image or recording goes as itself too. `thread/settings/update` with `{threadId, effort, serviceTier, model}` keeps a level or speed picked in an open thread as the thread's own. `thread/settings/updated` with `{threadId, model, settings}` tells every window what Codex goes on with.
+- **States:** none of its own.
+- **Data:** `src/turn-submit.mjs`, `src/turn-start-params.mjs`; the thread's `settings` (`collaborationMode`, `effort`, `serviceTier`).
+- **Rules:**
+  - Codex keeps a thread's model, level, speed and mode, and goes on with them. A message whose level nobody picked names the thread's own while it stays on its model, else the model's own default. A speed nobody picked is not named: the thread's, or the person's own Codex settings', holds.
+  - Stop waits for Codex to begin the turn, then ends it. A thread with an active goal has the goal paused first, or Codex would start its next turn.
+  - Compact runs as a turn of Codex's own.
+  - A message whose answer was lost is never sent to Codex twice: the server keeps which turn took it.
+  - An app-server serves its thread for as long as any window follows the thread. One window that lets the thread go, or picks another harness, profile or environment for itself, ends nobody else's turn. One that nobody follows stops after ten minutes at rest, as every harness's session does.
+- **Example:** High picked in an open thread:
+
+  ```
+  → {"id":91,"method":"thread/settings/update","params":{"threadId":"019a","effort":"high"}}
+  ← {"method":"thread/settings/updated","params":{"threadId":"019a","model":"gpt-6-astra","settings":{"effort":"high","serviceTier":"priority"}}}
+  ← {"id":91,"result":{"thread":{"id":"019a","runtime":"codex","model":"gpt-6-astra","settings":{"effort":"high","serviceTier":"priority"},"status":{"type":"idle"}},"changed":false}}
+  ```
+
+- **Checks:**
+  - a. Given High, Fast and Plan picked, then Codex's turn runs with them; the next message, with nothing picked, goes on at High; one with another model runs at that model's own level.
+  - b. Given a message queued behind a running turn, then it starts by itself with the access level it was queued with; one steered goes into the running turn.
+  - c. Given Stop before Codex began the turn, while it runs, and with a Codex that does not answer, then the turn ends stopped, stopped, and by Force stop.
+  - d. Given a classic window that shows the thread, leaves it and picks Codex for itself while a turn runs, then the turn goes on and the same app-server serves the next one.
+  - e. Given the same submit again after Trebell restarted, then the answer names the turn that took it, and Codex got it once.
+- **Test hooks:** `tests/codex-threads.test.mjs`, `tests/codex-relay-own-window.test.mjs`.
+- **Sources:** `ui/src/App.jsx:4255-4468`, `:4577`, `:4720-4762`; LEDGER-CONV-101, LEDGER-CONV-106, LEDGER-COMP-67, LEDGER-COMP-68, LEDGER-COMP-129, LEDGER-COMP-130, LEDGER-COMP-138.
+
 ### WIRE-SUBMIT-01 `trebell/turn/submit`
 
 - **Milestone:** M1 (Trebell Native, This folder), M2 (every harness, S2-3), M4 (New worktree, goals, recipes).
@@ -660,7 +753,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A queue start claims a single id before session or model preparation. Reject a competing start or a change to the claimed row. A window can send `expectedInput` to reject an edit, removal or start overtaken by another edit. Only the removing window can use its `forSteer` transfer (`fromQueuedSubmissionId`) to steer that message or put it back with its original client id.
   - Without `harnessSends` only `harness` `native` is taken, and only while Trebell Native is the active harness (`harness-switching`). With it the server takes every harness it granted, whichever one is active: a new thread in a project or General, a reply, a queued follow-up and a message into the running turn. A new worktree and a goal are still refused (`not-yet`), and a harness that was not granted is refused (`harness-not-supported`).
   - `profile` names the harness profile a new thread starts in. Left out, it is the app's pick for that harness, else the harness's own profile. An existing thread keeps its own, and a different `profile` is refused. A profile that is turned off or gone is refused (`profile-unavailable`), never replaced by another, which may be signed in to a different account.
-  - A harness that cannot take a message into its running turn refuses a steer (`cannot-steer`): Cursor, Grok Build and Antigravity. Plan mode is taken for Claude Code and Cursor. An agent must be one the harness lists (`agent-not-offered`).
+  - A harness that cannot take a message into its running turn refuses a steer (`cannot-steer`): Cursor, Grok Build and Antigravity. Plan mode is taken for Codex, Claude Code and Cursor. An agent must be one the harness lists (`agent-not-offered`).
   - A follow-up queued for another harness keeps the composer's picks (model, Thinking, Speed, model options, access, mode and agent). The server starts it by itself once the running turn completes, as a send of its own with a checkpoint and the repository context, and tells no window of a submission for it. A start that fails leaves the message in the queue and says why.
   - Grok Build takes the thread model and its own supported effort. Antigravity uses the chosen model and its access level's mode. Neither takes Cursor's collaboration mode or model switches. A resumed session keeps the existing id. A submission belongs to one harness even when its draft and model id also match another.
   - When a send is due a compaction, the harness compacts its own conversation first, for as long as that takes. Grok Build does so in a turn of its own: the message waits for that turn to end and is then sent once. Stop meanwhile stops the compaction and returns the draft.
@@ -1136,6 +1229,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Data:** Native's own queue (`nativeQueue`, `src/runtime-capabilities.mjs:36`); the classic's choice of queue (`shouldUseRuntimeNativeQueue`, `ui/src/native-queue.js:21-24`); its own queue (`ui/src/App.jsx:3188-3233`; window-work.md section 7); the relay starts a Native thread's next follow-up itself after a turn that completes (`autoStartNextNativeQueue`, `src/agent-relay.mjs:1752-1764`, `:1938`).
 - **Rules:**
   - Until S2-5, a follow-up the classic queued in its own queue starts only while a classic window is open.
+  - Codex keeps a queue of its own too, where the classic puts a General chat's follow-ups. The new UI puts none there: its follow-ups to Codex wait in the server's queue, as every harness's do. What waits in Codex's own queue Codex starts by itself.
 - **Example:** none: nothing new is sent.
 - **Checks:**
   - a. Given the new UI used on a thread with a classic queue saved, then no `POST /api/thread-meta` from the new UI names `trebellQueue`.

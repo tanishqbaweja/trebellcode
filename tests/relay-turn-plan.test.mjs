@@ -3,7 +3,7 @@
 // gets the frames it always got and never sees the kept plan, and the turn's items stay as they were.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { keptPlanSteps } from "../src/agent-relay.mjs";
+import { keptPlanSteps } from "../src/turn-plan.mjs";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
 import { harnessWorld } from "./fixtures/harness-world.mjs";

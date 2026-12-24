@@ -10,14 +10,14 @@ export function harnessProfile({instances=[],settings={},harness,requested=null}
 
 // Where a new thread can run: each of these harnesses with its profiles that are turned on, the one it runs in by itself first. A harness
 // with none turned on is left out. Trebell Native has no profiles and is always there. Read from the settings alone, it starts nothing.
-// continues: the profiles that can go on with a thread of this one, which only Claude Code's can, where they share a config folder.
+// continues: the profiles that can go on with a thread of this one: Codex's and Claude Code's, where they share a home or config folder.
 export function harnessChoices({harnesses,instances=[],settings={},compatible=()=>[]}){
   return harnesses.flatMap(harness=>{
     if(harness==="native")return [{harness,profiles:[]}];
     const own=harnessProfile({instances,settings,harness});if(!own)return [];
     const others=instances.filter(item=>item?.kind===harness&&item.enabled!==false&&item!==own);
     return [{harness,profiles:[own,...others].map(item=>{
-      const continues=harness==="claude"?compatible(item).filter(id=>id!==item.id):[];
+      const continues=harness==="claude"||harness==="codex"?compatible(item).filter(id=>id!==item.id):[];
       return {id:String(item.id),name:String(item.displayName||item.id),...(continues.length?{continues}:{})};
     })}];
   });

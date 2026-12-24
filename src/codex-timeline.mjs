@@ -1,0 +1,337 @@
+import { attachmentName } from "./attachment-line.mjs";
+import { codexMessageAsTyped } from "./codex-goal-start.mjs";
+import { codexErrorNotice, codexTurnFailure, splitCodexAttachmentText } from "./codex-messages.mjs";
+import { createCodexTurnUsage } from "./codex-turn-usage.mjs";
+import { LIVE_TOOL_OUTPUT_LIMIT } from "./native-command-output.mjs";
+import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
+import { keptPlanSteps } from "./turn-plan.mjs";
+
+// Codex's own turns, items and notifications in the timeline wire (docs/ui-spec/15-wire.md WIRE-CODEX-01): what the server follows of a
+// Codex thread (src/codex-threads.mjs) reaches the new UI in the frames every other harness's turns come in. Nothing here talks to Codex or
+// to a window: what Codex said goes in, frames come out.
+//
+// Codex numbers no piece of text, so the timeline keeps each open item's text and gives every delta the offset it starts at. Codex's items
+// keep their own ids.
+
+const list=value=>Array.isArray(value)?value:[];
+const text=value=>String(value??"");
+const seconds=ms=>Math.floor(ms/1000);
+
+// ---- One item
+// A message Codex wrote is a segment of the turn's text. Codex names most of them: what it writes on its way, or the answer. The words of
+// one it did not name are settled by what comes after it (phase null: not known yet).
+const SEGMENT_PHASE={commentary:"commentary",partial_answer:"commentary",final_answer:"final"};
+const segment=(id,words,phase)=>({type:"textSegment",id,phase,text:words,reply:null,superseded:null});
+
+// The person's message as they typed it, with the files that went with it. Codex holds each file as a line under the text, and an image or a
+// recording as an item too: each shows once, by the name it was attached under. typed: what Trebell keeps of what was typed (codex-goal-start).
+function personMessage(item,typed){
+  const parts=list(item.content),words=[],files=new Map();
+  const file=(type,path,name=null)=>{const known=files.get(path);if(!known||known.type==="mention"&&type!=="mention")files.set(path,{type,path,name:name||known?.name||attachmentName(path)})};
+  for(const part of parts){
+    if(part?.type==="text"){
+      const split=splitCodexAttachmentText(part.text);
+      if(split.text!==""||!split.paths.length)words.push(split.text);
+      for(const path of split.paths)file("mention",path);
+    }else if((part?.type==="localImage"||part?.type==="localAudio"||part?.type==="mention")&&part.path)file(part.type,text(part.path),part.name?text(part.name):null);
+    // An image that came from another app has no file here to show.
+    else if(part?.type==="image"||part?.type==="audio")words.push(part.type==="image"?"[Image]":"[Recording]");
+  }
+  const said=codexMessageAsTyped(words.join("\n"),typed);
+  return {type:"userMessage",id:text(item.id),content:[...(said||!files.size?[{type:"text",text:said}]:[]),...files.values()],...(item.clientId?{clientId:text(item.clientId)}:{})};
+}
+
+// What a tool answered, as the parts a call of a window's tool answers with.
+const answerParts=output=>typeof output==="string"?[{type:"inputText",text:output}]:list(output).map(part=>part?.type==="input_text"?{type:"inputText",text:text(part.text)}:part?.type==="input_image"?{type:"inputImage",imageUrl:text(part.image_url)}:part).filter(part=>part?.type);
+
+/** A notice of a turn: what Codex itself tells the person, in its place among the steps (WIRE-SHAPE-02). */
+export const noticeItem=(id,title,tone="info")=>({type:"notice",id,title,tone});
+
+// The kinds Codex gives no status: their start and their end say it (start, codexItem).
+const UNSTATED=new Set(["webSearch","imageView","imageGeneration","sleep"]);
+const CHANGE={
+  // Codex waits before it looks again (at a command it started, a run elsewhere).
+  sleep:item=>({type:"dynamicToolCall",id:item.id,namespace:"",tool:`Wait ${Math.max(1,Math.round(Number(item.durationMs||0)/1000))} s`,arguments:{},status:"completed"}),
+  commandExecution:item=>({...item,command:text(item.command),aggregatedOutput:item.aggregatedOutput??null,exitCode:item.exitCode??null}),
+  fileChange:item=>({...item,changes:list(item.changes).map(change=>({...change,path:text(change?.path),...(change?.kind?.move_path?{movePath:text(change.kind.move_path)}:{})}))}),
+  dynamicToolCall:item=>({...item,namespace:item.namespace??"",contentItems:item.contentItems??null}),
+  functionCallOutput:item=>({type:"dynamicToolCall",id:item.id,namespace:item.namespace??"",tool:text(item.name),contentItems:answerParts(item.output),status:"completed"}),
+  webSearch:item=>({...item,query:text(item.query||item.action?.query||list(item.action?.queries)[0]||item.action?.url||item.action?.pattern),status:"completed"}),
+  imageView:item=>({...item,status:"completed"}),
+  // The picture itself stays in Codex's store: the file it saved is what the window shows.
+  imageGeneration:item=>({type:"imageGeneration",id:item.id,...(item.savedPath?{path:text(item.savedPath)}:{}),...(item.revisedPrompt?{prompt:text(item.revisedPrompt)}:{}),status:item.failure?"failed":"completed"}),
+  hookPrompt:item=>noticeItem(text(item.id),list(item.fragments).map(fragment=>text(fragment?.text)).filter(Boolean).join("\n")||"A hook added to the conversation."),
+};
+
+/**
+ * A Codex item as the timeline gives it (WIRE-SHAPE-02). phase: how to read a message Codex gave no phase; typed: see personMessage. A kind
+ * nothing here knows passes as it is, and the window shows it by its name.
+ */
+export function codexItem(item,{phase=null,typed=null}={}){
+  if(item?.type==="agentMessage")return segment(text(item.id),text(item.text),SEGMENT_PHASE[item.phase]??phase);
+  if(item?.type==="userMessage")return personMessage(item,typed);
+  // The parts of a thought in the order they read: what Codex sums up, then what the model wrote.
+  if(item?.type==="reasoning")return {type:"reasoning",id:text(item.id),summary:[],content:[...list(item.summary),...list(item.content)].map(text)};
+  return CHANGE[item?.type]?.(item)??{...item};
+}
+
+/** A turn's items. Of the messages Codex gave no phase, the last is the answer of a turn that ended (open: not known yet) and the others are not. */
+export function codexItems(items,{ended=true,typed=null}={}){
+  const given=list(items),last=given.findLast(item=>item?.type==="agentMessage")?.id;
+  return given.filter(item=>item?.id!=null&&item.type).map(item=>codexItem(item,{typed,phase:item.id!==last?"commentary":ended?"final":null}));
+}
+
+// ---- One turn
+const TURN_STATUS={inProgress:"inProgress",completed:"completed",failed:"failed",interrupted:"cancelled"};
+
+/** Why a turn failed, in the words the classic shows, and whether a usage limit did it; null for one that did not fail. */
+export function codexTurnError(turn){
+  const failure=codexTurnFailure(turn);
+  if(failure)return {message:failure.title,...(failure.kind==="usage_limit"||turn.error?.usageLimit?{usageLimit:true}:{})};
+  // A stopped turn says why only when something other than the person stopped it (a hook, the app-server's end).
+  return turn?.status!=="completed"&&turn?.error?.message?{message:text(turn.error.message)}:null;
+}
+
+/** A stored turn as a page of turns gives it. */
+export function codexTurn(turn,{typed=null,extra={}}={}){
+  const status=TURN_STATUS[turn?.status]??"completed",startedAt=turn?.startedAt??null;
+  return {
+    id:text(turn?.id),status,startedAt,startedAtMs:startedAt===null?null:startedAt*1000,completedAt:turn?.completedAt??null,durationMs:turn?.durationMs??null,error:codexTurnError(turn),
+    ...(turn?.itemsView&&turn.itemsView!=="full"?{itemsView:turn.itemsView}:{}),...extra,items:codexItems(turn?.items,{ended:status!=="inProgress",typed}),
+  };
+}
+
+/** A Codex thread's status as the timeline gives it: one Codex has not loaded is idle. */
+export const codexThreadStatus=status=>status?.type==="active"?{type:"active",...(list(status.activeFlags).length?{activeFlags:status.activeFlags}:{})}:{type:status?.type==="systemError"?"systemError":"idle"};
+
+// What a retry of Codex's own says: why, and how often it has tried.
+function retryWords(params){
+  const {message,retry}=codexErrorNotice(params);
+  return retry&&message!==text(params.error?.message)?`${message.replace(/[.\s]+$/,"")}. Codex tries again, ${retry.attempt} of ${retry.maxAttempts}.`:message;
+}
+
+// What Codex says of the model a turn runs on, in a sentence. Its opaque moderation data is never shown.
+const plainWords=value=>text(value).replace(/([a-z0-9])([A-Z])/g,"$1 $2").replace(/[_-]+/g," ").trim().toLowerCase();
+const MODEL_NOTICES={
+  "model/rerouted":({fromModel,toModel,reason})=>fromModel&&toModel?`Codex moved this turn from ${fromModel} to ${toModel}${reason?` (${plainWords(reason)})`:""}.`:"",
+  "model/safetyBuffering/updated":({model,showBufferingUi,fasterModel})=>showBufferingUi?`Codex checks${model?` ${model}'s`:" the"} answer for safety before it shows it.${fasterModel?` ${fasterModel} would answer sooner.`:""}`:"The safety check of this answer is done.",
+  "model/verification":({verifications})=>list(verifications).length?`Codex checked your account for this model: ${[...new Set(verifications.map(plainWords))].slice(0,6).join(", ")}.`:"",
+};
+
+// ---- A thread that is followed
+/**
+ * The turns of one thread as Codex streams them. take(message) gives the frames one Codex notification makes, in order. env: what a plan's
+ * words are cleaned of secrets with; typed(turnId): what Trebell keeps of what the person typed for that turn's first message.
+ */
+export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env,typed=()=>null}={}){
+  // The turn that runs, else the last one that ended here: a late word on it still finds it.
+  let turn=null;
+  const usage=createCodexTurnUsage();
+  // Notices that came while no turn ran wait for the next one, and so does what its start will not say (expect).
+  let waiting=[],expected={},warnings=0;
+  const frame=(method,params)=>({method,params:{threadId,...params}});
+  const inTurn=(method,params)=>frame(method,{turnId:turn.id,...params});
+
+  const wireItem=entry=>entry.open&&entry.startedAtMs?{...entry.item,startedAtMs:entry.startedAtMs}:entry.item;
+  const wireTurn=()=>({
+    id:turn.id,status:turn.status,startedAt:seconds(turn.startedAtMs),startedAtMs:turn.startedAtMs,completedAt:turn.completedAtMs?seconds(turn.completedAtMs):null,durationMs:turn.durationMs,
+    error:turn.error,model:turn.model,...(turn.modelLabel?{modelLabel:turn.modelLabel}:{}),permissionProfile:turn.permissionProfile,...(turn.plan?{plan:turn.plan}:{}),...(turn.retries.length?{retries:turn.retries}:{}),items:[...turn.entries.values()].map(wireItem),
+  });
+  function begin(id,{startedAt=null,startedAtMs=null,model=null,modelLabel=null,permissionProfile=null,seen=true}={}){
+    const at=now(),said=startedAtMs??(startedAt?startedAt*1000:null);
+    // Codex says when in whole seconds. One that started just now started now.
+    turn={id:text(id),status:"inProgress",startedAtMs:said!==null&&Math.abs(at-said)>2000?said:at,completedAtMs:null,durationMs:null,error:null,lastError:null,model,modelLabel,permissionProfile,plan:null,retries:[],phase:null,entries:new Map(),whole:seen,unnamed:null};
+    expected={};
+  }
+  const phase=value=>{turn.phase=value;return inTurn("trebell/turn/phase",{phase:value})};
+  const running=id=>turn!==null&&turn.status==="inProgress"&&turn.id===text(id);
+  // A request Codex sends again by itself (WIRE-RETRY-01): one wait, whatever it says of it, until Codex goes on with the turn or it ends.
+  const waits=()=>turn.retries.at(-1)?.state==="running"?turn.retries.at(-1):null;
+  const kept=retry=>{turn.retries=[...turn.retries.filter(entry=>entry.id!==retry.id),retry].slice(-50);return [inTurn("trebell/turn/retry",{retry})]};
+  const settleRetry=state=>{const retry=waits();return retry?kept({...retry,state,updatedAtMs:Math.max(now(),retry.updatedAtMs+1)}):[]};
+  const onward=()=>settleRetry("recovered");
+
+  // A message with no phase of its own stays open until what follows it says what it was.
+  function name(kind){
+    const entry=turn.unnamed;if(!entry)return [];
+    turn.unnamed=null;if(entry.item.phase===kind)return [];
+    entry.open=false;entry.item={...entry.item,phase:kind};
+    return [inTurn("item/completed",{item:entry.item,completedAtMs:entry.completedAtMs})];
+  }
+  function start(item,startedAtMs=null){
+    const at=startedAtMs??now(),wire=codexItem(item,{typed:()=>typed(turn.id)}),entry={item:wire,open:true,startedAtMs:at,completedAtMs:null,parts:[],phase:wire.phase??null};
+    const frames=item.type==="userMessage"?[]:name("commentary");
+    turn.entries.set(wire.id,entry);
+    // What streams starts empty, and what it already held comes as its first piece.
+    const first=[];
+    if(wire.type==="textSegment"||wire.type==="plan"){entry.item={...wire,text:"",...(wire.type==="textSegment"?{phase:null}:{})};if(wire.text)first.push(...grow(entry,"text",wire.text))}
+    else if(wire.type==="reasoning"){entry.item={...wire,content:[]};wire.content.forEach((part,index)=>first.push(...thought(entry,index<list(item.summary).length?`s${index}`:`c${index-list(item.summary).length}`,part)))}
+    else if(wire.type==="commandExecution"&&wire.aggregatedOutput===null)entry.item={...wire,aggregatedOutput:""};
+    else if(wire.type==="contextCompaction"||UNSTATED.has(item.type))entry.item={...wire,status:"inProgress"};
+    return [...frames,inTurn("item/started",{item:first.length?{...entry.item,...(wire.type==="reasoning"?{content:[]}:{text:""})}:entry.item,startedAtMs:at}),...first];
+  }
+  // A piece of text at the end of what the item holds.
+  function grow(entry,field,delta){
+    if(!delta)return [];
+    const held=text(entry.item[field]),offset=held.length;entry.item={...entry.item,[field]:held+delta};
+    return [inTurn("item/agentMessage/delta",{itemId:entry.item.id,offset,delta})];
+  }
+  // A piece of a thought. Codex counts its own summaries and the model's raw words apart, and the window has one row of parts.
+  function thought(entry,part,delta){
+    if(!entry.parts.includes(part))entry.parts.push(part);
+    const contentIndex=entry.parts.indexOf(part),content=[...entry.item.content];while(content.length<=contentIndex)content.push("");
+    const offset=content[contentIndex].length;content[contentIndex]+=delta;entry.item={...entry.item,content};
+    return delta?[inTurn("item/reasoning/textDelta",{itemId:entry.item.id,contentIndex,offset,delta})]:[];
+  }
+  // The open item a delta is for. One whose start was never seen (the thread was joined in the middle of it) begins here: its earlier words
+  // come with its end.
+  function streamed(itemId,type){
+    const id=text(itemId),held=turn.entries.get(id);
+    if(held)return {entry:held,frames:[]};
+    const frames=start({type,id,...(type==="agentMessage"?{text:"… "}:type==="plan"?{text:"… "}:type==="reasoning"?{content:[]}:{command:"",status:"inProgress"})});
+    return {entry:turn.entries.get(id),frames};
+  }
+  function complete(item,completedAtMs=null){
+    const at=completedAtMs??now(),id=text(item.id),held=turn.entries.get(id),streamed=text(held?.item.text),frames=held?[]:item.type==="userMessage"?[]:name("commentary");
+    let wire=codexItem(item,{typed:()=>typed(turn.id)});
+    if(wire.type==="contextCompaction")wire={...wire,status:"completed"};
+    // The parts keep the places they streamed in.
+    if(wire.type==="reasoning"&&held?.parts.length){
+      const given=new Map([...list(item.summary).map((part,index)=>[`s${index}`,text(part)]),...list(item.content).map((part,index)=>[`c${index}`,text(part)])]);
+      const order=[...held.parts.filter(part=>given.has(part)),...[...given.keys()].filter(part=>!held.parts.includes(part))];wire={...wire,content:order.map(part=>given.get(part))};
+    }
+    const entry=held??{startedAtMs:at,parts:[]};entry.item=wire;entry.phase=wire.phase??null;entry.completedAtMs=at;turn.entries.set(id,entry);
+    if(wire.type==="textSegment"&&wire.phase===null){
+      turn.unnamed=entry;
+      // Its last words show now. What kind of text it was comes with what follows, so it stays open.
+      if(wire.text.startsWith(streamed)){
+        entry.open=true;const rest=wire.text.slice(streamed.length);
+        return [...frames,...(held?[]:[inTurn("item/started",{item:{...wire,text:""},startedAtMs:at})]),...(rest?[inTurn("item/agentMessage/delta",{itemId:id,offset:streamed.length,delta:rest})]:[])];
+      }
+      // The words that streamed were not all of it (its start was missed): the whole text replaces them at once.
+      entry.item={...wire,phase:"commentary"};
+    }
+    entry.open=false;
+    return [...frames,inTurn("item/completed",{item:entry.item,completedAtMs:at})];
+  }
+  function notice(id,words,tone="info"){
+    if(!words)return [];
+    const item=noticeItem(id,words,tone);
+    if(!turn||turn.status!=="inProgress"){waiting=[...waiting.filter(held=>held.id!==id),item].slice(-20);return []}
+    const held=turn.entries.get(id),at=now();
+    turn.entries.set(id,{item,open:false,startedAtMs:held?.startedAtMs??at,completedAtMs:at,parts:[]});
+    return [inTurn("item/completed",{item,completedAtMs:at})];
+  }
+  function end(given){
+    const at=now(),frames=[...name("final"),...settleRetry(given?.status==="completed"?"recovered":"stopped")];
+    turn.status=TURN_STATUS[given?.status]??"completed";if(turn.status==="inProgress")turn.status="completed";
+    turn.completedAtMs=at;turn.durationMs=given?.durationMs??Math.max(0,at-turn.startedAtMs);turn.phase=null;
+    turn.error=codexTurnError(given?.status==="failed"&&!given.error&&turn.lastError?{...given,error:turn.lastError}:given);
+    // Codex ends its steps before its turn. One a Stop or a failure cut off reads stopped, as with every harness.
+    for(const entry of turn.entries.values()){
+      if(entry.open&&typeof entry.item.status==="string"&&!SETTLED_ITEM_STATUSES.has(entry.item.status))entry.item={...entry.item,status:turn.status==="completed"?"completed":"stopped"};
+      // Words cut off in the middle are the last the person got: they stay in view, unless Codex called them a step on its way.
+      if(entry.open&&entry.item.type==="textSegment")entry.item={...entry.item,phase:entry.phase??"final"};
+      entry.open=false;
+    }
+    return [...frames,frame("turn/completed",{turn:wireTurn()})];
+  }
+
+  const DELTAS={
+    "item/agentMessage/delta":["agentMessage",(entry,params)=>grow(entry,"text",text(params.delta))],
+    "item/plan/delta":["plan",(entry,params)=>grow(entry,"text",text(params.delta))],
+    "item/reasoning/summaryTextDelta":["reasoning",(entry,params)=>thought(entry,`s${Number(params.summaryIndex)||0}`,text(params.delta))],
+    "item/reasoning/textDelta":["reasoning",(entry,params)=>thought(entry,`c${Number(params.contentIndex)||0}`,text(params.delta))],
+    "item/commandExecution/outputDelta":["commandExecution",(entry,params)=>{
+      // The window keeps as much of a running command's output as of any harness's. All Codex kept of it comes with the command's end.
+      const held=text(entry.item.aggregatedOutput),delta=text(params.delta).slice(0,Math.max(0,LIVE_TOOL_OUTPUT_LIMIT-held.length));if(!delta)return [];
+      entry.item={...entry.item,aggregatedOutput:held+delta};
+      return [inTurn("item/commandExecution/outputDelta",{itemId:entry.item.id,offset:held.length,delta})];
+    }],
+  };
+  function progress(itemId,change){
+    const entry=turn.entries.get(text(itemId));if(!entry?.open)return [];
+    entry.item={...entry.item,...change};return [inTurn("item/tool/progress",{item:entry.item})];
+  }
+
+  function take({method,params={}}={}){
+    const turnId=params.turnId??params.turn?.id;
+    if(method==="turn/started"&&params.turn?.id){
+      if(running(turnId))return [];
+      begin(turnId,{startedAt:params.turn.startedAt,...expected});
+      const early=waiting;waiting=[];
+      return [frame("turn/started",{turn:wireTurn()}),phase({kind:"working",startedAtMs:turn.startedAtMs}),...early.flatMap(item=>notice(item.id,item.title,item.tone))];
+    }
+    if(method==="thread/status/changed")return [frame("thread/status/changed",{status:codexThreadStatus(params.status)})];
+    if(method==="mcpServer/startupStatus/updated")return params.trebellThreadNotice?notice(`mcp-start-${text(params.name)}`,text(params.trebellThreadNotice),"warning"):[];
+    if(method==="warning"||method==="guardianWarning")return notice(`warning-${now()}-${++warnings}`,text(params.message),"warning");
+    if(method==="thread/tokenUsage/updated"&&params.tokenUsage){
+      const last=params.tokenUsage.last,total=usage.update({threadId,turnId,tokenUsage:params.tokenUsage,running:running(turnId)})??last,counts=value=>({totalTokens:0,inputTokens:0,cachedInputTokens:0,cacheWriteInputTokens:0,outputTokens:0,reasoningOutputTokens:0,...value});
+      return [frame("thread/tokenUsage/updated",{turnId:turnId??null,tokenUsage:{total:counts(total),last:counts(last),modelContextWindow:params.tokenUsage.modelContextWindow||null,cost:null}})];
+    }
+    // The rest is about the turn that runs. A word on another, or one that comes once it ended, changes nothing: its end gave it whole.
+    if(!running(turnId))return [];
+    switch(method){
+      case "turn/completed":return end(params.turn);
+      case "item/started":return params.item?.id!=null&&!turn.entries.has(text(params.item.id))?[...onward(),...start(params.item,params.startedAtMs)]:[];
+      case "item/completed":return params.item?.id!=null?[...onward(),...complete(params.item,params.completedAtMs)]:[];
+      case "item/fileChange/patchUpdated":return progress(params.itemId,{changes:codexItem({type:"fileChange",changes:params.changes}).changes});
+      case "item/mcpToolCall/progress":return progress(params.itemId,{progress:text(params.message)});
+      case "turn/plan/updated":{
+        const steps=keptPlanSteps(params.plan,env),at=now();if(!turn.plan&&!steps.length)return [];
+        turn.plan={id:null,steps,afterItemId:turn.plan?turn.plan.afterItemId:[...turn.entries.keys()].at(-1)??null,startedAtMs:turn.plan?.startedAtMs??at,updatedAtMs:at};
+        return [...onward(),inTurn("trebell/turn/plan",{plan:turn.plan})];
+      }
+      case "error":{
+        turn.lastError=params.error??null;if(params.willRetry!==true||params.stopUnanswered)return [];
+        // Codex does not say when it tries again, only how often it has.
+        const at=now(),held=waits(),message=retryWords(params);
+        return kept(held?{...held,message,updatedAtMs:Math.max(at,held.updatedAtMs+1)}:{id:`retry-${turn.retries.length+1}`,message,state:"running",afterItemId:[...turn.entries.keys()].at(-1)??null,startedAtMs:at,updatedAtMs:at,retryAtMs:null});
+      }
+      case "model/rerouted":case "model/safetyBuffering/updated":case "model/verification":{
+        if(method==="model/rerouted"&&params.toModel){turn.model=text(params.toModel);turn.modelLabel=null}
+        return notice(`${method.split("/")[1]}-${turn.id}`,MODEL_NOTICES[method](params));
+      }
+    }
+    const delta=DELTAS[method];if(!delta)return [];
+    const {entry,frames}=streamed(params.itemId,delta[0]);if(!entry.open)return frames;
+    return [...onward(),...frames,...delta[1](entry,params)];
+  }
+
+  return {
+    take,
+    /** What the next turn/started does not say: the model, its name and the access level the turn was asked to run with. */
+    expect(fields){expected=fields},
+    /** Joins a turn that already runs, with the items a page gave of it (Codex names neither it nor its open items on its own). */
+    join(stored,fields={}){
+      begin(stored.id,{startedAt:stored.startedAt,seen:false,...fields});
+      for(const item of codexItems(stored.items,{ended:false,typed:()=>typed(turn.id)})){
+        const open=item.type==="textSegment"?item.phase===null:typeof item.status==="string"&&!SETTLED_ITEM_STATUSES.has(item.status);
+        const entry={item:item.type==="commandExecution"&&open?{...item,aggregatedOutput:item.aggregatedOutput??""}:item,open,startedAtMs:open?turn.startedAtMs:null,completedAtMs:null,parts:item.type==="reasoning"?item.content.map((_,index)=>`s${index}`):[],phase:item.phase??null};
+        turn.entries.set(item.id,entry);if(open&&item.type==="textSegment")turn.unnamed=entry;
+      }
+      turn.phase={kind:"working",startedAtMs:turn.startedAtMs};
+    },
+    /** The items a page gives of a joined turn as it ends: what ran before it was joined is in them. */
+    fill(items){
+      if(!turn||turn.whole)return;
+      const held=turn.entries;turn.entries=new Map();turn.unnamed=null;
+      for(const item of codexItems(items,{typed:()=>typed(turn.id)}))turn.entries.set(item.id,{item,open:false,startedAtMs:null,completedAtMs:null,parts:[]});
+      for(const [id,entry] of held)if(!turn.entries.has(id)&&(entry.item.type==="notice"||!items.length))turn.entries.set(id,entry);
+      turn.whole=true;
+    },
+    /** Whether the turn that runs was seen from its start: only then does its end give every item. */
+    whole:()=>turn?.whole!==false,
+    running:()=>turn?.status==="inProgress"?turn.id:null,
+    lastTurn:()=>turn?{id:turn.id,status:turn.status}:null,
+    /** The turn that runs with its items so far (WIRE-RESUME-01), or null. */
+    live:()=>turn?.status==="inProgress"?{...wireTurn(),phase:turn.phase}:null,
+    /** One item as it stands (WIRE-READ-01), or null for one this timeline does not hold. */
+    read(id,itemId){const entry=turn?.id===text(id)?turn.entries.get(text(itemId)):null;return entry?{item:wireItem(entry),open:entry.open===true,turnStatus:turn.status}:null},
+    /** A Stop was sent, or Codex left it unanswered (WIRE-PHASE-02). */
+    stop(kind){return turn?.status==="inProgress"?[phase({kind,startedAtMs:now()})]:[]},
+    /** Ends the turn that runs without Codex's word: its app-server went. */
+    cutOff(message){return turn?.status==="inProgress"?end({id:turn.id,status:"failed",error:{message}}):[]},
+    notice,
+  };
+}

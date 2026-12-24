@@ -103,7 +103,7 @@ A data line that names a work item points at behaviour that does not exist yet. 
 | S1-14 | The desktop app's choice of UI, the developer switch, the boot watchdog, the `--classic-ui` flag and the way back to the classic UI (12-desktop: DESKTOP-CHOICE-01, DESKTOP-BACK-01, DESKTOP-WATCH-01). |
 | S2-1 | Each harness reports its own start-up steps (starting its process, signing in, starting MCP servers, opening the session) as turn phases. |
 | S2-2 | Segmentation and streaming identity for every relay harness. |
-| S2-3 | The submit for every harness, Codex through the GUI server's hook. |
+| S2-3 | The submit for every harness. Codex's threads come through the server's own window on its app-servers (WIRE-CODEX-01). |
 | S2-5 | One server queue for every harness, which takes over the classic window's saved follow-ups. |
 | S2-6 | Plans and task lists kept with their turn (WIRE-PLAN-01). |
 | S2-7 | Verification planning, auto-settle, the snooze wake and restart continuation run by the server, announced so the classic window stops running them. |

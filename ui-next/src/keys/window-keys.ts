@@ -40,7 +40,7 @@ export function windowCommands(source: SidebarSource) {
   const current = () => currentThread(source);
   const move = (action: "pin" | "settle"): void => {
     const record = current();
-    if (record?.harness !== "native") return;
+    if (!record || !source.offers(action, record)) return;
     if (action === "pin") source.act(record.section.kind === "pinned" ? "unpin" : "pin", record);
     else source.act(record.section.kind === "settled" ? "unsettle" : "settle", record);
   };

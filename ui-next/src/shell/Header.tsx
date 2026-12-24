@@ -7,7 +7,7 @@ import { recordFolder } from "../app/new-draft";
 import { useProjectName } from "../app/projects";
 import { folderName } from "../sidebar/rows";
 import { appTimeline } from "../socket/connection";
-import { useTrebellStore, type PanelState } from "../store/store";
+import { changesThread, useTrebellStore, type PanelState } from "../store/store";
 import { desktopWindow } from "./desktop";
 import { SidebarSimpleIcon } from "@phosphor-icons/react/dist/csr/SidebarSimple";
 import { useCommandKey } from "../keys/commands";
@@ -110,6 +110,7 @@ function Heading() {
   const id = source.useCurrentThread();
   const record = useTrebellStore(source.store, state => id ? state.feed.records[id] : null);
   const stored = useTrebellStore(source.store, state => id && !record ? state.threads.byId[id] : undefined);
+  const editable = useTrebellStore(source.store, state => id !== null && changesThread(state, id));
   const folder = record ? record.project : recordFolder(stored) ?? null;
   const projectName = useProjectName(folder);
   if (!id) return <span className={styles.title} data-tb="header.title">{t("header.newThread")}</span>;
@@ -117,7 +118,7 @@ function Heading() {
   const title = (record ? record.title : stored?.name || stored?.preview) || t("sidebar.row.untitled");
   return <>
     <span className={styles.project} data-tb="header.project" data-tb-data="" title={folder?.path}>{folder ? projectName ?? folderName(folder.path) : t("header.general")}</span>
-    <Title key={id} threadId={id} title={title} editable={(record?.harness ?? stored?.runtime) === "native"} />
+    <Title key={id} threadId={id} title={title} editable={editable} />
   </>;
 }
 

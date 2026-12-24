@@ -4,7 +4,7 @@ import { approvalParams, elicitationParams, elicitationResult, serverRequestReso
 import { initializedParams, initializeParams, initializeResult, notFoundError, rpcAnswer, rpcErrorBody, rpcNotification, rpcRequest } from "./rpc.mjs";
 import { agentMessageDelta, commandOutputDelta, forceStopParams, forceStopResult, itemCompleted, itemNotSent, itemReadParams, itemReadResult, itemStarted, reasoningTextDelta, threadStatusChanged, tokenUsageUpdated, toolProgress, turnCompleted, turnInterruptParams, turnInterruptResult, turnPhase, turnStarted } from "./stream.mjs";
 import { cancelParams, cancelResult, queueChanged, submissionFailed, submissionPhase, submissionReadParams, submissionReadResult, submitParams, submitResult } from "./submit.mjs";
-import { itemsListParams, itemsListResult, resumeParams, resumeResult, threadReadParams, threadReadResult, threadViewParams, turnPlanUpdated, turnsListParams, turnsListResult } from "./timeline.mjs";
+import { itemsListParams, itemsListResult, resumeParams, resumeResult, threadReadParams, threadReadResult, threadSettingsParams, threadSettingsResult, threadSettingsUpdated, threadViewParams, turnPlanUpdated, turnsListParams, turnsListResult } from "./timeline.mjs";
 import { threadNameSetParams, threadNameSetResult, threadNameUpdated, threadSeenParams, threadSeenResult, threadsChanged, threadsListParams, threadsListResult } from "./feed.mjs";
 
 // The new UI's wire contract, version 1 (docs/ui-spec/15-wire.md): every schema, and each method with the schemas of the messages it
@@ -32,6 +32,7 @@ export const WINDOW_REQUESTS=Object.freeze({
   "thread/turns/list":{params:turnsListParams,result:turnsListResult},
   "thread/items/list":{params:itemsListParams,result:itemsListResult},
   "thread/name/set":{params:threadNameSetParams,result:threadNameSetResult},
+  "thread/settings/update":{params:threadSettingsParams,result:threadSettingsResult},
   "trebell/item/read":{params:itemReadParams,result:itemReadResult,error:notFoundError("no-item")},
   "turn/interrupt":{params:turnInterruptParams,result:turnInterruptResult},
   "turn/forceStop":{params:forceStopParams,result:forceStopResult},
@@ -55,6 +56,7 @@ export const SERVER_NOTIFICATIONS=Object.freeze({
   "thread/status/changed":threadStatusChanged,
   "thread/tokenUsage/updated":tokenUsageUpdated,
   "thread/name/updated":threadNameUpdated,
+  "thread/settings/updated":threadSettingsUpdated,
   "thread/queue/changed":queueChanged,
   "trebell/turn/phase":turnPhase,
   "trebell/turn/plan":turnPlanUpdated,

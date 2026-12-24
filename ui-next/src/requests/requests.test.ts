@@ -33,6 +33,16 @@ test("an execution approval keeps each argument and the full script unless the r
   assert.equal(command({ command: "other" }, script), script);
 });
 
+test("REQUEST-APPROVAL-01: a card names the host before the words about it, says how many files it leaves out, and links only a page of the web", () => {
+  const network = approvalOf({ networkApprovalContext: { host: "registry.npmjs.org", protocol: "https" }, reason: "To install a package", command: "npm ci" });
+  assert.deepEqual([network?.title, network?.reason, network?.command], ["Network access needs approval", "registry.npmjs.org\nTo install a package", "npm ci"]);
+  const change = approvalOf({ trebellFileChanges: [{ path: "a.ts" }, { path: "b.ts", movePath: "c.ts" }], trebellFileChangesMore: 41, toolCall: { kind: "edit" } });
+  assert.deepEqual([change?.files, change?.moreFiles], [["a.ts", "b.ts", "c.ts"], 41]);
+  const page = (trebellLink: string) => approvalOf({ trebellTitle: "docs asks you to open a page", reason: "Sign in", trebellLink, approvalOptions: [{ decision: "accept", label: "I have done it" }] });
+  assert.deepEqual([page("https://example.com/sign-in?x=1")?.link, page("https://example.com/sign-in?x=1")?.reason], ["https://example.com/sign-in?x=1", "Sign in"]);
+  for (const other of ["javascript:alert(1)", "file:///C:/Windows", "https://"]) assert.deepEqual([page(other)?.link, page(other)?.reason], [null, "Sign in\n" + other], other);
+});
+
 test("a resolution names the request in its own thread, not another thread's pending approval", () => {
   const { store, adapter } = windowStore();
   assert.equal(adapter.serverRequest(approval), true);

@@ -39,6 +39,8 @@ import { AgentThreadStore } from "./agent-thread-store.mjs";
 import { importClaudeHistory, publicHistoryCandidate, scanLocalAgentHistory } from "./agent-history-import.mjs";
 import { agentPermissionModeFromStart, attachAgentRelay, GUI_RELAY_TEXT_SEGMENTS, retryStallMessage, stopUnansweredMessage } from "./agent-relay.mjs";
 import { HARNESS_SENDERS } from "./relay-thread-view.mjs";
+import { createCodexThreads } from "./codex-threads.mjs";
+import { CodexTurnNotes } from "./codex-turn-notes.mjs";
 import { harnessChoices, harnessProfile } from "./harness-profile.mjs";
 import { keptModelCatalog } from "./turn-submit.mjs";
 import { nativeProviderTurn as sharedNativeProviderTurn } from "./native-provider-turn.mjs";
@@ -1338,11 +1340,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   }
   // keepGitText leaves the private Git text app-servers running: a profile or environment switch must not kill a request in flight, which
   // already snapshotted its runtime profile and environment and releases its own server. Shutdown (close) stops every server.
-  async function stopCodexAppServers({keepGitText=false}={}){
+  // keep: the app-servers (by pool key) that go on, with the threads they run.
+  async function stopCodexAppServers({keepGitText=false,keep=()=>false}={}){
     if(codexThreadReleases.size)await Promise.allSettled([...codexThreadReleases.values()]);
-    const keys=[...codexAppServers.keys()].filter(key=>!keepGitText||!key.startsWith("git-text:")),servers=keys.map(key=>codexAppServers.get(key));
-    for(const key of keys)codexAppServers.delete(key);
-    codexThreadServerKeys.clear();codexThreadReleases.clear();codexSessionApprovals.clear();codexHeldReleases.clear();
+    const keys=[...codexAppServers.keys()].filter(key=>(!keepGitText||!key.startsWith("git-text:"))&&!keep(key)),servers=keys.map(key=>codexAppServers.get(key));
+    for(const key of keys){codexAppServers.delete(key);codexHeldReleases.delete(key)}
+    for(const [threadId,key] of [...codexThreadServerKeys])if(!codexAppServers.has(key)){codexThreadServerKeys.delete(threadId);codexSessionApprovals.end(threadId)}
+    codexThreadReleases.clear();
     await Promise.all(servers.map(server=>stopAppServer(server)));
   }
   // The Codex app-servers these profiles run (a thread's, a thread start's, the catalog's) stop, whether a profile is the active one or
@@ -1937,8 +1941,39 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       },
     });
   }
+  // The catalog app-server of one profile and environment: the server's own for the profile it runs in now, else one like it.
+  async function codexCatalog(instance,environmentId=null){
+    const own=codexInstance(catalogInstanceId())?.id===instance.id&&(state.settings().activeEnvironmentId||null)===(environmentId||null);
+    const server=await catalogUnlessHeld(own?catalogAppServer():ensureCodexAppServer(instance.id,{environmentId:environmentId||null,ownerKey:"catalog"}));
+    if(!server)throw new Error("Codex is being installed or updated. Try again once that has finished.");
+    if(!server.targetUrl||server.error)throw new Error(server.error||"Codex app-server is unavailable");
+    return server;
+  }
+  // Codex deleted the thread: everything Trebell keeps of it goes.
+  function codexThreadDeleted(threadId){
+    codexThreadModels.delete(threadId);noteCodexTurnEnded(threadId);codexFeed.forget(threadId);codexAppServerExits.delete(String(threadId));agentRelay?.codexThreadGone?.(threadId);const meta=state.threadMeta(threadId);state.removeThreadMeta(threadId);
+    setTimeout(()=>releaseCodexThreadServer(threadId).catch(()=>{}),0);
+    // The thread's checkpoints and their refs go first, while its worktree, which reaches its repository, is still there.
+    checkpoints.forgetThread(threadId).then(()=>meta?.cwd?worktreeCleanup.sweep({reason:"thread-delete",path:meta.cwd}):null).catch(error=>cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(error.message+"\n")}));
+  }
+  // The server's own requests to a catalog app-server, on a connection of their own that no window's hooks see: a read of a thread that
+  // does not run, which must start nothing (src/codex-threads.mjs). One connection for each app-server.
+  const codexReaders=new Map();
+  async function codexRead(threadId,method,params={},{instanceId=null}={}){
+    const meta=threadId?state.threadMeta(threadId):{},instance=codexInstance(instanceId||meta.runtimeInstanceId);if(!instance)throw new Error("Codex runtime profile was not found");
+    const server=await codexCatalog(instance,threadId?meta.environmentId??null:instanceId?null:state.settings().activeEnvironmentId||null),url=server.targetUrl;
+    let reader=codexReaders.get(url);
+    if(!reader){
+      const client=new CodexAppServerClient(url,{clientVersion:TREBELL_VERSION,token:server.wsToken,onClose:()=>{if(codexReaders.get(url)===reader)codexReaders.delete(url)}});
+      reader={client,ready:client.connect()};codexReaders.set(url,reader);
+      reader.ready.catch(()=>{if(codexReaders.get(url)===reader)codexReaders.delete(url);client.close()});
+    }
+    await reader.ready;return reader.client.request(method,params);
+  }
   // The access level a Codex request names, also as it goes to Codex: Full access's granular policy reads as its "never".
+  // What the server sends for the new UI names the level itself: Codex's own settings are the same for Supervised and Auto-accept edits.
   function codexPermissionProfilePatch(params={}){
+    if(params._trebellPermissionMode)return {permissionProfile:String(params._trebellPermissionMode)};
     const hasPolicy=Object.prototype.hasOwnProperty.call(params,"permissionProfile")||Object.prototype.hasOwnProperty.call(params,"approvalPolicy")||Object.prototype.hasOwnProperty.call(params,"sandbox")||Object.prototype.hasOwnProperty.call(params,"sandboxPolicy");
     return hasPolicy?{permissionProfile:agentPermissionModeFromStart({...params,approvalPolicy:codexApprovalPolicyName(params.approvalPolicy)})}:{};
   }
@@ -2170,13 +2205,16 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     return {enabled,bootId,items,blocked};
   }
 
-  async function restartAppServer(){
+  // keepFollowed: a harness, a profile or an environment was picked. Each thread the server follows for the new UI (src/codex-threads.mjs)
+  // runs in a profile and an environment of its own, so its app-server goes on, with its turn: only what a pick decides starts again.
+  async function restartAppServer({keepFollowed=false}={}){
+    const keep=key=>keepFollowed&&[...codexThreadServerKeys].some(([threadId,threadKey])=>threadKey===key&&relay.followers(threadId,{own:true})>0);
     // A start on its way that has not gone through the start gate ends (endCodexStarts), as the app-servers but Git text's stop: an
     // install of Codex can hold it there for minutes, and it would start with the profile and environment from before. A catalog still
     // starting is stopped too: the first stop takes it once it has spawned, and the second one a start that spawned after. Neither a
     // catalog start nor the one started again is waited for while an install holds it at the gate (catalogUnlessHeld).
     endCodexStarts(()=>true);
-    await stopCodexAppServers({keepGitText:true});await catalogUnlessHeld(appServerStart);await stopCodexAppServers({keepGitText:true});
+    await stopCodexAppServers({keepGitText:true,keep});await catalogUnlessHeld(appServerStart);await stopCodexAppServers({keepGitText:true,keep});
     appServer={logs:[],idle:true};appServerStart=null;
     if(mock||agentRuntimes.activeRuntime()==="codex")await catalogUnlessHeld(catalogAppServer());
     return appServer;
@@ -2244,11 +2282,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     }finally{codexClient?.close()}
     return results;
   }
-  async function codexNativeModelCatalog(){
-    const instance=agentRuntimes.activeRuntime()==="codex"?agentRuntimes.activeInstance():codexInstance();
+  // of: one Codex profile's own models, on this computer. Without it those of the profile the app runs.
+  async function codexNativeModelCatalog(of=null){
+    const instance=of||(agentRuntimes.activeRuntime()==="codex"?agentRuntimes.activeInstance():codexInstance());
     if(!instance)throw new Error("Codex runtime profile was not found");
     // An install of Codex that holds the catalog's start is not waited out (catalogUnlessHeld): the list says why it has no models.
-    const server=await catalogUnlessHeld(catalogAppServer());
+    const server=await (of?codexCatalog(of).catch(error=>({error:error instanceof Error?error.message:String(error)})):catalogUnlessHeld(catalogAppServer()));
     if(!server)throw new Error("Codex is being installed or updated. Its models are listed once that has finished.");
     if(!server?.targetUrl||server.error)throw new Error(server?.error||"Codex app-server is unavailable");
     if(!mock&&!await waitForAppServer(server,server.appPort||appPort,15_000))throw new Error("Codex app-server is not ready");
@@ -2294,7 +2333,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     };
     if(runtime==="codex"){
       if(mock)return finish({models:["gpt-6-astra","gpt-5.6-sol","gpt-5.6-terra"],metadata:{provider:"codex",agentRuntime:"codex",source:"mock-codex",models:["gpt-6-astra","gpt-5.6-sol","gpt-5.6-terra"].map(id=>({id,name:id,provider:"codex",agent:"Codex"}))}});
-      return finish(await codexNativeModelCatalog());
+      return finish(await codexNativeModelCatalog(of?.instance??null));
     }
     if(runtime!=="native"){
       const result=of?await agentRuntimes.models(of.instance,{environmentId:null}):await agentRuntimes.models(agentRuntimes.activeInstance());
@@ -2526,7 +2565,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           if("modelProvider" in patch && patch.modelProvider!==previous){
             selectedProvider=patch.modelProvider;
           }
-          if(runtimeSelection?.runtime==="codex"&&(previousAgentRuntime!=="codex"||previousAgentInstanceId!==runtimeSelection.instance.id))await restartAppServer();
+          if(runtimeSelection?.runtime==="codex"&&(previousAgentRuntime!=="codex"||previousAgentInstanceId!==runtimeSelection.instance.id))await restartAppServer({keepFollowed:true});
           return json(res,200,next);
         }catch(error){return json(res,400,{error:error.message});}
       }
@@ -2555,7 +2594,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             const previousInstanceId=agentRuntimes.activeInstance().id;
             const selected=await agentRuntimes.setActive({runtime:body.runtime,instanceId:body.instanceId||null});
             selectedAgentRuntime=selected.runtime;
-            if(selected.runtime==="codex"&&(previousRuntime!=="codex"||previousInstanceId!==selected.instance.id))await restartAppServer();
+            if(selected.runtime==="codex"&&(previousRuntime!=="codex"||previousInstanceId!==selected.instance.id))await restartAppServer({keepFollowed:true});
             const snapshot=await agentRuntimes.snapshot();
             return json(res,200,{...snapshot,selected,...await runtimeRefreshPayload(req,{agentSnapshot:snapshot})});
           }
@@ -2821,7 +2860,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         // A switch to Local machine is kept, with the runtime said not ready: it is the way back from a host that stopped answering,
         // which an undo would make the agent environment again.
         const previousId=state.settings().activeEnvironmentId||null;
-        const switchTo=async environmentId=>{state.updateSettings({activeEnvironmentId:environmentId});await agentRelay?.reset?.();await restartAppServer()};
+        const switchTo=async environmentId=>{state.updateSettings({activeEnvironmentId:environmentId});await agentRelay?.reset?.();await restartAppServer({keepFollowed:true})};
         await switchTo(id);
         const appReady=mock||await appServerReady(appServer,appPort);
         const activeAgentInstance=agentRuntimes.activeInstance();
@@ -3863,7 +3902,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         return json(res,200,await validateAttachmentsFor(await readJsonBody(req,512*1024)));
       }catch(error){return json(res,400,{error:error.message,...(error.missingPaths?{missing:error.missingPaths,...(error.missingIn?{missingIn:error.missingIn}:{})}:{})});}
     }
-    if(url.pathname==="/api/harnesses"&&req.method==="GET")return json(res,200,{harnesses:harnessChoices({harnesses:HARNESS_SENDERS,instances:agentRuntimes.instances(),settings:state.settings(),compatible:item=>agentRuntimes.compatibleInstanceIds(item)})});
+    if(url.pathname==="/api/harnesses"&&req.method==="GET")return json(res,200,{harnesses:harnessChoices({harnesses:mock?HARNESS_SENDERS.filter(harness=>harness!=="codex"):HARNESS_SENDERS,instances:agentRuntimes.instances(),settings:state.settings(),compatible:item=>agentRuntimes.compatibleInstanceIds(item)})});
     if(url.pathname==="/api/models"){
       // harness, with its profile or Native's provider, asks for that one's own list. Without it the list is the active harness's.
       const harness=url.searchParams.get("harness");
@@ -3968,12 +4007,14 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const threadId=String(message?.params?.threadId||message?.params?._trebellThreadId||"").trim();
     if(threadId&&codexThreadReleases.has(threadId))await codexThreadReleases.get(threadId);
     const meta=threadId?state.threadMeta(threadId):{};const environmentId=threadId?(meta.environmentId??state.settings().activeEnvironmentId??null):(state.settings().activeEnvironmentId||null);
-    let instance=threadId&&meta.runtimeInstanceId?codexInstance(meta.runtimeInstanceId):null;if(!instance)instance=codexInstance();
+    // A new thread the server starts for the new UI names its own profile and environment.
+    const asked=message?.method==="thread/start"&&message.params?._trebellInstanceId?message.params:null;
+    let instance=threadId&&meta.runtimeInstanceId?codexInstance(meta.runtimeInstanceId):asked?codexInstance(asked._trebellInstanceId):null;if(!instance)instance=codexInstance();
     if(!instance)throw new Error("Codex runtime profile was not found");
     const remote=environmentId?environments.get(environmentId):null;
     let server;
     if(message?.method==="thread/start"){
-      server=await ensureCodexAppServer(instance.id,{environmentId,ownerKey:`start:${String(message.id??randomUUID())}`});
+      server=await ensureCodexAppServer(instance.id,{environmentId:asked?asked._trebellEnvironmentId||null:environmentId,ownerKey:`start:${String(message.id??randomUUID())}`});
     }else if(threadId){
       const existingKey=codexThreadServerKeys.get(threadId);const existing=existingKey?codexAppServers.get(existingKey):null;
       if(existing&&(mock||(!existing.error&&existing.child&&!childEnded(existing.child))))server=existing;
@@ -4167,6 +4208,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     // A catalog app-server that has exited or could not start is started again by the connection's first request, which says why if it
     // cannot (catalogAppServer), instead of every handshake being refused while nothing starts it.
     enabled:()=>!closing,
+    // The server let a thread go that no window follows: its app-server stops, unless a turn runs there.
+    onUnfollowed:threadId=>{if(!closing&&!codexRunningTurns.has(threadId)&&!codexUnnamedTurns.has(threadId))void releaseCodexThreadServer(threadId).catch(()=>{})},
       log:(message)=>appServer?.logs?.push({at:Date.now(),stream:"relay",text:safeLogText(message)}),
     // The journal drops noisy methods (token deltas, listings, reads), so the trace looks up the thread's meta and the settings only
     // for a method it keeps. A reply streams one delta per token, and each lookup was a sqlite read of the whole meta.
@@ -4218,18 +4261,18 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const ephemeral=Boolean(route?.requestParams?.ephemeral),parent=startedThread.parentThreadId?{parentThreadId:String(startedThread.parentThreadId)}:{};
         state.updateThreadMeta(startedThread.id,{cwd:startedThread.cwd||null,runtime:"codex",runtimeInstanceId:routedServer?.runtimeInstanceId||agentRuntimes.activeInstance().id,environmentId:routedServer?.environmentId??state.settings().activeEnvironmentId??null,deletedAt:null,active:false,ephemeral,catalogHidden:ephemeral,...parent,...codexPermissionProfilePatch(route?.requestParams||{})});
       }
-      if(message?.method==="thread/deleted"&&params.threadId){
-        codexThreadModels.delete(params.threadId);noteCodexTurnEnded(params.threadId);codexFeed.forget(params.threadId);codexAppServerExits.delete(String(params.threadId));const meta=state.threadMeta(params.threadId);state.removeThreadMeta(params.threadId);
-        setTimeout(()=>releaseCodexThreadServer(params.threadId).catch(()=>{}),0);
-        // The thread's checkpoints and their refs go first, while its worktree, which reaches its repository, is still there.
-        checkpoints.forgetThread(params.threadId).then(()=>meta?.cwd?worktreeCleanup.sweep({reason:"thread-delete",path:meta.cwd}):null).catch(error=>cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(error.message+"\n")}));
-      }
+      if(message?.method==="thread/deleted"&&params.threadId)codexThreadDeleted(params.threadId);
       if(message?.method==="thread/archived"&&params.threadId){codexAppServerExits.delete(String(params.threadId));setTimeout(()=>releaseCodexThreadServer(params.threadId).catch(()=>{}),0)}
       if(route?.requestMethod==="thread/unsubscribe"&&!message?.error&&route.requestParams?.threadId){
+        // The thread's app-server goes on while another window still follows the thread.
         const threadId=String(route.requestParams.threadId);const meta=state.threadMeta(threadId);
-        if(!meta.active)setTimeout(()=>releaseCodexThreadServer(threadId).catch(()=>{}),0);
+        if(!meta.active&&!relay.followers(threadId))setTimeout(()=>{if(!relay.followers(threadId))releaseCodexThreadServer(threadId).catch(()=>{})},0);
       }
-      if(message?.method==="turn/started"){markCodexTurnActive(params.threadId,params.turn?.id||params.turnId);noteCodexTurnStarted(params.threadId,params.turn?.id||params.turnId)}
+      if(message?.method==="turn/started"){
+        markCodexTurnActive(params.threadId,params.turn?.id||params.turnId);noteCodexTurnStarted(params.threadId,params.turn?.id||params.turnId);
+        // The new UI hears a turn whoever started it (src/codex-threads.mjs).
+        agentRelay?.codexTurnStarted?.(params.threadId);
+      }
       if(message?.method==="turn/completed"){
         clearCodexRecovery(params.threadId,"completed");noteCodexTurnEnded(params.threadId,params.turn?.id||params.turnId||null);
         // How the turn went, for the thread feed's unseen mark, last error and attention.
@@ -4290,6 +4333,17 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     cleanupDelegationWorkspace:({workspace,parentThread})=>cleanupPreparedDelegationWorkspace(workspace,parentThread),
     // Codex's threads as this server saw them on the Codex socket, for the thread feed's records of them.
     codexThreads:codexFeed,
+    // The Codex threads of the new UI (src/codex-threads.mjs): one more window on the Codex relay, for each thread that works. A mock server
+    // runs no Codex.
+    codexHost:mock?null:host=>createCodexThreads({
+      ...host,connect:options=>relay.connect(options),read:codexRead,state,notes:new CodexTurnNotes(agentThreads.path||null),
+      runs:threadId=>(codexRunningTurns.has(threadId)||codexUnnamedTurns.has(threadId))&&codexThreadServerKeys.has(threadId),
+      ended:threadId=>codexAppServerExits.get(threadId)?.message||null,loaded:threadId=>codexAppServers.has(codexThreadServerKeys.get(threadId)),
+      switchProfile:setCodexThreadProfile,deleted:codexThreadDeleted,project:cwd=>hookProjectFor(cwd,null),profile:()=>codexInstance()?.id||null,atHand:()=>!appServer.idle&&!appServer.error,version:TREBELL_VERSION,env,
+      // As long as any other harness's idle session (src/agent-relay.mjs SESSION_IDLE_MS).
+      idleMs:Number(env.TREBELL_AGENT_SESSION_IDLE_MS)>0?Number(env.TREBELL_AGENT_SESSION_IDLE_MS):undefined,sweepMs:Number(env.TREBELL_AGENT_SESSION_SWEEP_MS)>0?Number(env.TREBELL_AGENT_SESSION_SWEEP_MS):undefined,
+      log:message=>{relayLog.push({at:Date.now(),stream:"Codex threads",text:safeLogText(String(message)+"\n")});if(relayLog.length>250)relayLog.splice(0,relayLog.length-250)},
+    }),
     // The submit's services (src/turn-submit.mjs): what the classic window asks these routes for as it sends, asked of the same code.
     submitServices:{
       environmentAvailable:id=>Boolean(environments.get(id)),
@@ -4366,6 +4420,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(autoPullTimer)clearInterval(autoPullTimer);
       for(const controller of cancellableGitActions.values())cancelGitAction(controller);
       codexGoalContinuations.clear();
+      for(const reader of codexReaders.values())reader.client.close();codexReaders.clear();
       relay.close();
       await agentRelay?.close?.();
       terminalWs?.close();

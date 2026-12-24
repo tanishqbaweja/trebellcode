@@ -64,12 +64,11 @@ test("SIDEBAR-ROW-01 a, b, c: a project is named by its folder's own name, anoth
   assert.equal(pullRequestChip({ pullRequests: [pr(42), pr(43)] }), "#42 +1");
 });
 
-test("SIDEBAR-MENU-01 a, b, e: the menu's items follow the thread's section, and another harness's thread offers Copy ID alone", () => {
-  const native = (kind: ThreadFeedRecord["section"]["kind"]) => ({ harness: "native", section: { kind, name: null } });
+test("SIDEBAR-MENU-01 a, b: the menu's items follow the thread's section", () => {
+  const native = (kind: ThreadFeedRecord["section"]["kind"]) => ({ section: { kind, name: null } });
   assert.deepEqual(menuActions(native("pinned"), true), ["unpin", "snooze", "settle", "fork", "copyId", "archive", "delete"]);
   assert.deepEqual(menuActions(native("snoozed"), false), ["pin", "wake", "settle", "copyId", "archive", "delete"]);
   assert.deepEqual(menuActions(native("settled"), false), ["pin", "snooze", "unsettle", "copyId", "archive", "delete"]);
-  assert.deepEqual(menuActions({ harness: "claude", section: { kind: "pinned", name: null } }, true), ["copyId"]);
 });
 
 test("SIDEBAR-ROW-01, PERF-P1: the rows' clock moves on once a minute, waits while the shown thread's turn runs, and moves on when it ends", () => {

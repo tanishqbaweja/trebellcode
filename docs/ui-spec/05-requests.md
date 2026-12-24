@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-codex): REQUEST-METHODS-01 and REQUEST-APPROVAL-01: Codex's requests come by the agent socket's methods (WIRE-CODEX-02), so the hello names no method of Codex's. Links and device checks are approvals.
 - 2026-12-22 (U2-consent): REQUEST-FORM-01 distinguishes an explicit Claude Code permission question from an empty or mixed form. Only Allow session requests a grant beyond this answer.
 - 2026-12-22 (M2 integration): REQUEST-APPROVAL-01 preserves the original choices and warnings through a handoff in Cursor, Grok Build and Antigravity.
 - 2026-12-22 (U2-2 review): REQUEST-FORM-01 keeps line breaks visible, refuses password fields and impossible choices, and rejects spaces in an address rather than sending a value the browser silently changed.
@@ -32,7 +33,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ### REQUEST-METHODS-01 The requests the new UI answers
 
-- **Milestone:** M1 (the agent socket), M2 (the Codex socket).
+- **Milestone:** M1, M2 (Codex's requests, by the same methods).
 - **What is sent, and when:** the agent socket sends a window four kinds of request. The new UI's hello names, in `answers`, each method whose card or answer it has built (WIRE-HELLO-01), and from the hello on the server gives it only requests of those methods:
 
   | Method | Who asks | Answered by | In `answers` |
@@ -42,7 +43,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   | `mcpServer/elicitation/request` | An MCP server, through Trebell Native (`:1489-1491`) or a relay harness | REQUEST-FORM-01: refused in M1, the form card in M2 | from the item that builds the refusal (M1) |
   | `item/tool/call` | Trebell Native's calls of the app's browser and computer tools (`:1541`) | DESKTOP-TOOLS-01 (12-desktop) | from the item that builds those answers (M1) |
 
-  From M2 the Codex socket's hello names Codex's approval methods too (`item/commandExecution/requestApproval`, `item/fileChange/requestApproval`, `item/permissions/requestApproval`, `applyPatchApproval`, `execCommandApproval`), its questions, forms and tool calls, once the new UI opens that socket (S2-3).
+  Codex's requests come by these methods too: the server asks them in this shape and gives Codex its own back (WIRE-CODEX-02).
 - **States:** a method not yet named (the server gives the window none of it) / named (the window answers each one).
 - **Data:** the methods the relay sends (`serverRequest`, `src/agent-relay.mjs:3014-3030`; `PERSON_REQUESTS`, `:102`); the hello's `answers` (`helloParams`, `src/ui-protocol/hello.mjs:16`) and the routing by method (`takesRequest`, `src/window-hello.mjs:44`; `takes` and `holderFor`, `src/agent-relay.mjs:944-947`); the new UI's list, empty until the cards are built (`ANSWERED_REQUESTS`, `ui-next/src/socket/agent-socket.ts:23`); a request no window takes waits for one (WIRE-REQUEST-01).
 - **Rules:**
@@ -91,13 +92,14 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ### REQUEST-APPROVAL-01 The approval card
 
-- **Milestone:** M1 (`item/tool/requestApproval`), M2 (Codex's approval methods on the Codex socket).
-- **What the person sees:** a card titled by what it asks: the harness's own title where it gives one (Trebell Native always does: "File write needs approval", "Command needs approval", "Browser action needs approval"); else "Command needs approval", "File changes need approval", "Network access needs approval", or, for a request of more access, "Additional access requested" with the access it asks for: network, filesystem, or both. Under the title, what is asked in plain words: Trebell Native says the action and why its access level asks ("Write src/parser.mjs. Supervised asks before each step other than reading this project's files."), with no tool's or policy's name. Then the command it would run, whole, in a code box that scrolls inside itself when long: shown even when the words above say what it does, so nobody allows a command without seeing it. Then the files a change touches, by their paths. Then the buttons: the harness's own choices, in its order, when it sent some; else Deny, Allow session, which reads "Allow commands this session" or "Allow edits this session" where the request says what the session covers, and Allow once, the main one.
+- **Milestone:** M1, M2 (what Codex asks: more access, an app's tool, a page to open, a device check).
+- **What the person sees:** a card titled by what it asks: the harness's own title where it gives one (Trebell Native always does: "File write needs approval", "Command needs approval", "Browser action needs approval"); else "Command needs approval", "File changes need approval", "Network access needs approval", or, for a request of more access, "Additional access requested" with the access it asks for: network, filesystem, or both. Under the title, what is asked in plain words: Trebell Native says the action and why its access level asks ("Write src/parser.mjs. Supervised asks before each step other than reading this project's files."), with no tool's or policy's name. Then the command it would run, whole, in a code box that scrolls inside itself when long: shown even when the words above say what it does, so nobody allows a command without seeing it. Then the files a change touches, by their paths, and how many more there are where the request names some of them only. For a page to open, its address, as a link that opens in the browser. Then the buttons: the harness's own choices, in its order, when it sent some; else Deny, Allow session, which reads "Allow commands this session" or "Allow edits this session" where the request says what the session covers, and Allow once, the main one.
 - **States:** waiting / answering (the answer on its way) / answered / settled elsewhere / the answer not sent (REQUEST-ANSWER-01).
 - **Data:** the request's params: `trebellTitle`, `reason`, `command`, `trebellNotice`, `toolCall` with its call id and kind, and for a relay harness `approvalOptions` and `trebellSessionScope`; Codex's `networkApprovalContext`, `permissions` and `trebellFileChanges` (M2) (`src/agent-relay.mjs:1556`, `:3062`); Trebell Native's card words, which never name a tool or a policy (`nativeApprovalCard`, `src/agent-relay.mjs:226-252`, its titles at `:183-223`); the classic's card (`ApprovalCard`, `ui/src/App.jsx:715-738`); the answers, `{decision}` with `accept`, `acceptForSession` or `decline`, or the option's own `decision` (WIRE-REQUEST-01; `approval-utils.js`).
 - **Rules:**
   - The title, the words and the command come from the request as the server sends them; the card adds no words of its own about what the call does.
   - The command shows whole; a command of several lines keeps its lines.
+  - The host a request wants to reach shows before the words about it. Only an `http` or `https` address is a link; any other shows as words.
   - An option the harness sent answers with its own decision, and its label is shown as sent. When a card moves to another window, keep its option order and show the warning with the choice it names. Never add an unavailable session choice. Cancel this request is not Stop.
   - Allow session is Trebell Native's session grant: the same kind of call does not ask again in that session (`acceptForSession`, `src/agent-relay.mjs:1545`, `:1562`).
 - **Checks:**
@@ -105,7 +107,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - b. Given a Native command `npm test`, then the card shows `npm test` in its code box under the words.
   - c. Given a relay harness's approval with `approvalOptions` "Allow" (`accept`) and "Reject" (`decline`), then the card offers exactly those, in that order, and "Reject" answers `decline`.
   - d. Given Allow once pressed, then the answer is `{"decision":"accept"}`, the card becomes its line ("Allowed once"), and the turn goes on.
-- **Test hooks:** `data-tb="request.approval"` with `data-tb-request-id`; `data-tb="request.command"`; `data-tb="request.files"`; `data-tb="request.option"` with `data-tb-decision`.
+- **Test hooks:** `data-tb="request.approval"` with `data-tb-request-id`; `data-tb="request.command"`; `data-tb="request.files"`; `data-tb="request.moreFiles"`; `data-tb="request.link"`; `data-tb="request.option"` with `data-tb-decision`.
 - **Sources:** `src/agent-relay.mjs:183-252`, `:1545-1562`, `:3034-3080`; `ui/src/App.jsx:715-738`; WIRE-REQUEST-01; LEDGER-REQ-9, LEDGER-REQ-14, LEDGER-REQ-57, LEDGER-REQ-64, LEDGER-REQ-65.
 
 ### REQUEST-QUESTION-01 The question card
@@ -115,6 +117,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **States:** waiting / answering / answered / cancelled / the answer not sent (REQUEST-ANSWER-01).
 - **Data:** the request's `questions`, each `{id, header, question, options, allowMultiple, required, allowCustomAnswer}` (WIRE-REQUEST-01's example; `src/agent-relay.mjs:3082-3090`); the answer `{answers:{<id>:{answers:[...]}}}`, and Cancel's `{answers:{}}` (`ui/src/App.jsx:4977-4978`); an option answers with its `value` where it has one, else its label (`choiceValue`, `ui/src/components/QuestionModal.jsx:29`); files, uploaded as the composer's are (COMPOSER-ATTACH-01) and checked before the answer goes (`POST /api/attachments/validate`, `src/gui-server.mjs:3751`), which names a document by the file its text was extracted to; the classic's dialog (`ui/src/components/QuestionModal.jsx:32-104`).
 - **Rules:**
+  - A question marked `secret` hides what is typed and takes no files. Its answer goes to the harness and shows nowhere in the window.
   - A question that takes only its own options (`allowCustomAnswer` false) shows no field and no Attach files, and answers with the option picked.
   - A question marked not required may be left without an answer.
   - Files go with their own question's answer only: up to 100 files across the card, a file refused for its size is named while the files taken stay, and a remove takes only its own file.
@@ -179,7 +182,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ## Later
 
-- **M2:** Codex's approvals, questions, forms and auto review denials (a request row with Allow anyway and Dismiss) on the Codex socket; the digit keys that pick a question's option; user verification.
+- **M2:** Codex's auto review denials (a request row with Allow anyway and Dismiss); the digit keys that pick a question's option.
 - **M4:** an app request's own approval and its close button (LEDGER-REQ-37 to LEDGER-REQ-41).
 
 ## The ledger's request rows of M1
@@ -205,6 +208,6 @@ Every row of `ledger.md` in the requests area (REQ) with milestone M1, and the i
 | LEDGER-REQ-54 | REQUEST-PLACE-01 (a card waits until it is answered: the server gives approvals no time limit, WIRE-REQUEST-01) |
 | LEDGER-REQ-55 | REQUEST-ANSWER-01, REQUEST-PLACE-01 |
 | LEDGER-REQ-56 | REQUEST-PLACE-01, restated: a request shows in its own thread, and outside it on that thread's row and in the window's title |
-| LEDGER-REQ-57 | REQUEST-APPROVAL-01, REQUEST-ANSWER-01; Codex's older shapes come with the Codex socket, M2 |
+| LEDGER-REQ-57 | REQUEST-APPROVAL-01, REQUEST-ANSWER-01, WIRE-CODEX-02 (Codex's older shapes) |
 | LEDGER-REQ-64 | REQUEST-APPROVAL-01 |
-| LEDGER-REQ-65 | REQUEST-APPROVAL-01 (the title and the access named); Codex's permission requests come with the Codex socket, M2 |
+| LEDGER-REQ-65 | REQUEST-APPROVAL-01 (the title and the access named), WIRE-CODEX-02 |

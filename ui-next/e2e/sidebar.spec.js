@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { hook } from "./helpers.js";
-import { agentStandIn, feedRecord, rpcError, standInFeed, storedThread, WITHOUT_FEED } from "./agent-stand-in.js";
+import { agentStandIn, feedRecord, rpcError, standInFeed, storedThread, WITH_FEED, WITHOUT_FEED } from "./agent-stand-in.js";
 
 // The new UI's sidebar, part 1 (U1-12a), checked on the app at /next/ with a stand-in for the agent socket (agent-stand-in.js): its
 // sections and rows from the feed (02-sidebar, WIRE-FEED-01 to WIRE-FEED-04), and until S1-11 from thread/list and the status events;
@@ -299,15 +299,18 @@ test("SIDEBAR-ROW-01 f, PERF-P1: while a reply streams into the shown thread for
   await expect(row(page,"th-other").locator('[data-tb="sidebar.row.age"]')).toHaveText("1m");
 });
 
-test("SIDEBAR-MENU-01 a, b, e: a row's menu offers the items of the thread's section, and another harness's thread Copy ID alone",async({page})=>{
+test("SIDEBAR-MENU-01 a, b, e, g, LEDGER-THREAD-98: a row's menu offers the items of the thread's section, the same in every harness the window can send to, and Copy ID alone in one it cannot",async({page})=>{
   const feed=standInFeed([
     feedRecord("th-pinned",{section:{kind:"pinned",name:null}}),
     feedRecord("th-a"),
     feedRecord("th-snoozed",{section:{kind:"snoozed",name:null}}),
     feedRecord("th-settled",{section:{kind:"settled",name:null}}),
     feedRecord("th-claude",{harness:"claude"}),
+    feedRecord("th-codex",{harness:"codex",section:{kind:"pinned",name:null}}),
+    feedRecord("th-cursor",{harness:"cursor"}),
+    feedRecord("th-muse",{harness:"muse"}),
   ]);
-  await agentStandIn(page,{answer:feedAnswers(feed)});
+  await agentStandIn(page,{answer:feedAnswers(feed),features:[...WITH_FEED,"submit"],relayThreads:()=>["codex","claude","cursor","muse"],harnessSends:()=>["native","codex","claude","cursor"]});
   await page.goto("/next/");
   await section(page,"snoozed").click();
   await section(page,"settled").click();
@@ -324,7 +327,11 @@ test("SIDEBAR-MENU-01 a, b, e: a row's menu offers the items of the thread's sec
   expect(await itemsOf("th-a")).toEqual(["pin","snooze","settle","fork","copyId","archive","delete"]);
   expect(await itemsOf("th-snoozed")).toEqual(["pin","wake","settle","fork","copyId","archive","delete"]);
   expect(await itemsOf("th-settled")).toEqual(["pin","snooze","unsettle","fork","copyId","archive","delete"]);
-  expect(await itemsOf("th-claude")).toEqual(["copyId"]);
+  expect(await itemsOf("th-claude")).toEqual(["pin","snooze","settle","fork","copyId","archive","delete"]);
+  expect(await itemsOf("th-codex")).toEqual(["unpin","snooze","settle","fork","copyId","archive","delete"]);
+  // Cursor's session says whether it can fork, and this one has not been read.
+  expect(await itemsOf("th-cursor")).toEqual(["pin","snooze","settle","copyId","archive","delete"]);
+  expect(await itemsOf("th-muse")).toEqual(["copyId"]);
   // COMPONENT-MENU-01 a: one row's menu is open at a time.
   await row(page,"th-a").click({button:"right"});
   await row(page,"th-pinned").click({button:"right"});

@@ -71,6 +71,8 @@ export const fileChangeItem=z.object({type:z.literal("fileChange"),id:itemId,sta
 export const mcpToolCallItem=z.object({
   type:z.literal("mcpToolCall"),id:itemId,server:z.string(),tool:z.string(),
   arguments:z.unknown().optional(),result:z.unknown().optional(),status:toolStatus,
+  // What the server's tool said last of how far it is, while the call runs.
+  progress:z.string().optional(),
 });
 const contentItem=z.object({type:z.string().min(1)});
 export const dynamicToolCallItem=z.object({
@@ -89,6 +91,8 @@ export const imageGenerationItem=z.object({type:z.literal("imageGeneration"),id:
 export const contextItem=z.object({type:z.literal("context"),id:itemId,title:z.string(),files:z.int().nonnegative(),tokens:z.number().nonnegative(),status:toolStatus});
 // Codex stores a compaction's item only once it is done, with no status.
 export const contextCompactionItem=z.object({type:z.literal("contextCompaction"),id:itemId,status:toolStatus.optional()});
+// What a harness itself tells the person in the turn (timelineItem in src/timeline-items.mjs): a warning holds their message or turn up.
+export const noticeItem=z.object({type:z.literal("notice"),id:itemId,title:z.string(),tone:z.enum(["info","warning"])});
 export const sessionHandoffItem=z.object({type:z.literal("sessionHandoff"),id:itemId,harness:nullableString.optional(),title:z.string()});
 // The kinds of M4 (work given to other agents, a review's start and end) keep their harnesses' own statuses until M4 settles them.
 export const collabAgentToolCallItem=z.object({type:z.literal("collabAgentToolCall"),id:itemId,tool:z.string(),status:z.string().optional()});
@@ -100,7 +104,7 @@ export const exitedReviewModeItem=z.object({type:z.literal("exitedReviewMode"),i
 export const knownTimelineItem=z.discriminatedUnion("type",[
   userMessageItem,textSegmentItem,agentMessageItem,reasoningItem,planItem,commandExecutionItem,fileChangeItem,mcpToolCallItem,
   dynamicToolCallItem,webSearchItem,imageViewItem,imageGenerationItem,contextItem,contextCompactionItem,sessionHandoffItem,
-  collabAgentToolCallItem,subAgentActivityItem,enteredReviewModeItem,exitedReviewModeItem,
+  collabAgentToolCallItem,subAgentActivityItem,enteredReviewModeItem,exitedReviewModeItem,noticeItem,
 ]);
 export const ITEM_KINDS=Object.freeze(knownTimelineItem.options.map(option=>option.shape.type.value));
 // A kind the window does not know is an item too: it shows as one step line naming its kind and is never dropped in silence

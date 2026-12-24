@@ -118,7 +118,8 @@ export function harnessSendCheck(thread,harnessReady){
  *   the relay's harness, threads and Trebell's state.
  * - harnesses: the other harnesses a granted window can send to, or null. ready(destination) checks a thread's stored owner, profile,
  *   environment and folder and any running session; profile(runtime, id) is the profile a new thread starts in (the one asked for, or
- *   the harness's own when none is), null without one; turnEnd(threadId, turnId, signal) waits for a turn to end.
+ *   the harness's own when none is), null without one; turnEnd(threadId, turnId, signal) waits for a turn to end. For Codex,
+ *   prepare(threadId) follows a thread that works before anything is read of it, and modes(profile) gives Codex's own working modes.
  * - services: what the classic window asks the GUI server's routes for as it sends, asked of the same code (src/gui-server.mjs gives its
  *   own): environmentAvailable(id) (a named profile is enabled), cloneJob({path, environmentId, id?}) (the project's clone, then its job
  *   by id), validateAttachments({paths, environmentId})
@@ -195,6 +196,16 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     return picks;
   }
   const draftPaths=draft=>draft.attachments.map(file=>file.path);
+  // Codex opens a file from the line of the message that names it, a document's with the file its text was put in (the file check's answer).
+  // Every other harness gets an item for each file, and so does a queue, which keeps a message as every harness's is kept.
+  function messageInput({asked:{harness,draft},texts},{queued=false}={}){
+    if(harness!=="codex"||queued)return turnInput(queued?"queue":harness,draft.text,draftPaths(draft));
+    const names=new Map(draft.attachments.map(file=>[file.path,attachmentName(file.name.trim()||file.path)]));
+    return turnInput(harness,draft.text,draftPaths(draft),{displayName:path=>names.get(path)??attachmentName(path),textPath:path=>texts.get(path)??null});
+  }
+  // The level and tier a Codex turn names. Codex goes on with those of the turn before, so a level nobody picked is said too: the thread's
+  // own while it stays on its model, else the model's. A tier nobody picked is the thread's, or the person's Codex settings', to say.
+  const codexChoices=(asked,thread,metadata)=>({threadId:thread.id,model:asked.model,effort:asked.thinking??(thread.model===asked.model?thread.settings?.effort:null)??metadata?.defaultReasoningEffort??null,serviceTier:asked.speed??null});
   // What another harness's queued message starts with. Its thread holds only some of the composer's picks.
   const queuedPicks=({model,thinking,speed,modelOptions,permissionMode,collaborationMode,providerAgent,desktopTools})=>({model,thinking,speed,modelOptions,permissionMode,collaborationMode,providerAgent,desktopTools});
   const queuedDraft=input=>({
@@ -206,7 +217,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
   // A turn runs in the thread, or one is under way and does not exist yet: a turn/start on its way (a window's own send while its
   // harness starts or its files are read, a queued follow-up's), or a submission of the thread that has not started its turn yet.
   function busy(threadId,record){
-    const last=lastTurnOf(threadId);if(last?.status==="inProgress")return {turnId:String(last.id)};
+    const last=lastTurnOf(threadId);if(last?.status==="inProgress")return {turnId:last.id==null?null:String(last.id)};
     if(starting(threadId))return {turnId:null};
     for(const other of submissions.values())if(other!==record&&other.state==="running"&&other.threadId===threadId&&!other.followUp)return {turnId:null};
     return null;
@@ -254,7 +265,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
   async function filesStep(record,environmentId){
     const {draft}=record.asked;
     stepEvent(record,"files","running");
-    try{await untilCancelled(record,services.validateAttachments({paths:draftPaths(draft),environmentId}))}
+    try{for(const file of (await untilCancelled(record,services.validateAttachments({paths:draftPaths(draft),environmentId})))?.files||[])if(file?.textPath)record.texts.set(String(file.path),String(file.textPath))}
     catch(error){
       if(stopped(record))throw new Ended();
       const missing=error?.missingPaths?.length>0,paths=new Set(missing?error.missingPaths:error?.unreadablePaths);
@@ -315,7 +326,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     const params=threadStartParams({model,provider,agentRuntime:asked.harness,cwd,projectless,permissionMode:asked.permissionMode,providerAgent:asked.providerAgent,taskText:asked.draft.text,availability:availability(asked,projectless,capabilities),runtimeCapabilities:capabilities,toolCatalog:sharedToolCatalog,projectId:null});
     // A project in an environment other than the one Trebell has active names its own; the classic window only ever sends to the active
     // one, and so sends none.
-    if(record.relay)Object.assign(params,{runtimeInstanceId:record.profile,environmentId:null});
+    // Codex's own approval and sandbox settings cannot tell every access level apart.
+    if(record.relay)Object.assign(params,{runtimeInstanceId:record.profile,environmentId:null,...(asked.harness==="codex"?{permissionProfile:asked.permissionMode}:{})});
     else if(environmentId!==undefined&&(environmentId??null)!==(settings()?.activeEnvironmentId??null))params.environmentId=environmentId??null;
     let thread;
     // Unlike a read, a start can already have created the thread. Keep its id for the returned draft even if Stop came meanwhile.
@@ -387,7 +399,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       return packet;
     }
     const delivered=contextProvenance.repositoryContextDeliveryPacket(packet,{seedOnly});
-    await keep({trebellContext:{...delivered,userTask:text,queryTask:task,continuityTask,runtime,delivery:"promptPreamble"},trebellContextError:null,trebellContextPressure:null});
+    await keep({trebellContext:{...delivered,userTask:text,queryTask:task,continuityTask,runtime,delivery:runtime==="codex"?"additionalContext":"promptPreamble"},trebellContextError:null,trebellContextPressure:null});
     if(!stopped(record))stepEvent(record,"context","done",{detail:{files:Array.isArray(delivered.items)?delivered.items.length:0}});
     return delivered;
   }
@@ -395,10 +407,11 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     const {asked}=record;
     stepEvent(record,"turn","running");
     const params=turnStartParams({threadId:thread.id,model,provider,agentRuntime:asked.harness,cwd,permissionMode:asked.permissionMode,providerAgent:asked.providerAgent,
-      settings:pickedSettings(asked,provider),metadata,codexThread:null,collaborationModes:record.relay&&capabilities.collaborationModes?turnModes:[],collaborationMode:asked.collaborationMode||"default",
-      input:turnInput(asked.harness,asked.draft.text,draftPaths(asked.draft)),text:asked.draft.text,availability:availability(asked,projectless,capabilities),
+      settings:pickedSettings(asked,provider),metadata,codexThread:asked.harness==="codex"?codexChoices(asked,thread,metadata):null,collaborationModes:record.relay&&capabilities.collaborationModes?(asked.harness==="codex"&&await harnesses.modes?.(record.profile))||turnModes:[],collaborationMode:asked.collaborationMode||"default",
+      input:messageInput(record),text:asked.draft.text,availability:availability(asked,projectless,capabilities),
       runtimeCapabilities:capabilities,contextPacket:packet,contextProvenance,goalContext:null,additionalContext:null,toolAllowlist:null});
-    record.phase="starting";
+    if(asked.harness==="codex"){params.permissionProfile=asked.permissionMode;params.modelLabel=metadata?.name||null}
+    checkCancel(record);record.phase="starting";
     // A reconnect can replace the sending window during startup. Only the relay sees this guard and the sender.
     // A queued message's questions go to the window that queued it, which the queue keeps (queuedSubmissionId).
     const guarded=record.relay?{checkSelection:record.checkSelection,...(record.queued?{queuedSubmissionId:record.queued.id}:{sender:()=>record.window})}:{};
@@ -435,7 +448,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     const {asked}=record,text=asked.draft.text;
     stepEvent(record,"queue","running");
     let queued;
-    try{queued=(await request(record.window,"thread/queue/add",{threadId:thread.id,input:turnInput(asked.harness,text,draftPaths(asked.draft)),clientUserMessageId:"trebell-queue-"+newId(),dynamicToolNamespaces:turnToolNamespaces(text,availability(asked,projectless,capabilities),capabilities)},{clientMessageId:record.clientMessageId,submitReceipt:record.receipt,...own(record),...(record.relay?{send:queuedPicks(asked)}:{})}))?.queuedSubmission}
+    try{queued=(await request(record.window,"thread/queue/add",{threadId:thread.id,input:messageInput(record,{queued:true}),clientUserMessageId:"trebell-queue-"+newId(),dynamicToolNamespaces:turnToolNamespaces(text,availability(asked,projectless,capabilities),capabilities)},{clientMessageId:record.clientMessageId,submitReceipt:record.receipt,...own(record),...(record.relay?{send:queuedPicks(asked)}:{})}))?.queuedSubmission}
     catch(error){stepEvent(record,"queue","failed");fail(record,{code:"not-queued",message:plain(error)});return}
     if(!queued?.id){stepEvent(record,"queue","failed");fail(record,{code:"not-queued",message:"The thread's queue did not take the message."});return}
     stepEvent(record,"queue","done",{detail:{queuedSubmissionId:String(queued.id)}});done(record);
@@ -446,7 +459,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     if(!capabilities.steering)return refuse(record,"cannot-steer",`${harnessName(asked.harness)} cannot take a message into its running turn. Queue it instead.`);
     stepEvent(record,"steer","running");
     let steered;
-    try{steered=await request(record.window,"turn/steer",{threadId:thread.id,expectedTurnId:turnId,input:turnInput(asked.harness,asked.draft.text,draftPaths(asked.draft)),...harnessThreadOptions(asked.harness,{permissionMode:asked.permissionMode})},{clientId:record.clientMessageId,submitReceipt:record.receipt,...own(record)})}
+    try{steered=await request(record.window,"turn/steer",{threadId:thread.id,expectedTurnId:turnId,input:messageInput(record),...harnessThreadOptions(asked.harness,{permissionMode:asked.permissionMode})},{clientId:record.clientMessageId,submitReceipt:record.receipt,...own(record)})}
     catch(error){
       stepEvent(record,"steer","failed");
       const last=lastTurnOf(thread.id);
@@ -518,6 +531,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       if(asked.draft.attachments.length&&!checksFiles)return refuse(record,"not-connected","This server cannot check the attachments. Send from the classic window.");
     }
     if("threadId" in target){
+      // Codex's threads live with Codex: one that works is followed first, so what runs in it is known.
+      if(record.relay)await untilCancelled(record,Promise.resolve(harnesses.prepare?.(target.threadId)));
       thread=threadOf(target.threadId);
       if(!thread)return fail(record,{code:"thread-missing",message:"This thread is no longer there, so the message was not sent."});
       if(thread.runtime!==asked.harness)return refuse(record,"harness-not-supported",`This thread belongs to ${harnessName(thread.runtime)}. Reopen it with that harness before sending.`);
@@ -607,7 +622,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
 
   function newRecord(asked,fields){
     let settle;const record={
-      relay:false,granted:false,receipt:null,assignment:null,queued:null,profile:null,
+      relay:false,granted:false,receipt:null,assignment:null,queued:null,profile:null,texts:new Map(),
       id:"sub-"+newId(),clientMessageId:asked.clientMessageId,asked,state:"running",phase:"preparing",step:null,steps:[],threadId:null,turnId:null,turn:null,
       followUp:false,cancelRequested:false,interrupted:false,send:null,abort:new AbortController(),reason:null,error:null,endedAtMs:null,
       ended:new Promise(resolve=>{settle=resolve}),...fields,
@@ -648,7 +663,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     let assignment=null;
     if(saved){
       if(saved.sendHash!==receipt.sendHash||!saved.threadId||(opening?!saved.turnId:saved.threadId!==asked.target.threadId))throw conflictingId();
-      assignment=opening?saved:existingTake(saved.threadId,asked.clientMessageId,saved.turnId);
+      assignment=opening||saved.taken?saved:existingTake(saved.threadId,asked.clientMessageId,saved.turnId);
       if(!assignment)throw unreadable("This message is no longer in the thread or its queue, so it was not sent again.");
     }
     const record=newRecord(asked,{window:context,relay,granted,receipt,assignment});
