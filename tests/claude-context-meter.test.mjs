@@ -27,7 +27,7 @@ const started=(id,usage)=>({type:"stream_event",parent_tool_use_id:null,event:{t
 const delta=usage=>({type:"stream_event",parent_tool_use_id:null,event:{type:"message_delta",delta:{stop_reason:"end_turn"},usage}});
 const reading=(input,cacheRead,cacheWrite,output)=>({totalTokens:input+cacheRead+cacheWrite+output,inputTokens:input+cacheRead+cacheWrite,cachedInputTokens:cacheRead,cacheWriteInputTokens:cacheWrite,outputTokens:output});
 // Claude Code's own context reading, as its control request answers it, by model.
-const contextUsage=windows=>({getContextUsage:(options,call)=>{const window=windows[call.options.model]??windows.default;return {rawMaxTokens:window,maxTokens:window,totalTokens:20_000,percentage:10,isAutoCompactEnabled:true}}});
+const contextUsage=windows=>({getContextUsage:(options,call)=>{const window=windows[call.model]??windows.default;return {rawMaxTokens:window,maxTokens:window,totalTokens:20_000,percentage:10,isAutoCompactEnabled:true}}});
 
 test("the context is the latest root request's prompt from the stream, against Claude Code's window for the model, and the result keeps the turn's total and cost",async()=>{
   const {sdk,calls}=scriptedClaudeSdk({
@@ -76,13 +76,22 @@ test("the context is the latest root request's prompt from the stream, against C
   assert.equal(shown.at(-1).cost.amount.toFixed(2),"0.15","the turn's own cost");
   assert.equal(calls[0].log.filter(entry=>entry[0]==="getContextUsage").length,1,"the same model is not asked again");
 
-  // Another model runs in a process of its own, whose window Claude Code is asked for once.
+  // The same Claude Code goes on with another model, whose window it is asked for once.
   await claude.setModel("haiku");
   await claude.prompt([{type:"text",text:"Summarize the parser"}]);
-  assert.equal(calls.length,2);
-  assert.deepEqual(calls[1].log.filter(entry=>entry[0]==="getContextUsage").map(entry=>entry[1]),[{detail:"summary"}]);
+  assert.equal(calls.length,1);
+  assert.deepEqual(calls[0].log.filter(entry=>entry[0]==="getContextUsage").map(entry=>entry[1]),[{detail:"summary"},{detail:"summary"}]);
   await tick();
   assert.equal(meters(claude).at(-1).size,100_000,"the model's own window");
+});
+
+test("WIRE-CLAUDE-01: a model picked in the middle of a turn has its own window on the meter from the next request on, also before Claude Code names it",async()=>{
+  const gate=Promise.withResolvers(),{sdk,calls}=scriptedClaudeSdk({control:contextUsage({default:200_000,haiku:100_000}),turn:async({message,emit})=>{
+    emit(started("m1",{input_tokens:5000,output_tokens:1}));await gate.promise;emit(started("m2",{input_tokens:6000,output_tokens:1}));await tick();await tick();emit(delta({output_tokens:9}));emit(claudeResult(message));
+  }});
+  const claude=session(sdk);await claude.start();const turn=claude.prompt([{type:"text",text:"Read the notes"}]);while(!meters(claude).some(update=>update.size))await tick();
+  assert.equal(await claude.goOnWith({model:"haiku"}),true);gate.resolve();await turn;
+  assert.deepEqual([meters(claude).find(update=>update.size).size,meters(claude).at(-1).size,calls.length],[200_000,100_000,1]);await claude.close();
 });
 
 test("an assistant snapshot fills in a prompt the stream sent as zeros and reports a request it did not stream, but no synthetic frame",async()=>{

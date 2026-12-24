@@ -16,6 +16,7 @@ import { conventionalWorkspaceAlias, conventionalWorkspaceFallback, rootRelative
 import { applyReplaceTextHunks, compactReplaceDiff, replaceTextHunks } from "./native-replace-text.mjs";
 import { MAX_PROCESS_WAIT_MS } from "./native-background-processes.mjs";
 import { imageDecodeProblem } from "./native-image-check.mjs";
+import { pictureType } from "./picture-type.mjs";
 
 const DEFAULT_READ_BYTES=256*1024;
 const MAX_EDIT_BYTES=2*1024*1024;
@@ -63,9 +64,7 @@ async function writeWorkspaceBinary(located,encoded,{environments,environmentId}
 }
 
 function supportedImageMime(bytes){
-  if(bytes.length>=8&&bytes.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return "image/png";
-  if(bytes.length>=3&&bytes[0]===0xff&&bytes[1]===0xd8&&bytes[2]===0xff)return "image/jpeg";
-  if(bytes.length>=12&&bytes.toString("ascii",0,4)==="RIFF"&&bytes.toString("ascii",8,12)==="WEBP")return "image/webp";
+  const type=pictureType(bytes);if(type==="image/png"||type==="image/jpeg"||type==="image/webp")return type;
   throw new Error("Not a supported image (PNG, JPEG, or WebP required)");
 }
 

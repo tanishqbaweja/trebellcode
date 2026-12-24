@@ -266,6 +266,7 @@ export async function scanClaudeHistory({listSessionsFn=null,maxSessions=MAX_CLA
       id:stableId("claude",sessionId+"\n"+pathKey(cwd)),
       source:"claude",providerSessionId:sessionId,cwd,title,preview:String(session.firstPrompt||title).replace(/\s+/g," ").trim().slice(0,240),
       model:null,updatedAt:Number(session.lastModified)||0,createdAt:Number(session.createdAt)||0,gitBranch:session.gitBranch||null,
+      ...(session.customTitle?{given:String(session.customTitle).trim()}:{}),
     });
   }
   return candidates.sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0)).slice(0,maxSessions);
@@ -277,7 +278,7 @@ export async function scanLocalAgentHistory(options={}){
   ]);
   return [...codex,...claude].sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
 }
-function messageText(message){
+export function claudeMessageText(message){
   const value=message?.message??message;
   if(typeof value==="string")return value.trim();
   const content=value?.content;
@@ -290,7 +291,7 @@ function messageText(message){
   }).filter(Boolean).join("\n").trim();
 }
 // A compaction's summary, which Claude Code's chain after a compaction starts at (the SDK marks it is_meta and isCompactSummary).
-function claudeCompactSummary(message){return message?.type==="user"&&message.is_meta===true&&message.isCompactSummary===true}
+export function claudeCompactSummary(message){return message?.type==="user"&&message.is_meta===true&&message.isCompactSummary===true}
 // A Claude session's latest turns, as Claude resumes it: from its newest message back, each user message with text opens a turn and
 // the assistant text after it joins that turn, up to MAX_IMPORTED_TURNS turns and MAX_IMPORTED_CHARS of text. Tool calls and
 // results have no text and take no room, and a compaction's summary (is_meta) is not a request the person sent. Replies that follow
@@ -303,7 +304,7 @@ export function claudeMessagesToTurns(messages,{createdAt=Date.now()}={}){
     // replies: the replies kept since the last request kept, which a compaction's summary before them opens a turn for.
     if(claudeCompactSummary(message)){if(replies){kept.push({message,compaction:true});opened++;replies=0}continue}
     if((message?.type!=="user"&&message?.type!=="assistant")||message.is_meta===true)continue;
-    const text=messageText(message).slice(0,MAX_MESSAGE_CHARS);if(!text)continue;
+    const text=claudeMessageText(message).slice(0,MAX_MESSAGE_CHARS);if(!text)continue;
     // Past the bound an older turn is left out whole; the newest keeps its request and its latest replies.
     if(full||chars+text.length>MAX_IMPORTED_CHARS){if(opened)break;full=true;if(message.type==="assistant")continue}
     chars+=text.length;kept.push({message,text});if(message.type==="user"){opened++;replies=0}else replies++;
@@ -334,11 +335,12 @@ export async function importClaudeHistory(agentThreads,candidate,{getSessionMess
     runtime:"claude",cwd:candidate.cwd,providerSessionId:candidate.providerSessionId,model:candidate.model||null,
     name:candidate.title||null,preview:candidate.preview||candidate.title||null,turns,
     createdAt:candidate.createdAt,updatedAt:candidate.updatedAt,
-    providerMeta:{historyImport:{source:"claude",sourceId:candidate.id,importedAt:Date.now()}},
+    // name: the one the session had been given, which one given in a terminal later is told from (claude-sessions.mjs).
+    providerMeta:{historyImport:{source:"claude",sourceId:candidate.id,importedAt:Date.now(),name:candidate.given||null}},
   });
   return {status:"imported",thread};
 }
 export function publicHistoryCandidate(candidate,{alreadyImported=false}={}){
-  const {sourcePath:_sourcePath,...publicCandidate}=candidate;
+  const {sourcePath:_sourcePath,given:_given,...publicCandidate}=candidate;
   return {...publicCandidate,alreadyImported:Boolean(alreadyImported)};
 }

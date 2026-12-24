@@ -165,6 +165,9 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | `composer.profile.running` | Stop the running turn before switching the profile | Why the picker is off; it names the account until then |
 | `composer.profile.switching` | Checking the profile | The same, while the server checks the picked one; it names the account until then |
 | `composer.profile.failed` | Could not switch to {profile}. | The note line, followed by the reason |
+| `composer.profile.endsWork` | one: Claude Code still runs {work} in the background. Switching to {profile} ends it.; other: Claude Code still runs {count} things in the background: {work}. Switching to {profile} ends them. | The question before a switch that would end background work; work: each by its name |
+| `composer.profile.endWork` | one: Switch and end it; other: Switch and end them | Its yes |
+| `composer.profile.keepWork` | one: Keep it running; other: Keep them running | Its no, which has the keyboard |
 | `harness.otherThread` | This thread runs on {harness}, so it opens in the classic UI. | The lane for a thread of another harness, with Back to classic |
 | `panel.noThread` | Open a thread to see its details here | The right panel with no thread open |
 | `lane.opening` | Opening thread | The lane while a thread not in the cache opens, from 200 ms |
@@ -574,6 +577,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.live.answering` | {model} is answering | The same once the call's text or reasoning starts to come |
 | `conv.live.helpers` | one: Waiting for {count} helper; other: Waiting for {count} helpers | The same while nothing is open but the helpers the model gave work to |
 | `conv.live.retry` | Waiting to send the request again | The live tool line while a harness waits to send its own request again (CONV-RETRY-01) |
+| `conv.live.connection` | Waiting for the connection to {harness} | The same while the harness runs and its connection is away (CONV-RETRY-01) |
 | `conv.live.servers` | one: Starting the MCP server {names}; other: Starting the MCP servers {names} | The live tool line while a turn has done nothing yet and its harness still starts these |
 | `conv.live.steps` | one: {step} and 1 more; other: {step} and {count} more | The same while several steps are open, `{step}` the words of the one that started last (CONV-STEP-01) |
 | `conv.turn.meta` | {harness}, {model}, {access} | The right side of the working and fold lines |
@@ -801,7 +805,8 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.slash.new` | Start a new thread | `/new` |
 | `composer.slash.feedback` | Send OpenAI this thread and its logs, with your words | `/feedback`, on a Codex thread |
 | `composer.slash.feedbackSent` | OpenAI has your feedback. | The composer's note once Codex has sent it |
-| `composer.levels.now` | Codex goes on with it from its next step. | After a model, level or speed picked while a Codex turn runs, which took it (COMPOSER-HARNESS-01) |
+| `composer.levels.now` | {harness} goes on with it from its next step. | After a model, level or speed picked while a turn of Codex runs, or a model while one of Claude Code runs, which took it (COMPOSER-HARNESS-01) |
+| `composer.levels.soon` | {harness} has it, and uses it with your next message at the latest. | The same for a level or speed in a turn of Claude Code, which can finish the turn at the old one |
 | `composer.levels.next` | This turn goes on as it is. Your next message uses it. | The same, where the turn could not take it |
 | `composer.plan.prompt` | Create a clear execution plan, then carry it out. | The words `/plan` puts in the draft |
 | `composer.slash.failed` | Could not run {command}. | The note line, followed by the reason |
@@ -826,6 +831,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.speed.fast` | Fast | The same |
 | `composer.speed.fastNote` | Faster answers, at a higher price | Under Fast |
 | `composer.access` | Access | The access level picker's name (COMPOSER-ACCESS-01); its options are `access.*` |
+| `composer.access.autoAsks` | {harness} asks for every step with this model. | Under Auto in its list, for a model without Auto (COMPOSER-ACCESS-01) |
 | `composer.workspace.thisFolder` | This folder | The footer's workspace in a project |
 | `composer.context` | Context | The context meter's name (COMPOSER-CONTEXT-01) |
 | `composer.context.tip` | {used} of {window} tokens in the last request, {total} in this turn so far | Its tooltip |

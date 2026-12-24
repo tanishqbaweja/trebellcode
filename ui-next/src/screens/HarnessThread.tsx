@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { appComposerCommands, appComposerSession, startAppComposer } from "../app/app-composer";
 import { appSavedPicks, readAppSettings } from "../app/app-settings";
-import { useAccessLimits } from "../app/access-limits";
+import { useAccessLimits, useEffortLimits } from "../app/access-limits";
 import { useHarnessModels } from "../app/harness-models";
 import { recordFolder } from "../app/new-draft";
 import { useSendsTo } from "../app/shown-harness";
@@ -70,6 +70,7 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
   const record = useTrebell(state => state.threads.byId[threadId]);
   const project = recordFolder(record);
   const limits = useAccessLimits(harness, record ? profile : undefined, project?.path ?? null);
+  const effortLimits = useEffortLimits(harness, record ? profile : undefined, project?.path ?? null);
   const session = appComposerSession();
   const draftKey = threadDraftKey(threadId);
   const { send, stop, compact, carryOn } = threadActions(threadId, session, harness);
@@ -78,13 +79,14 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
   const commands = useMemo(() => codex
     ? { ...appComposerCommands, feedback: async (reason: string) => { await appTimeline()?.sendFeedback(threadId, reason); } }
     : appComposerCommands, [codex, threadId]);
-  // A pick made while Codex works says whether the turn that runs takes it or the next message does.
-  const keepLevels = useCallback((levels: ThreadLevels) => {
-    const working = composerTurn(trebellStore.getState(), threadId) !== "none";
-    void appTimeline()?.keepLevels(threadId, levels).then(taken => {
-      if (working) session.drafts.update(draftKey, draft => ({ ...draft, note: { kind: "command", lines: [{ id: taken ? "composer.levels.now" : "composer.levels.next" }] } }));
+  // A pick made while Codex or Claude Code works says whether the turn that runs takes it or the next message does. Claude Code can go on at
+  // the old level until the next message.
+  const levelsPicked = useCallback((levels: ThreadLevels) => {
+    const working = composerTurn(trebellStore.getState(), threadId) !== "none", timeline = appTimeline();
+    void (codex ? timeline?.keepLevels(threadId, levels) : working ? timeline?.goOnWith(threadId, levels) : undefined)?.then(taken => {
+      if (working) session.drafts.update(draftKey, draft => ({ ...draft, note: { kind: "command", lines: [!taken ? { id: "composer.levels.next" } : { id: codex || levels.model ? "composer.levels.now" : "composer.levels.soon", values: { harness: name } }] } }));
     });
-  }, [threadId, session, draftKey]);
+  }, [codex, name, threadId, session, draftKey]);
   return (
     <section className={styles.thread} data-tb="thread" data-tb-thread-id={threadId}>
       {inBrowser && (
@@ -110,7 +112,8 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
         harness={name}
         relay={relayOf(harness)}
         limits={limits}
-        {...(codex ? { onLevels: keepLevels } : {})}
+        effortLimits={effortLimits}
+        {...(codex || harness === "claude" ? { onLevels: levelsPicked } : {})}
         pickers={<ThreadProfile threadId={threadId} harness={harness} profile={profile ?? null} project={project ?? null} session={session} draftKey={draftKey} />}
         models={models}
         saved={appSavedPicks}

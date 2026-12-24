@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
-import { readFile, stat } from "node:fs/promises";
+import { open, readFile, stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { WebSocketServer } from "ws";
 import { AcpAgentSession } from "./acp-agent-session.mjs";
@@ -62,7 +62,10 @@ import { refusalOf } from "./refusal-note.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
 import { redactReplyText, redactSecretText, stableReplyPrefix } from "./secret-redactor.mjs";
 import { answerNotTaken, askedQuestions, storedQuestion } from "./asked-questions.mjs";
+import { ClaudeRecordMarks } from "./claude-record-marks.mjs";
+import { claudeOutside, claudeSessions } from "./claude-sessions.mjs";
 import { distinctNames } from "./choice-names.mjs";
+import { pictureType } from "./picture-type.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
 import { providerFeatureEnabled } from "./provider-capabilities.mjs";
@@ -95,6 +98,9 @@ const HARNESS_TURN_LIMIT=1000;
 // for a send that failed: a steer in a mode Muse Code's host cannot take while Muse writes its report there. It is Trebell's own,
 // outside the JSON-RPC range of the harnesses' codes, which the relay passes on (Muse Code's own run from -32001 to -32057).
 const MESSAGE_NOT_SENT=-31000;
+// A request that would end what a harness still does in the background waits for the person's word: the same request with endWork. The
+// error's data names the work (backgroundWork).
+const ENDS_BACKGROUND_WORK=-31001;
 const EXPANDABLE_NATIVE_TOOL_NAMESPACES=new Set(["trebell_process","trebell_browser","trebell_computer","trebell_source_control","trebell_delegate"]);
 const RETIRED_NATIVE_TOOL_NAMESPACES=new Set(["trebell_device"]);
 // ACP harnesses, OpenCode and Muse Code run processes per thread; reopening one of their threads does not start them (see
@@ -328,9 +334,18 @@ export function agentPermissionPolicyDecision(thread,request={},settings={}){
   });
 }
 
+// The type of a picture that is saved under another one's ending, or null for any other file.
+const PICTURE_HEAD=32;
+async function wronglyNamedPicture(path){
+  const named=IMAGE_MIME[extname(String(path||"")).toLowerCase()];if(!named)return null;
+  const file=await open(path).catch(()=>null);if(!file)return null;
+  try{const {buffer,bytesRead}=await file.read(Buffer.alloc(PICTURE_HEAD),0,PICTURE_HEAD,0),type=pictureType(buffer.subarray(0,bytesRead));return type!==named?type:null}
+  catch{return null}finally{await file.close()}
+}
 // remote: the thread runs in a remote environment, where the composer keeps its attachments. home: Trebell's home, whose attachments
-// folder keeps the text extracted from an attached document.
-async function acpPrompt(input=[],{remote=false,home=null}={}){
+// folder keeps the text extracted from an attached document. native: for Trebell Native, which names a picture by its ending; every other
+// harness is given what it is.
+async function acpPrompt(input=[],{remote=false,home=null,native=false}={}){
   const out=[];
   for(const item of input){
     if(item?.type==="text")out.push({type:"text",text:String(item.text||"")});
@@ -341,13 +356,13 @@ async function acpPrompt(input=[],{remote=false,home=null}={}){
       if(remote)throw remoteEnvironmentImage(item.path);
       const data=await readFile(item.path).catch(error=>{throw unreadableAttachment("image",item.path,error)});
       // OpenCode 2 reads an attached image from its saved file, which the part keeps out of what the other harnesses are sent.
-      out.push(withPromptImagePath({type:"image",mimeType:mime,data:data.toString("base64")},item.path));
+      out.push(withPromptImagePath({type:"image",mimeType:native?mime:pictureType(data)||mime,data:data.toString("base64")},item.path));
     }else if(item?.type==="mention"){
       // A Word, Excel or other document's link keeps the file its text was extracted to, for each harness to name with it. Attaching
       // the file and the composer's check of the message before it goes extract it,
       // so the relay only looks for that text, and the turn never waits on a second extraction (Trebell
       // Native's prompt names none). A remote environment's file is on its host.
-      const link={type:"resource_link",uri:fileUri(item.path),name:String(item.name||item.path||"file")};
+      const type=remote||native?null:await wronglyNamedPicture(item.path),link={type:"resource_link",uri:fileUri(item.path),name:String(item.name||item.path||"file"),...(type?{mimeType:type}:{})};
       out.push(remote?link:withPromptTextPath(link,await extractedDocumentText(item.path,{home})));
     }else if(item?.type==="localAudio"){
       // Audio is named by its path in a line of its own (attachment-line.mjs), and the harness opens it with its own tools. The line
@@ -361,8 +376,8 @@ async function acpPrompt(input=[],{remote=false,home=null}={}){
 
 // Every harness gets its working context fenced the same way (working-context-envelope.mjs), Trebell Native on every provider.
 // parts: the message's own parts when they are built already (turn/start reads a message's files before its turn exists).
-export async function contextualAgentPrompt(input=[],additionalContext={},{parts=null,remote=false,home=null}={}){
-  const prompt=parts||await acpPrompt(input,{remote,home});
+export async function contextualAgentPrompt(input=[],additionalContext={},{parts=null,remote=false,home=null,native=false}={}){
+  const prompt=parts||await acpPrompt(input,{remote,home,native});
   for(const item of prompt)attachNativePromptProvenance(item,{kind:"user_input"});
   return withWorkingContext(prompt,Object.entries(additionalContext||{}));
 }
@@ -1053,7 +1068,30 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   const turnWindows=new Map();
   // An answer in the window's own shape: for a window whose hello switched the timeline on, a read, and the thread a rename answers with,
   // in the timeline shape (WIRE-SHAPE-01), and every other answer as it is.
-  const windowAnswer=(context,method,result)=>context.hello?.features.has("timeline")?timelineRead(method,result):result;
+  const windowAnswer=(context,method,result)=>context.hello?.features.has("timeline")?withUnread(context.hello,timelineRead(method,result)):result;
+  // The messages sent into a running turn that their harness has and has not read yet, by their item's id, each with its thread and turn. Claude
+  // Code and Trebell Native say when they read one, and until then the item waits in the timeline's form of it (WIRE-SHAPE-02's waits). The
+  // stored item and what a classic window gets say nothing of it, nor does a turn that ended.
+  const unread=new Map(),inWaiting=item=>unread.has(item?.id)?{...item,waits:true}:item;
+  const turnInWaiting=turn=>Array.isArray(turn?.items)&&turn.items.some(item=>unread.has(item?.id))?{...turn,items:turn.items.map(inWaiting)}:turn;
+  function withUnread(hello,result){
+    if(!unread.size||!result||typeof result!=="object"||!hello.features.has("segments"))return result;
+    return {...result,...(Array.isArray(result.data)?{data:result.data.map(entry=>entry?.item?{...entry,item:inWaiting(entry.item)}:turnInWaiting(entry))}:{}),
+      ...(Array.isArray(result.thread?.turns)?{thread:{...result.thread,turns:result.thread.turns.map(turnInWaiting)}}:{}),...(result.liveTurn?{liveTurn:turnInWaiting(result.liveTurn)}:{})};
+  }
+  /** Tells the windows of a message sent into a turn. */
+  function saySentIn(threadId,turnId,item){
+    const params={threadId,turnId,item,completedAtMs:now()};let waits=null;
+    emit("item/completed",params,unread.has(item.id)?hello=>hello.features.has("segments")?(waits??={method:"item/completed",params:{...params,item:inWaiting(item)}}):undefined:null);
+  }
+  /** Its harness has read the message, or, without an id, each one sent into the thread's turn so far. */
+  function messageRead(threadId,itemId=null){
+    for(const [id,sent] of unread){
+      if(sent.threadId!==threadId||itemId!==null&&id!==itemId)continue;
+      unread.delete(id);const {turnId}=sent,item=peekThread(threadId)?.turns?.find(turn=>turn.id===turnId)?.items?.find(entry=>entry.id===id);
+      if(item)emitSegment("item/completed",segmentsFrame("item/completed",{threadId,turnId,item,completedAtMs:now()}));
+    }
+  }
   // Whether an approval, a question or a form of the thread waits on the person (the idle sweep keeps its session).
   const waitsOn=threadId=>[...pendingServer.values()].some(pending=>pending.threadId===String(threadId||""));
   // Stop, an ACP process that died, or a session the relay closes (closeSession) answers the thread's open approvals, questions and form
@@ -1339,6 +1377,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // them stored gives such calls stopped too (withCutOffCalls).
   function finishTurn(threadId,turnId,{status="completed",error=null}={}){
     if(turnWindows.get(threadId)?.turnId===turnId)turnWindows.delete(threadId);
+    for(const [id,sent] of unread)if(sent.threadId===threadId&&sent.turnId===turnId)unread.delete(id);
     // The thread keeps its context reading as its turn ended, which the composer shows when the thread is opened again.
     const reading=tokenReadings.get(threadId);if(reading){tokenReadings.delete(threadId);threadStore.update(threadId,{tokenUsage:reading},{touch:false})}
     if(status!=="completed"){
@@ -1352,6 +1391,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     }
     if(retrying.get(String(threadId))?.turnId===turnId)endRetry(threadId,status==="completed"?"recovered":"stopped");
     const finished=threadStore.finishTurn(threadId,turnId,{status,error,unsent:undelivered.get(String(threadId))===turnId});clearRetryWatch(threadId);endTurnPhases(threadId,turnId);
+    if(threadMetadata(threadId)?.runtime==="claude")outside.ended(threadId);
     const waits=turnEndWaits.get(String(threadId));if(waits){turnEndWaits.delete(String(threadId));for(const ended of waits)ended(true)}
     return finished;
   }
@@ -1500,7 +1540,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // runs in the background (ClaudeAgentSession.followsWork): a read of the thread says so on copies of those stored items
   // (stillRunning), so a window that opens the thread again, reloads or reconnects keeps their rows running until the work's own rows
   // settle them. Once the session is gone nothing says so, and their stored rows settle.
-  function liveWorkSession(threadId){const session=sessions.get(String(threadId||""));return session instanceof MuseAgentSession&&session.observed.size||session instanceof ClaudeAgentSession&&session.live?.backgroundTasks.size?session:null}
+  function liveWorkSession(threadId){const session=sessions.get(String(threadId||""));return session instanceof MuseAgentSession&&session.observed.size||session instanceof ClaudeAgentSession&&session.live?.backgroundTasks.size||session instanceof OpenCodeAgentSession&&session.background.size?session:null}
+  // OpenCode's subagents and commands that go on in the background are told the same way (OpenCodeAgentSession.followsWork).
   const liveWorkItem=(session,item)=>item?.runsPastTurn===true&&(item.status==="inProgress"||item.status==="pending")&&session.followsWork(item.id)?{...item,stillRunning:true}:item;
   function withLiveWork(threadId,turns){
     const session=liveWorkSession(threadId);if(!session||!Array.isArray(turns))return turns;
@@ -1857,6 +1898,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           // So does a wait for a provider that limits requests: up to 6 waits of up to a minute each were silent.
           else if(event?.name==="native.model.retrying"&&event.data?.rateLimited===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeRateLimitWaitMessage(event.data,providerId)}},notToPhaseWindows);
           nativeTurnWork(thread.id,activeTurnId,event,{providerId,session:runtime});
+          // Native's loop takes in all that was sent into its turn at once.
+          if(event?.name==="native.steering.applied")messageRead(thread.id);
           journal?.record?.({runtime:"native",provider:providerId,environmentId:current?.providerMeta?.environmentId??null,threadId:thread.id,turnId:activeTurnId,category,name:event.name,status:event.status,data:event.data||{}});
         },
       });
@@ -1887,7 +1930,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       ...params,threadId:thread.id,serverName,_meta:{trebell_source:"claude",...(sessionGrant?{persist:["session"]}:{})},
     },thread.id,signal);
     const claudeSession=()=>{
-      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),onElicitation:claudeElicitation,mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
+      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,onSent:id=>outside.sent(thread.id,id),capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),onElicitation:claudeElicitation,mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
       if(!remoteIo)session.addThread(threadStore.get(thread.id)||thread,{home:documentHome});
       return session;
     };
@@ -1897,8 +1940,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       ?(remoteIo
         ?new AcpAgentSession({...common,runtime:"opencode",command:runtimeManager.executable(instance),args:["acp"],spawnProcess,remoteIo,version,onElicitation:request=>context.elicitation(thread,request),mcpServers:acpMcpServers})
         :(/(?:^|\s)v?2\./i.test(String(status.version||""))
-          ?new OpenCode2AgentSession({...common,version:status.version,command:runtimeManager.executable(instance),serverUrl:instance.serverUrl||null,repositoryMcp})
-          :new OpenCodeAgentSession({...common,command:runtimeManager.executable(instance),serverUrl:instance.serverUrl||null,repositoryMcp})))
+          ?new OpenCode2AgentSession({...common,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),version:status.version,command:runtimeManager.executable(instance),serverUrl:instance.serverUrl||null,repositoryMcp})
+          :new OpenCodeAgentSession({...common,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),command:runtimeManager.executable(instance),serverUrl:instance.serverUrl||null,repositoryMcp})))
       // Muse Code through Meta's SDK on a `muse serve` of Trebell's own, the thread's model and Thinking level resolved against the
       // list its status check read, with the MCP servers the ACP harnesses get and the report turns Muse starts itself as wake turns.
       :instance.kind==="muse"
@@ -2115,6 +2158,46 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(STOP_PHASES.has(phase.kind))threadFeed?.touch(id);
   }
   const phaseOf=(threadId,turnId)=>{const own=turnPhases.get(String(threadId));return own?.turnId===turnId?own.phase:null};
+  // A Claude Code thread on this computer in step with what the person did to its conversation outside Trebell Code (WIRE-CLAUDE-02). A classic
+  // window reads the thread anew for it, and every other one is told the turns.
+  const outside=claudeOutside({
+    threads:threadStore,marks:new ClaudeRecordMarks(threadStore?.path||null),metadata:threadMetadata,log,
+    recordOf(thread){
+      if(thread?.runtime!=="claude"||!thread.providerSessionId||threadRunsRemote(thread))return null;
+      const profiles=runtimeManager.instances(),profile=profiles.find(item=>item.id===(thread.runtimeInstanceId??thread.providerMeta?.runtimeInstanceId)&&item.kind==="claude")??profiles.find(item=>item.kind==="claude");
+      return profile?{sessions:claudeSessions(async()=>claudeSdk??import("@anthropic-ai/claude-agent-sdk"),runtimeManager.childEnv(profile)?.CLAUDE_CONFIG_DIR),id:thread.providerSessionId,dir:threadRuntimeCwd(thread,threadEnvironmentId(thread))}:null;
+    },
+    atRest:(thread,sending)=>Boolean(thread)&&thread.status?.type!=="active"&&(sending||!waitingSends.has(thread.id)),
+    letGo:async threadId=>{const session=sessions.get(threadId);return !(session instanceof ClaudeAgentSession)||session.letGo()},
+    renamed:(threadId,name)=>emit("thread/name/updated",{threadId,name}),
+    added(threadId,turns){for(const turn of turns)emitSegment("turn/completed",segmentsFrame("turn/completed",{threadId,turn}));emit("thread/reverted",{threadId},()=>null)},
+  });
+  // A thread opens, and its next message goes, once what was done to it outside is read. When that takes long it comes as it is read.
+  const OUTSIDE_LOOK_MS=2_500,OUTSIDE_SEND_MS=10_000;
+  async function outsideLook(threadId,sending=false){
+    if(threadMetadata(threadId)?.runtime!=="claude")return;
+    let timer=null;const late=new Promise(resolve=>{timer=setTimeout(resolve,sending?OUTSIDE_SEND_MS:OUTSIDE_LOOK_MS);timer.unref?.()});
+    await Promise.race([outside.look(threadId,{sending}),late]).finally(()=>clearTimeout(timer));
+  }
+  // A classic window cannot ask before a switch of profile ends background work (thread/runtimeInstance/set). It shows the refusal, which
+  // says what would end, and the same pick again is the person's yes: not one that carries on from the first press, nor one of later on.
+  const saidEnds=new Map();
+  function pickedAgain(threadId,instanceId,work){
+    const what=JSON.stringify([instanceId,...work]),told=saidEnds.get(threadId),since=told?.what===what?now()-told.atMs:0;
+    if(since>=1_000&&since<=120_000)return saidEnds.delete(threadId);
+    keepBounded(saidEnds,threadId,{what,atMs:now()});return false;
+  }
+  // The model, the effort and the speed the person picked while a turn runs, where its harness takes them on the way (Claude Code): a model
+  // it goes on with is the turn's and the thread's from here, and each window that has the turn is told. Says whether the turn took them.
+  async function goOnWith(threadId,{model,modelLabel=null,effort,serviceTier}){
+    const session=sessions.get(threadId),turn=lastTurnOf(threadId);if(!(session instanceof ClaudeAgentSession)||turn?.status!=="inProgress")return false;
+    const changed=await session.goOnWith({modelLabel,...(model!==undefined?{model}:{}),...(effort!==undefined?{effort}:{}),...(serviceTier!==undefined?{serviceTier}:{})});
+    if(!model||session.model!==model)return changed;
+    threadStore.update(threadId,{model});const running=lastTurnOf(threadId);
+    const goesOn=running?.id===turn.id&&running.status==="inProgress"?threadStore.updateTurn(threadId,turn.id,{model,modelLabel}):null;
+    if(goesOn)emitFeature("phases","trebell/turn/phase",{threadId,turnId:turn.id,phase:phaseOf(threadId,turn.id)??{kind:"working",startedAtMs:goesOn.startedAtMs??now()},model,modelLabel});
+    return changed;
+  }
   // A wait ends when the loop sends its call again: the call's phase comes back, from that moment (the provider call starts).
   function callSentAgain(threadId){
     const own=turnPhases.get(String(threadId));if(own?.phase.kind!=="retry-wait"||!own.call)return;
@@ -2241,11 +2324,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // turn went on is another. retrying: the one still running, by thread, so a chunk of a reply looks nothing up. What a classic window gets
   // of them stays the error frame alone (its live retry row).
   const retrying=new Map();
-  function keepRetry(threadId,turnId,{message,retryAtMs=null}){
+  function keepRetry(threadId,turnId,{message,retryAtMs=null,connection=false}){
     const id=String(threadId),turn=peekThread(id)?.turns?.find(entry=>entry?.id===turnId);if(!turn)return;
     const at=now(),kept=Array.isArray(turn.retries)?turn.retries:[],held=retrying.get(id),running=held?.turnId===turnId?kept.find(entry=>entry.id===held.id):null;
     const retry={id:running?.id??`retry-${kept.length?Number(kept.at(-1).id.slice("retry-".length))+1:1}`,message,state:"running",
-      afterItemId:running?running.afterItemId:liveTurnFor(PLAN_READER,id,turnId)?.items.at(-1)?.id??null,startedAtMs:running?.startedAtMs??at,updatedAtMs:at,retryAtMs:Number.isFinite(retryAtMs)&&retryAtMs>at?Math.round(retryAtMs):null};
+      afterItemId:running?running.afterItemId:liveTurnFor(PLAN_READER,id,turnId)?.items.at(-1)?.id??null,startedAtMs:running?.startedAtMs??at,updatedAtMs:at,retryAtMs:Number.isFinite(retryAtMs)&&retryAtMs>at?Math.round(retryAtMs):null,...(connection?{connection:true}:{})};
     writeRetry(id,turnId,kept,retry);retrying.set(id,{turnId,id:retry.id});
   }
   // One that got through is recovered, and one its turn ended with stopped, or recovered where the turn completed.
@@ -2504,7 +2587,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const unsent=turn.delivered===false?turn.items?.find(item=>item?.type==="userMessage"&&Array.isArray(item.content)&&item.content.length):null;
     const input=unsent?unsent.content.map(part=>({...part})):[{type:"text",text:words}];
     const durable=await withDurableContext(thread.id,{},textOfInput(input)),pending=pendingHistoryHandoff(thread.id,turn.id,unsent?{excludeTurnId:turn.id}:{});
-    const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{remote:threadRunsRemote(thread),home:documentHome});
+    const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{remote:threadRunsRemote(thread),home:documentHome,native:thread.runtime==="native"});
     const delivered=unsent?awaitDelivery(thread.id,turn.id):null;
     const promptOptions={messageId:newId(),agent:thread.agent||null,...(thread.runtime==="native"?nativePromptBudgets(goal):{}),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
     if(checkSelection)promptOptions.checkSelection=checkSelection;
@@ -2980,6 +3063,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(NATIVE_REASONING_UPDATES.has(draftType))return handleNativeReasoning(threadId,params.update,source);
     // Also before the thread's first turn, as during a session's start.
     if(draftType==="protocol_warning")return droppedAcpMessage(threadId,params.update);
+    if(draftType==="user_message_read")return messageRead(threadId,`steer-${params.update.messageId}`);
     // A chunk needs only the last turn's id and status; reading the stored thread for each one read and parsed all of its history.
     const update=params?.update||{};const lastTurn=lastTurnOf(threadId);if(!lastTurn)return;
     const type=update.sessionUpdate;
@@ -3048,6 +3132,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(lifecycle.outputDelta&&item.status!=="notRun")emit("item/commandExecution/outputDelta",{threadId,turnId:callTurnId,itemId:item.id,delta:lifecycle.outputDelta},outputIdentity(threadId,callTurnId,item.id,lifecycle));
       if(lifecycle.terminal){liveToolOutput.delete(key);emit("item/completed",{threadId,turnId:callTurnId,item,completedAtMs:now()});tellLateChanges(threadId,callTurnId,item)}
       else{if(lifecycle.output)liveToolOutput.set(key,lifecycle.output);emit("item/tool/progress",{threadId,turnId:callTurnId,item})}
+    }else if(type==="user_message"){
+      // A message another window of the harness wrote into the conversation, in the turn that answers it.
+      const item={type:"userMessage",id:`user-${update.messageId}`,clientId:null,content:[{type:"text",text:redactSecretText(String(update.content?.text||""),{environment:threadStore.env})}]};
+      if(turnId&&threadStore.addItem(threadId,turnId,item))emit("item/completed",{threadId,turnId,item,completedAtMs:now()});
     }else if(type==="plan"||type==="plan_update"||type==="plan_removed"){
       const planEvent=acpPlanEvent(update);
       if(turnId&&planEvent){
@@ -3115,9 +3203,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const message=redactSecretText(String(update.message||"Retrying the turn's request."),{environment:threadStore.env});
       emit("error",{threadId,turnId,willRetry:true,message});
       if(turnId&&lastTurn.status==="inProgress"){
-        watchRetry(threadId,turnId,update.message,update.retryDelayMs);
+        // A turn that waits for its harness's connection waits as long as the harness runs, which the harness's session watches.
+        const connection=update.connection===true;if(!connection)watchRetry(threadId,turnId,update.message,update.retryDelayMs);
         // When it goes again: the harness's own time for it (beside the update, retryAtMs), or its delay from now.
-        keepRetry(threadId,turnId,{message,retryAtMs:Number(params.retryAtMs)||(Number(update.retryDelayMs)>0?now()+Number(update.retryDelayMs):null)});
+        keepRetry(threadId,turnId,{message,retryAtMs:Number(params.retryAtMs)||(Number(update.retryDelayMs)>0?now()+Number(update.retryDelayMs):null),connection});
       }
     }else if(type==="runtime_error"){
       // A dead ACP process leaves the thread: the next turn starts the harness again and resumes the conversation, and its open
@@ -3227,7 +3316,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(method==="trebell/thread/view"){
       const owners=context?.hello?.relayThreads;
       if(!owners)throw Object.assign(new Error(`Unsupported external-agent RPC method: ${method}`),{code:-32601});
-      const checked=threadViewParams.safeParse(params),thread=checked.success?peekThread(checked.data.threadId):null;
+      const checked=threadViewParams.safeParse(params);if(checked.success&&owners.includes("claude"))await outsideLook(checked.data.threadId);
+      const thread=checked.success?peekThread(checked.data.threadId):null;
       if(!thread&&checked.success&&owners.includes("codex")&&codexOwns(checked.data.threadId))return codex.view(checked.data.threadId);
       if(!thread||!owners.includes(thread.runtime))throw Object.assign(new Error("This thread is not available to view."),{code:-32602});
       return resumeSnapshot(context,thread,{excludeTurns:true});
@@ -3500,7 +3590,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const environmentId=threadEnvironmentId(thread);
       const status=await runtimeManager.probe(target,{environmentId});if(!status.available)throw new Error(status.message||"The selected Claude profile is unavailable");
       if(status.authenticated===false)throw new Error("Sign in to the selected Claude profile before switching this thread.");
-      const existing=sessions.get(thread.id);if(existing){await closeThreadSession(existing,thread.id).catch(()=>{});sessions.delete(thread.id)}
+      const existing=sessions.get(thread.id),work=existing instanceof ClaudeAgentSession?existing.backgroundWork:[];
+      // The Claude Code that runs goes with the old profile, and with it what it still does in the background.
+      if(work.length&&params.endWork!==true&&!(context.hello===null&&pickedAgain(thread.id,target.id,work))){
+        const what=work.length>1?`${work.length} things in the background: ${work.join(", ")}. Switching the profile ends them.`:`${work[0]} in the background. Switching the profile ends it.`;
+        throw Object.assign(new Error(`Claude Code still runs ${what}${context.hello===null?" Pick it again to switch all the same.":""}`),{code:ENDS_BACKGROUND_WORK,rpcData:{backgroundWork:work}});
+      }
+      if(existing){await closeThreadSession(existing,thread.id).catch(()=>{});sessions.delete(thread.id)}
       const providerMeta={...(thread.providerMeta||{}),runtimeInstanceId:target.id};
       const updated=threadStore.update(thread.id,{runtimeInstanceId:target.id,providerMeta});
       emit("thread/runtimeInstance/updated",{threadId:thread.id,runtimeInstanceId:target.id,thread:updated});
@@ -3539,6 +3635,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // An open reads the thread's shared copy: one read and parse of its history on the first open, none on the pages after it or
     // the next open, and only a page is copied (each request read and parsed the whole stored thread, 4 to 5 times per open).
     if(method==="thread/resume"){
+      await outsideLook(params.threadId);
       const thread=peekThread(params.threadId);if(!thread)throw new Error("Thread not found");
       // An ACP harness's conversation opens with the thread's next turn, not when the thread is opened: the reopened thread shows its
       // saved transcript at once, where Cursor's start and
@@ -3564,8 +3661,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       return searchAgentThreadOccurrences(thread,params);
     }
     if(method==="thread/name/set"){
-      const runtimeSession=sessions.get(params.threadId);if(runtimeSession instanceof ClaudeAgentSession)await runtimeSession.rename(params.name).catch(()=>{});
-      const thread=threadStore.rename(params.threadId,params.name);emit("thread/name/updated",{threadId:params.threadId,name:thread?.name||null});return {thread}
+      const thread=threadStore.rename(params.threadId,params.name);emit("thread/name/updated",{threadId:params.threadId,name:thread?.name||null});
+      if(thread?.runtime==="claude")void outside.named(thread.id);
+      return {thread};
     }
     if(method==="thread/delete"){
       const deletedThread=threadStore.get(params.threadId);
@@ -3577,10 +3675,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(runtimeSession instanceof ClaudeAgentSession){closedSessions.add(runtimeSession);const deleted=runtimeSession.delete();cancelThreadRequests(params.threadId);await deleted.catch(()=>{})}else if(runtimeSession)await closeThreadSession(runtimeSession,params.threadId).catch(()=>{});
       for(const [id,entry] of queuedWindows)if(entry.threadId===params.threadId)queuedWindows.delete(id);
       for(const row of agentQueue(state,params.threadId))queueNotStarted.delete(row.id);
-      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);pictures.forget(params.threadId);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
+      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);pictures.forget(params.threadId);outside.forget(params.threadId);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
     }
     if(method==="thread/section/move")return {thread:moveToSection(params)};
     if(method==="thread/settings/update"){
+      // What a turn that runs should go on with (WIRE-CLAUDE-01) is kept nowhere: the next message names it itself.
+      if(["model","effort","serviceTier"].some(name=>params[name]!==undefined)&&params.settings===undefined&&params.collaborationMode===undefined){
+        const changed=await goOnWith(String(params.threadId),params),thread=threadMetadata(params.threadId);if(!thread)throw new Error("Thread not found");
+        return {thread,changed};
+      }
       // The composer sends a collaboration mode change as a top-level collaborationMode (the shape Codex takes).
       const current=threadMetadata(params.threadId);const nextSettings={...(current?.settings||{}),...(params.settings||{}),...(params.collaborationMode?.mode?{collaborationMode:params.collaborationMode}:{})};
       const thread=threadStore.update(params.threadId,{settings:nextSettings,...(Object.prototype.hasOwnProperty.call(params.settings||{},"agent")?{agent:params.settings.agent||null}:{})});
@@ -3916,6 +4019,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(thread.runtime==="native"&&Array.isArray(params.dynamicToolNamespaces)&&params.dynamicToolNamespaces.length)thread=(await ensureNativeToolNamespaces(thread,params.dynamicToolNamespaces)).thread;
       // Pass the requested launch permission without saving it until a submitted ACP start has passed its checks.
       const setup=checkSelection?{checkSelection,permissionMode:permissionPatch.permissionProfile,onStartup:internal.onStartup}:{};
+      // What a terminal added to the conversation comes before the message, and Claude Code goes on from it.
+      if(thread.runtime==="claude"){await sessionUnlessStopped(send,outsideLook(thread.id,true));checkSelection?.();thread=threadStore.get(thread.id)||thread}
       const session=await sessionUnlessStopped(send,ensureSession(thread,context,{model:params.model||thread.model,freshIfLost:true,...setup}));
       checkSelection?.();
       // A message in a mode Muse Code's host cannot take while Muse's own work holds it (a compaction, its report) is refused before its
@@ -3936,6 +4041,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(!checkSelection)applyCollaborationMode(thread,session,params);
         if(Object.prototype.hasOwnProperty.call(params,"reasoningEffort"))session.setReasoningEffort(params.reasoningEffort);
         if(Object.prototype.hasOwnProperty.call(params,"serviceTier"))session.setServiceTier(params.serviceTier);
+        session.setModelOptions(params.modelOptions);
       }
       // OpenCode runs each turn with the thread's permission mode (its session rules) and the composer's reasoning level (its model's
       // variant).
@@ -3975,7 +4081,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       }
       // The message's files are read before its turn exists: one Trebell cannot read refuses the send by its name, the draft kept,
       // and leaves no turn running behind it.
-      const messageParts=await acpPrompt(params.input||[],{remote:threadRunsRemote(thread),home:documentHome});
+      const messageParts=await acpPrompt(params.input||[],{remote:threadRunsRemote(thread),home:documentHome,native:thread.runtime==="native"});
       // A parent may have stopped while this child was starting its session or looking up its model.
       internal.signal?.throwIfAborted();
       if(send?.stopped)throw stoppedBeforeTurn();
@@ -3990,7 +4096,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A message that takes over the report Muse Code writes itself ends the report's turn first, with its own reply and tokens, so the
       // thread and the window show this turn running after it (MuseAgentSession.takeOverWake). The message's Muse turn is made here, so
       // a report Muse starts while this turn gathers its context joins it rather than starting a turn of its own after it.
-      if(session instanceof MuseAgentSession&&session.takeOverWake())await wakeSettlements.get(session)?.catch(()=>{});
+      // So does one that comes as OpenCode goes on by itself.
+      if((session instanceof MuseAgentSession||session instanceof OpenCodeAgentSession)&&session.takeOverWake())await wakeSettlements.get(session)?.catch(()=>{});
       // The turn keeps the model and the mode the window sent it with (none for one Trebell starts itself, a queued follow-up), which
       // the thread opened again names over its replies, as the window that sent it did.
       // Until the harness takes the message in, the turn says so (delivered), for a restart continuation to send it again. Trebell
@@ -4105,11 +4212,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const profile=agentPermissionProfilePatch(params).permissionProfile,museRefusal=session instanceof MuseAgentSession?session.modeRefusal(profile)||session.commandSteerRefusal(params.input):null;
         if(museRefusal)throw Object.assign(new Error(museRefusal),{code:MESSAGE_NOT_SENT,rpcData:{queued:session.modeRefusal(profile,{queued:true})||session.commandSteerRefusal(params.input,{queued:true})}});
         // The message goes under the id its item keeps, which a stopped Claude Code turn names it by when Claude Code never took it in.
-        const messageId=newId(),text=textOfInput(params.input||[]),prompt=await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome}),stands=joinsTurn(activeTurn.id);
+        const messageId=newId(),itemId=`steer-${messageId}`,text=textOfInput(params.input||[]),prompt=await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome}),stands=joinsTurn(activeTurn.id);
         try{
-          const result=await session.steer(prompt,{messageId});
-          const item={type:"userMessage",id:`steer-${messageId}`,clientId:internal.clientId||null,content:[{type:"text",text:redactSecretText(text||"Mid-turn steering input",{environment:threadStore.env||process.env})},...fileInputs(params.input)]};
-          threadStore.addItem(thread.id,activeTurn.id,item,internal.submitReceipt?{submitReceipt:internal.submitReceipt}:{});emit("item/completed",{threadId:thread.id,turnId:activeTurn.id,item,completedAtMs:now()});
+          // It can be read before the steer is answered.
+          if(session.saysWhatItRead)unread.set(itemId,{threadId:thread.id,turnId:activeTurn.id});
+          const result=await session.steer(prompt,{messageId}).catch(error=>{unread.delete(itemId);throw error});
+          const item={type:"userMessage",id:itemId,clientId:internal.clientId||null,content:[{type:"text",text:redactSecretText(text||"Mid-turn steering input",{environment:threadStore.env||process.env})},...fileInputs(params.input)]};
+          threadStore.addItem(thread.id,activeTurn.id,item,internal.submitReceipt?{submitReceipt:internal.submitReceipt}:{});saySentIn(thread.id,activeTurn.id,item);
           return {turnId:activeTurn.id,itemId:item.id,accepted:Boolean(result?.accepted),pending:Number(result?.pending)||0};
         }finally{stands()}
       }
@@ -4117,7 +4226,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const activeTurn=[...(thread.turns||[])].reverse().find(turn=>["inProgress","running","starting"].includes(turn?.status));if(!activeTurn)throw new Error("Trebell Native has no active turn to steer.");
       if(params.expectedTurnId&&String(params.expectedTurnId)!==String(activeTurn.id))throw new Error("The active Native turn changed before steering could be applied.");
       const session=sessions.get(thread.id);if(!(session instanceof NativeAgentSession))throw new Error("The active Native session is unavailable for steering.");
-      const prompt=await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome});
+      const prompt=await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome,native:true});
       const text=textOfInput(params.input||[]);
       let item,result;
       const storeMessage=()=>{
@@ -4130,7 +4239,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // steer still closes the work it cuts off first, then stores its message.
       if(internal.clientId)result=session.steer(prompt,{beforeAccept:()=>{storeMessage();session.__attachedFiles?.addPromptParts(prompt)}});
       else{session.__attachedFiles?.addPromptParts(prompt);result=session.steer(prompt);storeMessage()}
-      emit("item/completed",{threadId:thread.id,turnId:activeTurn.id,item,completedAtMs:now()});
+      unread.set(item.id,{threadId:thread.id,turnId:activeTurn.id});saySentIn(thread.id,activeTurn.id,item);
       journal?.record?.({runtime:"native",provider:agentProviderIdentity(thread),environmentId:thread.providerMeta?.environmentId??null,threadId:thread.id,turnId:activeTurn.id,category:"turn",name:"native.steering.requested",status:"pending",data:{messageChars:text.length}});
       return {turnId:activeTurn.id,accepted:Boolean(result?.accepted),pending:Number(result?.pending)||0};
     }

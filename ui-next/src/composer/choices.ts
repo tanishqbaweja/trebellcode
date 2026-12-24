@@ -93,15 +93,27 @@ export interface ThinkingChoice {
   readonly measured: string | null;
   /** The level a send goes with: the one saved, else the measured one; "" for Default, which sends none. */
   readonly level: string;
+  /** The levels over the model's limit, which cannot be picked, with why. */
+  readonly over?: readonly string[];
+  readonly why?: string;
 }
 
+/** The highest level a model runs at, whatever is asked for, with why in the server's words; by the model's id, for those that have one. */
+export interface EffortLimit { readonly max: string; readonly why: string }
+export type EffortLimits = Readonly<Record<string, EffortLimit>>;
+
 /** Thinking for a model (COMPOSER-EFFORT-01), or null for none: no model chosen, or one that takes no level, which shows no Thinking. */
-export function thinkingChoice(saved: SavedLevels, provider: string | null, model: NativeModel | null, runtime: ComposerRuntime = "native"): ThinkingChoice | null {
+export function thinkingChoice(saved: SavedLevels, provider: string | null, model: NativeModel | null, runtime: ComposerRuntime = "native", limits: EffortLimits = {}): ThinkingChoice | null {
   if (model === null) return null;
   const levels = supportedReasoningEfforts(runtime, provider, model.id, model.row) as string[];
   if (levels.length === 0) return null;
   const picker = reasoningEffortPicker({ modelReasoningEfforts: saved.efforts }, runtime, provider, model.id, model.row) as { value: string; defaultOption: boolean; defaultLevel: string | null };
-  return { levels, offersDefault: picker.defaultOption, measured: picker.defaultLevel, level: levels.includes(picker.value) ? picker.value : "" };
+  const level = levels.includes(picker.value) ? picker.value : "", limit = limits[model.id], at = limit ? levels.indexOf(limit.max) : -1;
+  const choice = { levels, offersDefault: picker.defaultOption, measured: picker.defaultLevel };
+  if (!limit || at < 0) return { ...choice, level };
+  // A level over the limit is not run, so the one that is shows in its place.
+  const over = levels.slice(at + 1);
+  return { ...choice, level: over.includes(level) ? limit.max : level, over, why: limit.why };
 }
 
 /** Speed for the shown model. */

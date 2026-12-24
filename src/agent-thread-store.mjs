@@ -465,4 +465,12 @@ export class AgentThreadStore{
     const thread={...found.thread,status:status==="failed"?{type:"systemError"}:{type:"idle"}};delete thread.recovery;thread.updatedAt=completedAt;this.#persistTurn(thread,turn);this.#cacheMetadata(thread);return clone(turn);
   }
   rename(id,name){return this.update(id,{name:String(name||"").trim()||null})}
+  // Turns that ran elsewhere, each at its own time: a new one is added and one the thread has is replaced. Gives them as stored.
+  putEndedTurns(threadId,turns){
+    for(const turn of turns){
+      const current=this.peek(threadId);if(!current)return [];
+      const thread={...current,updatedAt:Math.max(Number(current.updatedAt)||0,Number(turn.completedAt)||0)};this.#persistTurn(thread,turn);this.#cacheMetadata(thread);
+    }
+    return turns.map(({id})=>this.#turnOf(threadId,id)?.turn).filter(Boolean).map(clone);
+  }
 }

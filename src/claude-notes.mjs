@@ -3,7 +3,8 @@
 // the turn, and nothing is said of a turn that reports neither.
 
 const text=value=>typeof value==="string"?value.trim():"";
-// A model's id without what does not tell it apart: a provider's prefix and version, the size of its window, the day it was released.
+/** A model's id without what does not tell it apart: a provider's prefix and version, the size of its window, the day it was released. */
+export const plainModelId=id=>plain(id);
 const plain=id=>text(id).toLowerCase().replace(/^(?:[a-z]+\.)?anthropic[./]/,"").replace(/\[[^\]]*\]$/,"").replace(/@.*$/,"").replace(/-v\d+(?::\d+)?$/,"").replace(/-\d{8}$/,"");
 /** A Claude model's name as people know it, from its id: "claude-opus-5-5" is "Claude Opus 5.5". Any other id stays as it is. */
 export function claudeModelName(id){
