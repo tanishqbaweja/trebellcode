@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
-import { globSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 // npm test runs the new UI's own unit tests, which sit beside the code they test (ui-next/src/**/*.test.ts), with Node's test runner
@@ -30,6 +30,23 @@ test("the new UI's test launchers isolate their homes without passing a Claude c
   const launchers=["ui-next/playwright.config.mjs","ui-next/e2e/desktop-window.spec.js"];
   const overrides=launchers.filter(name=>/\bCLAUDE_CONFIG_DIR\s*[:=]/i.test(readFileSync(join(repoRoot,name),"utf8")));
   assert.deepEqual(overrides,[],"leave the variable absent even for a temporary home");
+});
+
+// The build fails on such an import, or leaves a name out that is only missed once a page asks for it. Neither shows in the types.
+test("what the new UI shares with the server reaches no module of Node's, which a page cannot load",()=>{
+  const FROM=/(?:^|[\s;}])(?:import|export)\s*(?:[\w$*{][^"';]*?\sfrom\s*)?["']([^"']+)["']/g,shared=new Set(),found=[];
+  const importsOf=file=>[...readFileSync(file,"utf8").matchAll(FROM)].map(([,name])=>name);
+  const follow=(file,way)=>{
+    for(const name of importsOf(file)){
+      if(name.startsWith("node:")&&shared.has(file)){found.push([...way,name].join(" > "));continue}
+      const at=resolve(dirname(file),name);
+      if(!name.startsWith(".")||!name.endsWith(".mjs")||!existsSync(at)||shared.has(at))continue;
+      shared.add(at);follow(at,[...way,relative(repoRoot,at).replaceAll("\\","/")]);
+    }
+  };
+  for(const file of globSync("ui-next/src/**/*.{ts,tsx}",{cwd:repoRoot}))if(!/\.test\.tsx?$/.test(file))follow(join(repoRoot,file),[file.replaceAll("\\","/")]);
+  assert.ok(shared.size>10,"the shared modules are found");
+  assert.deepEqual(found,[]);
 });
 
 test("npm test and npm run test:fast run the new UI's unit tests through tsx with the classic's tests",async()=>{
