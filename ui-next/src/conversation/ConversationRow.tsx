@@ -42,7 +42,8 @@ import { planProgress, PlanSteps } from "./Plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
 import type { CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer } from "./rows";
-import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, readableText, readPath, refusalText, runningTail, toolText, type ChangeKind, type DiffLine } from "./step-details";
+import { Code } from "../code/Code";
+import { commandFacts, commandLanguage, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, readableText, readPath, refusalText, runningTail, toolText, type ChangeKind, type DiffLine } from "./step-details";
 import { shownPath, STEP_ACTIONS, stepAction, stepLines, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
 import styles from "./Conversation.module.css";
 
@@ -903,11 +904,7 @@ function StepBody({ item, status }: { readonly item: ToolItem; readonly status: 
     const output = cutEnd(commandOutput(item));
     return (
       <div className={styles.body} data-tb="step.body">
-        {facts.line && (
-          <pre className={styles.output} data-tb="step.command" data-tb-data="">
-            {facts.line}
-          </pre>
-        )}
+        {facts.line && <Code text={facts.line} file={commandLanguage(facts.line)} className={styles.output} hook="step.command" />}
         {(facts.exitCode !== null || facts.cwd || facts.durationMs !== null) && (
           <p className={styles.facts} data-tb="step.facts">
             {facts.exitCode !== null && <span className={facts.exitCode === 0 ? undefined : styles.failedWord}>{t("conv.step.exitCode", { code: facts.exitCode })}</span>}

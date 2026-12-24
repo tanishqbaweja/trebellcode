@@ -50,6 +50,14 @@ test("WIRE-CODEX-01 a, COMPOSER-HARNESS-02, WIRE-PLAN-01: a new Codex thread sho
   });
 });
 
+test("CONV-STEP-01 h: a Codex command goes by what it runs, not by the shell Codex calls for it, and opens to the whole line",async({page})=>{
+  const line='"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -NoProfile -Command "cd parser; npm test"';
+  await app(page,{steps:[{run:line,output:"3 passing\n"},{say:"They pass."}]},async w=>{
+    await draftInCodex(page,w,"Run the tests");await hook(page,"composer.access").click();await page.locator('[data-tb="composer.access.option"][data-tb-access="edits"]').click();await input(page).press("Enter");await expect(final(page)).toHaveText("They pass.");await opened(page);
+    const step=item(page,"commandExecution");await expect(hook(step,"step.label")).toHaveText("npm test");await hook(step,"step.toggle").click();await expect(hook(step,"step.command")).toHaveText(line,{useInnerText:true});
+  });
+});
+
 test("REQUEST-APPROVAL-01: in Supervised Codex asks before its first command and its first edit, each with what it would do, and a yes for the session covers the next of its kind",async({page})=>{
   await app(page,{steps:[{run:"npm test",output:"1 failed\n"},{run:"npm run lint",output:"ok\n"},{edit:"parser.js"},{say:"Fixed."}]},async w=>{
     await draftInCodex(page,w,"Fix the parser");await expect(hook(page,"composer.access")).toHaveAttribute("data-tb-access","supervised");await input(page).press("Enter");

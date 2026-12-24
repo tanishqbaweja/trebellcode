@@ -59,3 +59,22 @@ test("CONV-STEP-01 f and g, WIRE-SHAPE-02: a Cursor edit counts the lines that d
     await expect(hook(hook(made,"step.change").first(),"step.lines")).toHaveText("+2");await expect(hook(made,"step.change").first()).toContainText("new/a.txt");
   });
 });
+
+test("CONV-STEP-01 h, CONV-STEP-02, WIRE-SHAPE-02: a command reads as what the agent says it is for, else as the part of its line that matters, and opens to the whole line it ran, in its shell's colours, which only an opened step loads",async({page})=>{
+  const TESTS='cd "src" && NODE_ENV=test npm test 2>&1 | tail -20',LINT="set -euo pipefail\n# The rules of the house\nnpm run lint -- --max-warnings 0",ran=Promise.withResolvers(),colours=[];
+  page.on("request",request=>{if(/\/assets\/colours-/.test(request.url()))colours.push(request.url())});
+  await onHarness(page,"claude",{turn:async({message,emit})=>{
+    emit(calls(["t","Bash",{command:TESTS,description:"Run the parser's tests"}]));await ran.promise;emit(answers("t","3 passing\n"));
+    emit(calls(["l","Bash",{command:LINT}]));emit(answers("l","No problems.\n"));reply(emit,message,"Both pass.");
+  }},async({thread,open,say:type,rows,ended,unfold,reload})=>{
+    await open(thread());await type("Check the parser");await expect(rows.live).toContainText("Run the parser's tests");ran.resolve();await ended("finished");
+    for(const again of [false,true]){
+      if(again)await reload();
+      await unfold();await expect(hook(page,"step.label")).toHaveText(["Run the parser's tests","npm run lint -- --max-warnings 0"]);
+    }
+    expect(colours,"no colours load with a thread").toEqual([]);
+    const tests=rows.step("Run the parser's tests"),line=hook(tests,"step.command");await toggle(tests);await expect(line).toHaveText(TESTS,{useInnerText:true});await expect(line).toHaveAttribute("data-tb-colours","");expect(colours).toHaveLength(1);
+    await expect(line.locator("span span").first()).toBeVisible();expect(await line.evaluate(pre=>[...pre.querySelectorAll("span span")].find(piece=>piece.textContent==='"src"')&&getComputedStyle(pre).fontFamily.includes("Mono"))).toBe(true);
+    const lint=rows.step("npm run lint -- --max-warnings 0");await toggle(lint);await expect(hook(lint,"step.command")).toHaveText(LINT,{useInnerText:true});expect(colours).toHaveLength(1);
+  });
+});

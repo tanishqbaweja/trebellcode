@@ -8,7 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
-- 2026-12-24 (S2-steps): CONV-TEXT-04, new: a picture from the web in the model's text waits for the person's press. CONV-STEP-01, CONV-STEP-02, CONV-GROUP-01: a change says whether it created, edited, deleted or moved its file and how many lines it added and removed, in every harness, and a path reads from the thread's folder.
+- 2026-12-24 (S2-steps): CONV-TEXT-04, new: a picture from the web in the model's text waits for the person's press. CONV-STEP-01, CONV-STEP-02, CONV-GROUP-01: a change says whether it created, edited, deleted or moved its file and how many lines it added and removed, in every harness, and a path reads from the thread's folder. A command is named by what the agent says it is for, else by the part of its line that matters, and its whole line shows in the colours of its shell.
 - 2026-12-24 (S2-codex): CONV-TEXT-01: a plan that a harness proposes in Plan mode is the turn's answer. CONV-LIVE-03: a connected tool's own words on how far it is show under its running step.
 - 2026-12-24 (S2-rows): What each harness does in its own way. CONV-RETRY-01: a request a harness sends again by itself has its line in the turn, and the live tool line counts down to it. CONV-NOTICE-01: what a harness itself tells the person. CONV-LIMIT-01: a usage limit's line is in the harness's own words, which may name the reset. CONV-STEP-02: an opened read names the whole path. CONV-STEP-03: a step of work that runs on past its turn. CONV-TEXT-03, new: a chart in a reply. CONV-NOTICE-01: what a harness says between two turns. CONV-MSG-01 and CONV-COMPACT-01: a message on its way, and the compaction it waits for, show in every window that opens the thread; a document shows under the name it was attached with; and a queued message sent now comes back as a steer does. CONV-STOP-01 and CONV-COMPACT-01: Stop ends a compaction in a harness that can end one.
 - 2026-12-24 (S2-plans): CONV-PLAN-01: the plan or to-do list a harness keeps shows in the turn where it came, and in one line over the composer while the turn runs.
@@ -210,6 +210,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Rules:**
   - A step's words come from the classic's naming rules, unchanged: the file a read names, a search's text, then its file pattern, then its folder by its last part ("Looked through the files" when it names none), a command's line, a tool nothing names by "{namespace} / {tool}", and an MCP tool by "{server} / {tool}". Missing arguments never invent a name.
   - An edit or a write that failed, was declined or did not run keeps its attempted name ("Write w3.txt"); only one that went through names a change ("Wrote w3.txt").
+  - A command is named by the agent's own words for it where its harness gives some (Claude Code's and Grok Build's description, OpenCode's title). Else by the part of its line that matters: without the shell that was called to run it, a change of folder, variables and settings before it, or the whole path of its program, a script of several lines by its first one. A command that does nothing but that, as a lone `cd`, keeps its line. The whole line shows once the step is opened.
   - A change names its file and what became of it: created, edited, deleted, or moved and where to. One of several files counts them, by the one word that is true of them all ("Created 3 files"), else as edited. A write that replaced a file, or whose harness does not say whether there was one, reads "Wrote".
   - Only a change that went through shows lines added and removed, all its files together. The server counts them; where it does not know (a file a write replaced whole, a text its harness cut) none are shown, never a guess.
   - A file inside the thread's folder is named from there, whatever its harness sent. Any other goes by its whole path.
@@ -221,9 +222,10 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - b. Given a write waiting on its approval, then its step reads "Write w3.txt" with the status "waiting for approval"; once allowed and done, "Wrote w3.txt" and done.
   - c. Given a running command, then its line shows a clock counting from the item's `startedAtMs`, and its latest output lines under it.
   - d. Given a search whose arguments name no text, file pattern or folder, then it reads "Looked through the files".
+  - e. Given a Native command started before the page loaded, when the thread opens while it runs, the clock counts from the start supplied on the open item. With no start the row still reads running, without `data-tb="step.clock"`. In both cases the end gives its final status.
   - f. Given Claude Code editing `src/parser.js`, then its step reads "Edit src/parser.js" while it runs and "Edited src/parser.js" with "+2 −1" once done; a file it wrote anew reads "Created notes.md"; and the same holds for an edit of Codex's, Cursor's and Trebell Native's.
   - g. Given a change of three files, all new, then its step reads "Created 3 files" and the sum of their lines; given one that failed, then it names what it attempted and shows no lines.
-  - e. Given a Native command started before the page loaded, when the thread opens while it runs, the clock counts from the start supplied on the open item. With no start the row still reads running, without `data-tb="step.clock"`. In both cases the end gives its final status.
+  - h. Given Codex running `"C:\Program Files\PowerShell\7\pwsh.exe" -Command "cd parser; npm test"`, then its step reads "npm test"; given Claude Code running `npm test` with the words "Run the parser's tests", then it reads those words; and opened, each shows the whole line it ran.
 - **Test hooks:** `data-tb="turn.item"` with `data-tb-kind` (the item's kind), `data-tb-state` (its status, CONV-STEP-03); `data-tb="step.label"`; `data-tb="step.lines"`; `data-tb="step.clock"` with `data-tb-clock` (absent when the start is not known); `data-tb="step.tail"` (a running command's last lines).
 - **Sources:** `ui/src/tool-activity.js:1-139`; `ui/src/activity-item.js:23-56`; `src/agent-relay.mjs:324`, `:2125-2145`; `src/native-agent-session.mjs:720`, `:732`; LEDGER-CONV-23, LEDGER-CONV-25, LEDGER-CONV-42, LEDGER-CONV-151, LEDGER-CONV-174, LEDGER-CONV-227, LEDGER-CONV-228, LEDGER-CONV-229, LEDGER-CONV-230, LEDGER-CONV-231, LEDGER-CONV-232, LEDGER-CONV-233.
 
@@ -231,7 +233,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 
 - **Milestone:** M1 (Native's tools), M2 (every harness's, and a turn's workspace diff).
 - **What the person sees:** pressing a step's line opens it below the line, and pressing again closes it. An opened step shows what the step did, once each:
-  - a command: the command line it really ran, its exit code, its folder and its duration (each only when the server reported it, the duration in the unit that fits, PRIN-VOICE-02), then its output in the code face, its last part when it is long, with a count of what is left out above it; while it runs, the output grows;
+  - a command: the command line it really ran, whole and in the colours of its shell, its exit code, its folder and its duration (each only when the server reported it, the duration in the unit that fits, PRIN-VOICE-02), then its output in the code face, its last part when it is long, with a count of what is left out above it; while it runs, the output grows;
   - a file change: every file with what happened to it (added, changed, deleted, moved), its own lines added and removed when there are several, and its diff, a long diff cut with a count of the lines left out; a new file reads as all added lines; a change that failed or was declined claims no change;
   - one of Trebell's tools: the text it answered with, as text (a repository search's hits grouped by file);
   - a harness's read: the whole path of the file or folder it read, then its lines or entries as text, without the harness's own markup;
@@ -242,6 +244,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Rules:**
   - An opened step shows each fact once: no command line under its output again, no item JSON when a readable form exists.
   - Output and diffs show in the code face and never as Markdown.
+  - The colours of code load with the first step that is opened, never with a thread. Until then, for a language they do not know and when they cannot be had, the code shows as it is. They are the interface's own tones: strength for a language's words, one warm tint for what is quoted, quiet for comments and marks. Green stays with live work.
   - The output of a command keeps its end when cut, where a failure shows; other text keeps its start.
   - Opening or closing a step keeps the row the person is reading in its place (CONV-SCROLL-01).
   - A step opened by the person stays open while it updates and after its turn ends; it folds with its turn and is open again when the person opens that fold.

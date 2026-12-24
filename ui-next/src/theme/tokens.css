@@ -114,6 +114,8 @@
   --add: #5FBF85;
   --del: #E5675A;
   --code-bg: #20201D;
+  /* What stands in quotes in code: the text with a little of the amber, the one tint code has beside the text's own tones. */
+  --code-quote: color-mix(in srgb, var(--needs) 62%, var(--text));
   --user-bg: #242421;
   --hl: rgba(255, 255, 255, 0.04);
   /* The focus ring is the secondary text colour, not the accent, which marks live work only. */
@@ -141,6 +143,7 @@
   --add: #1C7346;
   --del: #B42318;
   --code-bg: #EFECE5;
+  --code-quote: color-mix(in srgb, var(--needs) 62%, var(--text));
   --user-bg: #ECE9E1;
   --hl: rgba(255, 255, 255, 0.6);
   --focus-ring: var(--text-2);

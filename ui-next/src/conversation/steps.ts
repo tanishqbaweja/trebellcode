@@ -283,10 +283,12 @@ export function stepWords(item: ToolItem, folder: string | null = null): StepWor
       if (namespace === "agent" || namespace === "") return tool ? { kind: "data", text: tool } : said("conv.step.tool", { namespace, tool });
       // A write that made its file says so. One that replaced a file keeps its own words.
       if (changesOf(item)[0]?.kind === "add") return changeWords(item, folder);
+      if (isTerminalRun(item) && textOf(item["main"])) return { kind: "data", text: String(item["main"]) };
       return dynamicToolWords(item as Call) ?? said("conv.step.tool", { namespace, tool });
     }
     case "commandExecution": {
-      const line = joined(item["command"]).trim();
+      // What the agent says the command is for, else the part of its line that matters, else the line (CONV-STEP-01).
+      const line = textOf(item["purpose"]) ?? textOf(item["main"]) ?? textOf(item["line"]) ?? joined(item["command"]).trim();
       return line ? { kind: "data", text: line } : said("conv.step.commandUnnamed");
     }
     case "fileChange":

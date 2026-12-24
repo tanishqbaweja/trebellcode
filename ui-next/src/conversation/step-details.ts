@@ -42,8 +42,10 @@ const joined = (value: unknown): string => (Array.isArray(value) ? value.map(Str
 const lines = (value: string): string[] => value.replace(/\r\n?/g, "\n").replace(/\n$/, "").split("\n");
 const record = (value: unknown): Readonly<Record<string, unknown>> | null => (value !== null && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null);
 
-/** A command's own line: one a relay harness titled with what it does keeps the line it ran in rawInput, which is shown instead. */
+/** A command's own line: one a relay harness titled with what it does keeps the line it ran beside it (line, or rawInput), which is shown instead. */
 export function commandLine(raw: Readonly<Record<string, unknown>> | null | undefined): string {
+  const said = text(raw?.["line"]).trim();
+  if (said) return said;
   const input = raw?.["rawInput"];
   const given = record(input);
   const ran = (typeof input === "string" ? input : joined(given?.["command"]) || joined(given?.["cmd"])).trim();
@@ -52,6 +54,9 @@ export function commandLine(raw: Readonly<Record<string, unknown>> | null | unde
 
 /** Whether a step is a command: a command item, or Native's terminal run. */
 export const isCommand = (item: ToolItem): boolean => item.type === "commandExecution" || isTerminalRun(item);
+
+/** A file name that stands for the language of a command's line, for its colours: PowerShell's, or a POSIX shell's. */
+export const commandLanguage = (line: string): string => (/\b(?:powershell|pwsh)\b|\$env:|^\s*(?:Get|Set|New|Remove|Select|Copy|Move|Test|Write)-[A-Z]/i.test(line) ? "line.ps1" : "line.sh");
 
 /** What an opened command says of itself: the line it ran, its exit code, its folder and its duration, each only when the server reported it. */
 export interface CommandFacts {

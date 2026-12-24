@@ -54,6 +54,9 @@ export const commandExecutionItem=z.object({
   type:z.literal("commandExecution"),id:itemId,startedAtMs,
   // A harness may give the command as its arguments, which the row joins (ui/src/activity-item.js).
   command:z.union([z.string(),z.array(z.string())]),
+  // What its step says (src/step-command.mjs), each only where it says more than command does: the line that really ran, the part of it
+  // that matters, and the agent's own words for what it is for.
+  line:z.string().optional(),main:z.string().optional(),purpose:z.string().optional(),
   cwd:nullableString.optional(),
   status:toolStatus,
   aggregatedOutput:nullableString.optional(),
@@ -82,6 +85,8 @@ export const dynamicToolCallItem=z.object({
   type:z.literal("dynamicToolCall"),id:itemId,startedAtMs,namespace:z.string(),tool:z.string(),
   // Native's run streams into this field without changing the tool's own answer.
   aggregatedOutput:z.string().optional(),
+  // The part of Native's own command that matters.
+  main:z.string().optional(),
   arguments:z.unknown().optional(),
   contentItems:z.array(contentItem).nullable().optional(),
   success:z.boolean().nullable().optional(),

@@ -4,6 +4,7 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
 
 **Changelog.**
 
+- 2026-12-24 (S2-steps): PERF-BUDGET-02: code colouring is in, by the library and grammars Trebell has already, as a part of its own that the first opened step loads.
 - 2026-12-24 (M1-LEDGER): A table of the ledger's performance, recovery and Trebell Native rows of M1. PERF-P8's rows drawn and PERF-P5's reads alone at a start are held by tests.
 - 2026-12-13 (R1-3): PERF-BUDGET-02: code colouring is measured, with its own limit in B11-next, in the item that adds the library, not in U1-3 (none is installed for the new UI yet). Reason: U1-3's questions, as settled for U1-3.
 - 2026-12-13 (R1-3): PERF-P8: a row's height is estimated from its kind and its length (lines of text at the lane's width, lines of code), not from its kind alone: U1-4's census measured replies of 40 to 520 px and code blocks of 84 to 797 px within one kind. Reason: U1-4.
@@ -53,14 +54,14 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
   |---|---|---|
   | Lazy app JS | 750 KB raw, 240 KB gzip | 820.8 KB raw, 274.4 KB gzip |
   | The terminal's emulator | about 110 KB gzip | none |
-  | Code colouring: its core, its JavaScript regex engine and one grammar | measured, with its own limit in B11-next, in the item that adds the library | none |
+  | Code colouring: Prism and the grammars of the classic's file viewer, one part (`ui-next/src/code/colours.ts`) | measured, with its own limit in B11-next | none |
   | Math, only if it is added | about 80 KB gzip | none |
 
 - **States:** target / limit (PERF-BUDGET-03).
 - **Data:** `bundleReport`'s lazy chunks (`scripts/perf/lib/bundle.mjs:43-46`); U1-3; the code-colouring part from the item that adds the library.
 - **Rules:**
   - A heavy part loads only with the feature that needs it, never as the app boots.
-  - Code colouring needs no WebAssembly file: it uses its JavaScript engine, and shows plain text until a grammar has loaded.
+  - Code colouring needs no WebAssembly file. Code shows as plain text until it has loaded, and it loads with the first step that shows code once it is opened (CONV-STEP-02), never with a thread.
 - **Checks:**
   - a. Given a production build, then the lazy app JS, the heavy parts left out, is at most 750 KB raw and 240 KB gzip, and each heavy part is within its own limit.
   - b. Given `/next/` opened on a chat whose replies hold no code block, with the terminal closed, then the page loads none of the heavy parts.
