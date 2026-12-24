@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): REQUEST-KEPT-01: an answer that its harness refused says why under it (check e).
 - 2026-12-24 (S2-asks): REQUEST-LEVEL-01 and REQUEST-LEVEL-02: Auto on Codex leaves the steps that go beyond its sandbox to Codex's own reviewer, and a Codex that takes no `untrusted` is asked to ask in its read-only sandbox.
 - 2026-12-24 (S2-asks): REQUEST-ASKER-01: a card that a subagent caused names it, in Claude Code and Codex as in Muse Code.
 - 2026-12-24 (S2-asks): REQUEST-FORM-01 and REQUEST-QUESTION-01: a form can be answered as it was asked: a yes or no can stay unanswered, choices of one name are told apart, a list with a field for another answer is one question, and a wanted number of choices is said.
@@ -262,6 +263,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - The item is there from the moment the agent asks, so the question keeps its place among the turn's steps. While its card shows in this window the card is its row.
   - An answer to a `secret` question is kept nowhere: the thread says that one was given.
+  - An answer that did not reach the agent says so under it with the harness's reason ("OpenCode refused the answer (...), so the turn went on without it."), since the call that asked has no row of its own to read failed (the item's `note`).
   - The question's words up to 4,000 characters, 20 questions of a request with 50 choices each, and up to 20,000 characters of the person's own words.
   - The classic shows the same item as a finished step, "Asked: Which runner should the new test use?", which opens to the answer.
 - **Checks:**
@@ -269,7 +271,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - b. The same for Codex, OpenCode, Muse Code, Cursor, Grok Build and Antigravity.
   - c. Given a question whose turn is stopped, then it reads "Not answered".
   - d. Given an answer to a `secret` question, then no frame, no stored turn and no row holds it.
-- **Test hooks:** `data-tb="turn.request"` with `data-tb-state="kept"`; `data-tb="asked.question"`; `data-tb="asked.answer"`; `data-tb="asked.files"`; `data-tb="asked.others"`.
+  - e. Given an answer that OpenCode 2 refuses, then the kept question shows the answer and OpenCode's reason, also after a reload, while the turn goes on.
+- **Test hooks:** `data-tb="turn.request"` with `data-tb-state="kept"`; `data-tb="asked.question"`; `data-tb="asked.answer"`; `data-tb="asked.files"`; `data-tb="asked.others"`; `data-tb="asked.note"`.
 - **Sources:** `src/asked-questions.mjs`; `keepQuestions`, `src/agent-relay.mjs`; `answer`, `src/codex-threads.mjs`; REQUEST-QUESTION-01; WIRE-SHAPE-02.
 
 ### REQUEST-OPEN-01 A question that holds nothing up

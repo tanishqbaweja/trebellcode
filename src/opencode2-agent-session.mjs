@@ -743,7 +743,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     // A command's row carries the exit code OpenCode kept for it (openCodeExitCode): one that exited non-zero reads as failed.
     if(event.type==="session.tool.success"){const id=String(data.id),call=this.#toolCall(id),output=outputText(data.content);this.toolCalls.delete(id);this.#toolRow("tool_call_update",id,call,{status:"completed",rawOutput:call.name==="read"?unwrapOpenCodeRead(output):questionRow(call,data.metadata?.answers,output),...exitCodeOf(call,data.metadata)});return}
     // A question whose answer OpenCode refused fails with the message the session cancelled it with, and its row says it in the person's words.
-    if(event.type==="session.tool.failed"){const id=String(data.id),call=this.#toolCall(id),failure=errorText(data.error),refused=this.refusedAnswers.get(failure);this.toolCalls.delete(id);this.refusedAnswers.delete(failure);this.#toolRow("tool_call_update",id,call,{status:"failed",rawOutput:refused||questionRow(call,null,failure),...exitCodeOf(call,data.metadata)});return}
+    if(event.type==="session.tool.failed"){const id=String(data.id),call=this.#toolCall(id),failure=errorText(data.error),refused=this.refusedAnswers.get(failure);this.toolCalls.delete(id);this.refusedAnswers.delete(failure);this.#toolRow("tool_call_update",id,call,{status:"failed",rawOutput:refused?.row||questionRow(call,null,failure),...(call.name==="question"?{questionNote:refused?.why||failure}:{}),...exitCodeOf(call,data.metadata)});return}
     if(event.type==="session.execution.succeeded"&&turn&&sessionID===this.sessionId){turn.settle?.();return}
     if(event.type==="session.execution.failed"&&turn&&sessionID===this.sessionId){const failure=executionFailure(data.error);turn.error=failure.text;turn.usageLimit=failure.usageLimit;turn.resetAt=failure.resetAt||null;turn.settle?.();return}
     if(event.type==="session.execution.interrupted"&&turn&&sessionID===this.sessionId){turn.cancelled=true;turn.settle?.();return}
@@ -835,9 +835,10 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
       if(FORM_GONE.has(error?.name))return;
       // OpenCode refused the answer (one that is not among the choices, say): the cancel's message fails the question tool with the reason,
       // which tells the model, while the turn goes on. (An error notice would end the window's turn.) The tool's row tells the person, in
-      // their words: what was asked, their answer and OpenCode's reason.
+      // their words: what was asked, their answer and OpenCode's reason (why, which the question the thread keeps shows alone).
       const reason=errorText(error),message=`The user's answer could not be given: ${reason}. Continue without it, and tell the user what you would need from them.`;
-      this.refusedAnswers.set(message,openCodeQuestionText(dialog.questions,dialog.chosen(answer),`OpenCode refused the answer (${reason.replace(/[\s.]+$/,"")}), so the turn went on without it.`));
+      const why=`OpenCode refused the answer (${reason.replace(/[\s.]+$/,"")}), so the turn went on without it.`;
+      this.refusedAnswers.set(message,{row:openCodeQuestionText(dialog.questions,dialog.chosen(answer),why),why});
       await this.#cancelForm(form,message);
     }
   }

@@ -95,8 +95,9 @@ export const contextCompactionItem=z.object({type:z.literal("contextCompaction")
 export const noticeItem=z.object({type:z.literal("notice"),id:itemId,title:z.string(),tone:z.enum(["info","warning"])});
 // What an agent asked the person in the turn and what they answered (askedQuestions in src/asked-questions.mjs), each question with the
 // choices picked and the others, the person's own words and the names of their files. A secret answer is only said to have been given.
+// note: why the answer did not reach the agent.
 export const questionItem=z.object({
-  type:z.literal("question"),id:itemId,state:z.enum(["waiting","answered","unanswered"]),
+  type:z.literal("question"),id:itemId,state:z.enum(["waiting","answered","unanswered"]),note:z.string().min(1).optional(),
   questions:z.array(z.object({
     header:z.string(),question:z.string(),answered:z.boolean(),
     picked:z.array(z.string()),others:z.array(z.string()),said:z.string(),files:z.array(z.string()),secret:z.literal(true).optional(),

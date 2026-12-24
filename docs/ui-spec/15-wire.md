@@ -12,7 +12,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - 2026-12-24 (S2-asks): WIRE-CODEX-03: a message to a chat that another Codex writes to fails in plain words, which say where to close it.
 - 2026-12-24 (S2-asks): WIRE-CODEX-02: Auto names Codex's own reviewer, and a request that a Codex refuses for its `untrusted` goes again in the form OpenAI names in its place.
 - 2026-12-24 (S2-asks): WIRE-CODEX-02: the questions Codex asks without stopping come as requests that hold nothing up.
-- 2026-12-24 (S2-asks): WIRE-SHAPE-02: the `question` item, what an agent asked the person and what they answered. WIRE-REQUEST-01: a question names that item and its turn, and a choice can carry a `preview`.
+- 2026-12-24 (S2-asks): WIRE-SHAPE-02: the `question` item, what an agent asked the person and what they answered. WIRE-REQUEST-01: a question names that item and its turn, and a choice can carry a `preview`. The item's `note` says why an answer did not reach the agent.
 - 2026-12-24 (S2-asks): WIRE-REQUEST-01: an approval carries what its card draws, and a refusal can carry a note for the agent or stop the turn.
 - 2026-12-24 (S2-asks): WIRE-CODEX-02: Auto-accept edits asks before each command of Codex's, as in every other harness, and Trebell allows the edits.
 - 2026-12-24 (S2-codex): `GET /api/bootstrap` says whether the first run is done (`onboardingComplete`), which decides whether Codex, every fresh install's harness, is the person's default. WIRE-CODEX-02: every request to Codex names the person as the one it asks.
@@ -230,7 +230,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `context` | The repository context the message went with (the submit's `context` step) | `title`, `files`, `tokens`, `status` |
   | `contextCompaction` | A compaction of the thread's context | its status |
   | `sessionHandoff` | The thread moved to another session or harness | `harness`, `title` |
-  | `question` | What an agent asked the person and what they answered (REQUEST-KEPT-01), which only a window with `segments` reads: another gets the call it is stored on | `state` (`waiting`, `answered`, `unanswered`), `questions`, each `{header, question, answered, picked, others, said, files, secret}` |
+  | `question` | What an agent asked the person and what they answered (REQUEST-KEPT-01), which only a window with `segments` reads: another gets the call it is stored on | `state` (`waiting`, `answered`, `unanswered`), `questions`, each `{header, question, answered, picked, others, said, files, secret}`, `note` (why the answer did not reach the agent) |
   | `notice` | What a harness itself tells the person (a hook's reason, a usage limit the turn waits for), which only a window with `segments` reads: another gets the finished `dynamicToolCall` it is stored as | `title`, `tone` (`info` or `warning`) |
   | `collabAgentToolCall`, `subAgentActivity` | Work given to other agents (M4) | `tool`, `kind`, `status` |
   | `enteredReviewMode`, `exitedReviewMode` | A review's start and end (M4) | none |

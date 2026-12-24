@@ -333,6 +333,7 @@ function Kept({ item }: { readonly item: QuestionItem }) {
           {others.length > 0 && <small data-tb="asked.others">{t(answered ? "request.asked.others" : "request.asked.choices", { choices: others.join(", ") })}</small>}
         </div>
       ))}
+      {item.note !== undefined && <p data-tb="asked.note" data-tb-data="">{item.note}</p>}
     </div>
   );
 }

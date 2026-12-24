@@ -57,7 +57,7 @@ import { approvalCard, withPresentText } from "./approval-card.mjs";
 import { refusalOf } from "./refusal-note.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
 import { redactReplyText, redactSecretText, stableReplyPrefix } from "./secret-redactor.mjs";
-import { askedQuestions, storedQuestion } from "./asked-questions.mjs";
+import { answerNotTaken, askedQuestions, storedQuestion } from "./asked-questions.mjs";
 import { distinctNames } from "./choice-names.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
@@ -1119,7 +1119,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // What an agent asks the person stays in its turn with their answer (REQUEST-KEPT-01): on the harness's own call of its question tool where
   // the harness shows one, else on an item of its own. A harness can ask before the relay has heard of its call, so the item of a call it
   // named waits for the call's own words, which leave the question on it (askedCalls, the last 500).
-  const askedCalls=new Map(),withAsked=(key,item)=>{const held=askedCalls.get(key);if(!held)return item;held.own=false;return Object.assign(item,{asked:held.asked})};
+  // The call has no other row in the new UI, so an answer it failed with says why there (update.questionNote, or the call's own words).
+  const askedCalls=new Map(),withAsked=(key,item,update)=>{
+    const held=askedCalls.get(key);if(!held)return item;held.own=false;
+    if(item.status==="failed")held.asked=answerNotTaken(held.asked,update.questionNote||(typeof update.rawOutput==="string"?update.rawOutput:""));
+    return Object.assign(item,{asked:held.asked});
+  };
   function keepQuestions(threadId,toolCallId,questions){
     const turn=peekThread(threadId)?.turns?.at(-1);if(!turn)return null;
     const turnId=turn.id,itemId=toolCallId||"question-"+newId(),held={asked:null,own:!turn.items?.some(item=>item?.id===itemId)};keepBounded(askedCalls,threadId+":"+itemId,held);
@@ -2936,7 +2941,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // The text before the call is a segment of its own, stored before the call's item (cutSegments).
       if(turnId)cutSegments(source||toolSession,threadId,turnId,String(update.toolCallId||""));
       const key=threadId+":"+String(update.toolCallId||"");
-      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId}),item=withAsked(key,lifecycle.item);
+      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId}),item=withAsked(key,lifecycle.item,update);
       const start=toolStart(threadId,turnId,item.id);
       const pending=turnId&&writeToolItem(threadId,String(update.toolCallId||""),turnId,item,{done:lifecycle.terminal});
       const startedAtMs=now();
@@ -2951,7 +2956,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       else if(lifecycle.output)liveToolOutput.set(key,lifecycle.output);
     }else if(type==="tool_call_update"){
       const key=threadId+":"+String(update.toolCallId||"");
-      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId}),item=withAsked(key,lifecycle.item);
+      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId}),item=withAsked(key,lifecycle.item,update);
       // A Native call that failed only because the close cut off its approval did not run: its row reads not run and says why.
       if(item.type==="dynamicToolCall"&&item.status==="failed"&&item.rawOutput?.error===APPROVAL_CUT_OFF){item.status="notRun";item.rawOutput=APPROVAL_CUT_OFF}
       const callTurnId=turnId&&toolUpdateTurn(threadId,String(update.toolCallId||""),turnId);if(turnId&&!callTurnId)return;

@@ -13,11 +13,11 @@ const answers=kind=>({...nextHello([QUESTION]),harnessSends:[kind]}),asked=windo
 const RUNNER={header:"Runner",question:"Which runner should the test use?",options:[{label:"node --test",description:"Built in"},{label:"vitest",description:"Faster",preview:"describe(\"parser\", () => {})"}]};
 
 // Each harness asks in its own words. told: what it got back; answer: what the person answers in the window.
-const claude=told=>({turn:async({message,emit,options})=>{
+const claude=(told,result={content:"The user answered."})=>({turn:async({message,emit,options})=>{
   const said=content=>emit({type:"assistant",uuid:"a-"+content[0].type,parent_tool_use_id:null,message:{id:"m-"+content[0].type,model:"claude-test",content}}),input={questions:[RUNNER]};
   said([{type:"tool_use",id:"toolu_ask",name:"AskUserQuestion",input}]);
-  const result=await options.canUseTool("AskUserQuestion",input,{toolUseID:"toolu_ask",signal:new AbortController().signal});told.push(result.updatedInput?.answers??result.message);
-  emit({type:"user",uuid:"r-1",parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_ask",content:"The user answered."}]}});
+  const given=await options.canUseTool("AskUserQuestion",input,{toolUseID:"toolu_ask",signal:new AbortController().signal});told.push(given.updatedInput?.answers??given.message);
+  emit({type:"user",uuid:"r-1",parent_tool_use_id:null,message:{role:"user",content:[{type:"tool_result",tool_use_id:"toolu_ask",...result}]}});
   said([{type:"text",text:"With that, then."}]);emit(claudeResult(message));
 }});
 const acp=(method,params)=>({prompts:[{steps:[{update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"One thing first."}}},{request:{method,params}},{update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:"With that, then."}}}]}]});
@@ -61,6 +61,15 @@ test("REQUEST-QUESTION-01: two choices of one name are told apart by what they a
   window.reply(card.id,{answers:{q:{answers:["us-1"]}}});await w.ended(window,turnId);
   assert.deepEqual((await w.stand.fx.log()).find(entry=>entry.reply==="cursor/ask_question").message,{outcome:{outcome:"answered",answers:[{questionId:"q",selectedOptionIds:["us-1"]}]}});
   const {data:[turn]}=await window.request("thread/turns/list",{threadId,limit:1,itemsView:"full"});assert.deepEqual(turn.items.find(item=>item.type==="question").questions[0].picked,["Production (us-1)"]);
+});
+
+test("REQUEST-KEPT-01: an answer the harness's call failed with says why on the question, live and later, and one that went away unanswered has nothing to say",slow,async t=>{
+  const failed={is_error:true,content:"The question tool stopped before it could read the answer."},w=await harnessWorld(t,"claude",claude([],failed)),window=await w.open(answers(w.kind));
+  const notes=async(threadId,turn)=>{const read=await window.request("thread/turns/list",{threadId,limit:5,itemsView:"full"});return [turn,read.data.find(item=>item.id===turn.id)].map(({items})=>items.filter(item=>item.type==="question").map(item=>[item.state,item.note]))};
+  const {threadId,turnId}=await w.send(window,w.draft("m-1",w.project)),card=await asked(window);window.reply(card.id,{answers:{q1:{answers:["vitest"]}}});
+  for(const kept of await notes(threadId,await w.ended(window,turnId)))assert.deepEqual(kept,[["answered",failed.content]]);
+  window.asked.length=0;const next=await w.send(window,w.draft("m-2",{threadId})),second=await asked(window);window.reply(second.id,{answers:{}});for(const kept of await notes(threadId,await w.ended(window,next.turnId)))assert.deepEqual(kept,[["unanswered",undefined]]);
+  for(const frame of window.frames)assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame).slice(0,600));
 });
 
 test("REQUEST-KEPT-01: a question whose turn is stopped reads unanswered, and the classic's row of it is over",slow,async t=>{

@@ -77,7 +77,7 @@ test("REQUEST-FORM-01, WIRE-REQUEST-01, LEDGER-REQ-18: what an MCP server asks t
   });
 });
 
-test("REQUEST-QUESTION-01, LEDGER-REQ-32: an OpenCode question that takes only its options offers no words of the person's own, and its step opens to what was asked and answered",async({page})=>{
+test("REQUEST-QUESTION-01, LEDGER-REQ-32: an OpenCode question that takes only its options offers no words of the person's own, and the thread keeps what was asked and answered",async({page})=>{
   const QUESTIONS=[{header:"Color",question:"Which accent color should the theme use?",options:[{label:"Amber",description:"Warm accents"},{label:"Blue",description:"Cool accents"}],custom:false},
     {header:"Name",question:"What should the theme be called?",options:[{label:"Sunrise",description:"A morning theme"}]}];
   await onHarness(page,"opencode",{onPrompt:async({sessionID,emit,answered,part})=>{
@@ -86,7 +86,7 @@ test("REQUEST-QUESTION-01, LEDGER-REQ-32: an OpenCode question that takes only i
     const {answers}=await answered("que_theme"),told=QUESTIONS.map((question,at)=>`"${question.question}"="${answers[at].join(", ")}"`).join(", ");
     ask({status:"completed",output:`User has answered your questions: ${told}. You can now continue with the user's answers in mind.`,title:"Asked 2 questions",metadata:{answers},time:{start:1,end:2}});
     return `Made the ${answers[1][0]} theme with ${answers[0][0]} accents.`;
-  }},async({thread,open,say,rows,ended,unfold,card,stand})=>{
+  }},async({thread,open,say,rows,ended,card,stand,reload})=>{
     await open(thread());await say("Make me a theme");await expect(card.title).toHaveText("OpenCode asks");
     const [color,name]=[card.view.getByRole("group").nth(0),card.view.getByRole("group").nth(1)];
     await expect(color).toContainText("Which accent color should the theme use?");await expect(hook(color,"question.own")).toHaveCount(0);await expect(hook(color,"question.attach")).toHaveCount(0);
@@ -94,8 +94,7 @@ test("REQUEST-QUESTION-01, LEDGER-REQ-32: an OpenCode question that takes only i
     await color.getByRole("button",{name:/Blue/}).click();await hook(name,"question.own").fill("Nightfall");await card.press("Submit");
     await ended("finished");await expect(rows.answer).toHaveText("Made the Nightfall theme with Blue accents.");
     expect(stand.fake.called("POST /question/que_theme/reply").map(call=>call.body)).toEqual([{answers:[["Blue"],["Nightfall"]]}]);
-    await unfold();const step=rows.step("Asked 2 questions");await hook(step,"step.toggle").click();
-    await expect(hook(step,"step.output")).toHaveJSProperty("textContent","Which accent color should the theme use?\nAnswer: Blue\nWhat should the theme be called?\nAnswer: Nightfall");
+    for(const again of [false,true]){if(again)await reload();await expect(hook(card.view,"asked.question")).toHaveText(["Which accent color should the theme use?You said: BlueOther choices: Amber","What should the theme be called?You said: NightfallOther choices: Sunrise"]);await expect(rows.step("Asked 2 questions")).toHaveCount(0)}
   });
 });
 
@@ -139,28 +138,26 @@ test("REQUEST-PLACE-01, LEDGER-REQ-33: an OpenCode 2 approval waits as long as t
 for(const [way,leave] of [["Cancel",card=>card.press("Cancel")],["Escape",card=>hook(card.view,"question.own").press("Escape")]])test(`REQUEST-ANSWER-01, CONV-ERROR-01, LEDGER-REQ-34: an OpenCode 2 question the person leaves with ${way} ends the turn saying so, and OpenCode is told to stop rather than go on`,async({page})=>{
   await onHarness(page,"opencode",{version:2,onPrompt:({sessionID,emit})=>emit({type:"form.created",data:{form:{...color,sessionID}}})},async({thread,open,say,rows,ended,card,stand,reload})=>{
     await open(thread());await say("Make me a theme");await expect(card.view).toContainText("Which color should the theme use?");await leave(card);await ended("failed");
-    await expect(card.view).toHaveText("Cancelled");
-    for(const again of [false,true]){if(again)await reload();await expect(rows.error).toHaveText("OpenCode's question was dismissed, so Trebell declined it and stopped the turn.")}
+    for(const again of [false,true]){if(again)await reload();await expect(card.view).toHaveText("Which color should the theme use?Not answeredChoices: Amber");await expect(rows.error).toHaveText("OpenCode's question was dismissed, so Trebell declined it and stopped the turn.")}
     // A cancel with no message is OpenCode's own stop. One with a message would tell the model to go on.
     expect(stand.fake.called("DELETE /api/session/ses_main/form/frm_color").map(call=>call.query)).toEqual([{}]);await expect(rows.input).toBeEnabled();
   });
 });
 
-test("REQUEST-QUESTION-01, CONV-STEP-02, LEDGER-REQ-35: an answer OpenCode 2 refuses shows on the question's step with why, while the turn goes on to its reply",async({page})=>{
+test("REQUEST-QUESTION-01, REQUEST-KEPT-01, LEDGER-REQ-35: an answer OpenCode 2 refuses shows under its question with why, while the turn goes on to its reply",async({page})=>{
   const FORM="/api/session/ses_main/form/frm_color",REFUSED="Invalid option for form field: color",finish=Promise.withResolvers();
-  const SHOWN=`Which color should the theme use?\nAnswer: Ultraviolet\nOpenCode refused the answer (${REFUSED}), so the turn went on without it.`;
+  const SHOWN=`Which color should the theme use?You said: UltravioletOther choices: AmberOpenCode refused the answer (${REFUSED}), so the turn went on without it.`;
   await onHarness(page,"opencode",{version:2,server:{routes:{[`POST ${FORM}/reply`]:({send})=>send(400,{_tag:"FormInvalidAnswerError",message:REFUSED})}},onPrompt:async({fake,sessionID,emit,reply:keep})=>{
     const tool=(type,data)=>emit({type:`session.tool.${type}`,data:{sessionID,id:"call_question",...data}});
     tool("input.started",{name:"question"});tool("called",{input:{questions:[{question:"Which color should the theme use?",header:"Color",options:[{label:"Amber",description:"Warm accents"}]}]},executed:false});
     emit({type:"form.created",data:{form:{...color,sessionID}}});await until(()=>fake.called(`DELETE ${FORM}`).length);
     tool("failed",{error:{type:"unknown",message:fake.called(`DELETE ${FORM}`)[0]?.query?.message||""}});await finish.promise;keep("The theme keeps its amber.");answer(emit,sessionID,"The theme keeps its amber.");
-  }},async({thread,open,say,rows,ended,unfold,card,stand,reload})=>{
+  }},async({thread,open,say,rows,ended,card,stand,reload})=>{
     await open(thread());await say("Make me a theme");await hook(card.view,"question.own").fill("Ultraviolet");await card.press("Submit");
-    const step=rows.step("Asked 1 question");await expect(step).toHaveAttribute("data-tb-state","failed");await hook(step,"step.toggle").click();
-    await expect(hook(step,"step.output")).toHaveJSProperty("textContent",SHOWN);await expect(step).not.toContainText("Continue without it");
+    await expect(card.view).toHaveText(SHOWN);await expect(rows.step("Asked 1 question")).toHaveCount(0);
     await expect(rows.error).toHaveCount(0);await expect(rows.line).toHaveAttribute("data-tb-state","working");await expect(rows.stop).toBeEnabled();
     expect(stand.fake.called(`DELETE ${FORM}`).map(call=>call.query.message)).toEqual([`The user's answer could not be given: ${REFUSED}. Continue without it, and tell the user what you would need from them.`]);
     finish.resolve();await ended("finished");await expect(rows.answer).toHaveText("The theme keeps its amber.");
-    await reload();await expect(rows.error).toHaveCount(0);await hook(step,"step.toggle").press("Enter");await expect(hook(step,"step.output")).toHaveJSProperty("textContent",SHOWN);
+    await reload();await expect(rows.error).toHaveCount(0);await expect(card.view).toHaveText(SHOWN);
   });
 });

@@ -42,6 +42,12 @@ export function askedQuestions(questions,answers=undefined){
   return {state:given.some(question=>question.answered)?"answered":answers===undefined?"waiting":"unanswered",questions:given};
 }
 
+/** The kept questions of a call that failed although the person answered: why their answer did not reach the agent (note). */
+export function answerNotTaken(asked,why){
+  if(asked?.state!=="answered"||asked.note)return asked;
+  return {...asked,note:cut(why,500)||"The agent did not get this answer."};
+}
+
 /** The answers as the person's own message to their agent, each under the question it answers, or "" for none. */
 export function answerMessage(questions,answers){
   return list(questions).map(question=>{
