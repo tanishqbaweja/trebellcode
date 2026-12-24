@@ -248,7 +248,7 @@ test("CONV-REPLY-01: the turn's local end time includes the date outside today a
   await expect(times).toHaveCount(2);
   for(const [index,at] of [prior,end].entries()){
     const time=times.nth(index);
-    const full=new Intl.DateTimeFormat("de-DE",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"}).format(at);
+    const full=new Intl.DateTimeFormat("en-DE",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"}).format(at);
     await expect(time).toHaveAttribute("datetime",new Date(at).toISOString());
     await expect(time).toHaveText(index===0?full:"01:02");
     await expect(time).toHaveAttribute("title",full);
@@ -260,7 +260,7 @@ test("CONV-REPLY-01: a mounted reply gains its date at local midnight without a 
   await open(page,[{...ended([segment("answer",answer,"final")]),itemsView:"full"}]);
   const time=hook(page,"reply.time");
   await expect(time).toHaveText("01:02");
-  const full=new Intl.DateTimeFormat("de-DE",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"}).format(end);
+  const full=new Intl.DateTimeFormat("en-DE",{timeZone:"Asia/Kolkata",dateStyle:"medium",timeStyle:"short"}).format(end);
   await page.clock.fastForward(23*60*60*1000);
   await expect(time).toHaveText(full);
   await expect(time).toHaveAttribute("title",full);

@@ -928,7 +928,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Rules:**
   - Nothing in a row is wider than the lane, but the pages and charts of a reply when the person has them wider (`look.embeds`, SETTINGS-TYPE-01): they stand out of the text on both sides, never past the main column's margins.
   - The widths come from the tokens (PRIN-LOOK-01).
-  - A row that begins in view keeps its distance from the view's top. Of one that began above it the same share stays there, so the line at the view's top is about the one that was.
+  - The first row that begins in the upper half of the view keeps its distance from the view's top. Where none does, a long row fills it: of that one the same share stays above the view, so the line at the view's top is about the one that was.
 - **Checks:**
   - a. Given a reply with a 12-column table at the reading width, then the table scrolls sideways inside its block, and the document's scroll width equals its client width.
   - b. Given the person reading mid-thread, when the window narrows from 1600 to 1000 px, then the row being read keeps its distance from the view's top within 2 px.
