@@ -85,7 +85,7 @@ test("CONV-TEXT-01, LEDGER-CONV-85: an OpenCode 2 turn whose event stream goes s
   const ANSWER="The parser handles nested quotes now.";
   await onHarness(page,"opencode",v2({...silent,onPrompt:async({fake,sessionID,emit,reply})=>{
     for(let waited=0;(fake.called("GET /api/event").length<2||!fake.called("GET /api/session/active").length)&&waited<400;waited++)await later(50);
-    reply(ANSWER);answer(emit,sessionID,ANSWER);
+    reply(ANSWER,"msg_a1");answer(emit,sessionID,ANSWER);
   }}),async({thread,open,say,rows,ended,stand})=>{
     await open(thread());await say("Fix the parser");await expect(rows.stop).toBeEnabled();await ended("finished",{timeout:40_000});
     await expect(rows.answer).toHaveText(ANSWER);await expect(rows.error).toHaveCount(0);expect(stand.fake.called("POST /api/session/ses_main/interrupt")).toEqual([]);
@@ -108,7 +108,7 @@ test("CONV-RETRY-01, WIRE-RETRY-01, LEDGER-CONV-86: a request OpenCode 2 sends a
   const back=Promise.withResolvers(),ANSWER="Hello again, the provider answered after one retry.",WHY="429 Too Many Requests. OpenCode sends the request to opencode/big-pickle again in 30 s, as retry 1.";
   await onHarness(page,"opencode",v2({onPrompt:async({sessionID,emit,reply})=>{
     const created=Date.now();emit({type:"session.retry.scheduled",created,data:{sessionID,assistantMessageID:"msg_a1",attempt:2,at:created+30_000,error:{type:"provider.rate-limit",message:"429 Too Many Requests"}}});
-    await back.promise;reply(ANSWER);answer(emit,sessionID,ANSWER);
+    await back.promise;reply(ANSWER,"msg_a1");answer(emit,sessionID,ANSWER);
   }}),async({thread,open,say,rows,ended,unfold,reload})=>{
     await open(thread());await say("Say hello");
     for(const again of [false,true]){
