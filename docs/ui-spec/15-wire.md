@@ -8,8 +8,22 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (S3-3): WIRE-JOB-01: built, with its schemas (`src/ui-protocol/jobs.mjs`).
+- 2026-12-25 (S2-claude): WIRE-RETRY-01: `connection`, a wait for the harness's connection.
+- 2026-12-25 (S2-claude): New: WIRE-OPENCODE-01, what OpenCode does by itself is a turn of its own, its work in the background goes on as a running step, its commands run, and a turn outlasts a lost connection.
+- 2026-12-25 (S2-claude): New: WIRE-CLAUDE-02, a Claude Code conversation the person goes on with in a terminal: its name and its new messages.
+- 2026-12-24 (S2-claude): WIRE-SHAPE-02: `waits` on a message sent into a turn of Claude Code or Trebell Native, until the model has it.
+- 2026-12-24 (S2-claude): WIRE-CLAUDE-01: what a running Claude Code is told, a picked model, level and speed.
 - 2026-12-24 (M3-spec): What step 3 sends, all of it for windows that take the new features alone. New items: WIRE-USAGE-02, WIRE-JOB-01, WIRE-HARNESS-01 and WIRE-CONNECT-01, with the features `usage`, `jobs`, `harnesses`, `addedHarnesses` and `connections` in WIRE-HELLO-01; their examples stand as lists until the contract has their schemas. WIRE-SHAPE-01: which limit ended a turn, `stepsRemoved` on a turn, `broughtIn` on a thread and `cut` on a message. WIRE-SHAPE-02: `without` on a notice. WIRE-RESUME-01: what the thread goes without. WIRE-USAGE-01: what the turn and the thread cost. WIRE-CODEX-01: Codex's own list waits for the person's yes. WIRE-SUBMIT-01: a new thread's own switches; a harness that is switched off takes no new thread; a thread of Trebell Native keeps its provider. WIRE-SUBMIT-02 and WIRE-SUBMIT-04: the step `worktree` also makes a removed worktree again, and `worktree-failed` when it cannot. WIRE-COEXIST-01: the keys of Settings, Usage and the update notice, and the last model of Trebell Native kept for each provider. WIRE-COEXIST-02: a patch of `nextUi` is merged one key deep, a save that cannot be written changes nothing, and which shared keys Settings writes and how; `mcpServers` is a view. Reason: 09-settings (S3-10 to S3-19), 10-usage and 11-welcome (S3-2, S3-70 to S3-81), 17-harnesses (S3-20 to S3-36), 18-connections (S3-40 to S3-53) and 19-providers (S3-60 to S3-67).
 - 2026-12-24 (S2-flow): WIRE-SEGMENT-01: a stretch that is a plan the harness proposes says so (check f).
+- 2026-12-24 (S2-acp2): WIRE-PHASE-01: a `working` phase says which step of its own start a harness is on that starts with the message. WIRE-SUBMIT-02: OpenCode and Muse Code name their steps too, and `servers` is one.
+- 2026-12-25 (S2-acp2): WIRE-ACP-01: a classic window hears whether the installed Antigravity takes a message into its turn (check b).
+- 2026-12-24 (S2-acp2): WIRE-ACP-01: after a connection of Antigravity's broke, the next message starts it again (check f).
+- 2026-12-24 (S2-acp2): WIRE-ACP-01: when a turn is over, and a conversation that grew too big. WIRE-LIMIT-01: what other harnesses say of a used-up allowance.
+- 2026-12-24 (S2-acp2): WIRE-ACP-01: going back and compacting.
+- 2026-12-24 (S2-acp2): WIRE-ACP-01: a turn's tokens.
+- 2026-12-24 (S2-acp2): WIRE-ACP-01, new: a message into a running turn of Grok Build or Antigravity.
+- 2026-12-24 (S2-acp2): WIRE-ACP-02, new: what goes to Antigravity (videos, other encodings, a Thinking level of its own).
 - 2026-12-24 (S2-flow): WIRE-COEXIST-04: the server wakes snoozed threads, settles those whose pull requests are done and carries on Codex turns a restart cut off, while no classic window is open. `serverRuns` is gone: a classic window needs no word of it.
 - 2026-12-24 (S2-flow): WIRE-CODEX-01: a message sent into a Codex turn is an item at once, `steer-<client id>`, with `waits` until Codex reads it. WIRE-CONTINUE-01: a message its harness never took in is sent again after a Stop too (check d).
 - 2026-12-24 (S2-flow): WIRE-CODEX-04: what Codex is asked for beside a person's message. WIRE-PHASE-01: a `working` phase names the MCP servers that are still starting.
@@ -73,7 +87,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 ### WIRE-SOCKET-01 The sockets and their messages
 
 - **Milestone:** M1.
-- **What is sent, and when:** the new UI loads from `/next/` on Trebell's GUI server, the same origin as the server's API, so the server takes its sockets and changes as Trebell's own pages'. It reads `GET /api/bootstrap` (the app's default harness, whether the first run is done, Trebell Native's provider and its key) and `GET /api/state`, then opens the agent socket, `/api/agent/ws`, which carries Trebell Native and every other harness, whatever the active harness is. It opens no other socket: the Codex socket, `/api/codex/ws`, is the classic window's, and the server follows Codex's threads for the new UI (WIRE-CODEX-01). A socket's address is built from the page's own origin: `ws:` for an `http:` page, `wss:` for an `https:` one, then the path.
+- **What is sent, and when:** the new UI loads from `/next/` on Trebell's GUI server, the same origin as the server's API, so the server takes its sockets and changes as Trebell's own pages'. It reads `GET /api/bootstrap` (the app's default harness, what is known of it (`harnessStatus`, HARNESS-STATE-01, null while it runs in another environment), whether the first run is done, Trebell Native's provider and its key) and `GET /api/state`, then opens the agent socket, `/api/agent/ws`, which carries Trebell Native and every other harness, whatever the active harness is. It opens no other socket: the Codex socket, `/api/codex/ws`, is the classic window's, and the server follows Codex's threads for the new UI (WIRE-CODEX-01). A socket's address is built from the page's own origin: `ws:` for an `http:` page, `wss:` for an `https:` one, then the path.
   - Messages: a request `{id, method, params}`, its answer `{id, result}` or `{id, error:{code, message, data}}`, a notification `{method, params}`. The server's own requests to the window (approvals, questions, forms, the agent's calls of Trebell's app tools) are requests with string ids, which the window answers on the same socket.
   - The window's first messages on a socket: `initialize`, with the same params the classic sends; after its answer, `trebell/hello` (WIRE-HELLO-01); after that answer, the `initialized` notification.
 - **States:** connecting / initializing / saying hello / ready / dropped (WIRE-RESYNC-02).
@@ -88,8 +102,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
   ← GET /api/bootstrap {"agentRuntime":"codex","providerReady":true,"onboardingComplete":false,"version":"2.1.7"}
   → {"id":1,"method":"initialize","params":{"clientInfo":{"name":"trebell-code","title":"Trebell Code","version":"2.1.6"},"capabilities":{"experimentalApi":true,"mcpServerOpenaiFormElicitation":true,"extensions":{"openai/form":{},"openai/elicitation":{"form":{}}}}}}
   ← {"id":1,"result":{"userAgent":"trebell-agent-relay","capabilities":{"experimentalApi":true}}}
-  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]}}
-  ← {"id":2,"result":{"protocol":1,"features":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],"server":{"version":"2.1.6"},"serverNowMs":1765350000123}}
+  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"]}}
+  ← {"id":2,"result":{"protocol":1,"features":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"],"server":{"version":"2.1.6"},"serverNowMs":1765350000123}}
   → {"method":"initialized","params":{}}
   ```
 
@@ -237,7 +251,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
   | Kind | What it is | Fields the new UI reads |
   |---|---|---|
-  | `userMessage` | The person's message | `content` (text, and `localImage`, `localAudio` or `mention` paths), `clientId`, `notSent` |
+  | `userMessage` | The person's message | `content` (text, and `localImage`, `localAudio` or `mention` paths), `clientId`, `notSent`, `waits` (true while its harness has a message sent into the turn and has not read it; only from a harness that says when, never in a turn that ended) |
   | `textSegment` | One stretch of the model's text (new), which only a window with `segments` reads | `phase`, `text`, `reply`, `superseded`, `plan` (WIRE-SEGMENT-01) |
   | `agentMessage` | The turn's reply as one text (for turns stored before segments, and Codex's messages from M2); a window without `segments` reads it for every turn that has a reply (WIRE-SEGMENT-03) | `text`, `phase` |
   | `reasoning` | The model's reasoning | `summary`, `content` |
@@ -269,6 +283,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A window with `segments` gets of a read the file it read (`file`), in place of the answer it stands in: its text without a harness's line numbers and markup, the number of its first line where it is known, and what the harness said of the read (`readFile`, `src/step-file.mjs`).
   - A command's output reaches every window while it runs, whichever harness runs it. Claude Code sends none of it: it writes it to a file in its temporary folder and names the command's task once it has run for about three seconds (`task_started`), and the server reads that file as it grows (`followClaudeCommand`, `src/claude-command-output.mjs`), where Claude Code runs on this machine. OpenCode keeps it in the running call's metadata.
   - A Claude Code edit keeps its file and change with its call from the start (`claudeEditChanges`), by the tool's own result once it went through, so a classic window names its file too.
+  - `waits` belongs to the timeline's form of a message alone. The relay takes it off with a second `item/completed` once Claude Code's frames list the message, or Trebell Native's loop hands it to the model (`native.steering.applied`), and it is stored nowhere. A classic window gets one `item/completed` for the message, without it.
   - The text of a `userMessage` is the person's own words as stored, with secrets redacted by the server (`src/agent-thread-store.mjs:302`).
   - `item/notSent {threadId, turnId, itemId, notSent}` names a steered message and gives the server's sentence. It can arrive after the item's completion or the turn's own end. A later read can also supply the missing sentence. An older completion cannot erase it, or change another turn's message that has the same item id (`itemNotSent` in `src/ui-protocol/stream.mjs`).
 - **Example:**
@@ -545,8 +560,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
   ```
   → {"id":1,"method":"initialize","params":{"clientInfo":{"name":"trebell-code","title":"Trebell Code","version":"2.1.6"},"capabilities":{"experimentalApi":true,"mcpServerOpenaiFormElicitation":true,"extensions":{"openai/form":{},"openai/elicitation":{"form":{}}}}}}
   ← {"id":1,"result":{"userAgent":"trebell-agent-relay","capabilities":{"experimentalApi":true}}}
-  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],"answers":["item/tool/requestApproval"]}}
-  ← {"id":2,"result":{"protocol":1,"features":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],"server":{"version":"2.1.6"},"serverNowMs":1765350420500}}
+  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"],"answers":["item/tool/requestApproval"]}}
+  ← {"id":2,"result":{"protocol":1,"features":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"],"server":{"version":"2.1.6"},"serverNowMs":1765350420500}}
   → {"method":"initialized","params":{}}
   ← {"id":"agent-23","method":"item/tool/requestApproval","params":{"threadId":"th-41","reason":"Run npm test","toolCall":{"toolCallId":"call_b8","title":"npm test"}}}
   → {"id":3,"method":"thread/resume","params":{"threadId":"th-41","excludeTurns":true}}
@@ -568,7 +583,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **What is sent, and when:** with `phases` on, `trebell/turn/phase {threadId, turnId, phase}` names what the turn is doing whenever that changes. Each phase replaces the one before, and the turn's end ends it. The kinds:
   - `model-call {model, provider, call, startedAtMs}`: Native asked its provider for the next step (`call` counts the turn's model calls);
   - `retry-wait {reason, attempt, maxAttempts, retryAtMs, startedAtMs}`: Native waits to send a call again, `reason` one of `rate-limit`, `network`, `server`, `provider`;
-  - `working {startedAtMs, servers?}`: the call answered and the turn runs its tools (the conversation's live tool line names them, CONV-LIVE-02). `servers` names the MCP servers that a harness says are still starting while its turn has done nothing yet (Codex's `mcpServer/startupStatus/updated`), sent again as each is ready or fails;
+  - `working {startedAtMs, startup?, servers?}`: the call answered and the turn runs its tools (the conversation's live tool line names them, CONV-LIVE-02). `startup` is the step of its own start a harness is on that starts with the turn's message and not before it (Claude Code), by the names of WIRE-SUBMIT-02, until its turn has done anything. `servers` names the MCP servers that a harness says are still starting while its turn has done nothing yet (Codex's `mcpServer/startupStatus/updated`), sent again as each is ready or fails;
   - `stopping` and `stop-unanswered` (WIRE-PHASE-02).
 - **States:** the kinds above.
 - **Data:** Native's loop reports each call (`native.model.requested`, `src/native-agent-loop.mjs:2209`) and each retry, with its delay and whether it was a rate limit, the network or the provider's server (`native.model.retrying`, `:2258`); today those reach only the trace journal (`src/agent-relay.mjs:1545`), and a Native call unanswered for 30 s shows as a wait row (`:1726-1737`, `nativeProviderWaitNoticeMs` at `:907`); S1-7b.
@@ -590,6 +605,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - b. Given a scripted provider that refuses with a rate limit asking for 4 s, then a `retry-wait` phase with `rate-limit` comes, its `retryAtMs` 4 s after its start, and then a `model-call` phase.
   - c. Given a classic window watching the same turns, then it gets no `trebell/turn/phase`, and its wait row comes after 30 s as today.
   - d. Given a timeline window with `phases` on and a scripted provider that refuses with a rate limit asking for 4 s, then the window gets the `retry-wait` phase and no `error` frame with `willRetry` for that wait, while a classic window watching the same turn gets today's `error` frame with `willRetry` and no phase.
+  - e. Given a Claude Code thread's first turn, then its `working` phases name the launch and the new conversation, then the MCP servers Claude Code says are still starting, each phase once, and the turn after it names none.
 - **Test hooks:** schema `turnPhase`; `data-tb="turn.live"` with `data-tb-state` for the phases of the turn's work (CONV-LIVE-02, CONV-RETRY-01) and `data-tb="turn.working"` with `data-tb-state` for `stopping` and `stop-unanswered` (CONV-LIVE-01, CONV-STOP-01).
 - **Sources:** `src/native-agent-loop.mjs:2209`, `:2258`; `src/agent-relay.mjs:1545`, `:1577-1581`, `:1726-1737`; LEDGER-CONV-11, LEDGER-CONV-12.
 
@@ -751,6 +767,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - An allowance of the plan is used up (`usageLimitExceeded`, or retries that ran out on HTTP 429). The server asks that app-server for the account's limits (`account/rateLimits/read`, 3 s at most) and then gives the turn's end, whose `error` has `usageLimit` and, where Codex says it, `limit: {windowMins, resetsAtMs, more}`: the window of the allowance that resets last, when, and who could add credits (`self`, `owner` or null).
   - The model has no room, or got too many requests in a short time (`serverOverloaded`, `rateLimitExceeded`). The turn does not end: it gets a retry that runs (WIRE-RETRY-01) with `retryAtMs`, after 15 s, 30 s, 60 s and 120 s in a row. Then Codex goes on in a turn of its own that no message starts, as with Continue (WIRE-CONTINUE-01). The turn that waited completes as that one starts, with `wentOn: true`, no error, and its retry `recovered`.
   - Anything else, a limit on money too, fails the turn as before.
+  - A harness that speaks the Agent Client Protocol says it with that protocol's own error, "Quota exceeded" (`-32003`), whose `resetsAt` gives `limit` its `resetsAtMs`; Antigravity's program says it in words, which the turn shows, with `usageLimit` and no `limit`. Nothing waits or goes on by itself there.
 - **States:** a used-up allowance, known or not / waiting / gone on / given up.
 - **Data:** `src/codex-limits.mjs`; `hold` and `letGo` in `src/codex-timeline.mjs`; `waitToGoOn` and `goOn` in `src/codex-threads.mjs`; the turn's notes (`wentOn`, `limit`, `cancelled`), since Codex stores each of these turns as failed.
 - **Rules:**
@@ -764,6 +781,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - b. Given a model that never has room, then the turn fails with Codex's words after the last try.
   - c. Given a turn that waits, then Stop cancels it with no request to Codex, a steered message goes at once, and another model picked meanwhile takes over.
   - d. Given a used-up allowance, then the turn's error names its window and when it resets, live and in a later read, and has no `limit` where Codex cannot say.
+  - e. Given an Antigravity turn that ends with "Quota exceeded" and a time, then its error has `usageLimit` and that time, live and after a reload, and a classic window reads the words and `usageLimit` alone.
 - **Test hooks:** schema `usageLimit`; `tests/codex-threads-limits.test.mjs`, `tests/codex-limits.test.mjs`.
 - **Sources:** OpenAI's page on the app-server (errors, rate limits); CONV-LIMIT-01; CONV-RETRY-01.
 
@@ -774,7 +792,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **States:** none / running / recovered (the harness went on with the turn) / stopped (the turn ended first).
 - **Data:** the harness's own notice (`runtime_error` with `willRetry`, `keepRetry` in `src/agent-relay.mjs`); its first work on the turn after it, which the retry watch hears too (`heardFrom`); the turn's end (`finishTurn`).
 - **Rules:**
-  - `message` is what the harness says, without secrets. `retryAtMs` is when it sends the request again, or null where it does not say.
+  - `message` is what the harness says, without secrets. `retryAtMs` is when it sends the request again, or null where it does not say. `connection` `true` says that the turn waits for the connection to its harness, which runs on, and that nothing is sent again (WIRE-OPENCODE-01).
   - A second notice of the same wait changes the retry that runs. One that comes after the turn went on is a retry of its own, after the item that had started last by then (`afterItemId`).
   - A turn keeps the latest 50. A window keeps, of each, the copy with the later `updatedAtMs`.
   - A classic window gets its `error` frame with `willRetry` as before, and no read or frame of it carries `retries`. Trebell Native's waits stay phases (WIRE-PHASE-01).
@@ -814,6 +832,47 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Test hooks:** schemas `tokenUsageUpdated` and `tokenUsage`; to come with S3-79: `threadCost`.
 - **Sources:** `src/native-agent-loop.mjs:2297`; `src/native-agent-session.mjs:911`, `:923`; `src/agent-relay.mjs:2146-2168`.
 
+### WIRE-ACP-01 A turn of Cursor, Grok Build or Antigravity
+
+- **Milestone:** M2.
+- **What is sent, and when:** the three speak the Agent Client Protocol with the server, which gives the windows their turns in this chapter's shapes. What they can do differs, and the server goes by what the program that runs says of itself, so an older one keeps working.
+- **States:** a turn that runs / one its harness ended / one it left open, ended by Trebell.
+- **Data:** `src/acp-agent-session.mjs`; `src/acp-usage.mjs`; `src/thread-history-handoff.mjs`. Google's own Antigravity program (`agy acp`) names itself "Antigravity ACP Server"; the server before it does not.
+- **Rules:**
+  - **A message into the turn** (COMPOSER-FOLLOW-01) goes to Grok Build with its own call (`_x.ai/interject`), as text, its files named by their lines, and to Google's Antigravity program as a prompt sent while the first one runs. The turn then ends once the last of them is answered. Neither says when its model read the message, so it has no `waits`. Cursor takes none, and nor does the Antigravity server before Google's program: there the message is queued, whatever the window asked for. A classic window, which sends a steer itself, hears from the app's capabilities that the installed Antigravity takes none, and queues it.
+  - **Tokens.** The server offers to hear of each model call (the protocol's `token_usage`). A turn's tokens are those of its calls together, else what came with its answer (Grok Build's `_meta.usage`), and count on the Usage page. `usage_update` says how full the context is, which is no count of the turn's tokens and never stands in for one the harness gave.
+  - **The end.** An Antigravity turn whose reply was written and that then says nothing for 5 minutes, with no tool open and nobody asked, is finished. Without a reply it has failed after 15 minutes, as before. Google's own program, whose helpers can work in silence, gets the 15 minutes in both cases. The time the computer slept counts for none of it. The next message starts Antigravity again.
+  - **A connection that broke** under an Antigravity turn fails that turn with Antigravity's words. The next message starts Antigravity again and goes on in the same conversation, since its process can fail each message after such a break.
+  - **A conversation that grew too big** to be sent (an attachment, a long thread) goes on in a fresh session that is handed what the thread says, with the same message, once.
+  - **Going back** in a conversation, and compacting one where the harness has no command for it (Cursor), both go on in a fresh session: the thread is cut, or kept whole, and its next message starts that session with what it holds, also one sent while the session before it is still ending. The turn that carries it says so.
+- **Checks:**
+  - a. Given a running Grok Build turn, then a message with a picture goes in as text that names the picture's file, and one that is a command comes back; given a running turn of Google's Antigravity program, then the turn ends once both messages are answered.
+  - b. Given the Antigravity server before that program, then a message sent into its turn is in the queue and goes next, and a classic window is told that it takes none.
+  - c. Given counts of two model calls, or one with the answer, then the turn's record on the Usage page holds their sum, and the context meter reads the harness's own reading.
+  - d. Given a reply after which nothing comes, then the turn is finished after a third of the limit, and a computer that slept eight hours in between ends nothing.
+  - e. Given a prompt Antigravity refuses as too big, then the message is answered from a fresh session that was handed the thread, and one that is too big by itself fails with Antigravity's words.
+  - f. Given an Antigravity turn whose connection was reset, then it fails saying so, and the next message is answered from a new process that has taken the same conversation up.
+- **Test hooks:** `tests/harness-steering.test.mjs`, `tests/acp-usage.test.mjs`, `tests/acp-turn-lifecycle.test.mjs`, `tests/harness-fresh-session.test.mjs`.
+- **Sources:** the protocol's pages (agentclientprotocol.com: prompt turn, token usage, quotas and limits); Google's page on its program's ACP server (antigravity.google/docs/ide/extensions/acp); Grok Build's own guide, which it installs (15-agent-mode, 14-headless-mode); LEDGER-CONV-169, LEDGER-CONV-170, LEDGER-SET-8.
+
+### WIRE-ACP-02 What goes to Antigravity
+
+- **Milestone:** M2.
+- **What is sent, and when:** what a message to Antigravity carries, and the settings its turn runs with.
+- **States:** none.
+- **Data:** `antigravityPromptParts` in `src/acp-agent-session.mjs`; `src/text-encodings.mjs`; `antigravityModelLevels` in `src/acp-model-catalog.mjs`.
+- **Rules:**
+  - A text file goes as its text, saved as UTF-8 or as UTF-16 with or without its mark, also when Antigravity opens it itself through Trebell. A file that is no text goes as a link.
+  - A video in a format Google's models take (MP4, MOV, MPEG, AVI, FLV, WebM, WMV, 3GP) goes to Google's own program as itself beside its link, up to 20 MiB, with at most 30 MiB of pictures, sound and video in one message. Any other goes as the link alone.
+  - Google's own program offers a Thinking level beside the model. The model list names each model's own levels, read once by putting a session that asks nothing on each model, and the one it starts with. A level the model does not have is not sent, and with none picked the model has its own again.
+  - Each access level runs in the mode the program has for it. In its Auto mode the program decides what is routine, and what it still asks goes to the person.
+- **Checks:**
+  - a. Given a UTF-16 file, then Antigravity gets its text; given binary data, then the link.
+  - b. Given videos of 18, 13 and 12 MiB, then the first and the third go as themselves and the second as its link.
+  - c. Given three models with levels of their own, then each lists its own, and a turn runs at the one picked for its model.
+- **Test hooks:** `tests/text-encodings.test.mjs`, `tests/antigravity-video.test.mjs`, `tests/antigravity-levels.test.mjs`.
+- **Sources:** Google's page on its program's ACP server; ai.google.dev/gemini-api/docs/video-understanding; LEDGER-COMP-123, LEDGER-REQ-51, LEDGER-HARN-68.
+
 ## The submit
 
 ### WIRE-USAGE-02 `trebell/usage/changed`
@@ -852,16 +911,19 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - `percent` never goes back within one job.
   - A code the person gave and a key are in no frame. The page of a sign-in is in `needs.open` while the job waits for the person and in no later frame, and no log holds it.
   - A window that did not take `jobs` gets none of this, and starts and reads actions as before: a route called without `"job":true` answers as it does today.
-- **Example** (a list for now: with its schemas, S3-12, it moves into a block, which the wire test then checks):
-  - `← {"method":"trebell/job/changed","params":{"job":{"id":"job-81","kind":"storage.shrink","target":null,"state":"running","step":"Giving back empty space","percent":42,"startedAtMs":1766550000000,"endedAtMs":null,"canCancel":true,"needs":null,"result":null,"error":null}}}`
-  - `← {"method":"trebell/job/changed","params":{"job":{"id":"job-81","kind":"storage.shrink","target":null,"state":"done","step":null,"percent":100,"startedAtMs":1766550000000,"endedAtMs":1766550042000,"canCancel":false,"needs":null,"result":{"bytes":712376320},"error":null}}}`
+- **Example:**
+
+  ```
+  ← {"method":"trebell/job/changed","params":{"job":{"id":"job-81","kind":"storage.shrink","target":null,"state":"running","step":"Giving back empty space","percent":42,"startedAtMs":1766550000000,"endedAtMs":null,"canCancel":true,"needs":null,"result":null,"error":null}}}
+  ← {"method":"trebell/job/changed","params":{"job":{"id":"job-81","kind":"storage.shrink","target":null,"state":"done","step":null,"percent":100,"startedAtMs":1766550000000,"endedAtMs":1766550042000,"canCancel":false,"needs":null,"result":{"bytes":712376320},"error":null}}}
+  ```
 
 - **Checks:**
   - a. Given two windows with `jobs`, when one starts a job, then both get its start, its changes at most once a second, and its end.
   - b. Given a job that ends while a window's socket is down, when it is back, then `GET /api/jobs` gives the end, and the window says it once.
   - c. Given a classic window, then it gets no frame of this method.
   - d. Given a pasted code, then no frame, no answer and no log holds it.
-- **Test hooks:** schemas to come with S3-12: `job`, `jobChangedParams`, `jobsResult`.
+- **Test hooks:** schemas `job`, `jobChangedParams`, `jobsResult`; `tests/jobs.test.mjs`, `tests/jobs-server.test.mjs`.
 - **Sources:** SETTINGS-JOB-01; WIRE-HELLO-01; `src/window-hello.mjs:17-42`.
 
 ### WIRE-HARNESS-01 `trebell/harness/changed` and `trebell/codex/said`
@@ -875,9 +937,14 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - After `{"list":true}` the window reads the list again when it shows it, and at the latest when it needs it next. After a reconnect it reads it once.
   - Nothing of a sign-in's page, code or key is in either.
   - A window that did not take `harnesses` gets neither.
-- **Example** (a list for now: with its schemas, S3-20 and S3-34, it moves into a block, which the wire test then checks):
-  - `← {"method":"trebell/harness/changed","params":{"status":{"id":"claude-default","kind":"claude","state":"signed-out","why":null,"note":null,"checking":false,"checkedAtMs":1766550004000,"available":false}}}`
-  - `← {"method":"trebell/harness/changed","params":{"list":true}}`
+- **Example:**
+
+  ```
+  ← {"method":"trebell/harness/changed","params":{"status":{"id":"claude-default","kind":"claude","state":"signed-out","why":null,"note":null,"checking":false,"checkedAtMs":1766550004000,"available":false}}}
+  ← {"method":"trebell/harness/changed","params":{"list":true}}
+  ```
+
+  And with S3-34 (a line for now: with its schema it moves into the block):
   - `← {"method":"trebell/codex/said","params":{"profile":"codex-default","method":"configWarning","params":{"summary":"Unknown key in config.toml","path":"~/.codex/config.toml"}}}`
 
 - **Checks:**
@@ -885,7 +952,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - b. Given a status pushed while a read sent before it is on its way, when that read lands with an older `checkedAtMs`, then the pushed one stays shown.
   - c. Given a profile added in a classic window, then a window with `harnesses` gets `{"list":true}`.
   - d. Given a classic window, then it gets no frame of either method.
-- **Test hooks:** schemas to come with S3-20 and S3-34: `harnessChanged`, `codexSaid`.
+- **Test hooks:** schema `harnessChanged`; to come with S3-34, `codexSaid`.
 - **Sources:** HARNESS-LIST-01; HARNESS-STATE-01; HARNESS-CODEX-01; WIRE-HELLO-01; `src/window-hello.mjs:17-42`; `src/gui-server.mjs:1945-1973`.
 
 ### WIRE-CONNECT-01 `trebell/connection/changed`
@@ -1039,6 +1106,93 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Test hooks:** `tests/codex-threads-settings.test.mjs`.
 - **Sources:** OpenAI's configuration reference and the app-server protocol of Codex 0.179.0; COMPOSER-HARNESS-01.
 
+### WIRE-CLAUDE-01 What a Claude Code that runs is told
+
+- **Milestone:** M2.
+- **What is sent, and when:** one Claude Code takes all messages of a thread, from the first until it has rested long enough. `thread/settings/update` with `{threadId, model, modelLabel, effort, serviceTier}`, each only where it was picked and null for Claude Code's own, hands the turn that runs what the person picked. `effort` `none` is its thinking turned off. `changed` in the answer says whether that Claude Code took all of it.
+- **States:** taken / not taken (no turn runs, or a Claude Code too old to be told).
+- **Data:** `setModel` and `applyFlagSettings` of Claude Code's own SDK (`effortLevel`, `fastMode` and `ultracode`, where null clears what was said), `setMaxThinkingTokens` (0 turns thinking off); `goOnWith` in `src/claude-agent-session.mjs` and `src/agent-relay.mjs`.
+- **Rules:**
+  - A pick is kept nowhere: the next message names the model, the level and the speed itself. At rest nothing is told and `changed` is false.
+  - A message at rest brings another model, level, speed or Ultracode (`modelOptions.ultracode`) to the same Claude Code, whose background commands and agents go on. Another access level, Plan mode or another agent needs a new Claude Code, and so does one too old to be told. That is refused while background work runs, since it would end it.
+  - A model the turn goes on with is the turn's and the thread's from there on: `trebell/turn/phase` names it (`model`, `modelLabel`), and the turn says "From here on Claude Code works with Claude Sonnet 5." A reply of the model before that was on its way is not called Claude Code's own choice.
+  - Two picks in a row end as the last one.
+  - A Claude Code that starts gets the thread's MCP servers before its first message, and answers nothing else until each has started or failed. A server has 15 seconds for that (Claude Code's own `MCP_TIMEOUT`, 30 by default; one the person set for the profile holds), three local ones at a time. The turn's `working` phase names them from the first second on (`servers`). The turn then goes on with those that started, and a `notice` names each of the others with why (CONV-NOTICE-01): that it ran out of its time and what gives it longer, or Claude Code's own words, in which a secret is masked, since they can repeat what is set for a server. When no answer comes in that time and one round of starts more, the conversation opens once more with Trebell's own servers alone, and a notice names each of the rest.
+  - `thread/runtimeInstance/set` ends the Claude Code that runs. While it still works in the background the request is refused with the code -31001 and `data.backgroundWork`, the name of each thing it does; the same request with `endWork: true`, the person's yes, goes through.
+- **Example:** another model picked while a turn runs:
+
+  ```
+  → {"id":94,"method":"thread/settings/update","params":{"threadId":"th-41","model":"claude-sonnet-5","modelLabel":"Claude Sonnet 5","effort":null,"serviceTier":null}}
+  ← {"method":"trebell/turn/phase","params":{"threadId":"th-41","turnId":"tu-7","phase":{"kind":"working","startedAtMs":1766600000000},"model":"claude-sonnet-5","modelLabel":"Claude Sonnet 5"}}
+  ```
+
+- **Checks:**
+  - a. Given a turn that runs, when another model and level are picked, then Claude Code is told each once and `changed` is true; the next message with the same picks tells nothing more and starts no other Claude Code.
+  - b. Given a background command and a message with another model, level and speed, then the same Claude Code gets all three and the command goes on. Given one with another access level, then it is refused with the reason and the command goes on too.
+  - c. Given a Claude Code that takes none of them, then a message at rest starts a new one with them, while a pick in a turn answers `changed` false and changes nothing of the turn.
+- **Test hooks:** `tests/claude-told.test.mjs`, `tests/claude-told-relay.test.mjs`, `tests/claude-mcp-over-stdin.test.mjs`.
+- **Sources:** `src/claude-agent-session.mjs:40`, `:928`, `:1070`, as of `49bb6f62`; COMPOSER-HARNESS-01.
+
+### WIRE-CLAUDE-02 A Claude Code conversation gone on with in a terminal
+
+- **Milestone:** M2.
+- **What is sent, and when:** Claude Code keeps each conversation in a file of its own, and the person can go on with it in a terminal (`claude --resume`). The server looks at that record as the thread opens (`trebell/thread/view`, `thread/resume`), before each message goes, and as the person comes back to the window, which then sends `trebell/thread/view` once more and takes only the frames. Another name comes as `thread/name/updated`. Messages come as turns that have ended, each in a `turn/completed` of its own; a classic window gets `thread/reverted`, on which it reads the thread anew.
+- **States:** in step / something was added / not read yet (a turn runs, or Claude Code still works in the background).
+- **Data:** `getSessionInfo`, `getSessionMessages` and `renameSession` of Claude Code's own SDK, for a profile with a settings folder of its own through the SDK's `sessionStore`; what the server saw of each, its own note that no window gets (`src/claude-record-marks.mjs`); `src/claude-sessions.mjs`.
+- **Rules:**
+  - A look with nothing new reads only the size of the file, or what was written since the last look. Opening a thread waits 2.5 seconds for it at most, and a message 10: after that it comes when it is read. A thread in a remote environment is not looked at.
+  - The turn of a message sent in a terminal has the id `outside-` and that message's own, its time there, the person's words and Claude Code's replies, without the steps between them. The first of those a look brings says so in one line: "This message was sent in Claude Code, outside Trebell Code.", or "This message and the 3 after it were sent in Claude Code, outside Trebell Code."
+  - A message Trebell sent is never taken for one of a terminal's, also when Trebell Code stopped before the turn ended. What Claude Code itself writes in the person's place (the output of a command, a report of background work, the summary of a compaction) is no message, nor is a command it answers without the model (`/model`).
+  - After a compaction in the terminal only what was said since then is there to read.
+  - The Claude Code that rests between two turns does not know what was said in a terminal. It is let go, and the next message opens one that has the whole conversation. One that still works in the background goes on, and the messages come once it is done.
+  - The name the person gives a thread goes to Claude Code's list too, for a conversation with no message there yet once its first turn has ended. A name given there is the thread's from the next look on, when it is not the one both had. The first look cannot tell which of two names came later, so the thread keeps its own.
+- **Example:** two messages sent in a terminal, then the window comes back:
+
+  ```
+  → {"id":96,"method":"trebell/thread/view","params":{"threadId":"th-41"}}
+  ← {"method":"turn/completed","params":{"threadId":"th-41","turn":{"id":"outside-6f1d","status":"completed","startedAtMs":1766600100000,"durationMs":3000,"items":[{"type":"userMessage","id":"user-6f1d","content":[{"type":"text","text":"And the docs?"}]},{"type":"notice","id":"claude-notice:6f1d","tone":"info","title":"This message and the one after it were sent in Claude Code, outside Trebell Code."},{"type":"agentMessage","id":"assistant-7c30","text":"The docs are done."}]}}}
+  ← {"method":"turn/completed","params":{"threadId":"th-41","turn":{"id":"outside-a20c","status":"completed","startedAtMs":1766600160000,"durationMs":2000,"items":[{"type":"userMessage","id":"user-a20c","content":[{"type":"text","text":"Now the tests"}]},{"type":"agentMessage","id":"assistant-b118","text":"The tests pass."}]}}}
+  ```
+
+- **Checks:**
+  - a. Given a thread whose conversation got two messages in a terminal, when it opens, then both are its newest turns with their words, replies and times, the first says where they were sent, and a second look brings nothing more. The next message starts a Claude Code that resumes the conversation.
+  - b. Given a turn Trebell Code did not see the end of, then neither its message nor its replies come back as a terminal's, and what was said after it does.
+  - c. Given a thread the person names, then Claude Code's list has the name, also when the profile has a settings folder of its own, and, when it was named before its first message, after that turn. Given a name given in a terminal, then the thread takes it, and its own old name never goes back there.
+  - d. Given the window comes back to a Claude Code thread, then it asks once, and for a thread of another harness nothing.
+- **Test hooks:** `tests/claude-outside.test.mjs`, `tests/ui-next-timeline-adapter.test.mjs`.
+- **Sources:** `src/claude-agent-session.mjs:1023`, as of `49bb6f62`; CONV-HISTORY-03, LAYOUT-HEADER-01.
+
+### WIRE-OPENCODE-01 What OpenCode does by itself
+
+- **Milestone:** M2.
+- **What is sent, and when:** OpenCode also works in a conversation without a message of Trebell's: a subagent it runs in the background reports back, or another window of OpenCode writes into the same conversation. Such a run is a turn of its own. `turn/started` gives it without a message, a message another window wrote follows as an `item/completed` with that `userMessage`, and then come its reply, steps, approvals and questions, as in every turn.
+- **States:** at rest / it runs for a message of Trebell's / it runs by itself / its connection is lost.
+- **Data:** OpenCode 2's events `session.execution.*`, `session.inbox.*` and `shell.exited`, and its requests `session.active`, `session.background` and `session.command`; OpenCode 1.x's `session.status` and the parts of its messages; `src/opencode2-agent-session.mjs`, `src/opencode-agent-session.mjs`.
+- **Rules:**
+  - The turn starts with the first thing OpenCode says or does in the run, so a run that says and does nothing has none, nor has a compaction the person asked for. It ends with the run. Stop ends it as any turn.
+  - A message of the person's that comes meanwhile ends that turn with what it said so far, and goes on with the run in its own.
+  - What OpenCode itself writes on the person's side, a subagent's report among it, is not shown as a message.
+  - A subagent or a command that goes on after its call has returned keeps that call's step running, on the turn that started it, until its own end, which says whether it failed (CONV-STEP-03). OpenCode 2 from 2.3 on runs every subagent so. The steps of a subagent in the background are not shown; its approvals and questions are.
+  - A message sent into an OpenCode 2 turn is followed by `session.background`: the command or subagent the turn waits on goes on in the background, and the model reads the message at once. An OpenCode without that request reads it once they end.
+  - A message that starts with the name of one of OpenCode's commands, also one kept in a folder (`/git/commit`), runs that command with the text and the files after it. It leaves out what Trebell adds to a message. The turn ends with the run the command started, or with the command itself when it started none. A path or a name OpenCode does not list goes as a message.
+  - When the connection to OpenCode 2 breaks, the turn waits with the text it has and Trebell connects again, four times within ten seconds. The server Trebell started is asked for as long as it runs and cannot be reached; after those ten seconds the turn's retry line says so. Stop ends the turn at once, and OpenCode is told again when it is back. Of a server that is not Trebell's, one that has ended, and one that can be reached but does not say what it runs, the turn ends after those four and says why.
+- **Example:** a subagent reports back after its turn:
+
+  ```
+  ← {"method":"turn/started","params":{"threadId":"th-41","turn":{"id":"tu-9","status":"inProgress","startedAtMs":1766600200000,"items":[]}}}
+  ← {"method":"item/completed","params":{"threadId":"th-41","turnId":"tu-9","completedAtMs":1766600204000,"item":{"type":"textSegment","id":"seg-1","phase":"final","text":"The reviewer found two problems.","superseded":null,"reply":{"itemId":"assistant-tu-9","offset":0}}}}
+  ```
+
+- **Checks:**
+  - a. Given a turn that has ended and a subagent that reports back, then the reply is a turn of its own in every window, which waits on an approval OpenCode asks for in it, and both turns are there after a reopen.
+  - b. Given a message written in another window of OpenCode, then it is the message of that turn; a message of Trebell's is never shown twice.
+  - c. Given such a turn that runs and a message sent, then that turn ends as completed with what it said, and the rest is the message's.
+  - d. Given a subagent or a command in the background, then its step reads running through the end of its turn, the next turn and a reopen, and then done or failed; its own steps are in no turn.
+  - e. Given "/git/commit the docs too" and OpenCode listing `git/commit`, then OpenCode is sent the command and "the docs too". Given a command that asks no model, then the turn ends with it. Given Stop before the command answers, then the turn ends stopped. "/src/parser.js drops quotes" goes as a message.
+  - f. Given the server Trebell started, alive and out of reach for longer than ten seconds, then the turn goes on once it is back, with what was said meanwhile; Stop ends it at once.
+- **Test hooks:** `tests/opencode-own-runs.test.mjs`, `tests/opencode2-stream-reconnect.test.mjs`, `ui-next/e2e/opencode-turns.spec.js`.
+- **Sources:** `src/opencode2-agent-session.mjs:170`, `:502`, `:721`, `src/opencode-agent-session.mjs:1285`, as of `49bb6f62`; CONV-STEP-03, CONV-RETRY-01, COMPOSER-FOLLOW-01, COMPOSER-SLASH-01.
+
 ### WIRE-SUBMIT-01 `trebell/turn/submit`
 
 - **Milestone:** M1 (Trebell Native, This folder), M2 (every harness, S2-3), M4 (New worktree, goals, recipes).
@@ -1146,7 +1300,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - `checkpoint` and `context` may run at the same time: the context is asked for while the checkpoint is made (LEDGER-PERF-45).
   - A `checkpoint` or `context` step that fails does not end the submission: the turn goes on without file restore, or without repository context, and the event's `detail.notice` says so.
   - Every event after the thread exists carries `threadId`.
-  - A granted send with `startupProgress:true` can report `detail.startup` while its harness starts: on the running `thread` step of a new thread, or on the running `turn` step of an existing one before the turn id exists. Its values are `check`, `launch`, `initialize`, `authenticate`, `create`, `load`, `resume` or `model`. Send only real operations as they begin and only to the sender; replace the one step's detail in a read. A warm session needs no launch. A failed load can be followed by a real fresh start. A stopped or ended step gets no later startup reports, and a window that did not ask gets none.
+  - A granted send with `startupProgress:true` can report `detail.startup` while its harness starts: on the running `thread` step of a new thread, or on the running `turn` step of an existing one before the turn id exists. Its values are `check`, `launch`, `initialize`, `authenticate`, `create`, `load`, `resume`, `servers` or `model`. Send only real operations as they begin and only to the sender; replace the one step's detail in a read. A warm session needs no launch. A failed load can be followed by a real fresh start. A stopped or ended step gets no later startup reports, and a window that did not ask gets none.
   - A submission ends with exactly one of: the `turn`, `queue` or `steer` step done, or `trebell/submission/failed`.
   - A queued follow-up that later starts is a turn like any other: its frames come as the turn's, and the queue says it left (`thread/queue/changed`).
   - Events go only to the window that submitted.
@@ -1570,7 +1724,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - Outside Native, a Thinking pick is for Claude Code, Cursor, Grok Build, OpenCode or Muse Code, and a Speed pick for Claude Code or Cursor. Validate against the harness that the key names. A saved OpenCode variant keeps its case. These edits cannot change the active profile or select a harness.
   - A Cursor model's other settings use one `modelOptionValues` map. In the same header, name the exact edits as `{model,option}` pairs, where `model` is the full model key. Reset a named option missing from that model's map. Keep every option not named, even one under the same model in an older copy of the map. Check the final result against the existing limit of 16 options per model and 500 models, then apply the whole change or none.
   - `GET /api/harnesses` answers where a new thread can run: each harness the server takes sends for with its profiles that are turned on (`id`, `name`), the one it runs in by itself first. A Claude Code profile also names the others that can go on with its threads (`continues`), which `thread/runtimeInstance/set` then checks before it switches. `native` has no profiles and is always there; a harness with none turned on is left out. It reads the settings alone, so it never starts or checks a harness. From M3 it takes the project, `path` and `environmentId`, and leaves out the harnesses switched off there (`harnessesOff`, S3-21). Each profile has its `colour`, and a Codex profile names `continues` too. `known` names every profile there is or was, for the threads that run in one. A profile whose plan is used up has `usedUp`, the limit, when it resets, and the model it counts for; `first` names the profile a draft would start in, whose limits the server reads again when it has to (S3-62).
-  - `GET /api/models?harness=<harness>` lists one harness's models whichever harness is active, with `profile` for its profile and, for `native`, `provider`. The answer names the profile it read (`agentRuntimeInstanceId`). A profile that is turned off or gone gives no models, `ready:false` and a reason, never another profile's list. A harness the server takes no sends for is an error. A request without `harness` keeps the original contract: the active harness's list. From M3 with `path` and `environmentId` it lists what that project adds (S3-32), and `needsUpdate` names the models that need a newer version of the harness (S3-33).
+  - `GET /api/models?harness=<harness>` lists one harness's models whichever harness is active, with `profile` for its profile and, for `native`, `provider`. The answer names the profile it read (`agentRuntimeInstanceId`), and says beside the list, or beside why there is none, what is known of that profile (`status`, HARNESS-STATE-01). A profile that is turned off or gone gives no models, `ready:false` and a reason, never another profile's list. A harness the server takes no sends for is an error. A request without `harness` keeps the original contract: the active harness's list. From M3 with `path` and `environmentId` it lists what that project adds (S3-32), and `needsUpdate` names the models that need a newer version of the harness (S3-33).
   - An interrupted save is not automatically repeated with a later unrelated edit. A save response acknowledges that edit alone; it can update notification preferences but cannot replace the default access level or a later pick.
 - **Example:**
 

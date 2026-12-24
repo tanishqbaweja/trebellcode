@@ -1,13 +1,15 @@
-import { createWriteStream, statfsSync } from "node:fs";
+import { createReadStream, createWriteStream, statfsSync } from "node:fs";
 import { access, chmod, mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { createHash, randomUUID } from "node:crypto";
+import { createGunzip } from "node:zlib";
 import { AcpClient } from "./acp-client.mjs";
 import { acpRuntimeTempRoot } from "./acp-runtime-temp.mjs";
 import { antigravityEnvironment, antigravityIpv6Failure } from "./antigravity-auth.mjs";
+import { ANTIGRAVITY_PROGRAM_ARGS, antigravityProgramFolder, antigravityProgramName } from "./antigravity-program.mjs";
 import { trebellHome } from "./paths.mjs";
 
 // extract-zip loads with the first install, not with the server (budget B25).
@@ -31,22 +33,67 @@ export function antigravityRegistryTarget(platform=process.platform,arch=process
   return platformName&&archName?`${platformName}-${archName}`:null;
 }
 
+// Google has listed Antigravity in two forms, and each may come only from where Google itself serves it, over https:
+// - up to 1.4, a server of its own (agy_acp_server) in a zip on dl.google.com, with the helper it starts from its own folder beside it;
+// - from 1.5, its command line program, which is an agent when it is started with `acp`: a plain .exe for Windows, else a .tar.gz that holds
+//   the one file. It is in the storage bucket Google's own installer fetches it from (antigravity.google/cli/install.ps1 and install.sh).
+//   Anyone can have a bucket on that host, so the whole address counts: the bucket, the product and the version the list names.
+const SERVER={host:"dl.google.com",path:()=>/^\//,program:/^agy_acp_server\.(?:exe|par)$/i,agent:"antigravity-acp"};
+const PROGRAM={
+  host:"storage.googleapis.com",agent:"Antigravity ACP Server",program:/^(?:cli_windows_(?:x64|arm64)\.exe|antigravity)$/,
+  path:version=>new RegExp(`^/antigravity-public/antigravity-cli/${version.replace(/[^0-9A-Za-z]/g,"\\$&")}-[0-9]+/(?:windows-(?:x64|arm)/cli_windows_(?:x64|arm64)\\.exe|(?:darwin|linux)-(?:x64|arm)/cli_(?:mac|linux)_(?:x64|arm64)\\.tar\\.gz)$`),
+};
+
 // The registry's entry for this machine. Its download is checked against the SHA-256 the registry lists beside it, so an entry
 // without one is refused, as is one with no version for the started runtime to be checked against.
 function validateDistribution(entry,target){
   const distribution=entry?.distribution?.binary?.[target];
   if(!distribution?.archive||!distribution?.cmd)throw new Error(`Google Antigravity is not published for this computer (${target}).`);
-  const archive=new URL(distribution.archive);
-  if(archive.protocol!=="https:"||archive.hostname!=="dl.google.com")throw new Error("The Antigravity download is not on Google's download site, so Trebell Code did not download it.");
-  const binaryName=basename(String(distribution.cmd).replace(/^\.\//,""));
-  if(!/^agy_acp_server\.(?:exe|par)$/i.test(binaryName))throw new Error("The Antigravity release names a program Trebell Code does not expect, so nothing was installed.");
+  const archive=new URL(distribution.archive),form=[SERVER,PROGRAM].find(({host})=>archive.host===host);
+  const elsewhere=()=>new Error("The Antigravity download is not on Google's download site, so Trebell Code did not download it.");
+  if(archive.protocol!=="https:"||!form||archive.username||archive.password||archive.search||archive.hash)throw elsewhere();
+  const listedName=basename(String(distribution.cmd).replace(/^\.\//,""));
+  if(!form.program.test(listedName))throw new Error("The Antigravity release names a program Trebell Code does not expect, so nothing was installed.");
   const version=typeof entry.version==="string"?entry.version.trim():"";
   if(!version)throw new Error("The Antigravity release lists no version, so Trebell Code cannot check what it would install. Nothing was installed.");
+  if(!form.path(version).test(archive.pathname))throw elsewhere();
   const sha256=typeof distribution.sha256==="string"?distribution.sha256.trim().toLowerCase():"";
   if(!/^[0-9a-f]{64}$/.test(sha256))throw new Error(`The Google Antigravity ${version} release for this computer lists no checksum, so Trebell Code cannot check its download. Nothing was installed.`);
+  const found={archive:archive.href,listedName,version,sha256,agent:form.agent,windows:/\.exe$/i.test(listedName)};
+  // Trebell starts each form with arguments of its own, whatever the list says.
+  if(form===PROGRAM)return {...found,packing:found.windows?"exe":"tar.gz",binaryName:antigravityProgramName(found.windows?"win32":"linux"),args:ANTIGRAVITY_PROGRAM_ARGS};
   // Antigravity's server starts its helper from its own folder: localharness_external, an .exe beside an .exe.
-  const helperName=/\.exe$/i.test(binaryName)?"localharness_external.exe":"localharness_external";
-  return {archive:archive.href,binaryName,helperName,version,sha256,args:Array.isArray(distribution.args)?distribution.args.map(String):[]};
+  return {...found,packing:"zip",binaryName:listedName,helperName:found.windows?"localharness_external.exe":"localharness_external",args:Array.isArray(distribution.args)?distribution.args.map(String):[]};
+}
+
+// The one program a .tar.gz holds, written to path. room(bytes) refuses a size the drive has no room for, before a byte is written. A tar is a
+// 512-byte header for each file, with its name, its size in octal digits and its type ("0" for a file), then its bytes, filled up to a
+// whole number of 512. Only the file of that name is read, so nothing in the archive can name a place of its own.
+export async function unpackProgram(archive,name,path,room=()=>{}){
+  const packed=createReadStream(archive),unpacked=createGunzip();packed.on("error",error=>unpacked.destroy(error));packed.pipe(unpacked);
+  const field=(header,from,length)=>header.subarray(from,from+length).toString("latin1").split("\0")[0].trim();
+  let held=Buffer.alloc(0),skip=0,left=0,out=null;
+  const write=bytes=>new Promise((resolve,reject)=>out.write(bytes,error=>error?reject(error):resolve()));
+  try{
+    for await(const chunk of unpacked){
+      held=held.length?Buffer.concat([held,chunk]):chunk;
+      while(held.length){
+        if(out){
+          const part=held.subarray(0,left);await write(part);left-=part.length;held=held.subarray(part.length);
+          if(left===0){await new Promise((resolve,reject)=>out.end(error=>error?reject(error):resolve()));return true}
+          continue;
+        }
+        if(skip){const passed=Math.min(skip,held.length);skip-=passed;held=held.subarray(passed);continue}
+        if(held.length<512)break;
+        const header=held.subarray(0,512),size=parseInt(field(header,124,12)||"0",8),type=field(header,156,1);held=held.subarray(512);
+        if(!Number.isSafeInteger(size)||size<0)throw new Error("The download's archive is damaged");
+        if(basename(field(header,0,100))===name&&(type===""||type==="0")&&size>0){room(size);left=size;out=createWriteStream(path,{mode:0o755,flags:"wx"});await new Promise((resolve,reject)=>out.once("open",resolve).once("error",reject))}
+        else skip=Math.ceil(size/512)*512;
+      }
+    }
+    if(out)throw new Error("The download's archive ends in the middle of its program");
+    return false;
+  }finally{packed.destroy();unpacked.destroy();if(out&&!out.closed)out.destroy()}
 }
 
 async function findFile(root,name){
@@ -115,18 +162,18 @@ function startFailure(error,version){
 }
 
 // The new runtime is started once, before it replaces the one in use: it must answer ACP's
-// initialize as antigravity-acp at the version the registry lists. It starts as Antigravity's sessions start it, from its own folder
+// initialize under the name its form has (agent) at the version the registry lists. It starts as Antigravity's sessions start it, from its own folder
 // with launchEnv (the profile's launch environment), unpacking itself into a Trebell-owned temp folder that is removed once its
 // process tree is stopped (acp-client.mjs), but in a throwaway home of its own with no key: the check touches neither Antigravity's
 // home in Trebell nor a sign-in.
-async function checkRuntimeStarts({binary,args,launchEnv,version,spawnProcess}){
+async function checkRuntimeStarts({binary,args,agent:expectedName,launchEnv,version,spawnProcess}){
   const home=await mkdtemp(join(tmpdir(),"trebell-antigravity-check-"));
-  const client=new AcpClient({command:binary,args,cwd:dirname(binary),env:antigravityEnvironment(launchEnv,{home}),runTempRoot:acpRuntimeTempRoot(launchEnv,"antigravity"),spawnProcess});
+  const client=new AcpClient({command:binary,args:args===ANTIGRAVITY_PROGRAM_ARGS?[...args,...antigravityProgramFolder(home)]:args,cwd:dirname(binary),env:antigravityEnvironment(launchEnv,{home}),runTempRoot:acpRuntimeTempRoot(launchEnv,"antigravity"),spawnProcess});
   let agent=null;
   try{await client.start();agent=(await client.initialize({timeoutMs:START_CHECK_TIMEOUT_MS}))?.agentInfo||null}
   catch(error){throw startFailure(error,version)}
   finally{await client.stop().catch(()=>{});await rm(home,{recursive:true,force:true,maxRetries:10,retryDelay:200}).catch(()=>{})}
-  if(agent?.name!=="antigravity-acp"||String(agent?.version??"").trim()!==version){
+  if(agent?.name!==expectedName||String(agent?.version??"").trim()!==version){
     const expected=`Google Antigravity ${version}`,said=saidName(agent);
     throw new Error(said?`The downloaded Antigravity started as ${said}, not as ${expected}. Nothing was installed.`
       :`The downloaded Antigravity did not say what it is when it started, so it may not be ${expected}. Nothing was installed.`);
@@ -146,24 +193,23 @@ async function renameSettled(from,to,platform){
 
 // Installs or updates Antigravity's ACP runtime from the registry's entry for this machine into <Trebell home>/agent-runtimes/
 // antigravity/current, leaving the runtime there unchanged unless every step passes:
-// - room: before the download, its size twice (it unpacks to at least as much) and ANTIGRAVITY_FREE_SPACE_MARGIN; once it is in,
-//   what its central directory says it unpacks to and the margin, before any file is written; before each file is unpacked, its
-//   size and the margin (freeBytes);
-// - integrity: the download, hashed as it arrives, must have the registry's SHA-256, and it must hold agy_acp_server with
-//   localharness_external beside it;
-// - a start: the new runtime answers ACP's initialize as antigravity-acp at the registry's version (checkRuntimeStarts).
+// - room: before the download, its size twice (it unpacks to at least as much; an .exe is what it is, so once) and
+//   ANTIGRAVITY_FREE_SPACE_MARGIN; once it is in, what the archive says it unpacks to and the margin, before any file is written; before
+//   each file of a zip is unpacked, its size and the margin (freeBytes);
+// - integrity: the download, hashed as it arrives, must have the registry's SHA-256, and it must hold Google's program, or
+//   agy_acp_server with localharness_external beside it;
+// - a start: the new runtime answers ACP's initialize under its form's name at the registry's version (checkRuntimeStarts).
 // The unpacked folder is then renamed into place, not copied. On Windows a folder a running Antigravity chat holds cannot be renamed:
 // that is said, and nothing changes.
 export async function installAntigravityRuntime({env=process.env,fetchImpl=globalThis.fetch,platform=process.platform,arch=process.arch,extractImpl=null,launchEnv=env,spawnProcess=null,freeBytes=freeBytesAt}={}){
   const target=antigravityRegistryTarget(platform,arch);if(!target)throw new Error(`Antigravity does not run on this computer (${platform}/${arch}).`);
-  const extract=extractImpl||(await loadExtractZip()).default;
   const registryResponse=await fetchImpl(ACP_REGISTRY_URL,{headers:{accept:"application/json"}});
   if(!registryResponse?.ok)throw new Error(`Could not read the list of Antigravity releases (${registryResponse?.status||"network error"}).`);
   const registry=await registryResponse.json();
   const entry=(registry?.agents||[]).find(item=>item?.id==="antigravity-acp");
   if(!entry)throw new Error("The list of releases does not have Google Antigravity.");
-  const distribution=validateDistribution(entry,target),version=distribution.version;
-  const root=join(trebellHome(env),"agent-runtimes","antigravity"),installId=randomUUID(),temp=join(root,`.install-${installId}`),archivePath=join(temp,"runtime.zip"),extracted=join(temp,"extracted"),ready=join(temp,"ready"),current=join(root,"current"),previous=join(root,`.previous-${installId}`);
+  const distribution=validateDistribution(entry,target),version=distribution.version,extract=distribution.packing==="zip"?extractImpl||(await loadExtractZip()).default:null;
+  const root=join(trebellHome(env),"agent-runtimes","antigravity"),installId=randomUUID(),temp=join(root,`.install-${installId}`),archivePath=join(temp,"download"),extracted=join(temp,"extracted"),ready=join(temp,"ready"),current=join(root,"current"),previous=join(root,`.previous-${installId}`);
   // A drive whose free space cannot be read is not checked; a full one still fails as ENOSPC, said below.
   const freeOn=path=>{try{return freeBytes(path)}catch{return Infinity}};
   await mkdir(extracted,{recursive:true});
@@ -172,10 +218,10 @@ export async function installAntigravityRuntime({env=process.env,fetchImpl=globa
     if(!response?.ok||!response.body)throw new Error(`Could not download Google Antigravity (${response?.status||"network error"}).`);
     // Room for the download and what it unpacks to, at least as much again, from the size it says it has (a gzip-encoded download
     // says its encoded size, about the same for a zip); each file's own size is checked again as it is unpacked.
-    const downloadMb=wholeMb(Number(response.headers?.get?.("content-length"))||0),neededMb=2*downloadMb+ANTIGRAVITY_FREE_SPACE_MARGIN/MB,free=freeOn(temp);
+    const downloadMb=wholeMb(Number(response.headers?.get?.("content-length"))||0),packed=distribution.packing!=="exe",neededMb=(packed?2:1)*downloadMb+ANTIGRAVITY_FREE_SPACE_MARGIN/MB,free=freeOn(temp);
     if(free<neededMb*MB){
       try{await response.body.cancel()}catch{}
-      throw noRoom({version,step:"install",neededMb,free,root,parts:downloadMb?`its ${megabytes(downloadMb)} download and at least as much again once unpacked`:"its download, which did not say its size"});
+      throw noRoom({version,step:"install",neededMb,free,root,parts:downloadMb?`its ${megabytes(downloadMb)} download${packed?" and at least as much again once unpacked":""}`:"its download, which did not say its size"});
     }
     const hash=createHash("sha256");
     await pipeline(Readable.fromWeb(response.body),async function*(chunks){for await(const chunk of chunks){hash.update(chunk);yield chunk}},createWriteStream(archivePath,{mode:0o600}));
@@ -183,25 +229,32 @@ export async function installAntigravityRuntime({env=process.env,fetchImpl=globa
     // Room for what it unpacks to, as its central directory lists it, before any file is written: the install needs the download,
     // its files and the margin at once. Named whole, with what is free as the drive shows it once the download has gone again, so
     // freeing what is named lets the next install through. An archive whose sizes cannot be read is left to the checks below.
-    const unpacked=await zipUnpackedBytes(archivePath).catch(()=>null);
-    if(unpacked!=null){
-      const downloaded=(await stat(archivePath)).size,free=freeOn(temp);
-      if(free<unpacked+ANTIGRAVITY_FREE_SPACE_MARGIN)throw noRoom({version,step:"install",neededMb:wholeMb(downloaded)+wholeMb(unpacked)+ANTIGRAVITY_FREE_SPACE_MARGIN/MB,free:free+downloaded,root,parts:`its ${megabytes(wholeMb(downloaded))} download and the ${megabytes(wholeMb(unpacked))} it unpacks to`});
+    const downloaded=(await stat(archivePath)).size,roomFor=bytes=>{
+      const free=freeOn(temp);
+      if(free<bytes+ANTIGRAVITY_FREE_SPACE_MARGIN)throw noRoom({version,step:"install",neededMb:wholeMb(downloaded)+wholeMb(bytes)+ANTIGRAVITY_FREE_SPACE_MARGIN/MB,free:free+downloaded,root,parts:`its ${megabytes(wholeMb(downloaded))} download and the ${megabytes(wholeMb(bytes))} it unpacks to`});
+    };
+    const noProgram=()=>new Error(`The Google Antigravity ${version} download is missing the program Antigravity runs. Nothing was installed.`),installedBinary=join(ready,distribution.binaryName);
+    if(distribution.packing==="zip"){
+      const unpacked=await zipUnpackedBytes(archivePath).catch(()=>null);if(unpacked!=null)roomFor(unpacked);
+      await extract(archivePath,{dir:extracted,onEntry:item=>{
+        const fileMb=wholeMb(Number(item?.uncompressedSize)||0),neededMb=fileMb+ANTIGRAVITY_FREE_SPACE_MARGIN/MB,free=freeOn(extracted);
+        if(free<neededMb*MB)throw noRoom({version,step:`unpack ${basename(String(item?.fileName||""))||"its files"}`,neededMb,free,root,parts:`${megabytes(fileMb)} for it`});
+      }});
+      await rm(archivePath,{force:true});
+      const source=await findFile(extracted,distribution.binaryName);if(!source)throw noProgram();
+      const helper=await stat(join(dirname(source),distribution.helperName)).catch(()=>null);
+      if(!helper?.isFile())throw new Error(`The Google Antigravity ${version} download is missing a program Antigravity needs to run. Nothing was installed.`);
+      // The server's folder with its helper and whatever else Google ships beside it (the launcher expects those relative paths),
+      // moved into place rather than copied: no second copy on the drive.
+      await rename(dirname(source),ready);
+      if(platform!=="win32")for(const name of [distribution.binaryName,distribution.helperName])await chmod(join(ready,name),0o755);
+    }else{
+      await mkdir(ready);
+      if(packed){if(!await unpackProgram(archivePath,distribution.listedName,installedBinary,roomFor))throw noProgram();await rm(archivePath,{force:true})}
+      else await rename(archivePath,installedBinary);
+      if(platform!=="win32")await chmod(installedBinary,0o755);
     }
-    await extract(archivePath,{dir:extracted,onEntry:item=>{
-      const fileMb=wholeMb(Number(item?.uncompressedSize)||0),neededMb=fileMb+ANTIGRAVITY_FREE_SPACE_MARGIN/MB,free=freeOn(extracted);
-      if(free<neededMb*MB)throw noRoom({version,step:`unpack ${basename(String(item?.fileName||""))||"its files"}`,neededMb,free,root,parts:`${megabytes(fileMb)} for it`});
-    }});
-    await rm(archivePath,{force:true});
-    const source=await findFile(extracted,distribution.binaryName);if(!source)throw new Error(`The Google Antigravity ${version} download is missing the program Antigravity runs. Nothing was installed.`);
-    const helper=await stat(join(dirname(source),distribution.helperName)).catch(()=>null);
-    if(!helper?.isFile())throw new Error(`The Google Antigravity ${version} download is missing a program Antigravity needs to run. Nothing was installed.`);
-    // The server's folder with its helper and whatever else Google ships beside it (the launcher expects those relative paths),
-    // moved into place rather than copied: no second copy on the drive.
-    await rename(dirname(source),ready);
-    const installedBinary=join(ready,distribution.binaryName);
-    if(platform!=="win32")for(const name of [distribution.binaryName,distribution.helperName])await chmod(join(ready,name),0o755);
-    await checkRuntimeStarts({binary:installedBinary,args:distribution.args,launchEnv,version,spawnProcess});
+    await checkRuntimeStarts({binary:installedBinary,args:distribution.args,agent:distribution.agent,launchEnv,version,spawnProcess});
     await writeFile(join(ready,"install.json"),JSON.stringify({runtime:"antigravity",source:"acp-registry",registryUrl:ACP_REGISTRY_URL,version,target,archive:distribution.archive,sha256:distribution.sha256,args:distribution.args,installedAt:new Date().toISOString()},null,2),{encoding:"utf8",mode:0o600});
     let movedPrevious=false;
     try{await renameSettled(current,previous,platform);movedPrevious=true}catch(error){

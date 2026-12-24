@@ -1,3 +1,5 @@
+import { HARNESS_SENDERS } from "./relay-thread-view.mjs";
+
 // The settings the new UI brought (docs/ui-spec/09-settings.md SETTINGS-SAVE-01), each an entry of its own: came, the value it starts with,
 // and keep, which gives the value to store from the one posted and the one held, or refuses it by saying what the setting takes. The settings
 // the classic UI has are read as they always were (src/trebell-state.mjs).
@@ -11,6 +13,9 @@ export class SettingNotSaved extends Error{
 
 // The name of a value of the new UI's own. Anything else is no name of ours, and could reach what every object has.
 const NAME=/^[a-z][A-Za-z0-9]{0,63}$/;
+/** Harnesses by their ids, each once: Trebell Native, which is always there, and names Trebell Code does not know are left out. */
+export const harnessList=posted=>Array.isArray(posted)?[...new Set(posted.map(String))].filter(id=>id!=="native"&&HARNESS_SENDERS.includes(id)):[];
+
 export const NEW_SETTINGS=Object.freeze({
   // What the new UI's windows alone act on. A patch is merged one key deep: a key it names takes the place of the one held, null takes a key
   // away, and every other key stays, so two windows that change two values lose neither.
@@ -21,6 +26,16 @@ export const NEW_SETTINGS=Object.freeze({
       const next={...held};for(const [key,value] of Object.entries(posted))if(value===null)delete next[key];else next[key]=value;
       return next;
     },
+  },
+  // The harnesses the person does not use, which new threads are not offered (HARNESS-USE-01). A project can have a list of its own.
+  harnessesOff:{
+    came:Object.freeze([]),
+    keep(posted){if(!Array.isArray(posted))throw new SettingRefused("harnessesOff","a list of harnesses by their ids");return harnessList(posted)},
+  },
+  // How many times as long as usual a check of a harness may take (HARNESS-TIME-01).
+  harnessCheckTime:{
+    came:1,
+    keep(posted){if(![1,2,4].includes(posted))throw new SettingRefused("harnessCheckTime","1, 2 or 4");return posted},
   },
 });
 

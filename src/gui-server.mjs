@@ -34,6 +34,7 @@ import { withNormalizedModelCapabilities } from "./model-capabilities.mjs";
 import { withCustomModels } from "./custom-model-catalog.mjs";
 import { AgentRuntimeManager, normalizeAgentRuntime } from "./agent-runtime-manager.mjs";
 import { ANTIGRAVITY_API_KEY_METHOD, prepareAntigravityHome, signInAntigravityProfile } from "./antigravity-auth.mjs";
+import { codexSkillIn, createHarnessSkills } from "./harness-skills.mjs";
 import { HARNESS_KEY_VARIABLES, harnessAuthMethod } from "./harness-auth.mjs";
 import { migrateHarnessSecrets } from "./legacy-harness-key-migration.mjs";
 import { AgentThreadStore } from "./agent-thread-store.mjs";
@@ -52,6 +53,9 @@ import { extendConnectAttemptTimeout } from "./connect-attempt-timeout.mjs";
 import { listLicenses, licenseDetail } from "./license-service.mjs";
 import { WorktreeCleanupService } from "./worktree-cleanup.mjs";
 import { StorageCleanupService } from "./storage-cleanup-service.mjs";
+import { Jobs, answerJobs } from "./jobs.mjs";
+import { startStorageJob } from "./storage-jobs.mjs";
+import { ThreadDatabase } from "./thread-database.mjs";
 import { ensureDocumentText, extractedDocumentText } from "./document-text.mjs";
 import { sweepAutoPullProjects } from "./auto-pull-service.mjs";
 import { CloneJobService } from "./clone-job-service.mjs";
@@ -92,7 +96,7 @@ import { executeDelegation } from "./delegation-executor.mjs";
 import { cleanupDelegationWorktree, createDelegationWorktree } from "./delegation-worktree.mjs";
 import { CODEX_TOOL_CALL_ALLOWED_ONCE, codexApprovalPolicyName, codexFileChanges, createCodexRequestForms, isCodexToolCallApproval, POLICY_ALLOW, resolveCodexApprovalByPolicy, withCodexAuto, withCodexFullAccessPolicy, withCodexReviewer, withCodexSupervision, workspaceFilePath } from "./codex-policy-adapter.mjs";
 import { codexErrorAnswer } from "./codex-errors.mjs";
-import { codexAccessLimits, readClaudeAccessLimits } from "./access-limits.mjs";
+import { claudeLimits, codexAccessLimits, readClaudeSettings } from "./access-limits.mjs";
 import { allowsSession, approvalThreadId, createCodexSessionApprovals, sessionApprovalKind, sessionApprovalResult } from "./codex-session-approvals.mjs";
 import { CODEX_GOAL_CONTINUATION_GRACE_MS, createCodexGoalContinuations } from "./codex-goal-continuation.mjs";
 import { codexMessageAsTyped } from "./codex-goal-start.mjs";
@@ -454,7 +458,8 @@ async function appServerReady(instance,appPort){
   return instance?.child ? await probeCodexReady(instance?.appPort||appPort) : false;
 }
 
-async function waitForAppServer(instance,appPort,timeoutMs=15000){
+const APP_SERVER_READY_MS=15_000;
+async function waitForAppServer(instance,appPort,timeoutMs=APP_SERVER_READY_MS){
   if(!instance?.readyUrl) return instance?.child ? await waitForCodexReady(instance?.appPort||appPort,timeoutMs).catch(()=>false) : false;
   const started=Date.now();
   while(Date.now()-started<timeoutMs){
@@ -764,7 +769,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       enabled:profile?.enabled!==false,
     }:{id:null,name:"Local machine",type:"local"},effectiveSettings:state.projectSettings(project.path,project.environmentId).effective};
   }
-  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{})});
+  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{}),nativeState:()=>({ready:providerReady(),provider:selectedProvider})});
   // Settings' Antigravity sign-in that runs, whichever window asked: one at a time (/api/agent-runtime-auth).
   let antigravitySignIn=null;
   const codexThreadModels=new Map();
@@ -1255,9 +1260,14 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     for(const session of terminals?.list?.()||[])if(session?.cwd&&session.running)activePaths.push(session.cwd);
     return {activePaths,referencedPaths};
   }
+  // The slow actions the server runs, which each window that asked for jobs is told of (SETTINGS-JOB-01, WIRE-JOB-01).
+  const jobs=new Jobs({env,changed:job=>agentRelay?.tell("jobs","trebell/job/changed",{job})});
   const cleanupLogs=[];
   const worktreeCleanup=new WorktreeCleanupService({state,environments,getUsage:worktreeUsage,log:message=>{cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
-  const storageCleanup=new StorageCleanupService({state,env,terminals,worktreeCleanup,log:message=>{cleanupLogs.push({at:Date.now(),stream:"storage-cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
+  const threadDatabase=new ThreadDatabase(agentThreads.path);
+  const storageCleanup=new StorageCleanupService({state,env,terminals,worktreeCleanup,database:threadDatabase,threads:agentThreads,
+    // Old steps are never taken from a pinned thread, nor from one whose turn runs.
+    spared:threadId=>Boolean(agentRelay)&&(agentRelay.section(threadId)==="Pinned"||agentRelay.running(threadId)),log:message=>{cleanupLogs.push({at:Date.now(),stream:"storage-cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
   const cloneJobs=new CloneJobService({state,environments,env,log:message=>appServer?.logs?.push({at:Date.now(),stream:"clone",text:safeLogText(String(message)+"\n")})});
   await cloneJobs.recoverInterrupted();
   const codexAppServers=new Map(),codexAppServerStarts=new Map(),codexThreadServerKeys=new Map(),codexThreadReleases=new Map();
@@ -1325,7 +1335,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         started.poolKey=key;started.ownerKey=ownerKey;started.runtimeInstanceId=instance.id;started.environmentId=environmentId||null;started.continuationKey=agentRuntimes.continuationKey(instance);
         codexAppServers.set(key,started);
         started.child?.once("exit",(code,signal)=>noteCodexAppServerExit(started,code,signal));
-        if(!mock){const ready=await waitForAppServer(started,targetPort,15000).catch(()=>false);if(!ready&&!started.error)started.error=appServerStartError(started,instance.displayName||instance.id);if(ready)started.readyAt=Date.now()}
+        if(!mock){const ready=await waitForAppServer(started,targetPort,APP_SERVER_READY_MS*agentRuntimes.checkTime()).catch(()=>false);if(!ready&&!started.error)started.error=appServerStartError(started,instance.displayName||instance.id);if(ready)started.readyAt=Date.now()}
         if(started.error)started.failedAt=Date.now();
         return started;
       }finally{release()}
@@ -1613,6 +1623,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       runtimeCapabilities:agentRuntimes.capabilities(activeAgentInstance),
       agentRuntimeReady:mock||runtimeReady,
       agentRuntimeStatus:activeAgentStatus,
+      // What is known of it as Settings lists it, whose state the new UI says in its own words (HARNESS-STATE-01).
+      harnessStatus:mock?null:agentRuntimes.statusHere(activeAgentInstance),
       provider:selectedProvider,
       providerReady:providerReady(),
       appServerReady:appReady,
@@ -1977,7 +1989,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   }
   // The server's own requests to a catalog app-server, on a connection of their own that no window's hooks see: a read of a thread that
   // does not run, which must start nothing (src/codex-threads.mjs). One connection for each app-server.
-  const codexReaders=new Map();
+  const codexReaders=new Map(),harnessSkills=createHarnessSkills({codex:folder=>codexRead(null,"skills/list",folder?{cwds:[folder]}:{})});
   async function codexRead(threadId,method,params={},{instanceId=null}={}){
     const meta=threadId?state.threadMeta(threadId):{},instance=codexInstance(instanceId||meta.runtimeInstanceId);if(!instance)throw new Error("Codex runtime profile was not found");
     const server=await codexCatalog(instance,threadId?meta.environmentId??null:instanceId?null:state.settings().activeEnvironmentId||null),url=server.targetUrl;
@@ -2309,7 +2321,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             if(state.settings().activeEnvironmentId)throw new Error("Codex history import is local-only. Switch the active environment to Local machine first");
             await catalogAppServer().catch(()=>{});
             if(!appServer?.targetUrl||appServer?.environment)throw new Error("Local Codex app-server is not available");
-            if(!await waitForAppServer(appServer,appPort,15_000))throw new Error("Local Codex app-server is not ready");
+            if(!await waitForAppServer(appServer,appPort,APP_SERVER_READY_MS*agentRuntimes.checkTime()))throw new Error("Local Codex app-server is not ready");
             if(!codexClient){codexClient=new CodexAppServerClient(appServer.targetUrl,{clientVersion:TREBELL_VERSION,token:appServer.wsToken});await codexClient.connect()}
             const forked=await codexClient.forkFromRollout({threadId:candidate.providerSessionId,path:candidate.sourcePath,cwd:candidate.cwd});
             const threadId=String(forked?.thread?.id||"").trim();if(!threadId)throw new Error("Codex did not return the imported thread");
@@ -2334,7 +2346,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const server=await (of?codexCatalog(of).catch(error=>({error:error instanceof Error?error.message:String(error)})):catalogUnlessHeld(catalogAppServer()));
     if(!server)throw new Error("Codex is being installed or updated. Its models are listed once that has finished.");
     if(!server?.targetUrl||server.error)throw new Error(server?.error||"Codex app-server is unavailable");
-    if(!mock&&!await waitForAppServer(server,server.appPort||appPort,15_000))throw new Error("Codex app-server is not ready");
+    if(!mock&&!await waitForAppServer(server,server.appPort||appPort,APP_SERVER_READY_MS*agentRuntimes.checkTime()))throw new Error("Codex app-server is not ready");
     const client=new CodexAppServerClient(server.targetUrl,{clientVersion:TREBELL_VERSION,token:server.wsToken});
     try{
       await client.connect();
@@ -2410,10 +2422,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const instance=HARNESS_SENDERS.includes(harness)?harnessProfile({instances:agentRuntimes.instances(),settings:state.settings(),harness,requested:profile}):null;
     return instance?{harness,provider:null,instance}:null;
   }
-  async function harnessAccessLimits({harness,profile=null,cwd=null}){
-    const destination=["claude","codex"].includes(harness)?harnessDestination({harness,profile}):null;if(!destination?.instance||mock)return {};
-    if(harness==="claude")return readClaudeAccessLimits({cwd:cwd&&existsSync(cwd)?cwd:null,env:agentRuntimes.childEnv(destination.instance)});
-    return codexAccessLimits((await codexRead(null,"configRequirements/read",{},{instanceId:destination.instance.id}))?.requirements);
+  async function harnessLimits({harness,profile=null,cwd=null}){
+    const destination=["claude","codex"].includes(harness)?harnessDestination({harness,profile}):null;if(!destination?.instance||mock)return {limits:{}};
+    if(harness==="codex")return {limits:codexAccessLimits((await codexRead(null,"configRequirements/read",{},{instanceId:destination.instance.id}))?.requirements)};
+    const settings=await readClaudeSettings({cwd:cwd&&existsSync(cwd)?cwd:null,env:agentRuntimes.childEnv(destination.instance)});
+    return claudeLimits(settings,async()=>(await harnessCatalog(destination).models())?.metadata?.models??[]);
   }
   // The lists of those destinations, kept as the active harness's is (submitCatalog), the ones used last of them.
   const harnessCatalogs=new Map(),destinationKey=({harness,provider,instance})=>JSON.stringify([harness,provider,instance?.id??null]);
@@ -2611,6 +2624,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             delete patch.agentRuntime;delete patch.agentRuntimeInstanceId;
           }
           const next=state.updateSettings(patch);
+          if("harnessesOff" in patch||"agentRuntimeInstances" in patch)agentRuntimes.harnessesChanged();
           if("modelProvider" in patch && patch.modelProvider!==previous){
             selectedProvider=patch.modelProvider;
           }
@@ -2632,6 +2646,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(req.method==="GET"){
         // Settings' own listing (its open and Refresh): Muse Code's model lists are read again too, and OpenCode's catalogs on Refresh
         // (its open asks with x-trebell-catalogs: kept, which keeps a complete one).
+        // as=known answers at once with what is known of this computer's harnesses, and the checks that are due go on behind it
+        // (HARNESS-LIST-01): a window that asked for harnesses is told of each as it ends.
+        if(url.searchParams.get("as")==="known")return json(res,200,agentRuntimes.known({refresh:url.searchParams.get("refresh")==="1"}));
         try{return json(res,200,await agentRuntimes.snapshot({refresh:true,keepOpenCode:req.headers["x-trebell-catalogs"]==="kept"}));}
         catch(error){return json(res,500,{error:error.message});}
       }
@@ -2663,6 +2680,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             return json(res,200,{instance,...snapshot,...(active?await runtimeRefreshPayload(req,{agentSnapshot:snapshot}):{})});
           }
           if(body.action==="probe"){
+            if(body.refresh===true)return json(res,200,{status:await agentRuntimes.checkAgain(body.instanceId)});
             const instance=agentRuntimes.instances().find(item=>item.id===String(body.instanceId||""))||body.runtime;
             return json(res,200,{status:await agentRuntimes.probe(instance)});
           }
@@ -3081,13 +3099,16 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(req.method==="POST"){
         try{
           const body=await readJsonBody(req);const projectId=String(body.projectId||"").trim();const patch=body.patch&&typeof body.patch==="object"?body.patch:{};const resetKeys=Array.isArray(body.resetKeys)?body.resetKeys:[];
+          const listed="harnessesOff" in patch||resetKeys.includes("harnessesOff");
           if(projectId){
             const project=state.projects().find(item=>item.id===projectId);if(!project)throw new Error("Project was not found");
             const result=state.updateProjectSettings(project.path,project.environmentId,patch,resetKeys);
+            if(listed)agentRuntimes.harnessesChanged();
             return json(res,200,{scope:"project",environmentId:project.environmentId||null,project:projectWithEnvironment(result.project),defaults:result.defaults,overrides:result.overrides,effective:result.effective});
           }
           const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")?requestedEnvironmentId(body.environmentId,{fallback:false}):requestedEnvironmentId(null);
           state.updateEnvironmentDefaults(environmentId,patch,resetKeys);const defaults=state.environmentDefaults(environmentId);
+          if(listed)agentRuntimes.harnessesChanged();
           return json(res,200,{scope:"environment",environmentId,defaults,overrides:{},effective:defaults});
         }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(error?.code==="setting-not-saved"?{code:error.code}:{})});}
       }
@@ -3096,14 +3117,19 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       try{const body=await readJsonBody(req);return json(res,200,await worktreeCleanup.sweep({reason:body.reason||null,path:body.path||null}))}
       catch(error){return json(res,400,{error:error.message});}
     }
+    if(url.pathname==="/api/jobs"&&(req.method==="GET"||req.method==="POST")){const {status,value}=await answerJobs(jobs,req.method,()=>readJsonBody(req));return json(res,status,value)}
     if(url.pathname==="/api/storage-cleanup"){
       if(req.method==="GET"){
-        try{return json(res,200,await storageCleanup.snapshot())}
+        // stepsAfterDays: what a rule of so many days would take steps from now, for the question before it is set.
+        const days=url.searchParams.get("stepsAfterDays");
+        try{return json(res,200,days===null?await storageCleanup.snapshot():{steps:await storageCleanup.stepsDue(days)})}
         catch(error){return json(res,500,{error:error.message});}
       }
       if(req.method==="POST"){
-        try{return json(res,200,await storageCleanup.sweep({reason:"manual"}))}
-        catch(error){return json(res,400,{error:error.message});}
+        try{
+          const body=await readJsonBody(req);if(body.job===true)return json(res,202,{job:startStorageJob(body.do,{jobs,cleanup:storageCleanup,database:threadDatabase})});
+          const {steps:_steps,...swept}=await storageCleanup.sweep({reason:"manual"});return json(res,200,swept);
+        }catch(error){return json(res,400,{error:error.message});}
       }
     }
     if(url.pathname==="/api/worktree/ensure"&&req.method==="POST"){
@@ -3952,11 +3978,19 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         return json(res,200,await validateAttachmentsFor(await readJsonBody(req,512*1024)));
       }catch(error){return json(res,400,{error:error.message,...(error.missingPaths?{missing:error.missingPaths,...(error.missingIn?{missingIn:error.missingIn}:{})}:{})});}
     }
-    if(url.pathname==="/api/harnesses"&&req.method==="GET")return json(res,200,{harnesses:harnessChoices({harnesses:mock?HARNESS_SENDERS.filter(harness=>harness!=="codex"):HARNESS_SENDERS,instances:agentRuntimes.instances(),settings:state.settings(),compatible:item=>agentRuntimes.compatibleInstanceIds(item)})});
-    // The access levels a harness will not run at for a profile in a folder, each with why. What cannot be read limits nothing: a turn that
-    // its harness refuses says so itself.
+    if(url.pathname==="/api/harnesses"&&req.method==="GET")return json(res,200,{harnesses:harnessChoices({harnesses:mock?HARNESS_SENDERS.filter(harness=>harness!=="codex"):HARNESS_SENDERS,instances:agentRuntimes.instances(),settings:state.settings(),compatible:item=>agentRuntimes.compatibleInstanceIds(item),
+      off:state.harnessesOffIn({path:url.searchParams.get("path"),environmentId:url.searchParams.get("environmentId")})}),
+      // Every profile there is, offered or not, for the rows and headers of the threads that run in one.
+      known:agentRuntimes.instances().filter(item=>item.kind!=="native").map(item=>({id:item.id,harness:item.kind,name:String(item.displayName||item.id),...(agentRuntimes.harnessOff(item)?{off:true}:{})}))});
+    // The access levels a harness will not run at for a profile in a folder, each with why, and the highest Thinking level of the models that
+    // have a limit. What cannot be read limits nothing: a turn that its harness refuses says so itself.
     if(url.pathname==="/api/access-limits"&&req.method==="GET"){
-      const query=url.searchParams;return json(res,200,{limits:await harnessAccessLimits({harness:query.get("harness"),profile:query.get("profile"),cwd:query.get("cwd")}).catch(()=>({}))});
+      const query=url.searchParams;return json(res,200,await harnessLimits({harness:query.get("harness"),profile:query.get("profile"),cwd:query.get("cwd")}).catch(()=>({limits:{}})));
+    }
+    // The skills an agent finds for a project on this computer, where its session does not list them (COMPOSER-SLASH-01).
+    if(url.pathname==="/api/harness-skills"&&req.method==="GET"){
+      const skills=await harnessSkills(url.searchParams.get("harness")||"",url.searchParams.get("folder")||null);
+      return json(res,200,{skills:skills.map(({name,description})=>({name,description}))});
     }
     if(url.pathname==="/api/models"){
       // harness, with its profile or Native's provider, asks for that one's own list. Without it the list is the active harness's.
@@ -3965,12 +3999,14 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         if(!HARNESS_SENDERS.includes(harness))return json(res,400,{error:"This server lists no models for that harness."});
         const destination=harnessDestination({harness,profile:url.searchParams.get("profile"),provider:url.searchParams.get("provider")});
         const none=error=>({agentRuntime:harness,ready:false,models:[],defaultModel:null,error});
+        // Beside the list, or why there is none, stands what the read found of the harness itself (HARNESS-STATE-01).
+        const known=()=>{const status=harness==="native"?null:agentRuntimes.statusHere(destination.instance);return status?{status}:{}};
         if(!destination)return json(res,200,none("This profile is turned off or gone. Choose another one in Settings."));
         try{
           const payload=await selectedModelsPayload(destination);
           harnessCatalog(destination).keep(destinationKey(destination),payload);
-          return json(res,200,payload);
-        }catch(error){return json(res,503,none(error instanceof Error?error.message:String(error)))}
+          return json(res,200,{...payload,...known()});
+        }catch(error){return json(res,503,{...none(error instanceof Error?error.message:String(error)),...known()})}
       }
       const runtime=selectedAgentRuntime,provider=selectedProvider,scope=submitScope(runtime,provider);
       try{
@@ -4364,6 +4400,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   });
   const agentRelay=mock&&!mockAgentRelay?null:attachAgentRelay(upgrades,{
     windowsChanged:()=>void automations?.look(),
+    threadOpened:threadId=>threadDatabase.opened(threadId),
     runtimeManager:agentRuntimes,
     harnessTextSegments:GUI_RELAY_TEXT_SEGMENTS,
     harnessSends:HARNESS_SENDERS,
@@ -4418,8 +4455,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       contextPacket:({signal,...body})=>contextPacketFor(body,{signal}),
       checkpoint:body=>createCheckpointFor(body),
       linkCheckpoint:(id,patch)=>linkCheckpointFor(id,patch),
+      // The skill of Codex's a message starts with, for the item that names it to Codex.
+      codexSkill:async({text,folder})=>/^[/$]\S/.test(text)?codexSkillIn(text,await harnessSkills("codex",folder)):null,
     },
   });
+  // Each window that asked for harnesses is told of one as what is known of it changes (WIRE-HARNESS-01).
+  if(agentRelay)agentRuntimes.watchHarnesses(change=>agentRelay.tell("harnesses","trebell/harness/changed",change));
 
   // The page, Playwright's request context and Node's keep-alive agent send their next request on a connection they keep open. Node
   // closes one that sat idle for 5 s, so a request sent just then met a closing socket (ECONNRESET): an idle connection is kept
@@ -4504,6 +4545,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       terminalWs?.close();
       await Promise.allSettled([
         cloneJobs.shutdown(),
+        jobs.close(),
         terminals?.shutdown(),
         // A file capture still hashing in the background ends with every git process it started.
         checkpoints.close(),

@@ -22,6 +22,7 @@ import { ROUTINE_COMMAND_ASKS } from "./routine-command.mjs";
 import { answerOf, saidWhy } from "./refusal-note.mjs";
 import { filesOfCall } from "./tool-subject.mjs";
 import { providerStatusFailure } from "./provider-failure-words.mjs";
+import { createServerNews } from "./mcp-server-news.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
 import { isUserResponseTimeout } from "./user-response-timeout.mjs";
@@ -47,7 +48,7 @@ export function openCodeBodyParts(parts){
       const textPath=part[PROMPT_TEXT_PATH];
       if(textPath)return [{type:"text",text:attachmentLine("file",name,path,textPath)},{type:"file",mime:"text/plain",filename:`${name}.txt`,url:fileUri(textPath)}];
       if(isDocumentTextPath(path))return {type:"text",text:attachmentLine("file",name,path)};
-      return {type:"file",mime:MIME[extension]||"text/plain",filename:part.name||undefined,url:part.uri};
+      return {type:"file",mime:part.mimeType||MIME[extension]||"text/plain",filename:part.name||undefined,url:part.uri};
     }
     return {type:"text",text:JSON.stringify(part)};
   });
@@ -126,6 +127,8 @@ export function openCodeClientOptions(server,directory){
 // How long `opencode serve` may take to say it listens: Trebell's own 45 s. OpenCode 2 converts the shared database on its first run
 // before it listens, which takes longest on a large database and a slow disk; a start that takes longer is reported as failed.
 const SERVER_START_TIMEOUT_MS=45_000;
+/** A read or a start that ran out of time, with how long it had in seconds. */
+const ranOut=(message,ms)=>Object.assign(new Error(message),{timedOutSeconds:ms/1000});
 // Every `opencode serve` Trebell starts shares OpenCode's database (opencode.db): each thread's, the status check's and model list's,
 // and Git text's. One that finds the database locked by another exits saying so on stderr, and is started again on a new port, at most
 // four more times half a second apart: Trebell's own two seconds in all for the other server to finish its start and let go of the
@@ -136,17 +139,18 @@ const SERVER_LOCK_RETRIES=4,SERVER_LOCK_RETRY_MS=500,DATABASE_CONTENDED=/SQLITE_
 // A server that exited can still have its last words in its pipes, which a process it started may hold open: they get a second,
 // Trebell's own wait for a server's late words, as long as a session's late error gets (LATE_SESSION_ERROR_MS).
 const SERVER_EXIT_DRAIN_MS=1_000;
-async function startServer({command="opencode",cwd,env=process.env,serverUrl=null}={}){
+// slower: how many times as long as usual a check gives it to start (HARNESS-TIME-01). A turn's own start keeps the usual time.
+async function startServer({command="opencode",cwd,env=process.env,serverUrl=null,slower=1}={}){
   if(serverUrl)return {url:serverUrl,headers:{},close(){}};
   for(let retry=0;;retry++){
-    try{return await startServerOnce({command,cwd,env})}
+    try{return await startServerOnce({command,cwd,env,startMs:SERVER_START_TIMEOUT_MS*slower})}
     catch(error){
       if(error?.code!=="OPENCODE_DATABASE_BUSY"||retry>=SERVER_LOCK_RETRIES)throw error;
       await new Promise(resolve=>setTimeout(resolve,SERVER_LOCK_RETRY_MS));
     }
   }
 }
-async function startServerOnce({command,cwd,env}){
+async function startServerOnce({command,cwd,env,startMs}){
   const port=await freePort();const args=["serve","--hostname=127.0.0.1",`--port=${port}`];
   const child=spawn(command,args,{cwd,env,windowsHide:true,stdio:["ignore","pipe","pipe"]});
   // Only the recent output is kept: it is just for startup errors, and the server lives as long as the session. Its stderr is kept apart
@@ -154,7 +158,7 @@ async function startServerOnce({command,cwd,env}){
   let output="",errors="";const keep=chunk=>{output=(output+String(chunk)).slice(-8192)};
   try{
     const url=await new Promise((resolve,reject)=>{
-      let settled=false,exited=false;const timer=setTimeout(()=>finish(new Error(`OpenCode server did not start within ${SERVER_START_TIMEOUT_MS/1000} seconds. ${startupLog(output)}`)),SERVER_START_TIMEOUT_MS);
+      let settled=false,exited=false;const timer=setTimeout(()=>finish(ranOut(`OpenCode server did not start within ${startMs/1000} seconds. ${startupLog(output)}`,startMs)),startMs);
       const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve(value)};
       child.stdout?.on("data",chunk=>{keep(chunk);const match=output.match(SERVER_LISTENING);if(match&&!exited)finish(null,match[1])});
       child.stderr?.on("data",chunk=>{keep(chunk);errors=(errors+String(chunk)).slice(-8192)});child.once("error",error=>finish(error));
@@ -178,14 +182,14 @@ export const startOpenCodeServer=startServer;
 
 const OPENCODE2_USERNAME="opencode";
 function openCode2Authorization(password=""){return `Basic ${Buffer.from(`${OPENCODE2_USERNAME}:${String(password)}`,"utf8").toString("base64")}`}
-export async function startOpenCode2Server({command="opencode",cwd,env=process.env,serverUrl=null}={}){
+export async function startOpenCode2Server({command="opencode",cwd,env=process.env,serverUrl=null,slower=1}={}){
   if(serverUrl){
     const password=String(env?.OPENCODE_PASSWORD||env?.OPENCODE_SERVER_PASSWORD||"");
     return {url:serverUrl,password,close(){}};
   }
   const password=randomBytes(32).toString("base64url"),serverEnv={...(env||{})};
   delete serverEnv.OPENCODE_SERVER_PASSWORD;serverEnv.OPENCODE_PASSWORD=password;
-  const server=await startServer({command,cwd,env:serverEnv});return {...server,password};
+  const server=await startServer({command,cwd,env:serverEnv,slower});return {...server,password};
 }
 function createOpenCode2Client(OpenCode2,server){
   return OpenCode2.make({baseUrl:server.url,headers:{Authorization:openCode2Authorization(server.password)}});
@@ -366,9 +370,9 @@ async function openCodeInventory(client,v2Client,directory){
 }
 
 // onServerStart(promise): the read's server start, which can take SERVER_START_TIMEOUT_MS (the status check waits for it).
-export async function discoverOpenCodeModelCatalog({command="opencode",cwd=process.cwd(),env=process.env,serverUrl=null,readText,onServerStart=null}={}){
+export async function discoverOpenCodeModelCatalog({command="opencode",cwd=process.cwd(),env=process.env,serverUrl=null,readText,onServerStart=null,slower=1}={}){
   const [{createOpencodeClient},{createOpencodeClient:createOpencodeV2Client}]=await loadOpenCodeClients();
-  const starting=startServer({command,cwd,env,serverUrl});onServerStart?.(starting);
+  const starting=startServer({command,cwd,env,serverUrl,slower});onServerStart?.(starting);
   const server=await starting;
   const client=createOpencodeClient(openCodeClientOptions(server,cwd)),v2Client=createOpencodeV2Client(openCodeClientOptions(server,cwd));
   try{
@@ -483,9 +487,9 @@ export async function waitForOpenCode2Models(client,location,{timeoutMs=15_000,s
   }
 }
 // onServerStart(promise): the read's server start, as for OpenCode 1.x; onNotReady: the model read's (waitForOpenCode2Models).
-export async function discoverOpenCode2ModelCatalog({command="opencode",cwd=process.cwd(),env=process.env,serverUrl=null,onServerStart=null,onNotReady=null}={}){
+export async function discoverOpenCode2ModelCatalog({command="opencode",cwd=process.cwd(),env=process.env,serverUrl=null,onServerStart=null,onNotReady=null,slower=1}={}){
   const {OpenCode:OpenCode2}=await loadOpenCode2Client();
-  const starting=startOpenCode2Server({command,cwd,env,serverUrl});onServerStart?.(starting);
+  const starting=startOpenCode2Server({command,cwd,env,serverUrl,slower});onServerStart?.(starting);
   const server=await starting,client=createOpenCode2Client(OpenCode2,server),location={directory:cwd};
   try{
     await openCode2ServerInfo(client);
@@ -665,15 +669,33 @@ export function openCodeTrustedDirectories(agents=[]){
   }
   return [...patterns].sort();
 }
-// A message that is "/name" or "/name arguments" asks for a command: the name runs from the "/" to the first space or line break
-// and holds no other "/", and the arguments are what follows that space, from its first other character (empty without one).
-// Anything else is a plain message (null).
+// A message that is "/name" or "/name arguments" asks for a command: the name runs from the "/" to the first space or line break,
+// with a "/" of its own when the command is kept in a folder (/git/commit), and the arguments are what follows that space, from its first
+// other character (empty without one). Anything else is a plain message (null).
 export function openCodeSlashCommand(text){
   const message=String(text??"");
   if(message[0]!=="/")return null;
   const gap=message.search(/\s/),name=gap<0?message.slice(1):message.slice(1,gap);
-  if(!name||name.includes("/"))return null;
+  if(!name||name.startsWith("/")||name.endsWith("/"))return null;
   return {name,arguments:gap<0?"":message.slice(gap).trimStart()};
+}
+/** The person's own parts of a message, without the working context Trebell adds before them. */
+export const personsOwn=parts=>(Array.isArray(parts)?parts:[]).filter(part=>part?.[NATIVE_PROMPT_PROVENANCE]?.kind!=="working_context");
+/**
+ * The command of OpenCode's that a message starting with "/name" runs ({name, arguments}), looked up in a list read fresh within
+ * COMMAND_LIST_TIMEOUT_MS. A name OpenCode does not list, a path among them, or a list that did not come in time, stays a message (null).
+ * Only the person's own text counts.
+ */
+export async function openCodeCommandOf(parts,list){
+  const asked=openCodeSlashCommand(personsOwn(parts).filter(part=>part?.type==="text").map(part=>String(part.text||"")).join("\n").trim());
+  if(!asked)return null;
+  let timer;
+  const commands=await Promise.race([
+    Promise.resolve().then(list),
+    new Promise(resolve=>{timer=setTimeout(()=>resolve([]),COMMAND_LIST_TIMEOUT_MS);timer.unref?.()}),
+  ]).catch(()=>[]).finally(()=>clearTimeout(timer));
+  const command=(Array.isArray(commands)?commands:[]).find(entry=>entry?.name===asked.name);
+  return command?{name:command.name,arguments:asked.arguments}:null;
 }
 
 // OpenCode message IDs, as OpenCode makes its own (packages/opencode/src/id/id.ts, Identifier.create, at v1.3.15): "msg_", then a
@@ -681,6 +703,8 @@ export function openCodeSlashCommand(text){
 // length of 26 less those 12 digits. OpenCode orders a session's messages and forks by comparing these IDs, so a client ID must
 // sort after every message the session has. Trebell names each user message itself, which gives a turn its rewind point before
 // OpenCode answers.
+// How long the answer to a turn may take after its run is over: Trebell's own.
+const ANSWER_MS=5_000;
 const OPENCODE_ID_RANDOM_LENGTH=14;
 const BASE62_DIGITS="0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 // Random base62 characters, each as likely as the others: a byte picks one only below 248 (four times 62), the rest are drawn again.
@@ -894,10 +918,10 @@ const REPORTED_ERROR_MS=60_000;
 const COMMAND_LIST_TIMEOUT_MS=12_000;
 
 export class OpenCodeAgentSession{
-  constructor({command="opencode",cwd,env=process.env,serverUrl=null,permissionMode="supervised",onUpdate,onPermission,onQuestion,repositoryMcp=null,readStateFile=undefined}={}){
-    this.command=command;this.cwd=cwd;this.env=env;this.serverUrl=serverUrl;this.permissionMode=normalizePermissionMode(permissionMode||"supervised");this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;
+  constructor({command="opencode",cwd,env=process.env,serverUrl=null,permissionMode="supervised",onUpdate,onPermission,onQuestion,onWakeTurn=null,repositoryMcp=null,readStateFile=undefined}={}){
+    this.command=command;this.cwd=cwd;this.env=env;this.serverUrl=serverUrl;this.permissionMode=normalizePermissionMode(permissionMode||"supervised");this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;this.onWakeTurn=onWakeTurn;
     this.server=null;this.client=null;this.v2Client=null;this.sessionId=null;this.sessionSetup=null;this.initializeResult={agentCapabilities:{loadSession:true,sessionCapabilities:{fork:{},resume:{},close:{}}},agentInfo:{name:"OpenCode"}};
-    this.model=null;this.modelMap=new Map();this.contextByModel=new Map();this.modelNames=new Map();this.modelVariants=new Map();this.variant=null;
+    this.model=null;this.serverNews=createServerNews();this.modelMap=new Map();this.contextByModel=new Map();this.modelNames=new Map();this.modelVariants=new Map();this.variant=null;
     this.partText=new Map();this.closed=false;this.eventAbort=new AbortController();this.eventTask=null;
     // summarizing: the person's Compact runs; compactionId: OpenCode's own compaction that runs.
     this.summarizing=false;this.compactionId=null;
@@ -915,16 +939,23 @@ export class OpenCodeAgentSession{
     // The tool calls whose permission request the access level refused unasked (#permission), by call id, with why in the person's
     // words: the call's row says it was not allowed (notAllowed), not that it failed.
     this.refusedCalls=new Map();
+    // The run OpenCode has going in this session, {own}: whether it answers a message of Trebell's (#goOn). sentMessages: the ids of those.
+    this.run=null;this.sentMessages=new Set();
+    // The subagents that work on after their call returned, by their session: the row of that call as its end leaves it.
+    this.background=new Map();
   }
-  async start({providerSessionId=null,model=null}={}){
+  // onStartup: told each step as it begins (WIRE-SUBMIT-02).
+  async start({providerSessionId=null,model=null,onStartup=null}={}){
+    if(!this.serverUrl)onStartup?.("launch");
     const [{createOpencodeClient},{createOpencodeClient:createOpencodeV2Client}]=await loadOpenCodeClients();
     this.server=await startServer({command:this.command,cwd:this.cwd,env:this.env,serverUrl:this.serverUrl});
     // A session closed while its server started had no server to stop then, so it stops it now.
     if(this.closed){this.server.close?.();throw new Error("OpenCode was stopped while it started.")}
     this.server.child?.once?.("exit",(code,signal)=>{this.serverExit={code,signal}});
+    onStartup?.("initialize");
     this.client=createOpencodeClient(openCodeClientOptions(this.server,this.cwd));
     this.v2Client=createOpencodeV2Client(openCodeClientOptions(this.server,this.cwd));
-    if(this.repositoryMcp)this.repositoryMcpStatus=await configureOpenCodeMcpServers(this.client,{cwd:this.cwd,servers:[{name:this.repositoryMcp.name,config:this.repositoryMcp.openCode}]});
+    if(this.repositoryMcp){onStartup?.("servers");this.repositoryMcpStatus=await configureOpenCodeMcpServers(this.client,{cwd:this.cwd,servers:[{name:this.repositoryMcp.name,config:this.repositoryMcp.openCode}]})}
     // The session's commands, skills and agents are read beside its setup. Only the agents hold its creation, for at most
     // COMMAND_LIST_TIMEOUT_MS:
     // their rules name the folders the session's rules keep allowed. The commands (OpenCode lists MCP prompts among them, which can take
@@ -942,6 +973,7 @@ export class OpenCodeAgentSession{
     // The agents' own rules name the folders they trust, which the session's rules keep allowed.
     this.trustedDirectories=openCodeTrustedDirectories(await reads.agents||[]);
     let info=null;
+    onStartup?.(providerSessionId?"resume":"create");
     if(providerSessionId){
       const found=await this.client.session.get({path:{id:providerSessionId},query:{directory:this.cwd}});
       // OpenCode answers a session it no longer has (deleted, or kept by another data folder) with 404: a lost session, which the
@@ -970,6 +1002,13 @@ export class OpenCodeAgentSession{
   }
   // The composer's reasoning level: an OpenCode variant, sent only with a model that has it.
   setReasoningEffort(value){this.variant=typeof value==="string"&&value.trim()?value.trim():null;return this.variant}
+  // The MCP servers OpenCode could not start here, or that wait for a sign-in. OpenCode says so only when it is asked, as each turn begins,
+  // and the thread names each once.
+  #tellServers(){
+    void Promise.resolve().then(()=>this.client.mcp.status({query:{directory:this.cwd}})).then(found=>{
+      for(const update of this.serverNews(Object.entries(found?.data??{}).map(([name,state])=>({name,...state}))))this.onUpdate?.({sessionId:this.sessionId,update});
+    }).catch(()=>{});
+  }
   // onDelivered: told once OpenCode has recorded the prompt with the Trebell context beside it (a slash command sends the user's
   // attachments only, so it never tells).
   async prompt(parts,{agent=null,onDelivered=null}={}){
@@ -980,13 +1019,14 @@ export class OpenCodeAgentSession{
     // A message steered into the turn is sent with the turn's model, agent, level and instructions.
     const options={...(selected?{model:selected}:{}),...(agent?{agent}:{}),...(variant?{variant}:{}),system:runtimeInstructions({harness:"OpenCode",model:this.model})};
     // Trebell names the user message, so the turn's rewind point is known even when OpenCode never answers.
-    const messageID=this.#nextMessageId(),turn=this.#beginPrompt(modelId,options);
+    const running=this.activePrompt?.wake?this.activePrompt:null;if(running){this.takeOverWake();await running.finished}
+    const messageID=this.#nextMessageId(),turn=this.#beginPrompt(modelId,options);this.sentMessages.add(messageID);this.#tellServers();
     // The message whose summary is the whole turn's (message.updated). Once another joins the turn, no message's is.
     this.lastPromptMessage=messageID;
     const cancelled={stopReason:"cancelled",providerMessageId:messageID,assistantMessageId:null,raw:null};
     let response;
     try{
-      const command=await this.#slashCommand(given);
+      const command=await openCodeCommandOf(given,()=>this.client.command.list({query:{directory:this.cwd}}).then(result=>unwrap(result,"command list")));
       // OpenCode has the prompt once it records the user message under Trebell's ID (its message.updated event), or answers it.
       if(!command&&typeof onDelivered==="function"){let told=false;turn.messageID=messageID;turn.delivered=()=>{if(told)return;told=true;try{onDelivered()}catch{}}}
       if(turn.cancelled||turn.stopError)response=PROMPT_STOPPED;
@@ -1052,9 +1092,9 @@ export class OpenCodeAgentSession{
     // The turn's own message is sent first, so the steered one follows it.
     await turn.started;
     if(ended())throw new Error("The OpenCode turn ended before the message could join it.");
-    const messageID=this.#nextMessageId();this.#noteMessage(messageID,"user");
+    const messageID=this.#nextMessageId();this.#noteMessage(messageID,"user");this.sentMessages.add(messageID);
     const request=this.client.session.prompt({path:{id:this.sessionId},query:{directory:this.cwd},body:{messageID,...turn.options,parts:bodyParts},fetch:openCodeLongRequestFetch});
-    request.catch(()=>{});turn.steers.push({messageID,request});this.lastPromptMessage=null;
+    const steer={messageID,request,answered:false};request.then(()=>{steer.answered=true},()=>{steer.answered=true});turn.steers.push(steer);this.lastPromptMessage=null;
     return {accepted:true,pending:0,providerMessageId:messageID};
   }
   async setModel(model){if(toProviderModel(model,this.modelMap))this.model=model;return {modelId:this.model}}
@@ -1117,6 +1157,47 @@ export class OpenCodeAgentSession{
     await Promise.race([this.eventTask||Promise.resolve(),new Promise(resolve=>setTimeout(resolve,1000))]).catch(()=>{});
   }
 
+  // OpenCode works in this session without a message of Trebell's (the run it began is not its own): a subagent reported back, or another window of
+  // OpenCode wrote into the conversation. That is a turn of its own, from the first thing it says or does to the end of its run.
+  async #goOn(){
+    // A turn whose answer is still on its way ends first.
+    for(let waited=0;this.onWakeTurn&&this.run?.own===false&&this.activePrompt&&waited<ANSWER_MS;waited+=20)await new Promise(resolve=>setTimeout(resolve,20));
+    if(!this.onWakeTurn||this.closed||this.run?.own!==false)return;
+    this.run.own=true;if(this.activePrompt)return;
+    const turn=this.#beginPrompt(this.model,{...(toProviderModel(this.model,this.modelMap)?{model:toProviderModel(this.model,this.modelMap)}:{}),system:runtimeInstructions({harness:"OpenCode",model:this.model})});
+    let finish=()=>{};Object.assign(turn,{wake:true,userMessageId:null,assistantMessageId:null,finished:new Promise(resolve=>{finish=resolve})});turn.sent();
+    this.onWakeTurn((async()=>{
+      try{
+        const ended=await turn.stopped;
+        for(const steer of turn.steers){const answer=await Promise.race([steer.request.catch(error=>({transportError:error})),turn.stopped]);if(answer!==PROMPT_STOPPED&&!answer?.data)this.#steerRefused(answer)}
+        const ids={providerMessageId:turn.userMessageId,assistantMessageId:turn.assistantMessageId};
+        if(turn.stopError)throw Object.assign(turn.stopError,ids);
+        if(turn.cancelled)return {stopReason:"cancelled",...ids,raw:null};
+        if(turn.sessionError)throw Object.assign(this.#failure(turn,turn.sessionError),ids);
+        return {stopReason:"end_turn",...ids,raw:ended===PROMPT_STOPPED?null:ended};
+      }finally{turn.done=true;clearTimeout(turn.timer);if(this.activePrompt===turn)this.activePrompt=null;finish()}
+    })());
+  }
+  // OpenCode begins a run, and ends one. A turn of Trebell's whose run is over can still wait for its answer, and one with a message on its way
+  // into it goes on with the next run.
+  #runs(going){
+    const turn=this.activePrompt;
+    if(!going){this.run=null;if(turn){turn.over=true;if(turn.wake)turn.release()}return}
+    this.run??={own:this.summarizing||Boolean(turn&&(!turn.over||turn.steers.some(steer=>!steer.answered)))};
+  }
+  /** Ends a turn OpenCode began itself for a message on its way, which goes on with that turn's run. */
+  takeOverWake(){const turn=this.activePrompt;if(!turn?.wake||turn.done)return false;turn.release();return true}
+  /** Whether a row's work still goes on after its call returned. */
+  followsWork(id){return [...this.background.values()].some(update=>update.toolCallId===String(id??""))}
+  // A subagent that OpenCode runs in the background: its call has returned, and its session still works.
+  async #worksOn(sessionId){
+    const read=await Promise.resolve(this.client.session.status?.({query:{directory:this.cwd}})).catch(()=>null);
+    return ["busy","retry"].includes(read?.data?.[sessionId]?.type);
+  }
+  #workEnded(sessionId,status="completed"){
+    const update=this.background.get(sessionId);if(!update)return;this.background.delete(sessionId);
+    this.onUpdate?.({sessionId:this.sessionId,update:{...update,status,runsPastTurn:true}});
+  }
   #beginPrompt(model,options){
     let release,sent;const stopped=new Promise(resolve=>{release=()=>resolve(PROMPT_STOPPED)}),started=new Promise(resolve=>{sent=resolve});
     const turn={model,options,stopped,release,started,sent,steers:[],timer:null,done:false,cancelled:false,stopError:null,sessionError:null,overflowed:false,awaitingError:false,sessionErrorArrived:null};
@@ -1202,21 +1283,6 @@ export class OpenCodeAgentSession{
       if(!state)continue;
       try{await this.#giveSubagentRules(id,state)}catch{if(this.subagentRules.get(id)===state)this.subagentRules.delete(id)}
     }
-  }
-  // A message starting with "/name" runs OpenCode's command of that name, looked up in a list read fresh within
-  // COMMAND_LIST_TIMEOUT_MS; a name OpenCode does not list, or a list that did not come in time, stays a message. Only the user's
-  // own text counts, not the working context Trebell adds before it.
-  async #slashCommand(parts){
-    const own=parts.filter(part=>part?.[NATIVE_PROMPT_PROVENANCE]?.kind!=="working_context");
-    const asked=openCodeSlashCommand(own.filter(part=>part?.type==="text").map(part=>String(part.text||"")).join("\n").trim());
-    if(!asked)return null;
-    let timer;
-    const commands=await Promise.race([
-      Promise.resolve(this.client.command.list({query:{directory:this.cwd}})).then(result=>unwrap(result,"command list")||[]),
-      new Promise(resolve=>{timer=setTimeout(()=>resolve([]),COMMAND_LIST_TIMEOUT_MS);timer.unref?.()}),
-    ]).catch(()=>[]).finally(()=>clearTimeout(timer));
-    const command=(Array.isArray(commands)?commands:[]).find(entry=>entry?.name===asked.name);
-    return command?{name:command.name,arguments:asked.arguments}:null;
   }
   // Without an error the turn was cancelled (by the user or a close); with one, Trebell stopped it and reports why.
   #stopPrompt(turn,{error=null,graceMs=OPENCODE_STOP_GRACE_MS}={}){
@@ -1332,9 +1398,14 @@ export class OpenCodeAgentSession{
       if(held==="retry")return this.#retryScheduled(p.status,p.sessionID);
       return await this.#permission(event.type,p);
     }
+    if(this.background.has(p.sessionID)){
+      if(event.type==="session.error")this.background.get(p.sessionID).failed=true;
+      else if(event.type==="session.status"&&p.status?.type==="idle"){const {failed}=this.background.get(p.sessionID);this.#workEnded(p.sessionID,failed?"failed":"completed")}
+    }
     if(p.sessionID&&p.sessionID!==this.sessionId&&p.info?.sessionID!==this.sessionId)return;
     if(event.type==="message.updated"){
       if(p.info?.sessionID===this.sessionId&&p.info?.id)this.#noteMessage(p.info.id,roleOf(p.info));
+      const own=this.activePrompt;if(own?.wake&&p.info?.sessionID===this.sessionId&&p.info.id){if(p.info.role==="assistant")own.assistantMessageId=p.info.id;else own.userMessageId??=p.info.id}
       if(roleOf(p.info)==="summary"&&p.info.error)this.#compactionStep("failed",openCodeErrorText(p.info.error));
       // OpenCode sums up what the turn of a message did to files, on that message, as the turn goes and once more after its end.
       if(p.info?.role==="user"&&p.info.sessionID===this.sessionId&&p.info.id===this.lastPromptMessage&&Array.isArray(p.info.summary?.diffs)&&p.info.summary.diffs.length)this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"turn_changes",diff:p.info.summary.diffs}});
@@ -1347,6 +1418,7 @@ export class OpenCodeAgentSession{
     if(event.type==="message.part.delta"){
       if(p.field!=="text"||typeof p.delta!=="string"||!p.delta)return;
       const sessionUpdate=this.assistantTextParts.has(p.partID)?"agent_message_chunk":this.reasoningParts.has(p.partID)?"agent_thought_chunk":null;if(!sessionUpdate)return;
+      await this.#goOn();
       this.partText.set(p.partID,(this.partText.get(p.partID)||"")+p.delta);
       this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate,content:{type:"text",text:p.delta},...(sessionUpdate==="agent_thought_chunk"?{messageId:p.partID}:{})}});
       return;
@@ -1362,7 +1434,12 @@ export class OpenCodeAgentSession{
           role=roleOf(message?.info);if(role)this.messageRoles.set(part.messageID,role);
         }catch{}
       }
+      // A message another window of OpenCode wrote into the conversation. What OpenCode itself adds to one is marked synthetic.
+      if(role==="user"&&part.type==="text"&&part.text&&part.synthetic!==true&&this.run&&!this.sentMessages.has(part.messageID)){
+        await this.#goOn();if(this.activePrompt)this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"user_message",messageId:part.id,content:{type:"text",text:part.text}}});
+      }
       if(role!=="assistant")return;
+      await this.#goOn();
       if(part.type==="text"||part.type==="reasoning"){
         (part.type==="text"?this.assistantTextParts:this.reasoningParts).add(part.id);
         // The part's full text decides what is new, so text already streamed through message.part.delta is not sent twice.
@@ -1380,14 +1457,17 @@ export class OpenCodeAgentSession{
         const notAllowed=status==="failed"?this.refusedCalls.get(String(part.callID||"")):undefined,exitCode=openCodeExitCode(part.tool,state.metadata);
         const changes=openCodeChanges(part.tool,input,status==="completed"?state.metadata:null),pictures=picturesOf(state.attachments);
         const update={sessionUpdate:state.status==="pending"?"tool_call":"tool_call_update",toolCallId:part.callID||part.id,title:openCodeToolTitle(part.tool,{title:state.title,input,cwd:this.cwd}),kind:toolKind(part.tool),status,rawInput:input,rawOutput:output||state.error||null,...(read||question?{textOutput:true}:{}),...(question&&status==="failed"&&state.error?{questionNote:String(state.error)}:{}),...(notAllowed?{notAllowed}:{}),...(exitCode===null?{}:{exitCode}),...(changes?{changes}:{}),...(pictures.length?{pictures}:{}),...(status==="completed"?openCodeCutOutput(part.tool,state.metadata):{})};
-        this.onUpdate?.({sessionId:this.sessionId,update});
+        // A subagent OpenCode sent to the background reads as running until its session is done.
+        const worker=part.tool==="task"&&status==="completed"?String(state.metadata?.sessionId||""):"",worksOn=Boolean(worker)&&await this.#worksOn(worker);
+        if(worksOn)this.background.set(worker,update);
+        this.onUpdate?.({sessionId:this.sessionId,update:worksOn?{...update,status:"in_progress",runsPastTurn:true}:update});
         // The task tool names the subagent's session once it has created it.
         if(part.tool==="task"&&part.state?.metadata?.sessionId)await this.#applyChildRules(part.state.metadata.sessionId);
       }else if(part.type==="subtask")this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"tool_call",toolCallId:part.id,title:part.description||`Subtask · ${part.agent}`,kind:"other",status:"in_progress",rawInput:{prompt:part.prompt,agent:part.agent}}});
       else if(part.type==="step-finish")this.onUpdate?.({sessionId:this.sessionId,update:openCodeUsage(part.tokens,{size:this.contextByModel.get(this.model)||0,cost:Number(part.cost||0)})});
     }
     else if(event.type==="todo.updated")this.onUpdate?.({sessionId:this.sessionId,update:openCodePlan(p.todos)});
-    else if((event.type==="permission.asked"||event.type==="permission.updated")&&p.sessionID===this.sessionId)await this.#permission(event.type,p);
+    else if((event.type==="permission.asked"||event.type==="permission.updated")&&p.sessionID===this.sessionId){await this.#goOn();await this.#permission(event.type,p)}
     else if(event.type==="question.asked"&&p.sessionID===this.sessionId)await this.#question(p);
     else if(event.type==="session.error"&&(!p.sessionID||p.sessionID===this.sessionId)){
       // An aborted message is always Trebell's own stop, and a prompt in flight reports its failure itself when OpenCode answers it.
@@ -1407,7 +1487,8 @@ export class OpenCodeAgentSession{
     else if(event.type==="session.diff"&&p.sessionID===this.sessionId)this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"diff",diff:p.diff||[]}});
     else if(event.type==="session.status"&&p.sessionID===this.sessionId){
       this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"session_info_update",status:p.status}});
-      if(p.status?.type==="retry")this.#retryScheduled(p.status);
+      if(p.status?.type)this.#runs(p.status.type!=="idle");
+      if(p.status?.type==="retry"){await this.#goOn();this.#retryScheduled(p.status)}
     }
   }
 }

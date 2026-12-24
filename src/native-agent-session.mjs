@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { createServerNews } from "./mcp-server-news.mjs";
 import { fileUriPath } from "./file-uri.mjs";
 import { attachmentLine, attachmentName, readableTextNote } from "./attachment-line.mjs";
 import { requestsTaskMutation, runNativeAgentTurn } from "./native-agent-loop.mjs";
@@ -550,7 +551,9 @@ function nativePermissionModeMessage(from,to){
 }
 
 export class NativeAgentSession{
-  constructor({cwd=process.cwd(),providerTurn,executeTool,toolOutputStore=null,provider=null,model=null,contextWindow=null,openAiServerCompactionThreshold=null,semanticCompletionGate=NATIVE_LOOP_OPTIONS.semanticCompletionGate,reasoningEffort=null,serviceTier=null,tools=[],permissionMode="supervised",onUpdate=()=>{},onEvent=null,onClose=null,initialMessages=[],streamDrafts=false,streamSegments=false,streamReasoning=false}={}){
+  constructor({cwd=process.cwd(),providerTurn,executeTool,toolOutputStore=null,provider=null,model=null,contextWindow=null,openAiServerCompactionThreshold=null,semanticCompletionGate=NATIVE_LOOP_OPTIONS.semanticCompletionGate,reasoningEffort=null,serviceTier=null,tools=[],permissionMode="supervised",onUpdate=()=>{},onEvent=null,onClose=null,initialMessages=[],streamDrafts=false,streamSegments=false,streamReasoning=false,mcpFailures=()=>[]}={}){
+    // The person's MCP servers that did not start (NativeMcpBroker.failures), and what the thread was told of them.
+    this.mcpFailures=mcpFailures;this.serverNews=createServerNews();
     // Drafts (reply text shown while a provider call streams), text segments (each call's text as an item of the turn) and reasoning
     // (each run of a call's thinking its provider passes on, as an item of the turn) are off unless the app asks for them; the
     // benchmark runner never does. They change no request (NATIVE_CONTAINER_ONLY in native-configuration.mjs). The gate and the
@@ -816,10 +819,15 @@ export class NativeAgentSession{
       return {summary,modelSummary,usage:result.usage,model:result.model||this.model,provider:result.provider||this.provider,modelTurns:result.modelTurns,sourceMessageCount:sourceMessages.length,retainedRecentMessageCount:recent.length,continuityChars:continuity.length};
     }finally{this.controller=null}
   }
+  // An MCP server that did not start is told in the thread once, with why (CONV-NOTICE-01). The model hears nothing of it here.
+  #tellServers(){
+    const down=this.mcpFailures().map(({serverName,error})=>({name:serverName,error,status:"failed"}));
+    for(const update of this.serverNews(down))if(update.sessionUpdate==="tool_call")this.onUpdate({update});
+  }
   async prompt(prompt,{messageId=null,maxModelTurns=NATIVE_BUDGETS.maxModelTurns,maxToolCalls=NATIVE_BUDGETS.maxToolCalls,maxOutputTokens=null,maxWallTimeMs=NATIVE_BUDGETS.maxWallTimeMs,toolAllowlist=null}={}){
     if(this.closed)throw new Error("Native session is closed");if(!this.model)throw new Error("Trebell Native requires a model");
     if(this.turnActive)throw new Error("Trebell Native already has a running turn");
-    this.controller=new AbortController();this.turnActive=true;this.pendingSteering=[];this.steeringWake=new AbortController();const user=promptMessage(prompt),statedMode=this.permissionMode,modeNote=statedMode!==this.statedPermissionMode?nativePermissionModeMessage(this.statedPermissionMode,statedMode):null,observationSnapshot=new Map(this.observationCache),processCursorSnapshot=new Map(this.processOutputCursors),preserveCacheHistory=preserveCacheableProviderHistory(this.provider),userMeta=user[NATIVE_PROMPT_PROVENANCE],freshEntries=Array.isArray(userMeta?.contextEntries)?userMeta.contextEntries:[],hasFreshWorkingContext=Boolean(String(userMeta?.contextText||"").trim()&&freshEntries.length),exactWorkspaceContents=new Map(),postEditExpected=new Map(),priorTerminalRuns=this.previousTerminalRuns.slice(-16),currentTerminalRuns=[];let providerHistoryCooledThrough=0,lastOpenAiInputTokens=0,contextUsage=null;const speeds=new Set();
+    this.controller=new AbortController();this.turnActive=true;this.#tellServers();this.pendingSteering=[];this.steeringWake=new AbortController();const user=promptMessage(prompt),statedMode=this.permissionMode,modeNote=statedMode!==this.statedPermissionMode?nativePermissionModeMessage(this.statedPermissionMode,statedMode):null,observationSnapshot=new Map(this.observationCache),processCursorSnapshot=new Map(this.processOutputCursors),preserveCacheHistory=preserveCacheableProviderHistory(this.provider),userMeta=user[NATIVE_PROMPT_PROVENANCE],freshEntries=Array.isArray(userMeta?.contextEntries)?userMeta.contextEntries:[],hasFreshWorkingContext=Boolean(String(userMeta?.contextText||"").trim()&&freshEntries.length),exactWorkspaceContents=new Map(),postEditExpected=new Map(),priorTerminalRuns=this.previousTerminalRuns.slice(-16),currentTerminalRuns=[];let providerHistoryCooledThrough=0,lastOpenAiInputTokens=0,contextUsage=null;const speeds=new Set();
     const priorContext=preserveCacheHistory||!hasFreshWorkingContext?{messages:this.messages,count:0,savedChars:0,supersededEntries:0,retainedEntries:0}:coolSupersededWorkingContext(this.messages,freshEntries),base=[...priorContext.messages,...(modeNote?[modeNote]:[]),user],projectProviderHistory=preserveCacheHistory?createDirectTerminalStatusProviderHistoryProjector():compactDirectTerminalStatusProviderHistory;
     const coolProviderHistory=messages=>{
       const source=Array.isArray(messages)?messages:[],boundary=Math.min(providerHistoryCooledThrough,source.length),cooled=coolNativeProviderHistorySince(source,boundary);providerHistoryCooledThrough=source.length;return cooled;

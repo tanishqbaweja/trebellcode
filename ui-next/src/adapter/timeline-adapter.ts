@@ -563,6 +563,17 @@ export class TimelineAdapter {
   }
 
   /**
+   * The person comes back to the window. Meanwhile they may have gone on with the thread it shows in a terminal, which Claude Code allows
+   * (WIRE-CLAUDE-02): the server looks, and sends what was added there as frames.
+   */
+  comeBack(): void {
+    const threadId = this.#shown;
+    const state = this.#store.getState();
+    if (threadId === null || state.sync.byThread[threadId] !== "current" || threadOwner(state, threadId) !== "claude" || !this.#can("timeline")) return;
+    this.#request("trebell/thread/view", { threadId }).catch(() => {});
+  }
+
+  /**
    * Reads a thread ahead of its open, as the pointer rests on its row (CONV-HISTORY-02): one page of its newest turns, which starts nothing
    * on the server, never its resume. The thread is opened in the cache. Nothing is sent for a thread the cache holds in step or reads
    * already. Returns whether it sent the read.
@@ -975,14 +986,29 @@ export class TimelineAdapter {
     await this.#request("trebell/turn/continue", { threadId, turnId });
   }
 
+  /** The model, level or speed picked for the turn that runs (WIRE-CLAUDE-01), which the thread keeps nowhere. Answers whether the turn took them. */
+  async goOnWith(threadId: string, levels: { readonly effort?: string | null; readonly serviceTier?: string | null; readonly model?: string; readonly modelLabel?: string | null }): Promise<boolean> {
+    return asRecord(await this.#request("thread/settings/update", { threadId, ...levels }).catch(() => null))?.["changed"] === true;
+  }
+
   /** /feedback on a Codex thread: Codex sends OpenAI the thread and its logs, with the person's words. */
   async sendFeedback(threadId: string, reason: string): Promise<void> {
     await this.#request("trebell/thread/feedback", { threadId, reason: reason || null });
   }
 
-  /** Goes on with a thread in another profile of its harness. The server checks that one first and says why it cannot be used. */
-  async switchProfile(threadId: string, instanceId: string): Promise<void> {
-    await this.#request("thread/runtimeInstance/set", { threadId, instanceId });
+  /**
+   * Goes on with a thread in another profile of its harness. The server checks that one first and says why it cannot be used. Null once it
+   * switched, else what the harness still does in the background, which the switch would end: endWork is the person's yes to that.
+   */
+  async switchProfile(threadId: string, instanceId: string, endWork = false): Promise<readonly string[] | null> {
+    try {
+      await this.#request("thread/runtimeInstance/set", { threadId, instanceId, ...(endWork ? { endWork } : {}) });
+      return null;
+    } catch (error) {
+      const work = asRecord(asRecord(error)?.["data"])?.["backgroundWork"];
+      if (Array.isArray(work) && work.length > 0) return work.map(String);
+      throw error;
+    }
   }
 
   /**

@@ -21,7 +21,12 @@ import { acpRelay, onCleanup, scriptedAcp, select } from "./scripted-acp.mjs";
 import { claudeResult, scriptedClaudeSdk } from "./scripted-claude-sdk.mjs";
 
 export const HARNESSES=Object.freeze(["claude","cursor","grok","opencode","antigravity","muse"]);
-export const STEERED=Object.freeze(["claude","opencode","muse"]);
+export const STEERED=Object.freeze(["claude","opencode","muse","grok"]);
+// What Google's own Antigravity program (agy acp 1.6.2, signed out) says of itself. The stand-in is the server before it unless a test
+// gives it this.
+export const AGY_PROGRAM=Object.freeze({protocolVersion:1,agentInfo:{name:"Antigravity ACP Server",version:"1.6.2"},
+  agentCapabilities:{loadSession:true,promptCapabilities:{image:true,audio:true,embeddedContext:true},sessionCapabilities:{resume:{},close:{},load:{},list:{},additionalDirectories:{},fork:{}},mcpCapabilities:{http:true},
+    auth:{logout:{}},_meta:{antigravity:{tier:true,systemPrompt:{append:true},autoReview:true,turnUsage:true}}}});
 export const SUBMIT="trebell/turn/submit";
 export const asking=(kinds=HARNESSES)=>({...nextHello(),harnessSends:kinds});
 const say=text=>({update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text}}});
@@ -79,7 +84,8 @@ for(const kind of ["cursor","grok","antigravity"])STANDS[kind]=async(t,{hold,pro
     initialize:{protocolVersion:1,agentCapabilities:{loadSession:true,...(kind==="cursor"?{}:{sessionCapabilities:{resume:{}}})}},sessionNew:setup,sessionLoad:setup,sessionResume:setup,cancels:true,
     prompts:prompts||[{steps:[say("Checked."),...(hold?[{waitForRelease:true}]:[])]},{steps:[say("Checked again.")]},{steps:[say("Checked once more.")]}],...acp,
   });
-  const sent=async()=>(await fx.log()).filter(entry=>entry.method==="session/prompt").map(entry=>textOf(entry.params.prompt));
+  // Grok Build takes a message into its running turn with a call of its own.
+  const sent=async()=>(await fx.log()).filter(entry=>entry.method==="session/prompt"||entry.method==="_x.ai/interject").map(entry=>entry.params.text??textOf(entry.params.prompt));
   // release(name) lets go of a step that waits for the release of that name.
   return {model,sent,release:name=>writeFile(join(fx.root,"scenario.json.released"+(name?"-"+name:"")),""),fx,manager:{executable:()=>process.execPath,acpArgs:(_instance,mode)=>launch?.().args??[...fx.args,...(modeArgs?[String(mode)]:[])],childEnv:()=>({...fx.env,...launch?.().env})},session:AcpAgentSession};
 };
@@ -87,10 +93,10 @@ for(const kind of ["cursor","grok","antigravity"])STANDS[kind]=async(t,{hold,pro
 /**
  * The relay with one harness's stand-in behind it and Trebell Native active.
  * hold: the first turn stays open until release(threadId). services: more of the submit's services. settings: more settings.
- * relayOptions: more of the relay's options. serverEnv: more of the server's own environment. What else is given goes to the stand-in
+ * shares: the harness's two profiles can go on with each other's threads. relayOptions: more of the relay's options. serverEnv: more of the server's own environment. What else is given goes to the stand-in
  * (STANDS).
  */
-export async function harnessWorld(t,kind,{hold=false,services={},settings={},prompts=null,environment={},harnessSends=HARNESS_SENDERS,relayOptions={},serverEnv={},...script}={}){
+export async function harnessWorld(t,kind,{hold=false,services={},settings={},prompts=null,environment={},harnessSends=HARNESS_SENDERS,relayOptions={},serverEnv={},shares=false,...script}={}){
   const root=await mkdtemp(join(tmpdir(),`trebell-sends-${kind}-`));
   onCleanup(t,()=>rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100}));
   const cwd=join(root,"parser project");await mkdir(cwd);await writeFile(join(cwd,"parser.js"),"export const offset=1;\n");
@@ -102,7 +108,7 @@ export async function harnessWorld(t,kind,{hold=false,services={},settings={},pr
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",activeEnvironmentId:null,continueThreadsAfterRestart:false,...settings});
   const launched=[],seen=[];
   const manager=stand.muse?.manager||{
-    instances:()=>profiles.map(item=>({...item})),activeInstance:()=>({...profiles.at(-1)}),activeRuntime:()=>state.settings().agentRuntime,compatibleInstanceIds:()=>[profile],
+    instances:()=>profiles.map(item=>({...item})),activeInstance:()=>({...profiles.at(-1)}),activeRuntime:()=>state.settings().agentRuntime,compatibleInstanceIds:()=>shares?profiles.filter(item=>item.kind===kind).map(item=>item.id):[profile],
     probe:async instance=>{launched.push(instance.id);return {id:instance.id,name:kind,available:true,authenticated:true,version:stand.version||"fixture"}},
     runtimeCwd:folder=>folder,processSpawner:()=>null,remoteIo:()=>null,childEnv:()=>({}),executable:()=>process.execPath,authMethod:()=>"sign-in",env:{TREBELL_HOME:join(root,"home"),...serverEnv},...stand.manager,
   };

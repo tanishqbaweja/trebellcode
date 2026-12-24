@@ -16,7 +16,7 @@ import { keepThreadMeta } from "./test-home.js";
 // header's Stop ends it, and a message that fails meanwhile is no end of it; a message sent with the context nearly full shows as
 // being sent while Muse compacts first, and is kept through a reload; once the window stops waiting, the row says so, and Muse's
 // later end takes that row; the sidebar's Fork thread makes a thread whose first message starts a fresh Muse Code session handed
-// the earlier messages, which its row says; Edit from here is not offered, since Muse has no rewind. Behind the page run the
+// the earlier messages, which its row says; Edit from here is offered, as such a fresh session does for it too. Behind the page run the
 // real agent relay and runtime manager on the stand-in Muse Code (tests/fixtures/muse/fake-muse.cjs), which records what Trebell
 // sends it.
 const auditDir=fileURLToPath(new URL("../../visual-audit/muse-compact-fork/",import.meta.url));mkdirSync(auditDir,{recursive:true});
@@ -101,7 +101,7 @@ const reply=(page,text)=>page.locator(".history-assistant").filter({hasText:text
 const compactRows=page=>page.locator(".tool-event").filter({hasText:/compact/i});
 async function shoot(page,name){for(const mode of ["dark","light"]){await switchMode(page,mode);await page.screenshot({animations:"disabled",path:auditDir+`${name}-${mode}-1280x800.png`})}await switchMode(page,"dark")}
 
-test("the composer's Compact compacts a Muse Code thread's context through Muse, and Edit from here is not offered",async({page})=>{
+test("the composer's Compact compacts a Muse Code thread's context through Muse, and Edit from here is offered",async({page})=>{
   test.setTimeout(90_000);
   const harness=await startMuseHarness({environment:{MUSE_FAKE_COMPACT_MS:"1500"}});
   try{
@@ -110,8 +110,8 @@ test("the composer's Compact compacts a Muse Code thread's context through Muse,
     await page.goto("/");
     await send(page,"Hello Muse");
     await expect(reply(page,"Muse fixture reply")).toBeVisible({timeout:20_000});
-    // Muse Code has no conversation rewind, so the person's message offers no Edit from here.
-    await expect(page.getByRole("button",{name:"Edit from here",exact:true})).toHaveCount(0);
+    // The person's message can be gone back to, though Muse Code has no conversation rewind of its own (LEDGER-CONV-169).
+    await expect(page.getByRole("button",{name:"Edit from here",exact:true})).toHaveCount(1);
     const compact=page.getByRole("button",{name:"Compact",exact:true});
     await expect(compact).toBeVisible();
     await compact.click();

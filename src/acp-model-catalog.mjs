@@ -45,6 +45,8 @@ for(const level of REASONING_EFFORTS){
   LEVEL_BY_SPELLING.set(spellingKey(level),level);
   LEVEL_BY_SPELLING.set(spellingKey(codexReasoningEffortLabel(level)),level);
 }
+// Google's Antigravity program shortens the name of its level above High.
+LEVEL_BY_SPELLING.set("extra","xhigh");
 // The composer level one of Cursor's effort values or names reads as, or null.
 export function cursorLevelOf(value){
   const key=spellingKey(value);
@@ -290,8 +292,37 @@ export function acpSessionModelCatalog(setup,{provider,agent,alias=null}={}){
   return {models,metadata,preferred:current&&models.includes(current)?current:(models[0]||null)};
 }
 
-export function antigravityModelCatalog(setup){
-  return acpSessionModelCatalog(setup,{provider:"antigravity",agent:"Antigravity",alias:ANTIGRAVITY_MODEL_ALIAS});
+// ---- Antigravity's Thinking levels
+// Google's own program offers them as a session option beside the model (`thought_level`), with those the session's model has and no option
+// for a model without any; the server before it had a model for each level. A list of a session so knows the levels of one model, and those
+// of the others only once each was the session's model (antigravityModelLevels).
+export function antigravityLevelOption(setup){
+  return listOf(setup?.configOptions).find(option=>hasId(option)&&option.type==="select"&&(lowered(option.id)==="thought_level"||lowered(option.category)==="thought_level"))??null;
+}
+// The composer's levels an option offers, each with the option's own value for it, and the one it is on.
+export function antigravityLevels(setup){
+  const option=antigravityLevelOption(setup),values=new Map();
+  for(const choice of option?acpConfigChoices(option):[]){const level=cursorLevelOf(choice.value)??cursorLevelOf(choice.name);if(level&&!values.has(level))values.set(level,choice.value)}
+  const on=option?cursorLevelOf(option.currentValue):null;
+  return {option,values,current:values.has(on)?on:null};
+}
+// levels: what is known of each model's, {id: {levels, current}}, current the one it starts with. A model not known yet is read from the
+// setup when the session is on it; one that is keeps what is known, since the session's level may be the person's pick.
+export function antigravityModelCatalog(setup,levels={}){
+  const catalog=acpSessionModelCatalog(setup,{provider:"antigravity",agent:"Antigravity",alias:ANTIGRAVITY_MODEL_ALIAS}),{values,current}=antigravityLevels(setup),on=acpConfigSelect(setup,"model").current;
+  const known={...(on?{[on]:{levels:[...values.keys()],current}}:{}),...levels};
+  return {...catalog,levels:known,metadata:catalog.metadata.map(row=>known[row.id]?.levels.length?{...row,reasoningEfforts:known[row.id].levels,defaultReasoningEffort:known[row.id].current}:row)};
+}
+// The levels of each model a session offers, read by putting the session on one after another, with nothing sent to any.
+export async function antigravityModelLevels(client,sessionId,setup){
+  const {choices,current}=acpConfigSelect(setup,"model"),model=listOf(setup?.configOptions).find(option=>lowered(option.id)==="model"||lowered(option.category)==="model"),known={};
+  if(!model||!antigravityLevelOption(setup))return known;
+  for(const {value} of choices){
+    const seen=value===current?setup:await client.setConfigOption(sessionId,model.id,value).catch(()=>null);
+    if(!Array.isArray(seen?.configOptions))continue;
+    const {values,current:on}=antigravityLevels(seen);known[value]={levels:[...values.keys()],current:on};
+  }
+  return known;
 }
 
 // Antigravity's stand-in list, written as the model state an Antigravity session reports (ACP's models: currentModelId and
@@ -319,13 +350,14 @@ export async function withAcpProbe({command,args=[],cwd,processCwd=null,env,spaw
 
 // Opens one session to read its setup, then deletes it where the agent can (session/delete) and closes it. Returns the
 // setup, the session id and whether the session is already deleted.
-export async function acpProbeSession(client,initialized,{cwd,timeoutMs=60_000}={}){
+// read: what more is read of the open session, given to the caller beside its setup.
+export async function acpProbeSession(client,initialized,{cwd,timeoutMs=60_000,read=null}={}){
   const setup=await client.request("session/new",{cwd,mcpServers:[]},timeoutMs);
-  const sessionId=text(setup?.sessionId)||null;
+  const sessionId=text(setup?.sessionId)||null,more=sessionId&&read?await read(client,sessionId,setup).catch(()=>null):null;
   let deleted=false;
   if(sessionId&&initialized?.agentCapabilities?.sessionCapabilities?.delete){
     try{await client.request("session/delete",{sessionId},5000);deleted=true}catch{}
   }
   if(sessionId&&!deleted)await client.closeSession(sessionId,{timeoutMs:3000}).catch(()=>{});
-  return {setup:setup&&typeof setup==="object"?setup:{},sessionId,deleted};
+  return {setup:setup&&typeof setup==="object"?setup:{},sessionId,deleted,more};
 }

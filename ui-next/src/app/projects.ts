@@ -85,6 +85,14 @@ export async function readProjects(): Promise<void> {
   if (current.state === "loading") show(answer);
 }
 
+/** Reads the list again, once it was read: a setting that counts in projects changed. A read that fails leaves the list that shows. */
+export async function refreshProjects(): Promise<void> {
+  if (current.state !== "ready") return;
+  const shown = current, answer = await fetchProjects();
+  // A folder opened meanwhile is in no list that was asked for before.
+  if (current === shown && answer.state === "ready") show(answer);
+}
+
 /** A project picked from a newer list brings that list's scoped settings to Home. */
 export function adoptProjects(projects: readonly Project[]): void {
   show({ state: "ready", projects });

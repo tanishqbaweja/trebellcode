@@ -14,6 +14,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-25 (S3-1): CONNECT-GIT-01 and the setting of CONNECT-REVIEW-01 are built. "Written by {writer}" comes with PROVIDER-TEXTS-01, whose setting it leads to.
 - 2026-12-24 (S3-1): CONNECT-REVIEW-01: the server settles such threads by itself (WIRE-COEXIST-04), so the line for a server that does not, and its check, are gone.
 - First written for `spec-M3` (M3-spec).
 

@@ -116,7 +116,8 @@ const READ_BOUNDS=Object.freeze({startMs:8_000,totalMs:12_000,skillsMs:4_000,exi
 
 // The host and bound of one read, from readMuseModelCatalog's options. The host's arguments are always the read-only probe's
 // (`muse serve --disable-shell --disable-write --no-session-log`); every option not named here goes to the host as it is.
-function listReadPlan({command,env,cwd=process.cwd(),version="0.0.0",startupTimeoutMs=READ_BOUNDS.startMs,timeoutMs=READ_BOUNDS.totalMs,skillsTimeoutMs=READ_BOUNDS.skillsMs,shutdownTimeoutMs=READ_BOUNDS.exitGraceMs,...hostOptions}={}){
+// slower: how many times as long as usual it may take (HARNESS-TIME-01).
+function listReadPlan({command,env,cwd=process.cwd(),version="0.0.0",slower=1,startupTimeoutMs=READ_BOUNDS.startMs*slower,timeoutMs=READ_BOUNDS.totalMs*slower,skillsTimeoutMs=READ_BOUNDS.skillsMs*slower,shutdownTimeoutMs=READ_BOUNDS.exitGraceMs,...hostOptions}={}){
   return {
     version,
     totalMs:timeoutMs,skillsMs:skillsTimeoutMs,
@@ -181,7 +182,7 @@ function namedMuseHome(host){
 export async function readMuseModelCatalog(options={}){
   const plan=listReadPlan(options),host=new MuseHost(plan.host);
   try{
-    const answer=await settleWithin(askForModels(host,plan.version),plan.totalMs,()=>new Error(`Muse Code did not list its models within ${Math.round(plan.totalMs/1000)} seconds.`));
+    const answer=await settleWithin(askForModels(host,plan.version),plan.totalMs,()=>Object.assign(new Error(`Muse Code did not list its models within ${Math.round(plan.totalMs/1000)} seconds.`),{timedOutSeconds:plan.totalMs/1000}));
     const catalog=museModelCatalog(answer);
     return {...catalog,museHome:namedMuseHome(host),commands:catalog.models.length?await askForSkills(host,plan.skillsMs):[]};
   }finally{

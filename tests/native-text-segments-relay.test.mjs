@@ -56,7 +56,7 @@ async function relayOn(t,{provider="openai",model="gpt-5.6"}={}){
   const url=`ws://127.0.0.1:${server.address().port}/api/agent/ws`;
   const classic=await openWindow(url),next=await openWindow(url,{protocol:PROTOCOL_VERSION,accepts:[...HELLO_FEATURES],answers:[]});
   t.after(async()=>{classic.close();next.close();await relay.close().catch(()=>{});await new Promise(resolve=>server.close(()=>resolve()));threadStore.close?.();state.close?.();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})});
-  assert.deepEqual(next.hello.features,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]);
+  assert.deepEqual(next.hello.features,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses","jobs"]);
   const settings={model,modelProvider:provider,permissionProfile:"auto"};
   // Starts a thread and its turn from the classic window; ended resolves once both windows have the turn's end.
   async function start(prompt,steps){
@@ -190,6 +190,19 @@ test("a call sent again marks what it streamed restart, and an answer the loop e
   assert.equal(own.length,1);assert.ok(frames.indexOf(own[0])<frames.findIndex(frame=>frame.method==="turn/completed"));
   assert.deepEqual(turn.items.map(item=>item.id),[`user-${turnId}`,`segment-${turnId}-1`,`segment-${turnId}-2`,`segment-${turnId}-3`]);
   assert.equal(classicTurn.items.at(-1).text,"The offsets count from the start of the line, and the tests cover it.");
+});
+
+test("CONV-MSG-01, WIRE-SHAPE-02: a message sent into a Trebell Native turn waits until the loop hands it to the model, in the new window's frames and reads alone",{timeout:60_000},async t=>{
+  const relay=await relayOn(t),streaming=Promise.withResolvers(),held=Promise.withResolvers(),mine=item=>String(item?.id).startsWith("steer-");
+  const {threadId,turnId,ended}=await relay.start("Write the tests.",[
+    request=>new Promise((_resolve,reject)=>{streaming.resolve();request.signal.addEventListener("abort",()=>void held.promise.then(()=>reject(Object.assign(new Error("aborted"),{name:"AbortError"}))),{once:true})}),
+    ()=>reply("Written with node:test."),
+  ]);
+  const said=window=>window.frames.flatMap(({method,params})=>method==="item/completed"&&mine(params.item)?[params.item.waits]:[]),read=async window=>(await window.request("thread/turns/list",{threadId,limit:1,itemsView:"full"})).data[0].items.filter(mine).map(item=>item.waits);
+  await streaming.promise;await relay.classic.request("turn/steer",{threadId,expectedTurnId:turnId,input:[{type:"text",text:"Use node:test instead."}]});await relay.next.waitFor(({method,params})=>method==="item/completed"&&mine(params.item));
+  assert.deepEqual([said(relay.next),said(relay.classic),await read(relay.next),await read(relay.classic)],[[true],[undefined],[true],[undefined]]);
+  held.resolve();await ended;assert.deepEqual([said(relay.next),said(relay.classic),await read(relay.next)],[[true,undefined],[undefined],[undefined]]);
+  assert.equal(relay.threadStore.get(threadId).turns.at(-1).items.find(mine).waits,undefined);for(const frame of relay.next.frames)assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame).slice(0,600));
 });
 
 test("steering marks the text it cut off steer, stored before the steered message so a read gives them in the order they started",{timeout:60_000},async t=>{

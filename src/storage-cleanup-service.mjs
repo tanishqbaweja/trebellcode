@@ -2,6 +2,7 @@ import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { lstat, readdir, realpath, rm, stat } from "node:fs/promises";
 import { trebellHome } from "./paths.mjs";
 import { isDocumentTextPath } from "./document-text.mjs";
+import { STEPS_FROM_BYTES } from "./thread-database.mjs";
 
 const DAY_MS=24*60*60*1000;
 
@@ -22,12 +23,21 @@ function referencedAttachmentPaths(state){
     for(const path of stash?.attachments||[])if(path)refs.add(resolve(String(path)));
     for(const chip of stash?.contextChips||[])if(chip?.path)refs.add(resolve(String(chip.path)));
   }
+  // A message still in its thread's queue goes with its files.
+  for(const meta of Object.values(state.listThreadMeta?.()||{}))for(const message of meta?.queuedSubmissions||[])for(const part of message?.input||[])if(part?.path)refs.add(resolve(String(part.path)));
   return refs;
 }
+const reasonOf=error=>String(error?.message||error);
+/** Lets the server answer in between, after each thread that takes long to read. */
+const pause=()=>new Promise(resolve=>setImmediate(resolve));
 
 export class StorageCleanupService{
-  constructor({state,env=process.env,terminals=null,worktreeCleanup=null,log=()=>{}}={}){
-    this.state=state;this.env=env;this.terminals=terminals;this.worktreeCleanup=worktreeCleanup;this.log=log;
+  /**
+   * database and threads: the thread database (thread-database.mjs) and its threads, for the rule that deletes old steps. spared(threadId): a thread
+   * that rule leaves alone, a pinned one or one whose turn runs.
+   */
+  constructor({state,env=process.env,terminals=null,worktreeCleanup=null,database=null,threads=null,spared=()=>false,log=()=>{}}={}){
+    this.state=state;this.env=env;this.terminals=terminals;this.worktreeCleanup=worktreeCleanup;this.database=database;this.threads=threads;this.spared=spared;this.log=log;
   }
 
   settings(){
@@ -35,6 +45,7 @@ export class StorageCleanupService{
     return {
       attachmentsAfterDays:retentionDays(raw.attachmentsAfterDays),
       terminalHistoryAfterDays:retentionDays(raw.terminalHistoryAfterDays),
+      ...(retentionDays(raw.stepsAfterDays)===null?{}:{stepsAfterDays:retentionDays(raw.stepsAfterDays)}),
     };
   }
 
@@ -64,7 +75,14 @@ export class StorageCleanupService{
       attachments:{count:files.length,bytes:files.reduce((sum,item)=>sum+Number(item.size||0),0)},
       terminalHistory:{count:stopped.length,total:terminalSessions.length},
       worktrees:{managed:(this.state.projects?.()||[]).filter(project=>project?.managedWorktree&&!project.managedWorktree.cleanedAt).length},
+      ...(this.database?{database:await this.database.held(),usage:this.database.usage()}:{}),
     };
+  }
+  /** How many threads a rule of so many days would take steps from now: none while the database is small. */
+  async stepsDue(days,now=Date.now()){
+    const after=retentionDays(days);let threads=0;
+    if(after!==null&&this.database&&(await this.database.held()).bytes>STEPS_FROM_BYTES)for(const thread of this.database.unused(after,now)){if(!this.spared(thread.id)&&this.database.hasSteps(thread))threads++;await pause()}
+    return {threads};
   }
 
   async #cleanAttachments(days,now){
@@ -74,15 +92,25 @@ export class StorageCleanupService{
     const {files}=await this.#attachmentFiles();
     // The text extracted from an uploaded document (<file>.txt, document-text.mjs) stays while the upload does and goes with it.
     const byPath=new Map(files.map(file=>[file.path,file])),extracted=file=>file.path.endsWith(".txt")&&isDocumentTextPath(file.path.slice(0,-4))&&byPath.has(file.path.slice(0,-4));
-    let removed=0,bytes=0;
+    let removed=0,bytes=0,error=null;
     for(const file of files){
       if(extracted(file)||file.mtimeMs>=cutoff||protectedPaths.has(resolve(file.path)))continue;
-      try{await rm(file.path,{force:true});removed++;bytes+=Number(file.size||0)}catch{continue}
+      try{await rm(file.path,{force:true});removed++;bytes+=Number(file.size||0)}catch(failure){error=reasonOf(failure);continue}
       const text=isDocumentTextPath(file.path)?byPath.get(file.path+".txt"):null;
       if(text)try{await rm(text.path,{force:true});removed++;bytes+=Number(text.size||0)}catch{}
     }
     if(removed)this.log("cleaned "+removed+" stale attachment"+(removed===1?"":"s"));
-    return {removed,bytes,enabled:true};
+    return {removed,bytes,enabled:true,...(error?{error}:{})};
+  }
+  // Thread by thread, so that a turn that runs meanwhile writes in between. One that has a turn or is pinned by then is left alone.
+  async #cleanSteps(days,now,signal){
+    const done={removed:0,threads:0};if(days==null||!this.database||(await this.database.held()).bytes<=STEPS_FROM_BYTES)return done;
+    for(const {id,through} of this.database.unused(days,now)){
+      if(signal?.aborted)break;if(this.spared(id))continue;
+      const removed=this.threads.takeSteps(id,{through,atMs:now});this.database.stepsTaken(id,now);if(removed){done.removed+=removed;done.threads++}await pause();
+    }
+    if(done.removed)this.log(`deleted ${done.removed} old step${done.removed===1?"":"s"} of ${done.threads} thread${done.threads===1?"":"s"}`);
+    return done;
   }
 
   #cleanTerminalHistory(days,now){
@@ -92,14 +120,21 @@ export class StorageCleanupService{
     return {...result,enabled:true};
   }
 
-  async sweep({now=Date.now(),reason=null}={}){
+  async sweep({now=Date.now(),reason=null,signal=null}={}){
     const settings=this.settings();
     const [worktrees,attachments]=await Promise.all([
       this.worktreeCleanup?.sweep?this.worktreeCleanup.sweep({now,reason}).catch(error=>({removed:0,results:[],error:error.message||String(error)})):Promise.resolve({removed:0,results:[]}),
       this.#cleanAttachments(settings.attachmentsAfterDays,now),
     ]);
     const terminalHistory=this.#cleanTerminalHistory(settings.terminalHistoryAfterDays,now);
-    return {at:now,settings,worktrees,attachments,terminalHistory};
+    const steps=await this.#cleanSteps(settings.stepsAfterDays??null,now,signal).catch(error=>({removed:0,threads:0,error:reasonOf(error)}));
+    return {at:now,settings,worktrees,attachments,terminalHistory,...(steps.removed||steps.error?{steps}:{})};
+  }
+  /** The same as a job (storage.clean): what went of each kind, and what of it could not be cleaned, with why. */
+  async clean({signal=null}={}){
+    const {worktrees,attachments,terminalHistory,steps={removed:0}}=await this.sweep({reason:"manual",signal});
+    const failed=[["worktrees",worktrees.error??worktrees.results?.find(result=>result?.error)?.error],["files",attachments.error],["steps",steps.error]].filter(([,reason])=>reason).map(([what,reason])=>({what,reason}));
+    return {files:attachments.removed,bytes:attachments.bytes,terminals:terminalHistory.removed,worktrees:worktrees.removed??0,steps:steps.removed,failed};
   }
 }
 

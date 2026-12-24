@@ -4,7 +4,7 @@ import { TimelineAdapter } from "../adapter/timeline-adapter";
 import type { ServerMessage } from "../adapter/timeline-adapter";
 import type { TimelineItem, TimelineTurn, TurnRetry } from "../protocol/wire";
 import { createTrebellStore, turnItemList, turnItems, turnKey, type TrebellStore } from "../store/store";
-import { withItems, withSendAnswered, withSendCompaction, withSendStarted, withSubmissionPhase, withThread, withTurnRecord } from "../store/timeline";
+import { withItems, withPhase, withSendAnswered, withSendCompaction, withSendStarted, withSubmissionPhase, withThread, withTurnRecord } from "../store/timeline";
 import type { Visibility } from "../settings/next-ui";
 import { liveLine } from "./lines";
 import { rowKey, threadRowsSelector, type ConversationRow } from "./rows";
@@ -81,6 +81,8 @@ test("CONV-RETRY-01: each request a harness sends again stands where it came, co
   assert.deepEqual(kinds(store), ["ask", "turnLine", "retry-1", "intro", "tests", "retry-2", "live"]);
   assert.equal(lineOf(store)?.steps, 1);
   assert.deepEqual([live(store).state, live(store).reason, live(store).retryAtMs, live(store).words], ["retry", null, 9000, "Waiting to send the request again"]);
+  // A wait for the harness's connection sends nothing again.
+  assert.equal(live(threadWith({ status: "inProgress", items, retries: [{ ...retry("retry-1", "running", "tests", 5), connection: true }] }, "opencode")).words, "Waiting for the connection to OpenCode");
   // One that got through leaves the line to the work again.
   store.setState(withTurnRecord(store.getState(), THREAD, { id: "one", status: "inProgress", items, retries: [{ ...retry("retry-2", "recovered", "tests", 5), updatedAtMs: 6 }] }));
   assert.deepEqual(kinds(store).slice(-2), ["retry-2", "live"]);
@@ -246,6 +248,16 @@ test("CONV-COMPACT-01: a compaction a send waits for, which its harness makes in
   compact("completed");
   step("done");
   assert.deepEqual(dividers(), [["done", true]]);
+});
+
+test("CONV-LIVE-02 k: the live line names the step of its own start a harness is on that starts with the message, then its MCP servers, until the turn has done anything", () => {
+  const store = threadWith({ status: "inProgress", items: [ask] }, "claude");
+  const on = (fields: Readonly<Record<string, unknown>>) => { store.setState(withPhase(store.getState(), THREAD, "one", { kind: "working", startedAtMs: 1, ...fields } as never)); return [live(store).state, live(store).words]; };
+  assert.deepEqual(on({ startup: "launch" }), ["starting", "Starting Claude Code"]);
+  assert.deepEqual(on({ startup: "resume" }), ["starting", "Resuming the conversation"]);
+  assert.deepEqual(on({ servers: ["docs"] }), ["servers", "Starting the MCP server docs"]);
+  store.setState(withItems(store.getState(), THREAD, "one", [command("tests", "inProgress")], "insert"));
+  assert.equal(on({ startup: "launch" })[0], "step");
 });
 
 test("CONV-VIS-01 a and b: Hide finished steps leaves out what went through and keeps what runs or failed, Replies only the messages, the answers and the warnings, and no count changes", () => {

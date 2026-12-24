@@ -91,8 +91,11 @@ export function withoutTextSegments(items){
 // has neither.
 export function turnWithoutTextSegments(turn){
   // Nor does it hold the plan, the retries and the changes the turn keeps beside its items (WIRE-PLAN-01, WIRE-RETRY-01, WIRE-CHANGES-01),
-  // which such a reader gets as its frames alone, or the Thinking level it ran with (WIRE-SHAPE-01).
-  if(turn&&typeof turn==="object"&&["plan","retries","changes","effort"].some(key=>Object.hasOwn(turn,key))){const {plan:_plan,retries:_retries,changes:_changes,effort:_effort,...rest}=turn;turn=rest}
+  // which such a reader gets as its frames alone, the Thinking level it ran with (WIRE-SHAPE-01), or how many of its steps the rule of Storage
+  // deleted (SETTINGS-STORAGE-01).
+  if(turn&&typeof turn==="object"&&["plan","retries","changes","effort","stepsRemoved"].some(key=>Object.hasOwn(turn,key))){const {plan:_plan,retries:_retries,changes:_changes,effort:_effort,stepsRemoved:_steps,...rest}=turn;turn=rest}
+  // The time a used-up allowance resets is for a window that reads segments (WIRE-LIMIT-01).
+  if(turn?.error?.limit){const {limit:_limit,...error}=turn.error;turn={...turn,error}}
   const items=turn?.items,id=turnIdOf(turn);
   if(!Array.isArray(items)||!items.some(item=>segmentsWindowOnly(item,id)))return turn;
   return {...turn,items:items.filter(item=>!segmentsWindowOnly(item,id))};

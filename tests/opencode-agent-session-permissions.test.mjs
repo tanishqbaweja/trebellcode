@@ -279,7 +279,8 @@ test("a message asks for a command when it is a slash, a name without another sl
   assert.deepEqual(openCodeSlashCommand("/review\n\tsrc/a b"),{name:"review",arguments:"src/a b"},"a line break or tab ends the name too");
   assert.deepEqual(openCodeSlashCommand("/review "),{name:"review",arguments:""});
   assert.deepEqual(openCodeSlashCommand("/init.v2 a/b"),{name:"init.v2",arguments:"a/b"},"the arguments can hold slashes");
-  for(const text of ["review","/","/ review","/src/app.js","/a/b c"," /review","",null,undefined])assert.equal(openCodeSlashCommand(text),null,String(text));
+  assert.deepEqual(openCodeSlashCommand("/git/commit the docs"),{name:"git/commit",arguments:"the docs"},"a command kept in a folder; OpenCode's list tells it from a path");
+  for(const text of ["review","/","/ review","//a","/a/ b"," /review","",null,undefined])assert.equal(openCodeSlashCommand(text),null,String(text));
 });
 
 test("OpenCode model variants, default levels, primary agents and message IDs follow OpenCode",()=>{

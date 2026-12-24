@@ -76,8 +76,7 @@ test("Muse Code is a runtime kind of its own, never read as Codex, with profiles
   assert.equal(manager.instances().find(item=>item.id==="muse-default").kind,"muse");
   assert.equal(manager.upsertInstance({id:"muse-work",kind:"muse",displayName:"Muse work"}).kind,"muse","a second Muse Code profile is kept as Muse Code");
   assert.equal(manager.capabilities("muse").steering,true);
-  for(const now of ["mcpInjection","usageReporting","contextReporting","detachedTasks","fork","compaction"])assert.equal(manager.capabilities("muse")[now],true,now);
-  assert.equal(manager.capabilities("muse").rewind,false,"Muse Code has no conversation rewind, as Cursor has none");
+  for(const now of ["mcpInjection","usageReporting","contextReporting","detachedTasks","fork","rewind","compaction"])assert.equal(manager.capabilities("muse")[now],true,now);
 });
 
 test("Muse Code is found where Meta's installers put it, without a PATH entry: MUSE_INSTALL_DIR, else %LOCALAPPDATA%\\Programs\\muse or ~/.local/bin",async()=>{
@@ -241,6 +240,17 @@ test("Muse Code's own commands come with its model list, read on the same short 
     const listed=await plain.manager.models("muse");
     assert.equal(listed.models.length,4);assert.equal("inventory" in listed,false);
   }finally{await plain.close()}
+});
+
+test("HARNESS-STATE-01 f and LEDGER-HARN-22: Muse Code whose model list fails says so with Muse's own reason, Refresh of its row alone lists them once it works, and listed it says that it does not say whether it is signed in",{timeout:60_000},async()=>{
+  const fixture=await museFixture("trebell-muse-known-");
+  try{
+    const failing=join(fixture.root,"serve-fails");await writeFile(failing,"3");fixture.state.settings().agentRuntimeInstances[0].environment.MUSE_FAKE_SERVE_FAIL=failing;
+    const failed=await fixture.manager.checkAgain("muse-default");
+    assert.deepEqual([failed.state,failed.why,failed.available,failed.version],["not-answering","models-unread",false,"1.4.13-R6996.1"]);assert.match(failed.said,/^Muse Code could not load its settings/);
+    await rm(failing);const ready=await fixture.manager.checkAgain("muse-default");
+    assert.deepEqual([ready.state,ready.note,ready.available],["ready","sign-in-unchecked",true],"a list that failed a moment ago is read again");
+  }finally{await fixture.close()}
 });
 
 test("a model list Muse Code could not read is kept for a minute and then read again: the polls of that minute start no host and say to press Refresh, and a session start's check reads it again at once",{timeout:60_000},async()=>{

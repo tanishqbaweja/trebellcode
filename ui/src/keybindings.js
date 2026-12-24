@@ -242,7 +242,7 @@ export function shortcutSignature(value,mac=MAC_PLATFORM){
   return [ctrl&&"ctrl",meta&&"meta",has("alt","option")&&"alt",has("shift")&&"shift",KEY_SPELLINGS[key]||key].filter(Boolean).join("+");
 }
 
-const conditionNames=expression=>tokenize(expression).filter(token=>!["&&","||","!","(",")"].includes(token));
+export const conditionNames=expression=>tokenize(expression).filter(token=>!["&&","||","!","(",")"].includes(token));
 const holds=(expression,context)=>{try{return evaluateWhen(expression,context)}catch{return false}};
 // Rules that never run: every time such a rule's condition holds, a later rule on the same keys holds too, and the later one wins
 // (resolveKeybinding reads the rules from the end). The defaults reuse keys only under conditions that never meet (Mod+D, Mod+W,

@@ -35,7 +35,7 @@ async function assertGoldenWithNextWindow(t,name,scenario){
   const record=await recordRelayTurn(t,scenario,{nextWindow:true});
   await assertMatchesGolden(name,record);
   const {hello,reads}=record.next;
-  assert.deepEqual(hello.result?.features,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],"the new UI's window says hello: "+JSON.stringify(hello));
+  assert.deepEqual(hello.result?.features,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses","jobs"],"the new UI's window says hello: "+JSON.stringify(hello));
   for(const {method,params:_params,...answer} of reads)assert.deepEqual(frameIssues({id:1,...answer},{from:"server",method}),[],method);
   return record;
 }
@@ -66,11 +66,13 @@ function assertFeedFrames(frames,threadId){
   return feed;
 }
 // said: what the new UI's window is told of the turn's command beside what the classic window gets (WIRE-SHAPE-02), and nothing else.
-async function assertSameFramesWithNextWindow(t,name,scenario,said){
+// starts: the steps of its own start a harness names in the turn, when it starts with the message (WIRE-PHASE-01), in its order, then none.
+async function assertSameFramesWithNextWindow(t,name,scenario,said,starts=[]){
   const {frames:classicFrames,reads:classicReads,next:{frames:all,reads}}=await assertGoldenWithNextWindow(t,name,scenario);
-  // Besides the feed's changes of the thread, the new UI's window gets no frame of its own for a relay harness's turn.
+  // Besides the feed's changes of the thread and those steps, the new UI's window gets no frame of its own for a relay harness's turn.
   assertFeedFrames(all,classicFrames.find(frame=>frame.method==="turn/started").params.threadId);
-  const frames=all.filter(frame=>!isFeedFrame(frame));
+  const own=all.filter(frame=>!isFeedFrame(frame)),frames=own.filter(frame=>frame.method!=="trebell/turn/phase");
+  assert.deepEqual(own.filter(frame=>frame.method==="trebell/turn/phase").map(({params:{phase}})=>[phase.kind,phase.startup??null,phase.servers??null]),starts.map(step=>["working",step,null]));
   assert.deepEqual(frames.filter(frame=>String(frame.method).startsWith("trebell/")),[]);
   const notifications=classicFrames.filter(frame=>frame.method!==undefined);
   assert.ok(notifications.some(frame=>frame.method==="item/commandExecution/outputDelta"),"the turn streams a command's output");
@@ -179,7 +181,7 @@ test("a window of the new UI that takes the timeline but not segments gets the c
 });
 
 test("a Claude Code turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the same frames, its command output deltas with their offsets, and the same reads",{timeout:60_000},async t=>{
-  await assertSameFramesWithNextWindow(t,"claude-tool-call",claudeTurn,{purpose:"List the folder"});
+  await assertSameFramesWithNextWindow(t,"claude-tool-call",claudeTurn,{purpose:"List the folder"},["launch","create",null]);
 });
 
 test("an OpenCode turn sends a classic window what its golden holds while a window of the new UI is connected too, which gets the same frames, its command output deltas with their offsets, and the same reads",{timeout:60_000},async t=>{

@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { access } from "node:fs/promises";
+import { access, readFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { fileUri, fileUriPath } from "./file-uri.mjs";
-import { OpenCodeAgentSession, openCodeUsage, openCodeCutOutput, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePolicyRequest, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, openCodeRunOutput, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
+import { OpenCodeAgentSession, openCodeCommandOf, personsOwn, openCodeUsage, openCodeCutOutput, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePolicyRequest, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, openCodeRunOutput, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { isOpenCodeEdit, openCodeChanges } from "./opencode-edits.mjs";
 import { normalizePermissionKind, normalizePermissionMode, permissionDisposition } from "./permission-policy.mjs";
 import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
+import { createServerNews } from "./mcp-server-news.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { picturesOf } from "./tool-pictures.mjs";
 import { isUserResponseTimeout } from "./user-response-timeout.mjs";
@@ -42,8 +43,12 @@ function v2Rules(mode,{repositoryMcp=null,grants=[]}={}){
 // OpenCode 2 takes an attachment as a URI it reads itself ({uri, name}), and refuses the whole prompt when one is missing. A
 // PNG, JPEG, GIF or WebP image whose saved file is there goes that way, and every attachment is named by its saved path, which the agent
 // opens with its own tools, a document with the file its text was extracted to. A server of the profile's own may not see this
-// machine's files: it gets the paths only.
+// machine's files: it gets the paths only. OpenCode names a file's type by its ending, so a picture saved under another one's goes as what
+// it is, its bytes in the URI.
 const NATIVE_IMAGES=Object.freeze({".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".gif":"image/gif",".webp":"image/webp"});
+// How long a run may take to show after the command that started it has answered, and how long a message that takes over a run of OpenCode's own
+// may take to come: Trebell's own.
+const COMMAND_RUN_MS=400,MESSAGE_DUE_MS=5_000;
 const fileExists=path=>access(path).then(()=>true,()=>false);
 export async function openCode2PromptInput(parts=[],{external=false}={}){
   const text=[],files=[];
@@ -51,11 +56,11 @@ export async function openCode2PromptInput(parts=[],{external=false}={}){
     if(part?.type==="text"){text.push(String(part.text||""));continue}
     const pasted=part?.type==="image";if(!pasted&&part?.type!=="resource_link")continue;
     const path=pasted?String(part[PROMPT_IMAGE_PATH]||""):fileUriPath(part.uri)||"";
-    const mime=pasted?String(part.mimeType||"").toLowerCase():NATIVE_IMAGES[extname(path).toLowerCase()]||"",native=Object.values(NATIVE_IMAGES).includes(mime);
+    const named=NATIVE_IMAGES[extname(path).toLowerCase()]||"",mime=String(part.mimeType||"").toLowerCase()||(pasted?"":named),native=Object.values(NATIVE_IMAGES).includes(mime);
     const kind=pasted||native?"image":"file",name=String(part.name||(path?basename(path):"")||kind);
     if(!path){text.push(pasted?unsentImageLine(name):attachmentLine("file",name,String(part.uri||"")));continue}
     text.push(attachmentLine(kind,name,path,part[PROMPT_TEXT_PATH]));
-    if(native&&!external&&await fileExists(path))files.push({uri:fileUri(path),name});
+    if(native&&!external&&await fileExists(path))files.push({uri:named&&named!==mime?`data:${mime};base64,${pasted?part.data:await readFile(path,"base64")}`:fileUri(path),name});
   }
   return {text:text.join("\n"),files};
 }
@@ -66,6 +71,7 @@ const KIND_ASKED_FOR=new Map([["boolean","a yes or no answer"],["number","a numb
 const DIALOG_KINDS=new Set(["string","multiselect"]);
 const trimmedText=value=>typeof value==="string"?value.trim():"";
 const listOf=value=>Array.isArray(value)?value:[];
+const isRecord=value=>value!==null&&typeof value==="object"&&!Array.isArray(value);
 const hasWords=value=>typeof value==="string"&&value.trim()!=="";
 // What a field asks for that the dialog cannot ask, or null when the dialog can ask it: its kind decides first, then whether OpenCode
 // keeps it hidden, then whether it shows only on another field's answer (its conditions).
@@ -201,6 +207,7 @@ const AFTER_LOST_TURN=Object.freeze({
   running:"OpenCode was still running the turn Trebell stopped following, so Trebell stopped that run. Send the message again in a moment.",
   unknown:"OpenCode did not say whether it still runs the turn Trebell stopped following. Send the message again in a moment.",
 });
+const RECONNECTING="Trebell lost its connection to OpenCode and keeps trying. OpenCode still runs, and what it did meanwhile comes once it is back.";
 const FAILED_WITHOUT_REASON="OpenCode says this turn failed while Trebell was reconnecting, and it kept no reason for the failure.";
 const RUN_LOST="OpenCode lost this turn's run while Trebell was reconnecting to it, so the turn did not finish. Send the message again to retry.";
 // A turn's history is read back to its own message, at most this many messages a page and this many pages. Trebell's own 100 a page
@@ -245,6 +252,11 @@ function questionRow(call,answers,said){
   return openCodeQuestionText(call.input.questions,known,known?"":said);
 }
 
+// What OpenCode says while it works in a session: the first of these in a run without a message of Trebell's begins that run's turn.
+const AT_WORK=new Set(["session.step.started","session.text.started","session.text.delta","session.reasoning.started","session.reasoning.delta","session.tool.input.started","session.tool.called"]);
+// The work a call left running, by the ids its answer names: a subagent's session, or a command OpenCode moved to the background.
+const WORK_IDS=/\b(?:ses|sh)_[0-9A-Za-z]+/g;
+const BACKGROUND_TOOLS=new Set(["subagent","task","shell","bash"]),RUN_ENDED=/^session\.execution\.(?:succeeded|failed|interrupted)$/;
 const COMPACTION_STATES=Object.freeze({"session.compaction.started":"in_progress","session.compaction.ended":"completed","session.compaction.failed":"failed"});
 
 export class OpenCode2AgentSession extends OpenCodeAgentSession{
@@ -272,16 +284,30 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     this.subagentLevel=null;
     // The session's tokens and cost so far, and the last step's tokens (#showUsage).
     this.sessionUsage=null;this.stepTokens=null;
+    // The run OpenCode has going in this session, {own}: whether it answers a message of Trebell's (#goesOn). sending and sent: the messages
+    // Trebell sends, until OpenCode has named each, and their ids; others: those it did not send, by id, until OpenCode takes them in. newest:
+    // the last message a turn ended with; compacting: Trebell asked for the run that comes next. messageDue: until when a message on its way
+    // (takeOverWake) takes over a run that begins.
+    this.run=null;this.sending=new Set();this.sent=new Set();this.others=new Map();this.newest=null;this.compacting=false;this.messageDue=0;
+    // The work that goes on after its call returned, a subagent's session or a command, by its id: {id, call, fields}, its row as it stands.
+    // parents: the session above each one under this. reconnecting: the event stream is lost, and Trebell asks for it again.
+    this.background=new Map();this.parents=new Map();this.reconnecting=false;
   }
+  /** Whether a row's work still goes on after its call returned. */
+  followsWork(id){return [...this.background.values()].some(work=>work.id===String(id??""))}
 
-  async start({providerSessionId=null,model=null}={}){
+  // onStartup: told each step as it begins (WIRE-SUBMIT-02).
+  async start({providerSessionId=null,model=null,onStartup=null}={}){
+    if(!this.serverUrl)onStartup?.("launch");
     const {OpenCode}=await this.loadClient();
     this.server=await startOpenCode2Server({command:this.command,cwd:this.cwd,env:this.env,serverUrl:this.serverUrl});
     if(this.closed){this.server.close?.();throw new Error("OpenCode was stopped while it started.")}
     this.server.child?.once?.("exit",(code,signal)=>{this.serverExit={code,signal}});
+    onStartup?.("initialize");
     this.client=clientFor(OpenCode,this.server);
     await openCode2ServerInfo(this.client);
     const location={directory:this.cwd};
+    if(this.repositoryMcp)onStartup?.("servers");
     await this.#addRepositoryMcp();
     // The commands (OpenCode lists MCP prompts among them, which can take long), skills and agents hold up nothing: the composer gets
     // them, and a turn's agent its id, whenever OpenCode lists them.
@@ -304,6 +330,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     const defaultId=modelKey(defaultResult?.data);
     this.model=requested||(this.modelMap.has(defaultId)?defaultId:[...this.modelMap.keys()][0]||null);
     let info=null;
+    onStartup?.(providerSessionId?"resume":"create");
     if(providerSessionId){
       try{info=await this.client.session.get({sessionID:String(providerSessionId)})}
       catch(error){
@@ -424,44 +451,126 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
   setReasoningEffort(value){this.variant=typeof value==="string"&&value.trim()?value.trim():null;this.appliedSelection=null;return this.variant}
   async setModel(model){if(this.modelMap.has(String(model||""))){this.model=String(model);this.appliedSelection=null}return {modelId:this.model}}
 
+  // The MCP servers OpenCode is still starting here, which the turn may wait for, and those it could not start or that wait for a sign-in,
+  // each named once in the thread. OpenCode lists them when asked, as each turn begins and when one's state changes during it.
+  #tellServers(){
+    void Promise.resolve().then(()=>this.client.mcp.list({location:{directory:this.cwd}})).then(found=>{
+      const servers=(Array.isArray(found?.data)?found.data:[]).map(({name,status})=>({name,...status}));
+      for(const update of this.serverNews(servers))this.onUpdate?.({sessionId:this.sessionId,update});
+    }).catch(()=>{});
+  }
+
   async prompt(parts,{agent=null,onDelivered=null}={}){
     if(!this.client||!this.sessionId)throw new Error("OpenCode session is not started.");
-    if(this.activePrompt)throw new Error("OpenCode already has a running turn.");
+    const running=this.activePrompt;if(running&&!running.wake)throw new Error("OpenCode already has a running turn.");
+    if(running){this.takeOverWake();await running.finished}
     await this.afterLostTurn();
     await this.#addRepositoryMcp();await this.#applySelection();await this.#applyPermissionRules();
     if(agent){const agentId=this.agentIds.get(String(agent))||String(agent);await this.client.session.switchAgent({sessionID:this.sessionId,agent:agentId})}
     try{await this.client.session.instructions.entry.put({sessionID:this.sessionId,key:"trebell.runtime",value:runtimeInstructions({harness:"OpenCode",model:this.model})})}catch{}
     // A session that could not reconnect to its stream follows it again before it sends, so the turn's events reach it.
     if(!this.following)await Promise.race([this.#follow(),after(STREAM_FOLLOW.openMs)]);
-    let settleTurn=()=>{};const completion=new Promise(resolve=>{settleTurn=resolve});
-    const input=await openCode2PromptInput(parts,{external:Boolean(this.serverUrl)});
-    // stopError: why Trebell ended the turn itself (a retry it will not wait for, a question it cannot show). text: the reply the window
-    // has, made of its text blocks (#block).
-    const turn={done:false,cancelled:false,error:null,stopError:null,text:"",blocks:new Map(),assistantMessageId:null,startedAt:Date.now(),completion,settle:settleTurn};
-    this.activePrompt=turn;
+    // One of OpenCode's own commands runs as the command, with the person's text after its name and their files. What Trebell adds to a message
+    // stays out of it, so it is not told that OpenCode has that (onDelivered).
+    const command=await openCodeCommandOf(parts,()=>this.client.command.list({location:{directory:this.cwd}}).then(result=>result?.data));
+    const input=await openCode2PromptInput(command?personsOwn(parts).filter(part=>part?.type!=="text"):parts,{external:Boolean(this.serverUrl)}),newest=command?await this.#newestMessage():null;
+    const turn=this.#openTurn();turn.command=command!==null;this.#tellServers();
     try{
       // A turn Trebell ended (Stop, an event stream gone silent) does not wait on a prompt request OpenCode never answered. The message
       // is OpenCode's once the request answers, the turn ended or not (onDelivered).
       const ended=turn.completion.then(()=>turn.stopError||turn.cancelled?STOPPED:new Promise(()=>{}));
-      const posted=this.client.session.prompt({sessionID:this.sessionId,text:input.text,...(input.files.length?{files:input.files}:{})});
+      const posted=command?this.#runCommand(turn,{name:command.name,text:[command.arguments,input.text].filter(Boolean).join("\n\n"),files:input.files},newest):this.#send(input);
       // accepted: OpenCode took the message, whose id starts the turn's history (#turnHistory). One it takes after Trebell stopped
       // following the turn has its run stopped, unless a later turn runs by then.
       void posted.then(value=>{turn.accepted=value||{};if(turn.lost&&!this.activePrompt&&!this.closed)void this.#interrupt()},()=>{});
-      if(typeof onDelivered==="function")void posted.then(()=>{try{onDelivered()}catch{}},()=>{});
+      if(typeof onDelivered==="function"&&!command)void posted.then(()=>{try{onDelivered()}catch{}},()=>{});
       const accepted=await Promise.race([posted,ended]);
-      await turn.completion;
-      if(turn.stopError)throw turn.stopError;
-      if(turn.cancelled)return {stopReason:"cancelled",providerMessageId:null,assistantMessageId:turn.assistantMessageId,raw:accepted===STOPPED?null:accepted};
-      if(turn.error)throw Object.assign(new Error(turn.error),turn.usageLimit?{usageLimit:true,...(turn.resetAt?{resetAt:turn.resetAt}:{})}:{});
-      // Only the messages since the turn's own count: OpenCode's newest assistant message may be an earlier turn's.
-      const since=await this.#turnHistory(turn).catch(()=>null)||[];
-      const user=since.findLast(item=>item?.type==="user"),assistant=since.findLast(item=>item?.type==="assistant");
-      if(assistant?.id)turn.assistantMessageId=assistant.id;
-      if(assistant?.error)throw new Error(errorText(assistant.error));
-      if(assistant?.finish==="error")throw new Error("OpenCode reported that the model turn failed.");
-      this.#showRest(turn,since);
-      return {stopReason:"end_turn",providerMessageId:user?.id||accepted?.id||null,assistantMessageId:turn.assistantMessageId,raw:assistant||accepted};
-    }finally{turn.done=true;turn.settle?.();if(this.activePrompt===turn)this.activePrompt=null}
+      return await this.#outcome(turn,accepted);
+    }finally{this.#closeTurn(turn)}
+  }
+  // wake: a turn OpenCode began itself (#goOn). stopError: why Trebell ended the turn itself (a retry it will not wait for, a question it cannot
+  // show). text: the reply the window has, made of its text blocks (#block). ended: its run is over; finished: so is all that follows it.
+  #openTurn({wake=false}={}){
+    let settleTurn=()=>{},finish=()=>{};const completion=new Promise(resolve=>{settleTurn=resolve}),finished=new Promise(resolve=>{finish=resolve});
+    const turn={wake,done:false,ended:false,cancelled:false,error:null,stopError:null,text:"",blocks:new Map(),assistantMessageId:null,startedAt:Date.now(),completion,settle(){turn.ended=true;settleTurn()},finished,finish};
+    // joined: another run was going as the turn opened, whose end is not the turn's unless it took the message in (#endsTurn).
+    this.messageDue=0;turn.joined=!wake&&this.run!==null;this.activePrompt=turn;return turn;
+  }
+  // What a run does while a message is on its way to take it over waits for that message's turn. When none comes, the run is a turn of its own again.
+  async #turnToCome(){
+    while(!this.closed&&Date.now()<this.messageDue&&(!this.activePrompt||this.activePrompt.ended))await after(20);
+    if(this.run&&!this.activePrompt)this.run.own=false;
+  }
+  async #endsTurn(turn){
+    if(!turn?.joined)return true;
+    turn.joined=false;await this.#named();
+    const runs=await openCode2Within(STREAM_FOLLOW.answerMs,"OpenCode did not say which sessions it runs.",signal=>this.client.session.active({signal})).catch(()=>null);
+    return !isRecord(runs)||!Object.hasOwn(runs,this.sessionId);
+  }
+  // Until OpenCode has named each message Trebell sent, or has had its time to.
+  async #named(){if(this.sending.size)await Promise.race([Promise.allSettled([...this.sending]),after(STREAM_FOLLOW.answerMs)])}
+  #closeTurn(turn){turn.done=true;turn.settle();if(this.activePrompt===turn)this.activePrompt=null;turn.finish()}
+  // How a turn ended, once its run is over: with what OpenCode keeps of it.
+  async #outcome(turn,accepted){
+    await turn.completion;
+    if(turn.stopError)throw turn.stopError;
+    if(turn.cancelled)return {stopReason:"cancelled",providerMessageId:null,assistantMessageId:turn.assistantMessageId,raw:accepted===STOPPED?null:accepted};
+    if(turn.error)throw Object.assign(new Error(turn.error),turn.usageLimit?{usageLimit:true,...(turn.resetAt?{resetAt:turn.resetAt}:{})}:{});
+    // Only the messages since the turn's own count: OpenCode's newest assistant message may be an earlier turn's.
+    const since=await this.#turnHistory(turn).catch(()=>null)||[];
+    const user=since.findLast(item=>item?.type==="user"),assistant=since.findLast(item=>item?.type==="assistant");
+    this.newest=since.at(-1)?.id||turn.accepted?.id||this.newest;
+    if(assistant?.id)turn.assistantMessageId=assistant.id;
+    if(assistant?.error)throw new Error(errorText(assistant.error));
+    if(assistant?.finish==="error")throw new Error("OpenCode reported that the model turn failed.");
+    this.#showRest(turn,since);
+    return {stopReason:"end_turn",providerMessageId:user?.id||accepted?.id||null,assistantMessageId:turn.assistantMessageId,raw:assistant||accepted};
+  }
+  // Sends a message into the session. OpenCode's answer names it, which tells its run from one that another window began.
+  #send(input,more={}){
+    const posted=this.client.session.prompt({sessionID:this.sessionId,text:input.text,...(input.files.length?{files:input.files}:{}),...more});
+    void posted.then(value=>{if(value?.id)this.sent.add(String(value.id))},()=>{});
+    this.sending.add(posted);const answered=()=>{this.sending.delete(posted)};void posted.then(answered,answered);return posted;
+  }
+  // Runs one of OpenCode's own commands. OpenCode answers once the command's code ran, which asked the model (its run then goes on, and
+  // ends the turn) or did not: then the command's end is the turn's. A run it starts can show a moment after its answer.
+  async #runCommand(turn,{name,text,files},newest){
+    await this.client.session.command({sessionID:this.sessionId,name,text,...(files.length?{files}:{})});
+    void (async()=>{
+      for(const wait of [0,COMMAND_RUN_MS]){
+        if(wait)await after(wait);if(turn.ended||turn.ran)return;
+        const runs=await openCode2Within(STREAM_FOLLOW.answerMs,"OpenCode did not say which sessions it runs.",signal=>this.client.session.active({signal})).catch(()=>null);
+        // Without an answer the run's own end, or Stop, ends the turn.
+        if(!runs||Object.hasOwn(runs,this.sessionId))return;
+      }
+      if(!turn.ran)turn.settle();
+    })();
+    return newest?{id:newest}:{};
+  }
+  async #newestMessage(){return await this.client.message.list({sessionID:this.sessionId,order:"desc",limit:1}).then(result=>result?.data?.[0]?.id||null,()=>null)}
+  // OpenCode went on in this session without a message of Trebell's: a subagent reported back, or another window of OpenCode wrote into the
+  // conversation. That is a turn of its own, with its reply, questions and approvals, once it does something. A turn whose run is over ends
+  // first, and a message on its way takes the run over.
+  async #goOn(input=null){
+    if(!this.onWakeTurn||this.run?.own!==false)return;
+    while(!this.closed&&this.activePrompt?.ended){await this.activePrompt.finished;await after(0)}
+    if(this.closed||this.run?.own!==false)return;
+    if(this.activePrompt){this.run.own=true;return}
+    const turn=this.#openTurn({wake:true});this.run.own=true;turn.ran=true;turn.accepted=input?{id:input}:{};
+    this.onWakeTurn((async()=>{try{return await this.#outcome(turn,turn.accepted)}finally{this.#closeTurn(turn)}})());
+  }
+  /** Ends a turn OpenCode began itself for a message on its way, which goes on with that turn's run. */
+  takeOverWake(){
+    this.messageDue=Date.now()+MESSAGE_DUE_MS;const turn=this.activePrompt;if(!turn?.wake||turn.ended)return false;
+    turn.settle();return true;
+  }
+  // Another window of OpenCode wrote a message into the conversation, which the turn it is in shows.
+  async #otherMessage(id){
+    await this.#named();const item=this.others.get(id);this.others.delete(id);
+    // A message that a command of the person's made is the command's own.
+    if(this.sent.has(id)||!item||(this.activePrompt?.command&&!this.activePrompt.ended))return;
+    await this.#goOn(id);const text=trimmedText(item.payload?.text)||listOf(item.payload?.files).map(file=>trimmedText(file?.name)).filter(Boolean).join(", ");
+    if(item.type==="user"&&text&&this.activePrompt)this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"user_message",messageId:id,content:{type:"text",text}}});
   }
   // After a turn Trebell stopped following (#lose), OpenCode says whether it still runs that turn's message before the next one is sent,
   // so no turn starts on an unsettled session: a run that goes on is stopped, and this message is refused. The
@@ -515,17 +624,23 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
 
   async steer(parts){
     if(!this.client||!this.sessionId||!this.activePrompt)throw new Error("OpenCode has no running turn to steer.");
-    const input=await openCode2PromptInput(parts,{external:Boolean(this.serverUrl)});const accepted=await this.client.session.prompt({sessionID:this.sessionId,text:input.text,...(input.files.length?{files:input.files}:{}),delivery:"steer"});
+    const input=await openCode2PromptInput(parts,{external:Boolean(this.serverUrl)}),accepted=await this.#send(input,{delivery:"steer"});
+    // The commands and subagents the turn waits on go on in the background, so the model reads the message now. A server without that request
+    // reads it once they end.
+    await Promise.resolve().then(()=>this.client.session.background({sessionID:this.sessionId})).catch(()=>{});
     return {accepted:true,pending:0,providerMessageId:accepted?.id||null};
   }
   async cancel(){
     const turn=this.activePrompt;if(turn)turn.cancelled=true;
+    // While the connection is away nothing answers: the turn ends now, and OpenCode is told again once it is back (#reconnected).
+    if(turn&&this.reconnecting){this.unsettled=true;turn.settle();void this.#interrupt();return}
     if(this.client&&this.sessionId)await this.client.session.interrupt({sessionID:this.sessionId}).catch(()=>{});
     turn?.settle?.();
   }
   async compact(){
     if(!this.client||!this.sessionId)throw new Error("OpenCode session is not started.");
-    return await this.client.session.compact({sessionID:this.sessionId});
+    this.compacting=true;
+    try{return await this.client.session.compact({sessionID:this.sessionId})}catch(error){this.compacting=false;throw error}
   }
   async fork(){
     if(this.activePrompt)throw new Error("Stop the running OpenCode turn before forking this thread.");
@@ -562,6 +677,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     for(let depth=0;depth<8;depth++){
       try{
         const session=await this.client.session.get({sessionID:current}),parent=String(session?.parentID||"");
+        this.parents.set(current,parent);
         if(parent===this.sessionId){this.sessionParents.set(id,true);return true}
         if(!parent)break;current=parent;
       }catch{break}
@@ -644,24 +760,30 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     })();
     return first.opened;
   }
-  // Subscribes again, at most STREAM_FOLLOW.tries times, until a subscription counts: it opened in time, and the session caught up with
+  // Whether the server Trebell started still runs: a connection to it that broke comes back.
+  get #serverLives(){return Boolean(this.server?.child)&&!this.serverExit}
+  // Subscribes again, at most STREAM_FOLLOW.tries times, until a subscription counts. The server Trebell started is asked for as long as it runs,
+  // as long as it cannot be reached; one that can but does not say what it runs is let go after as many tries. A subscription counts once: it opened in time, and the session caught up with
   // what it missed (#reconnected) before that subscription's events are read. One that does not count is let go, and has ended, before
   // the next try. Gives the subscription that counted (or null) and whether any of them opened.
   async #resubscribe(){
-    let anyOpened=false;
-    for(let tried=0;tried<STREAM_FOLLOW.tries&&!this.closed;tried++){
+    let anyOpened=false,unanswered=0;
+    for(let tried=0;!this.closed&&(tried<STREAM_FOLLOW.tries||this.#serverLives&&unanswered<STREAM_FOLLOW.tries);tried++){
+      // The turn waits with what it has, and says so once a moment's break has grown longer.
+      if(tried===STREAM_FOLLOW.tries&&this.activePrompt&&!this.activePrompt.ended){this.activePrompt.saidAway=true;this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",willRetry:true,connection:true,message:RECONNECTING}})}
+      this.reconnecting=true;
       if(tried>0){await after(STREAM_FOLLOW.spacingMs);if(this.closed)break}
       let release=()=>{};
       const candidate=this.#subscribe(new Promise(resolve=>{release=resolve}));
       const opened=await Promise.race([candidate.opened,after(STREAM_FOLLOW.openMs).then(()=>false)]);
       anyOpened||=opened;
       const counts=opened&&await this.#reconnected().catch(()=>false);
-      if(!counts)candidate.drop();
+      if(!counts){candidate.drop();if(opened)unanswered++}
       release();
-      if(counts)return {stream:candidate,anyOpened};
+      if(counts){this.reconnecting=false;return {stream:candidate,anyOpened}}
       await candidate.ended;
     }
-    return {stream:null,anyOpened};
+    this.reconnecting=false;return {stream:null,anyOpened};
   }
   // A turn the session stopped following ends with the reason. OpenCode may still run its message, so that run is stopped (once
   // OpenCode has the message: interrupt false when it does not yet) and the next message asks OpenCode first (afterLostTurn, which the
@@ -682,6 +804,10 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     if(this.closed)return true;
     if(!runs||typeof runs!=="object")return false;
     const live=()=>turn&&!turn.done&&!turn.cancelled&&!turn.stopError&&this.activePrompt===turn,going=Object.hasOwn(runs,this.sessionId);
+    // The connection is back, which ends what the turn said of it.
+    if(live()&&turn.saidAway){turn.saidAway=false;this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:""}}})}
+    void this.#settleWork(runs).catch(()=>{});
+    if(!turn){if(!going)this.run=null;if(this.unsettled){if(going)void this.#interrupt()}else await this.#missedRun(going)}
     if(live()&&!going&&!turn.accepted)this.#lose(turn,STREAM_LOST.unsent,{interrupt:false});
     else if(live()&&turn.accepted){
       const since=await this.#turnHistory(turn);
@@ -689,6 +815,17 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     }
     for(const sessionID of [this.sessionId,...[...this.sessionParents].filter(([,mine])=>mine).map(([id])=>id)])if(Object.hasOwn(runs,sessionID))void this.#askOpenRequests(sessionID);
     return true;
+  }
+  // A run OpenCode made by itself while Trebell was not listening, which the history since the last turn tells of: one that goes on goes on as a
+  // turn of its own, and one that has ended ends as the history says.
+  async #missedRun(going){
+    const since=await this.#turnHistory({accepted:{id:this.newest}}).catch(()=>null)||[],first=since.find(item=>item?.type==="user"||item?.type==="synthetic");
+    if(!going&&!since.some(item=>item?.type==="assistant"))return;
+    this.run={own:false};
+    if(first)this.others.set(String(first.id),{type:first.type,payload:first});
+    if(first)await this.#otherMessage(String(first.id));else await this.#goOn();
+    const turn=this.activePrompt,rest=first?since.slice(since.indexOf(first)+1):since;if(!turn?.wake)return;
+    if(going)this.#backfill(turn,rest);else{this.run=null;this.#endedMeanwhile(turn,rest)}
   }
   // What the run said while Trebell was not listening: each text block OpenCode has kept since the turn's message is
   // shown on from where the window's copy of it ends, and then held until OpenCode ends it (session.text.ended carries its whole text),
@@ -723,14 +860,63 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     for(const form of forms)this.#askForm({...form,sessionID:String(form?.sessionID||sessionID)});
     for(const request of approvals)void this.#permission({...request,sessionID:String(request?.sessionID||sessionID)}).catch(()=>{});
   }
+  // The work a call left running when it returned, or null: OpenCode starts a subagent in the background, and moves a command there. Its answer
+  // names the work, and OpenCode says whether it runs.
+  async #leftRunning(call,data){
+    if(!BACKGROUND_TOOLS.has(call.name))return null;
+    const ids=new Set((JSON.stringify(data.metadata??{})+" "+outputText(data.content)).match(WORK_IDS));ids.delete(this.sessionId);if(!ids.size)return null;
+    const asked=what=>openCode2Within(STREAM_FOLLOW.answerMs,"OpenCode did not say what it runs.",what).catch(()=>null);
+    const [runs,shells]=await Promise.all([asked(signal=>this.client.session.active({signal})),[...ids].some(id=>id.startsWith("sh_"))?asked(signal=>this.client.shell.list({location:{directory:this.cwd}},{signal})):null]);
+    for(const id of ids)if(id.startsWith("sh_")?listOf(shells?.data).some(shell=>shell?.id===id&&shell.status==="running"):isRecord(runs)&&Object.hasOwn(runs,id)&&await this.#belongs(id))return id;
+    return null;
+  }
+  // Work that went on in the background is over, and its row with it, in the turn that started it.
+  #workEnded(id,status,{exit=null}={}){
+    const work=this.background.get(id);if(!work)return;this.background.delete(id);
+    this.#toolRow("tool_call_update",work.id,work.call,{...work.fields,status,...(Number.isInteger(exit)?{exitCode:exit}:{}),runsPastTurn:true});
+  }
+  // What ended in the background while Trebell was not listening. runs: the sessions OpenCode runs.
+  async #settleWork(runs){
+    for(const id of [...this.background.keys()]){
+      if(id.startsWith("sh_")){
+        const shell=await this.client.shell.get({id,location:{directory:this.cwd}}).then(result=>result?.data,()=>({status:"exited"}));
+        if(shell?.status!=="running")this.#workEnded(id,shell?.status==="exited"&&!shell.exit?"completed":"failed",{exit:shell?.exit});
+      }else if(!Object.hasOwn(runs,id)){
+        const outcome=await this.client.message.list({sessionID:id,order:"desc",limit:1}).then(result=>result?.data?.[0]?.outcome,()=>null);this.#workEnded(id,outcome==="failed"||outcome==="interrupted"?"failed":"completed");
+      }
+    }
+  }
+  // Whether a session under this one works in the background, itself or one above it.
+  #inBackground(sessionID){for(let id=sessionID,depth=0;id&&id!==this.sessionId&&depth<SUBAGENT_DEPTH;id=this.parents.get(id),depth++)if(this.background.has(id))return true;return false}
   async #event(event){
     const data=event?.data||{},sessionID=String(data.sessionID||"");
+    if(event.type==="shell.exited")return this.#workEnded(String(data.id||""),data.status==="exited"&&!data.exit?"completed":"failed",{exit:data.exit});
     if(sessionID&&!(await this.#belongs(sessionID)))return;
+    if(sessionID===this.sessionId){
+      const inbox=String(data.inboxID||"");
+      if(event.type==="session.execution.started"){
+        const turn=this.activePrompt&&!this.activePrompt.ended?this.activePrompt:null;if(turn)turn.ran=true;
+        this.run={own:Boolean(turn)||this.compacting};this.compacting=false;return;
+      }
+      if(event.type==="session.inbox.enqueued"){if(inbox&&(data.item?.type==="user"||data.item?.type==="synthetic"))this.others.set(inbox,data.item);return}
+      if(event.type==="session.inbox.cancelled"){this.others.delete(inbox);return}
+      if(event.type==="session.inbox.delivered")return await this.#otherMessage(inbox);
+      if(RUN_ENDED.test(event.type)){this.run=null;if(!(await this.#endsTurn(this.activePrompt)))return}
+      else{
+        if(this.run&&Date.now()<this.messageDue&&(!this.activePrompt||this.activePrompt.ended))await this.#turnToCome();
+        if(AT_WORK.has(event.type))await this.#goOn();
+      }
+    }else if(sessionID){
+      // A subagent that works on after its call returned shows as that call's row alone, until it is done.
+      if(RUN_ENDED.test(event.type))this.#workEnded(sessionID,event.type==="session.execution.succeeded"?"completed":"failed");
+      else if((String(event.type).startsWith("session.tool.")||event.type==="session.retry.scheduled")&&this.#inBackground(sessionID))return;
+    }
     const turn=this.activePrompt;
     if(event.type==="permission.asked")return await this.#permission(data);
     // A form names its session inside it. The question waits on the person without holding the event stream.
     if(event.type==="form.created"){const form=data.form||{};if(await this.#belongs(form.sessionID))this.#askForm(form);return}
     if(event.type==="form.replied"||event.type==="form.cancelled")return this.#formSettled(String(data.id||""));
+    if(event.type==="mcp.status.changed"&&turn)return this.#tellServers();
     if(event.type==="session.retry.scheduled")return this.#retry(event,sessionID);
     if(event.type==="session.text.delta"&&turn&&sessionID===this.sessionId){
       const delta=String(data.delta||"");if(!delta)return;turn.assistantMessageId=String(data.assistantMessageID||turn.assistantMessageId||"")||null;
@@ -758,7 +944,11 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     if(event.type==="session.tool.called"){const id=String(data.id),call=this.#toolCall(id);call.input=data.input&&typeof data.input==="object"?data.input:{};this.#toolRow("tool_call_update",id,call,call.name==="question"?{status:"in_progress",rawOutput:questionRow(call,null,"")}:{status:"in_progress"});return}
     if(event.type==="session.tool.progress"){const id=String(data.id),call=this.#toolCall(id),output=openCodeRunOutput(call.name,data.metadata);if(output!==null)this.#toolRow("tool_call_update",id,call,{status:"in_progress",rawOutput:output});return}
     // A command's row carries the exit code OpenCode kept for it (openCodeExitCode): one that exited non-zero reads as failed.
-    if(event.type==="session.tool.success"){const id=String(data.id),call=this.#toolCall(id),output=outputText(data.content),pictures=picturesOf(data.content);this.toolCalls.delete(id);this.#toolRow("tool_call_update",id,call,{status:"completed",...(pictures.length?{pictures}:{}),metadata:data.metadata,rawOutput:call.name==="read"?unwrapOpenCodeRead(output):questionRow(call,data.metadata?.answers,output),...exitCodeOf(call,data.metadata),...openCodeCutOutput(call.name,data.metadata)});return}
+    if(event.type==="session.tool.success"){const id=String(data.id),call=this.#toolCall(id),output=outputText(data.content),pictures=picturesOf(data.content);this.toolCalls.delete(id);
+      const fields={...(pictures.length?{pictures}:{}),metadata:data.metadata,rawOutput:call.name==="read"?unwrapOpenCodeRead(output):questionRow(call,data.metadata?.answers,output),...openCodeCutOutput(call.name,data.metadata)},work=await this.#leftRunning(call,data);
+      if(work){this.background.set(work,{id,call,fields});return this.#toolRow("tool_call_update",id,call,{...fields,status:"in_progress",runsPastTurn:true})}
+      this.#toolRow("tool_call_update",id,call,{status:"completed",...fields,...exitCodeOf(call,data.metadata)});return;
+    }
     // A question whose answer OpenCode refused fails with the message the session cancelled it with, and its row says it in the person's words.
     if(event.type==="session.tool.failed"){const id=String(data.id),call=this.#toolCall(id),failure=errorText(data.error),refused=this.refusedAnswers.get(failure);this.toolCalls.delete(id);this.refusedAnswers.delete(failure);this.#toolRow("tool_call_update",id,call,{status:"failed",rawOutput:refused?.row||questionRow(call,null,failure),...(call.name==="question"?{questionNote:refused?.why||failure}:{}),...exitCodeOf(call,data.metadata)});return}
     if(event.type==="session.execution.succeeded"&&turn&&sessionID===this.sessionId){turn.settle?.();return}

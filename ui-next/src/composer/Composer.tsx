@@ -8,6 +8,8 @@ import { PlusIcon } from "@phosphor-icons/react/dist/csr/Plus";
 import { WaveformIcon } from "@phosphor-icons/react/dist/csr/Waveform";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { formatSize } from "../format/sizes";
+import { HarnessAbout } from "../harness/HarnessAbout";
+import { notReady, useStatus } from "../harness/status";
 import { countComposer } from "../perf";
 import { pressOnce } from "../press/press-once";
 import type { SubmitDraft, TokenUsage } from "../protocol/wire";
@@ -16,7 +18,7 @@ import { useTrebellStore, type TrebellStore } from "../store/store";
 import { t } from "../strings/strings";
 import { desktopPicker, droppedSources, fileSource, holdsFiles } from "./browser-files";
 import type { NativeModel, NativeModels } from "./catalog";
-import { accessChoice, modelChoice, speedChoice, thinkingChoice, withOwnLevels, type AccessLevel, type AccessLimits } from "./choices";
+import { accessChoice, modelChoice, speedChoice, thinkingChoice, withOwnLevels, type AccessLevel, type AccessLimits, type EffortLimits } from "./choices";
 import { contextReading, contextShown, contextTip } from "./context-meter";
 import { EMPTY_DRAFT, type Draft, type DraftFile, type NoteLine } from "./drafts";
 import type { FileKind } from "./files";
@@ -33,6 +35,7 @@ import { submitDraftOf } from "./sent-drafts";
 import type { ComposerSession } from "./session";
 import { agentCommandIn, commandToken, type ComposerCommands } from "./slash";
 import { useComposerInput } from "./use-composer-input";
+import { useSkills } from "./use-skills";
 import { threadAccess, threadAgent, threadLevels, threadMode, threadModel, threadModelLabel, threadProvider, threadReadState, type ThreadReadState } from "./thread-picks";
 import { bindStop } from "./turn-commands";
 import { composerCompacting, composerCompaction, composerSendId, composerSendMode, composerStopKeys, composerTurn, composerTurnId, composerTurnSendId, turnToCarryOut, turnToContinue } from "./turn-state";
@@ -121,10 +124,14 @@ export interface ComposerProps {
   readonly pickers?: ReactNode;
   /** Another harness than Trebell Native: which one, whether it has a Plan mode, can take a message into its running turn, and can end a compaction between turns. */
   readonly relay?: { readonly runtime: ComposerRuntime; readonly plans: boolean; readonly steers: boolean; readonly stopsCompaction?: boolean };
-  /** Keeps a level or speed picked in a Codex thread as the thread's own, which Codex goes on with; a model too while its turn runs. */
+  /**
+   * Hands on a model, level or speed as it is picked: for the turn that runs, where the harness takes them on the way (Codex, Claude Code),
+   * and to a Codex thread at rest, which keeps its level and speed itself.
+   */
   readonly onLevels?: (levels: ThreadLevels) => void;
-  /** The access levels the harness will not run at, each with why. */
+  /** The access levels the harness will not run at, each with why, and the highest Thinking level of the models that have one. */
   readonly limits?: AccessLimits;
+  readonly effortLimits?: EffortLimits;
   /** The current harness's catalog. */
   readonly models: NativeModels;
   /** The settings' saved picks: the Thinking levels and Speeds kept for each model, and the default model and access level. */
@@ -200,11 +207,12 @@ const LOADING: ModelsState = Object.freeze({ state: "loading", reason: null });
 type OpenPicker = "model" | "thinking" | "speed" | "access" | "mode" | "agent" | `option:${string}` | null;
 
 export function Composer(props: ComposerProps) {
-  const { session: owner, editing, store, draftKey, threadId, place, inProject, harness, models, saved: savedSource, onSend, onStop, onConfigure, onReadThread = null, onDraw = countComposer } = props;
+  const { session: owner, editing, store, draftKey, threadId, place, inProject, harness, saved: savedSource, onSend, onStop, onConfigure, onReadThread = null, onDraw = countComposer } = props;
   const session = editing?.session ?? owner;
   const draft = useDraft(session, draftKey);
   const picks = useDraftPicks(owner, draftKey);
   const runtime = props.relay?.runtime ?? "native";
+  const models = useSkills(props.models, runtime, props.project ?? null, draft.text.startsWith("/"));
   const lastModel = useLastModel(owner, runtime);
   const saved = useSaved(savedSource);
   // A harness that cannot take a message into its running turn queues it, whatever the setting says.
@@ -269,7 +277,9 @@ export function Composer(props: ComposerProps) {
   const wanted = picks.agent ?? ownAgent ?? "";
   const agent = agents.some(item => item.name === wanted) ? wanted : "";
   const ownLevels = threadLevels(ownRecord);
-  const thinking = thinkingChoice(withOwnLevels(saved, provider, shownModel, ownLevels), provider, shownModel, runtime);
+  // A level or speed picked is for the thread's own model: what Codex keeps for the thread, or what a turn that runs goes on with.
+  const takesLevels = shownModel !== null && (ownLevels ? shownModel.id === ownLevels.model : turn !== "none" && shownModel.id === ownModel);
+  const thinking = thinkingChoice(withOwnLevels(saved, provider, shownModel, ownLevels), provider, shownModel, runtime, props.effortLimits);
   const speed = speedChoice(withOwnLevels(saved, provider, shownModel, ownLevels), provider, shownModel, runtime);
   const access = accessChoice({ picked: picks.access, thread: threadId === null ? null : { access: ownAccess }, defaultAccess: saved.defaultAccess });
   const modelsReady = models.state.state === "ready";
@@ -330,6 +340,8 @@ export function Composer(props: ComposerProps) {
   const overBy = Math.max(0, draft.text.length - MAX_DRAFT_CHARS);
   // The models note: what the composer would send with is not there, when a send would need it (a follow-up goes to the turn's model).
   const modelsNote = turn === "none" && !sending && (models.state.state === "failed" || models.state.state === "empty");
+  // Where the harness itself is the reason, its state says why.
+  const known = useStatus(models.profile), why = notReady(known) ? known : null;
   // A thread whose model the list no longer offers says so, and asks for a model.
   const modelGone = model.source === "gone" && model.label !== null;
   // A thread whose read failed says so, with Retry.
@@ -338,7 +350,7 @@ export function Composer(props: ComposerProps) {
   /** What a send goes with: the model given, its Thinking level and Speed as saved, and the access level shown. */
   const sendPicks = (chosen: NativeModel | null): ComposerSend["picks"] => {
     const levels = withOwnLevels(saved, provider, chosen, ownLevels);
-    const level = thinkingChoice(levels, provider, chosen, runtime)?.level ?? "";
+    const level = thinkingChoice(levels, provider, chosen, runtime, props.effortLimits)?.level ?? "";
     return { model: chosen?.id ?? null, modelLabel: chosen?.label ?? null, provider, thinking: level || null, speed: speedChoice(levels, provider, chosen, runtime)?.sends ?? null, permissionMode: access,
       ...(props.relay ? { modelOptions: chosen ? harnessOptionsOf(saved, runtime, provider, chosen) : {}, mode, agent } : {}) };
   };
@@ -393,7 +405,8 @@ export function Composer(props: ComposerProps) {
       send(chosen);
     } else if (turn !== "none" && chosen !== null) {
       const { thinking: effort, speed: serviceTier } = sendPicks(chosen);
-      props.onLevels?.({ model: chosen.id, modelLabel: chosen.label, ...(effort ? { effort } : {}), ...(serviceTier ? { serviceTier } : {}) });
+      // Codex goes on at a level of its own for a model without a pick. Claude Code would keep the last one, so it is told that there is none.
+      props.onLevels?.({ model: chosen.id, modelLabel: chosen.label, ...(effort || !ownLevels ? { effort } : {}), ...(serviceTier || !ownLevels ? { serviceTier } : {}) });
     }
     input.current?.focus();
     return true;
@@ -441,7 +454,7 @@ export function Composer(props: ComposerProps) {
     return undefined;
   });
 
-  const editor = useComposerInput(editing ? { ...props, session } : props, draft, input, send, { open: openPicker !== null, showModels: () => setOpenPicker("model") });
+  const editor = useComposerInput({ ...props, session, models }, draft, input, send, { open: openPicker !== null, showModels: () => setOpenPicker("model") });
   // A pending press belongs only to the text and files that were there at that press. An edit, a cancellation, a failed import or a
   // different destination ends it. Re-enter the ordinary send path with the current guard, never an earlier render's permission level.
   useLayoutEffect(() => {
@@ -575,7 +588,7 @@ export function Composer(props: ComposerProps) {
             )}
             {modelsNote && (
               <p data-tb="composer.note" data-tb-kind="models">
-                <NoteText lines={[{ id: models.state.state === "failed" ? "composer.off.modelsFailed" : "composer.off.noModels", values: { harness }, ...(models.state.reason ? { reason: models.state.reason } : {}) }]} />{" "}
+                {why ? <>{t("notice.harnessNotReady", { harness })}<HarnessAbout status={why} harness={harness} /></> : <NoteText lines={[{ id: models.state.state === "failed" ? "composer.off.modelsFailed" : "composer.off.noModels", values: { harness }, ...(models.state.reason ? { reason: models.state.reason } : {}) }]} />}{" "}
                 <button type="button" className={styles.configure} data-tb="composer.configure" onClick={pressOnce(() => onConfigure())}>
                   {t("composer.configure")}
                 </button>
@@ -625,19 +638,19 @@ export function Composer(props: ComposerProps) {
             {thinking !== null && shownModel !== null && (
               <ThinkingPicker choice={thinking} open={openPicker === "thinking"} onOpen={openPickerOf("thinking")} onPick={level => {
                 savedSource.saveThinking(provider, shownModel.id, level || null, runtime);
-                if (shownModel.id === ownLevels?.model) props.onLevels?.({ effort: level || null });
+                if (takesLevels) props.onLevels?.({ effort: level || null });
               }} />
             )}
             {speed !== null && shownModel !== null && (
               <SpeedPicker choice={speed} open={openPicker === "speed"} onOpen={openPickerOf("speed")} onPick={tier => {
                 savedSource.saveSpeed(provider, shownModel.id, tier || speed.standard, runtime);
-                if (shownModel.id === ownLevels?.model) props.onLevels?.({ serviceTier: tier || speed.standard });
+                if (takesLevels) props.onLevels?.({ serviceTier: tier || (ownLevels ? speed.standard : null) });
               }} />
             )}
             {props.relay && <HarnessOptions runtime={runtime} mode={mode} onMode={value => owner.picks.pickMode(draftKey, value)} agents={agents} agent={agent} onAgent={value => owner.picks.pickAgent(draftKey, value)}
               model={shownModel} provider={provider} source={savedSource} saved={saved} open={openPicker} show={setOpenPicker} />}
             {props.pickers}
-            <AccessPicker access={access} limits={props.limits} open={openPicker === "access"} onOpen={openPickerOf("access")} onPick={level => session.picks.pickAccess(draftKey, level)} />
+            <AccessPicker access={access} limits={props.limits} autoNote={shownModel?.row["asksInAuto"] === true ? t("composer.access.autoAsks", { harness }) : null} open={openPicker === "access"} onOpen={openPickerOf("access")} onPick={level => session.picks.pickAccess(draftKey, level)} />
             {inProject && (
               <span className={styles.workspace} data-tb="composer.workspace">
                 {t("composer.workspace.thisFolder")}

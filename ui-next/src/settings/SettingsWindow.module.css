@@ -108,8 +108,11 @@
   color: var(--text);
 }
 
-.elsewhere {
+.foot {
   margin-top: auto;
+}
+
+.elsewhere {
   padding: var(--space-2);
   color: var(--text-3);
   font-size: var(--fs-small);
@@ -129,8 +132,21 @@
 }
 
 .head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-4);
   max-width: var(--lane-w);
   padding-inline-end: var(--space-6);
+}
+
+.head > * {
+  grid-column: 1;
+  justify-self: start;
+}
+
+.head > .aside {
+  grid-column: 2;
+  align-self: center;
 }
 
 .head h2 {
@@ -167,6 +183,13 @@
 .close:hover {
   background: var(--raised);
   color: var(--text);
+}
+
+/* Here the window is as wide as it gets, and the close button stands beside the lane. */
+@media (width > 1144px) {
+  .head {
+    padding-inline-end: 0;
+  }
 }
 
 /* Narrow (NARROW_NARROW in shell/sizes.ts): the window is Settings, one of its two halves at a time. */

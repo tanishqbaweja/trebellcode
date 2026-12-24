@@ -3,8 +3,14 @@ import { useStore } from "zustand";
 import { pressOnce } from "../press/press-once";
 import { t } from "../strings/strings";
 import { Choice, Field, numberOf, Switch } from "./controls";
-import { isChanged, isOwn, sameValue, type OwnSetting, type Setting, type SettingValue, type ValueSetting, type Words } from "./table";
-import { settingsValues, useSettings, type Failure } from "./values";
+import { useParts } from "./parts";
+import { hasOwn } from "./places";
+import { sameValue } from "./same-value";
+import { useScope, useShown } from "./scope";
+import { Source, Differ } from "./source";
+import { isChanged, isOwn, nameOf, rowName, type OwnSetting, type Setting, type SettingValue, type ValueSetting, type Words } from "./table";
+import { valueWords } from "./value-words";
+import { useSettings, type Failure, type Making, type Patch, type Settings } from "./values";
 import styles from "./SettingsBody.module.css";
 
 // One setting, one row (SETTINGS-ROW-01): its name and what it does, its control, and under it what there is to say of it, how its save went
@@ -17,7 +23,17 @@ const say = ({ id, values }: Words): string => t(id, values);
 /** Whether a control takes the row's whole width under the words. */
 const isWide = ({ control }: Setting): boolean => control.kind === "switches" || (control.kind === "text" && control.lines !== undefined) || (control.kind === "own" && control.wide === true);
 
-function Row({ setting, words, marked, state, reason, slow = false, failure = null, children }: {
+/** A failed save, with the reason and a way to send it again. */
+export function SaveFailed({ failure, onRetry }: { readonly failure: Failure; readonly onRetry: () => void }) {
+  return (
+    <p className={styles.failure} role="alert" data-tb="settings.error">
+      {t("settings.saveFailed")} <span data-tb-data="">{failure.reason}</span>{" "}
+      <button type="button" data-tb="settings.retry" onClick={pressOnce(onRetry)}>{t("action.retry")}</button>
+    </p>
+  );
+}
+
+function Row({ setting, words, marked, state, reason, slow = false, failure = null, onRetry, back, children }: {
   readonly setting: Setting;
   /** What the ids of its words begin with. */
   readonly words: string;
@@ -26,43 +42,57 @@ function Row({ setting, words, marked, state, reason, slow = false, failure = nu
   readonly reason: Words | null;
   readonly slow?: boolean;
   readonly failure?: Failure | null;
+  readonly onRetry?: () => void;
+  /** What brings back the value the setting came with, or the general one. */
+  readonly back?: ReactNode;
   readonly children: ReactNode;
 }) {
-  const { id, name, about, control, takes, Line } = setting;
+  const { id, about, control, takes, project } = setting;
+  const { Line, Below } = useParts(id);
   const wide = isWide(setting);
   const group = control.kind === "switches";
   return (
-    <div className={wide ? `${styles.row} ${styles.wide}` : styles.row} data-tb="settings.row" data-tb-setting={id} data-tb-state={state} data-tb-marked={marked || undefined}
+    <div className={wide ? `${styles.row} ${styles.wide}` : styles.row} data-tb="settings.row" data-tb-setting={rowName(setting)} data-tb-harness={setting.of} data-tb-state={state} data-tb-marked={marked || undefined}
       role={group ? "group" : undefined} aria-labelledby={group ? `${words}n` : undefined}>
       <div className={styles.words}>
-        <p id={`${words}n`} className={styles.name}>{t(name)}</p>
-        <p id={`${words}a`}>{t(about)}</p>
+        <p id={`${words}n`} className={styles.name}>{nameOf(setting)}</p>
+        {about && <p id={`${words}a`}>{t(about)}</p>}
         {Line && <Line />}
+        {project && <Source setting={setting} keys={project} />}
         {takes && <p data-tb="settings.takesEffect">{t(takes)}</p>}
         {reason && <p id={`${words}r`} className={styles.reason} data-tb="settings.offReason">{say(reason)}</p>}
       </div>
       <div className={styles.control}>
         {slow && <span className={styles.saving} role="status" data-tb="settings.saving">{t("action.save.doing")}</span>}
         {children}
+        {back}
       </div>
-      {failure && (
-        <p className={styles.failure} role="alert" data-tb="settings.error">
-          {t("settings.saveFailed")} <span data-tb-data="">{failure.reason}</span>{" "}
-          <button type="button" data-tb="settings.retry" onClick={pressOnce(() => settingsValues.retry(id))}>{t("action.retry")}</button>
-        </p>
-      )}
+      {failure && onRetry && <SaveFailed failure={failure} onRetry={onRetry} />}
+      {Below && <div className={styles.below}><Below /></div>}
+      {project && !isOwn(setting) && <Differ setting={setting} keys={project} />}
     </div>
   );
 }
 
+/** The change that takes a place's own value away, so the general one counts there again. */
+const takenAway = (keys: readonly string[]): Patch => Object.fromEntries(keys.map(key => [key, undefined]));
+
+/** A setting's change where it is made: a place gets each part of a setting of several for itself, so none of them follows the general one. */
+export function changeHere(setting: ValueSetting, value: SettingValue, inPlace: boolean, shown: Settings): Making {
+  const change = setting.change(value);
+  return inPlace && setting.project && typeof change !== "function" ? { ...Object.fromEntries(setting.project.map(key => [key, shown[key]])), ...change } : change;
+}
+
 function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonly marked: boolean }) {
-  const { id, name, control, came } = setting;
+  const { id, name, named, control, came, project } = setting;
   const words = useId();
-  const shown = useStore(settingsValues.store, state => state.shown);
-  const since = useStore(settingsValues.store, state => state.saving[id] ?? null);
-  const failure = useStore(settingsValues.store, state => state.failed[id] ?? null);
+  const { place, values } = useScope();
+  const shown = useShown();
+  const own = useStore(values.store, state => (place ? state.shown : null));
+  const since = useStore(values.store, state => state.saving[id] ?? null);
+  const failure = useStore(values.store, state => state.failed[id] ?? null);
   const [slow, setSlow] = useState(false);
-  useEffect(() => settingsValues.show(id), [id]);
+  useEffect(() => values.show(id), [values, id]);
   useEffect(() => {
     if (since === null) return;
     const timer = setTimeout(() => setSlow(true), Math.max(0, since + SAVING_MS - Date.now()));
@@ -74,23 +104,33 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
   const value = shown === null ? came : setting.read(shown);
   const reason = shown === null ? null : (setting.off?.(shown) ?? null);
   const off = shown === null || reason !== null;
-  const change = (next: SettingValue): void => { if (!sameValue(next, value)) settingsValues.save(id, setting.change(next), name); };
-  const state = shown === null ? "unread" : reason ? "off" : failure ? "failed" : slow ? "saving" : isChanged(setting, shown) ? "changed" : "as-came";
-  const shared = { labelledBy: `${words}n`, describedBy: reason ? `${words}a ${words}r` : `${words}a`, off };
+  const change = (next: SettingValue): void => {
+    if (shown !== null && !sameValue(next, value)) values.save(id, changeHere(setting, next, place !== null, shown), name, named);
+  };
+  // In a project what is its own can be taken away, and here what is not as it came can be put back.
+  const hasIts = place !== null && project !== undefined && hasOwn(own ?? undefined, project);
+  const changed = shown !== null && (place ? hasIts : isChanged(setting, shown));
+  const state = shown === null ? "unread" : reason ? "off" : failure ? "failed" : slow ? "saving" : changed ? "changed" : "as-came";
+  const shared = { labelledBy: `${words}n`, describedBy: [setting.about && `${words}a`, reason && `${words}r`].filter(Boolean).join(" ") || undefined, off };
   const on = value as Readonly<Record<string, boolean>>;
+  const back = !changed || off ? null : place ? (
+    <button type="button" className={styles.back} data-tb="settings.useGeneral" aria-describedby={`${words}n`} onClick={pressOnce(() => values.save(id, takenAway(project ?? []), name, named))}>{t("settings.from.useGeneral")}</button>
+  ) : (
+    <button type="button" className={styles.back} data-tb="settings.putBack" aria-describedby={`${words}n`} title={t("settings.putBack.tip", { value: valueWords(setting, came) })} onClick={pressOnce(() => change(came))}>{t("action.putBack")}</button>
+  );
   return (
-    <Row setting={setting} words={words} marked={marked} state={state} reason={reason} slow={slow} failure={failure}>
-      {control.kind === "choice" && <Choice {...shared} control={control} value={value as string} name={t(name)} onChange={change} />}
+    <Row setting={setting} words={words} marked={marked} state={state} reason={reason} slow={slow} failure={failure} onRetry={() => values.retry(id)} back={back}>
+      {control.kind === "choice" && <Choice {...shared} control={control} value={value as string} name={nameOf(setting)} onChange={change} />}
       {control.kind === "switch" && <Switch {...shared} on={value === true} onChange={change} />}
       {control.kind === "number" && (
         <Field {...shared} numeric saved={value === null ? "" : String(value)} parse={text => numberOf(text, control)} placeholder={control.empty && t(control.empty)} unit={control.unit && t(control.unit)} onChange={change} />
       )}
-      {control.kind === "text" && <Field {...shared} saved={value as string} parse={text => ({ value: text.trim() })} lines={control.lines} placeholder={control.placeholder && t(control.placeholder)} onChange={change} />}
+      {control.kind === "text" && <Field {...shared} saved={value as string} parse={text => ({ value: text.trim() })} lines={control.lines} most={control.most} placeholder={control.placeholder && t(control.placeholder)} onChange={change} />}
       {control.kind === "switches" && (
         <ul className={styles.switches}>
           {control.switches.map(each => (
             <li key={each.value}>
-              <span><span id={words + each.value}>{t(each.name)}</span>{each.note && <small id={`${words}${each.value}n`}>{t(each.note)}</small>}</span>
+              <span><span id={words + each.value}>{t(each.name, each.named)}</span>{each.note && <small id={`${words}${each.value}n`}>{t(each.note)}</small>}</span>
               <Switch on={on[each.value] === true} option={each.value} labelledBy={words + each.value} describedBy={each.note ? `${words}${each.value}n` : undefined} off={off} onChange={next => change({ ...on, [each.value]: next })} />
             </li>
           ))}
@@ -103,10 +143,10 @@ function ValueRow({ setting, marked }: { readonly setting: ValueSetting; readonl
 function OwnRow({ setting, marked }: { readonly setting: OwnSetting; readonly marked: boolean }) {
   const words = useId();
   const changed = useSettings(settings => isChanged(setting, settings));
-  const { Own } = setting.control;
+  const { Own } = useParts(setting.id);
   return (
     <Row setting={setting} words={words} marked={marked} state={changed ? "changed" : "as-came"} reason={null}>
-      <Own labelledBy={`${words}n`} describedBy={`${words}a`} />
+      {Own && <Own labelledBy={`${words}n`} describedBy={setting.about && `${words}a`} />}
     </Row>
   );
 }

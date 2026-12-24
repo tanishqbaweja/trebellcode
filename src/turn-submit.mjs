@@ -198,16 +198,18 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     if(asked.speed)tiers[key]=asked.speed;else delete tiers[key];
     const picks={...saved,modelReasoningEfforts:efforts,modelServiceTiers:tiers};
     // Only the options the model offers survive turnStartParams. An empty pick must not revive another window's choices.
-    if(asked.harness==="cursor"||asked.harness==="codex")picks.modelOptionValues={[key]:asked.modelOptions};
+    if(["cursor","codex","claude"].includes(asked.harness))picks.modelOptionValues={[key]:asked.modelOptions};
     return picks;
   }
   const draftPaths=draft=>draft.attachments.map(file=>file.path);
   // Codex opens a file from the line of the message that names it, a document's with the file its text was put in (the file check's answer).
   // Every other harness gets an item for each file, and so does a queue, which keeps a message as every harness's is kept.
-  function messageInput({asked:{harness,draft},texts},{queued=false}={}){
-    if(harness!=="codex"||queued)return turnInput(queued?"queue":harness,draft.text,draftPaths(draft));
+  // skill: the one of Codex's the message starts with, which Codex reads as `$name` in the words with the skill beside them.
+  function messageInput({asked:{harness,draft},texts,skill=null},{queued=false}={}){
+    const words=skill?`$${skill.name}${skill.rest}`:draft.text;
+    if(harness!=="codex"||queued)return turnInput(queued?"queue":harness,words,draftPaths(draft));
     const names=new Map(draft.attachments.map(file=>[file.path,attachmentName(file.name.trim()||file.path)]));
-    return turnInput(harness,draft.text,draftPaths(draft),{displayName:path=>names.get(path)??attachmentName(path),textPath:path=>texts.get(path)??null});
+    return [...turnInput(harness,words,draftPaths(draft),{displayName:path=>names.get(path)??attachmentName(path),textPath:path=>texts.get(path)??null}),...(skill?[{type:"skill",name:skill.name,path:skill.path}]:[])];
   }
   // The level and tier a Codex turn names. Codex goes on with those of the turn before, so a level nobody picked is said too: the thread's
   // own while it stays on its model, else the model's. A tier nobody picked is the thread's, or the person's Codex settings', to say.
@@ -312,7 +314,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
   async function harnessCompaction(record,thread){
     let turnId=null;
     try{
-      const answer=await untilCancelled(record,request(record.window,"thread/compact/start",{threadId:thread.id},own(record)));
+      const answer=await untilCancelled(record,request(record.window,"thread/compact/start",{threadId:thread.id},{...own(record),automatic:true}));
+      if(answer?.skipped){stepEvent(record,"compaction","skipped");return false}
       turnId=answer?.turn?.id?String(answer.turn.id):null;
       const ended=turnId?await untilCancelled(record,harnesses.turnEnd(thread.id,turnId,record.abort.signal)):null;
       checkCancel(record);
@@ -473,7 +476,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     }
   }
   // A follow-up sent into the running turn (COMPOSER-FOLLOW-01), shown there as the person's message under its client id. Answers "missed"
-  // when that turn was over before the harness took it.
+  // when that turn was over before the harness took it, and "queue" when the program that runs takes none.
   async function steerStep(record,thread,turnId,capabilities){
     const {asked}=record;
     if(!capabilities.steering)return refuse(record,"cannot-steer",`${harnessName(asked.harness)} cannot take a message into its running turn. Queue it instead.`);
@@ -482,6 +485,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     try{steered=await request(record.window,"turn/steer",{threadId:thread.id,expectedTurnId:turnId,input:messageInput(record),...harnessThreadOptions(asked.harness,{permissionMode:asked.permissionMode}),...(asked.harness==="codex"?{permissionProfile:asked.permissionMode}:{})},{clientId:record.clientMessageId,submitReceipt:record.receipt,...own(record)})}
     catch(error){
       if(await turnOver(record,thread.id,turnId,error))return "missed";
+      // The harness's program takes none, whatever its kind can (an older Antigravity): the message waits for the next turn.
+      if(error?.rpcData?.cannotSteer){stepEvent(record,"steer","skipped");return "queue"}
       stepEvent(record,"steer","failed");return fail(record,{code:"not-steered",message:plain(error)});
     }
     record.turnId=String(steered?.turnId||turnId);
@@ -579,10 +584,15 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     if(record.relay&&!thread){
       const name=harnessName(asked.harness);
       if((environmentId??null)!==null)return refuse(record,"not-yet",`${name} cannot start in another environment from this window yet. Pick a project on this computer, or use the classic window.`);
-      record.profile=harnesses.profile(asked.harness,asked.profile??null);
+      const place=projectless?null:{path:cwd,environmentId:null};record.profile=harnesses.profile(asked.harness,asked.profile??null,place);
+      if(!record.profile&&harnesses.off?.(place).includes(asked.harness))return refuse(record,"profile-unavailable",`${name} is switched off for new threads ${place?"of this project":"here"}. Pick another harness, or switch it on in Settings.`);
       if(!record.profile)return refuse(record,"profile-unavailable",`${name} has no profile turned on${asked.profile?" under that name":""}. Turn one on in Settings, then send the message again.`);
     }
     checkRuntime(record,environmentId);
+    if(asked.harness==="codex"&&services.codexSkill){
+      record.skill=await untilCancelled(record,Promise.resolve(services.codexSkill({text:asked.draft.text,folder:thread?.cwd??cwd??null})).catch(()=>null));
+      checkRuntime(record,environmentId);
+    }
     if(thread){
       // A running turn's follow-up takes the thread's settings, not the submit's model. It does check its files. If the turn
       // ends during that check it goes as an ordinary turn, and a steer never goes into a different turn: it waits behind that one.
@@ -601,7 +611,9 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
           running=busy(record.threadId,record);
         }
         if(steer&&running?.turnId===meant){
-          if(await steerStep(record,thread,meant,capabilities)!=="missed")return;
+          const went=await steerStep(record,thread,meant,capabilities);
+          if(went==="queue")return queueStep(record,thread,{projectless,capabilities});
+          if(went!=="missed")return;
           checkRuntime(record,environmentId);running=busy(record.threadId,record);
         }
         if(steer&&!goesNext(record))return;
@@ -621,7 +633,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     }
     if(!checked&&checksFiles)await filesStep(record,environmentId);
     checkRuntime(record,environmentId);
-    const compacted=thread&&capabilities.compaction&&await compactStep(record,thread);
+    const compacted=thread&&capabilities.compaction===true&&await compactStep(record,thread);
     checkRuntime(record,environmentId);
     if(!thread&&projectless){
       if(!services.generalWorkspace)return fail(record,{code:"no-general-folder",message:"This server has no folder for General chats, so the message was not sent."});

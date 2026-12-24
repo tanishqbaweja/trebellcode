@@ -14,7 +14,7 @@ import { normalizeRuntimeModelServiceTier } from "./model-service-tier.mjs";
 import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT, normalizeModelOptionSettings } from "./model-options.mjs";
 import { harnessTurnOptions } from "./turn-start-params.mjs";
 import { DEFAULT_MODEL_PROVIDER, normalizeProviderId } from "./provider-manager.mjs";
-import { keptSettings, SettingNotSaved } from "./new-settings.mjs";
+import { harnessList, keptSettings, SettingNotSaved } from "./new-settings.mjs";
 import { isRetiredProviderSelection, migrateLegacyProjectSettings, migrateLegacyProviderSettings, migrateLegacyQueueItems } from "./legacy-provider-migration.mjs";
 
 const DEFAULT_STATE = Object.freeze({
@@ -106,6 +106,8 @@ function normalizeStorageCleanup(value={}){
   return {
     attachmentsAfterDays:normalizeRetentionDays(raw.attachmentsAfterDays),
     terminalHistoryAfterDays:normalizeRetentionDays(raw.terminalHistoryAfterDays),
+    // The rule for old steps (SETTINGS-STORAGE-01), which only the new UI sets: it stands there once there is one.
+    ...(normalizeRetentionDays(raw.stepsAfterDays)===null?{}:{stepsAfterDays:normalizeRetentionDays(raw.stepsAfterDays)}),
   };
 }
 function normalizeRuntimeInstances(value){
@@ -148,6 +150,7 @@ export const PROJECT_SCOPED_SETTING_KEYS=Object.freeze([
   "sourceControlTextModel",
   "sourceControlCustomInstructions",
   "sourceControlFollowTemplates",
+  "harnessesOff",
 ]);
 function normalizeScopedSetting(key,value){
   if(key==="defaultModel"){const text=String(value??"").trim();return text||null}
@@ -161,6 +164,7 @@ function normalizeScopedSetting(key,value){
   if(key==="sourceControlCustomInstructions")return String(value??"").trim().slice(0,12000);
   if(key==="sourceControlFollowTemplates")return value!==false;
   if(key==="autoPull")return Boolean(value);
+  if(key==="harnessesOff")return harnessList(value);
   return undefined;
 }
 function normalizeScopedObject(value={}){
@@ -298,10 +302,13 @@ export class TrebellStateStore {
       sourceControlTextModel:normalizeScopedSetting("sourceControlTextModel",this.state.settings.sourceControlTextModel),
       sourceControlCustomInstructions:normalizeScopedSetting("sourceControlCustomInstructions",this.state.settings.sourceControlCustomInstructions),
       sourceControlFollowTemplates:normalizeScopedSetting("sourceControlFollowTemplates",this.state.settings.sourceControlFollowTemplates),
+      harnessesOff:normalizeScopedSetting("harnessesOff",this.state.settings.harnessesOff),
     };
     const id=normalizeEnvironmentId(environmentId);if(!id)return clone(base);
     return {...clone(base),...clone(this.state.settings.environmentDefaults?.[id]||{})};
   }
+  /** The harnesses that are off for new threads of a project, or of a General chat with no path (HARNESS-USE-01). */
+  harnessesOffIn({path=null,environmentId=null}={}){return (path?this.projectSettings(path,environmentId).effective:this.environmentDefaults(environmentId)).harnessesOff}
   projectSettings(path,environmentId=null){
     const project=this.project(path,environmentId);const defaults=this.environmentDefaults(environmentId);const overrides={...(project?.settingsOverrides||{})};
     if(project){

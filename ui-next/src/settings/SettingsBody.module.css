@@ -41,12 +41,27 @@
   color: var(--text);
 }
 
+/* Facts about the value stand quieter than what the setting does. */
+.words p[data-tb="settings.source"],
+.words p[data-tb="settings.takesEffect"] {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
 .control {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--space-2);
+  gap: var(--space-1) var(--space-2);
   max-width: 20rem;
+}
+
+/* Put back stands under the control, at the row's end. */
+.control > .back {
+  flex: 0 0 100%;
+  text-align: end;
+  font-size: var(--fs-small);
 }
 
 .wide .control {
@@ -66,6 +81,115 @@
 
 .words .reason {
   color: var(--text);
+}
+
+/* What stands under a row in its width: more of the setting, and the places that differ. */
+.below,
+.differ {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.below > .lines {
+  justify-self: stretch;
+}
+
+.quiet {
+  color: var(--text-2);
+}
+
+/* What a section says beside its name, where no window stands around it. */
+.aside {
+  display: flex;
+  justify-content: flex-end;
+}
+
+.differ > button,
+.link,
+.back,
+.foot {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-2);
+  text-align: start;
+  cursor: pointer;
+}
+
+.differ > button span {
+  display: block;
+}
+
+.differ > button,
+.link,
+.back {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.link {
+  color: var(--text);
+}
+
+.differ > button:hover,
+.link:hover,
+.back:hover {
+  color: var(--text);
+}
+
+.differ ul,
+.plain {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.differ li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-4);
+  padding: var(--space-1) 0 var(--space-1) var(--space-4);
+}
+
+.differ li .back {
+  margin-inline-start: auto;
+}
+
+.group {
+  margin: var(--space-4) 0 var(--space-1);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-weight: normal;
+}
+
+/* The rail's foot looks like a section's place in it, with its count at the end. */
+.foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  min-height: var(--row-h);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-ctl);
+}
+
+.foot:hover,
+.foot[aria-current] {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.means {
+  display: block;
+  max-width: 24rem;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-ui);
+  white-space: normal;
 }
 
 .field {

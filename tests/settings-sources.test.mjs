@@ -22,12 +22,13 @@ async function world(t){
 
 test("SETTINGS-SOURCE-01, SETTINGS-CHANGED-01: only the places with values of their own are named, a project's older fields count as its own, and what nobody sets is no setting",async t=>{
   const state=(await world(t)).state();
-  assert.deepEqual([settingsSources(state).environments,settingsSources(state).projects],[[],[]]);
-  state.upsertEnvironment({id:"wsl-ubuntu",name:"Ubuntu",type:"wsl",distro:"Ubuntu"});state.updateEnvironmentDefaults("wsl-ubuntu",{autoPull:true});
+  assert.deepEqual([settingsSources(state).systems,settingsSources(state).environments,settingsSources(state).projects],[[],[],[]]);
+  state.upsertEnvironment({id:"here",name:"This computer",type:"local"});state.upsertEnvironment({id:"old",name:"Old server",type:"ssh",enabled:false});state.upsertEnvironment({id:"wsl-ubuntu",name:"Ubuntu",type:"wsl",distro:"Ubuntu"});state.updateEnvironmentDefaults("wsl-ubuntu",{autoPull:true});
   for(const path of ["/work/parser","/work/site","/work/old"])state.touchProject(path);
   state.updateProjectSettings("/work/parser",null,{defaultPermissionMode:"full"});state.touchProject("/work/old",{permissionMode:"auto"});
   // A general value the person changed is not how it came, and a value equal to the general one is still the project's own.
   state.updateSettings({defaultPermissionMode:"full",activeProjectId:"p-1"});
+  assert.deepEqual(settingsSources(state).systems,[{id:"wsl-ubuntu",name:"Ubuntu"}],"every system in use, whether it has values of its own or not");
   const {defaults,environments,projects}=settingsSources(state),id=path=>state.project(path).id;
   assert.deepEqual(environments,[{id:"wsl-ubuntu",name:"Ubuntu",overrides:{autoPull:true}}]);
   assert.deepEqual(projects.sort((a,b)=>a.name.localeCompare(b.name)),[{id:id("/work/old"),name:"old",environmentId:null,overrides:{defaultPermissionMode:"auto"}},{id:id("/work/parser"),name:"parser",environmentId:null,overrides:{defaultPermissionMode:"full"}}]);

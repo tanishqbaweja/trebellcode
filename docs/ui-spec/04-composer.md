@@ -8,8 +8,16 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (S2-claude): COMPOSER-FOLLOW-01: a message sent into an OpenCode 2 turn no longer waits for its command either (check g). COMPOSER-SLASH-01: OpenCode 2's commands run, and so do commands kept in folders (check h). COMPOSER-ATTACH-01: a picture goes as what it is, whatever its name ends with (check f).
+- 2026-12-24 (S2-claude): COMPOSER-EFFORT-01: Claude Code's levels over a limit are off with whose limit it is (check e), None turns its thinking off (check f), and Ultracode is a switch (check g). COMPOSER-ACCESS-01: Auto says when the model has none (check f).
+- 2026-12-24 (S2-claude): COMPOSER-HARNESS-03: a switch that would end Claude Code's background work asks first (check c).
+- 2026-12-24 (S2-claude): COMPOSER-FOLLOW-01: a message sent into a Claude Code turn no longer cuts off the command that runs (check g).
+- 2026-12-24 (S2-claude): COMPOSER-HARNESS-01: a model, level or speed picked while Claude Code works reaches the turn that runs, and no longer costs its background work (check f).
 - 2026-12-24 (M3-spec): COMPOSER-HARNESS-02 and COMPOSER-PICKS-01: a draft starts as "New threads start with" in Settings says, for its project too, or on the second choice while a plan is used up; harnesses that are switched off are not offered, and a profile shows its colour. The classic UI's Default model counts in the classic UI alone. COMPOSER-HARNESS-03: the picker is named Profile, as a profile is not an account, and serves Codex too. COMPOSER-MODEL-01: the picker of a Trebell Native thread lists the models of the thread's own provider, then opens those of every other provider with a key; a model the installed version of a harness does not know stands last with the version it needs, and a project's own models are listed. COMPOSER-SEND-01 and COMPOSER-SLASH-01: Configure and `/model` open Settings at the provider's key or the harness's row, and a skill that is switched off is not in the menu. COMPOSER-CONTEXT-01: the meter's tooltip says what the turn and the thread cost. COMPOSER-DRAFT-01: a draft keeps the servers and skills switched for it. Reason: 10-usage (USAGE-COUNT-01), 17-harnesses, 18-connections (CONNECT-SKILLS-01, CONNECT-SCOPE-01) and 19-providers.
 - 2026-12-24 (S2-flow): COMPOSER-SEND-01: behind a turn that ended with a proposed plan the empty composer's button is Carry it out (CONV-PROPOSAL-01).
+- 2026-12-24 (S2-acp2): COMPOSER-SLASH-01: the skills of Codex, Cursor and Antigravity are in the menu (check h).
+- 2026-12-24 (S2-acp2): COMPOSER-SLASH-01: Compact runs in every harness (check g).
+- 2026-12-24 (S2-acp2): COMPOSER-FOLLOW-01: Grok Build and Antigravity take a message into their running turn (check e), and one an agent takes in as its turn ends stands in that turn (check c).
 - 2026-12-24 (S2-flow): COMPOSER-CONTINUE-01: a stopped or failed turn goes on without a message.
 - 2026-12-24 (S2-flow): COMPOSER-FOLLOW-01: a message that just missed its turn goes next (check c), and a command of the agent's is queued during a turn (check f).
 - 2026-12-24 (S2-asks): COMPOSER-ACCESS-01: a level that Claude Code's settings or an organization's Codex rules turn off shows as off with whose settings do it, and a thread on it sends once another one is picked.
@@ -162,6 +170,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A file refused never leaves a chip; the files taken with it stay.
   - A remove button takes away only its own chip, once (COMPONENT-PRESS-01): the second click of a double click, or the repeats of a held Enter, never remove the next chip that comes under it. The keyboard goes to the next chip, else the previous, else the text box.
   - Attaching works in a browser tab without the desktop bridge, through the browser's picker.
+  - A picture is sent as what it is, by its first bytes: a JPEG saved as `.png` goes as a JPEG to every agent but Trebell Native, whose requests stay as they are.
   - The chips take at most a quarter of the composer's height and scroll inside it, so ten screenshots never push the end of the conversation out of reach (LEDGER-COMP-17).
 - **Checks:**
   - a. Given a 12 MB PNG and a 1 MB text file dropped together, then the PNG is refused by its name with the 10 MB limit and the text file attaches.
@@ -169,6 +178,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given two chips, when the person double clicks the first one's remove button, then only the first chip goes, and the keyboard is on the second one's remove button.
   - d. Given 98 files attached, when the person attaches 5 more, then 2 are added and the note line says 3 were left out.
   - e. Given a browser tab with no desktop bridge, when the person attaches a file with the picker, then its chip shows once it is in.
+  - f. Given a JPEG named `photo.png`, then each agent that takes pictures gets it as `image/jpeg`, and Trebell Native what it got before.
 - **Test hooks:** `data-tb="composer.attach"`; `data-tb="composer.drop"`; `data-tb="composer.chip"` with `data-tb-state="uploading|attaching|attached"` and `data-tb-file-kind="image|audio|video|document|pasted|file"` (`pasted` for a long paste's text file, COMPOSER-PASTE-01); `data-tb="composer.chipRemove"`.
 - **Sources:** `ui/src/App.jsx:393-399`, `:4870-4920`; `src/gui-server.mjs:3713-3761`; `src/attachment-line.mjs:22`; LEDGER-COMP-3, LEDGER-COMP-4, LEDGER-COMP-17, LEDGER-COMP-54, LEDGER-COMP-147, LEDGER-COMP-182.
 
@@ -234,7 +244,9 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A command that runs leaves no message in the thread; `/plan` leaves the plan request in the draft.
   - A command that reaches the server and fails says so in the note line, and the draft is kept.
   - Each name shows once. Where Trebell and the harness both have a command of a name that can run here, Trebell's runs. A harness Trebell cannot compact keeps its own `/compact`, if it lists one.
+  - The skills an agent finds for the project, in the person's own folders and in its plugins are commands of the harness's too, by their names. Claude Code, OpenCode, Muse Code and Grok Build list them themselves. Codex is asked for its own (`skills/list`), and gets a message that starts with one as Codex names it, `$triage`, with the skill beside it. For Cursor and Antigravity the server reads the folders their makers name, where their session does not list them. They are read once the person types a slash, for a project on this computer.
   - A harness's command is its own message: picking it completes the word, what follows is its argument, and it goes as typed. Typed out in full, Enter sends it.
+  - A command kept in a folder has the folder in its name (`/git/commit`), and runs like any other.
   - A skill that is off for the thread or the draft is not in the menu, and is there again as soon as it is switched on (CONNECT-SKILLS-01, M3).
 - **Checks:**
   - a. Given an open Native thread, when the person types "/", then the menu offers `/compact`, `/plan`, `/model`, `/palette` and `/new`; on the start screen it offers no `/compact`.
@@ -243,7 +255,9 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - d. Given the models still loading, when the person types "/palette" and presses Enter, then the palette opens.
   - e. Given the menu open, when the person presses Escape and moves the caret with Home and End, then the menu stays shut; typing a letter opens it again.
   - f. Given Claude Code listing `review`, `compact` and `release-notes`, then the menu offers Trebell's commands, then `review` and `release-notes`; "rev" and Enter completes "/review ", and "/review the parser" and Enter sends exactly that.
-  - g. Given a Cursor thread, when its session lists `deploy`, then the open menu offers `deploy` in place of the earlier list, and `/compact` says it could not run.
+  - g. Given a Cursor thread, when its session lists `deploy`, then the open menu offers `deploy` in place of the earlier list, and `/compact` runs.
+  - h. Given a Codex thread whose project has the skill `triage`, when the person types "/tri" and Enter, then the draft reads "/triage ", and "/triage the last run" reaches Codex as that skill with those words.
+  - i. Given an OpenCode 2 thread whose OpenCode lists `git/commit`, then "/git/commit the docs too" and Enter runs that command with "the docs too".
 - **Test hooks:** `data-tb="composer.menu"` with `data-tb-kind="command"`; `data-tb="composer.menu.item"` with `data-tb-command`.
 - **Sources:** `ui/src/App.jsx:765-785`, `:1006-1013`, `:1046-1064`; `ui/src/turn-support.js:322-340`; LEDGER-COMP-5, LEDGER-COMP-6, LEDGER-COMP-7, LEDGER-COMP-37, LEDGER-COMP-59, LEDGER-COMP-176, LEDGER-COMP-181.
 
@@ -284,13 +298,19 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Thinking and Speed are kept apart: picking Fast never changes Thinking, and picking Max never changes Speed.
   - Default sends no level (`thinking` null), so the turn runs at the provider's own level, as the classic's Default does (PRIN-NATIVE-01); picking it clears the model's saved level.
   - A model with a measured level shows that level with nothing saved and offers no Default; every other model offers Default first.
+  - Claude Code's settings can limit a model's level (`maxEffortLevel`, for all models or one), and a higher one would quietly run at the limit. The levels over it stand in the list with whose settings stop there, "Your organization's Claude Code settings stop at High.", and cannot be picked; one saved before shows and goes as the limit.
+  - None on a Claude Code model is an answer without thinking first, for a quick, small question. Only the models that can do that offer it, by Claude Code's documentation: those before Opus 5.5, Sonnet 5.5 and Haiku 5.5, and no Fable model.
+  - Ultracode, on Claude Code's models with Extra high, is a switch among the model's own options and no level: Claude Code plans a large task and spreads it over many agents by itself, at whatever level Thinking has.
   - The levels' names are strings of the UI, one for each level Trebell Native has (`composer.thinking.level.*` in `strings.md`), since the server sends their ids only. A level with no string of its own (another harness's, M2) reads as its id comes from the server.
 - **Checks:**
   - a. Given GPT-6 Luna on OpenAI and nothing saved for it, then Thinking reads Max, marked as its default, and offers None, Low, Medium, High, Extra high and Max, with no Default; picking Fast keeps Max.
   - b. Given Fast picked, when the person sends, then the submit has `speed` `fast` and `thinking` as picked; after a reload both are still picked.
   - c. Given a model with no levels, then no Thinking picker shows.
+  - e. Given Claude Code settings of an organization with `maxEffortLevel` `high` and Max saved for the model, then Thinking reads High, Extra high and Max are off with the reason, and the message goes with High.
+  - f. Given a Claude Code thread on Claude Opus 5, when the person picks None and sends, then Claude Code runs the message with its thinking turned off; given High again, then it thinks again, in the same Claude Code. Given Claude Opus 5.5, then None is not offered.
+  - g. Given Ultracode turned on for a Claude Code model, then the next message runs with it at the level Thinking has, and turned off, without it.
   - d. Given GPT-5.6 on OpenAI and nothing saved for it, then Thinking reads Default and offers Default, then Low, Medium, High and Extra high, and a send carries `thinking` null; given High picked and then Default, the model's saved level is cleared and the next send carries `thinking` null again.
-- **Test hooks:** `data-tb="composer.thinking"` with `data-tb-level` (the level's id, empty for Default); `data-tb="composer.thinking.option"` with `data-tb-level` and `aria-checked`; `data-tb="composer.speed"` with `data-tb-speed`; `data-tb="composer.speed.option"` with `data-tb-speed` and `aria-checked`.
+- **Test hooks:** `data-tb="composer.thinking"` with `data-tb-level` (the level's id, empty for Default); `data-tb="composer.thinking.option"` with `data-tb-level`, `aria-checked` and, over the limit, `aria-disabled`; `data-tb="composer.thinking.why"`; `data-tb="composer.speed"` with `data-tb-speed`; `data-tb="composer.speed.option"` with `data-tb-speed` and `aria-checked`.
 - **Sources:** `src/model-reasoning-effort.mjs:38-96`; `src/native-configuration.mjs:61-63`; `src/codex-model-catalog.mjs:41-57`; `src/model-service-tier.mjs:110-144`; `ui/src/App.jsx:1243`, `:5273-5286`; PRIN-NATIVE-01; LEDGER-COMP-29, LEDGER-COMP-32, LEDGER-COMP-33, LEDGER-COMP-153, LEDGER-COMP-154.
 
 ### COMPOSER-ACCESS-01 The access level
@@ -303,6 +323,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - The level the agent works at is the thread's own, never what a window's composer shows: a thread running in the background keeps its own level whatever another composer picks (PRIN-THIN-01).
   - Auto-accept edits is sent as itself, never turned into Supervised.
+  - Some of Claude Code's models have no Auto, and Claude Code then asks for every step. Where it says which have it, Auto's place in the list says so for the others, "Claude Code asks for every step with this model." Auto can be picked and sent all the same.
   - A level is off only where the harness said so. Limits that cannot be read turn nothing off, and a turn that its harness refuses says so itself. The reason names whose settings they are, an administrator's before the person's own.
   - The limits are asked for as a composer shows, and again as the person comes back to the window, since such a setting is changed somewhere else.
   - Only a new draft starts from a default. An existing thread needs its own record or a turn naming its access level. An item or phase alone does not count. If the record names no recognised level, use Supervised, never the global or project default. A local pick still wins for the next send.
@@ -310,6 +331,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - a. Given a Native thread at Supervised, when the person picks Auto-accept edits and sends, then the submit has `permissionMode` `edits`, the turn's meta reads "Auto-accept edits", and a write in that turn shows no approval card.
   - b. Given a thread that last ran at Full access, when it opens, then the picker reads Full access.
   - d. Given a project whose Claude Code settings turn Full access off, then in its threads the picker shows it as off with "This project's Claude Code settings turn Full access off.", a press on it changes nothing, and a thread at Full access sends nothing until another level is picked.
+  - f. Given a Claude Code model that Claude Code does not mark as having Auto while it marks another, then the line stands under Auto, and Send stays as it was; given a Claude Code that marks none, then no line shows.
   - e. Given the setting taken away in an editor, when the person comes back to the window, then the note goes and Send is on.
   - c. Given a cached Full access thread whose latest turn now says Read only, on reconnect Enter sends nothing until the resume and the new history have arrived. The next submit uses Read only unless the person picked another level.
 - **Test hooks:** `data-tb="composer.access"` with `data-tb-access="supervised|edits|auto|full|read-only"`; `data-tb="composer.access.option"` with `data-tb-access`, `aria-checked` and, for a level that is off, `aria-disabled`; `data-tb="composer.access.why"` for its reason; `data-tb="composer.note"` with `data-tb-kind="level-off"`.
@@ -329,7 +351,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Mode and Agent are the thread's own until the person picks (COMPOSER-PICKS-01). An agent the harness no longer lists is shown and sent as Default.
   - Thinking, Speed and options are kept for each harness and model apart: a pick for a Cursor model never changes a Native model of the same name.
   - What the app's default harness is, does or fails to do changes nothing here (PRIN-NATIVE-01).
-  - A model, level or speed picked while a Codex turn runs goes to that turn too, from its next step on. The composer says whether the turn took it or the next message will.
+  - A model, level or speed picked while a turn of Codex or Claude Code runs goes to that turn too, from its next step on. The composer says whether the turn took it or the next message will.
+  - Another model, level or speed never costs a Claude Code thread its background work: the Claude Code that runs is told, and only one too old for that is started again, which it says it will not do while such work runs (WIRE-CLAUDE-01).
   - Codex keeps a thread's level and speed itself (WIRE-CODEX-03). An open Codex thread shows its own while the composer is on its model, and a pick changes the thread's as well as the one saved for the model. On another model the saved picks show. Codex's speeds have the names Codex gives them. The speed of the person's own Codex settings shows until one is picked and is never sent; Standard, once picked, is.
 - **Checks:**
   - a. Given Codex as the app's default, for each of the seven harnesses: when its thread opens, then its composer has the keyboard and names its model, its profile's list is asked for once, and a message goes as one submit with that harness, no provider and the thread's own access level.
@@ -337,6 +360,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given Antigravity listing a stand-in model until its first session, when its real list comes, then the open composer shows the thread's model again and keeps the draft.
   - d. Given a dropped connection, then the draft and the keyboard stay, and Send works again once the new socket grants the harness; without the grant the thread is open for reading.
   - e. Given a Codex thread that last ran at High and Fast, then its composer shows both and the next message names High; given Default picked, then the thread goes on at its model's own level.
+  - f. Given a Claude Code turn that runs a command, when the person picks another model, then the running Claude Code is told, the note line says "Claude Code goes on with it from its next step.", the turn says "From here on Claude Code works with Claude Sonnet 5." and its line names that model; given a level picked meanwhile, then the line says "Claude Code has it, and uses it with your next message at the latest."; given one picked at rest, then nothing is sent until the next message.
 - **Test hooks:** `data-tb="composer.mode"`, `data-tb="composer.agent"`, `data-tb="composer.modelOption"` with `data-tb-option`.
 - **Sources:** `ui/src/harness-turn-options.js`; `ui/src/App.jsx:1242-1255`; `src/turn-start-params.mjs`; PRIN-NATIVE-01; LEDGER-COMP-63, LEDGER-COMP-70, LEDGER-COMP-75, LEDGER-COMP-78, LEDGER-COMP-82, LEDGER-COMP-90, LEDGER-COMP-121, LEDGER-COMP-126.
 
@@ -367,12 +391,14 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Data:** the profiles that can take a thread over (`continues` in `GET /api/harnesses`); `thread/runtimeInstance/set`, which checks the picked one, and `thread/runtimeInstance/updated`.
 - **Rules:**
   - Only a press on a profile switches it, never a refusal, a sign-out or a turned-off profile.
+  - What Claude Code still does in the background ends with the switch, so the person is asked first: "Claude Code still runs npm run dev in the background. Switching to Work ends it.", with "Keep it running", which has the keyboard, and "Switch and end it". The classic has no question for it: it is refused with the same words, and picking the profile again, once a second has passed, is the yes.
   - A profile with a folder of its own is not offered, since it does not have the conversation.
   - For Codex the shared folder is the settings folder: each profile keeps a sign-in folder of its own (HARNESS-PROFILE-01).
 - **Checks:**
   - a. Given Personal and Work on one folder and Client on its own, then the picker offers Personal and Work; when Work is signed out, picking it says so and keeps Personal and the draft.
+  - c. Given a Claude Code thread with `npm run dev` still running in the background, when the person picks another profile, then nothing is switched until they say so; Escape or "Keep it running" leaves the thread, its work and its profile as they were.
   - b. Given two Codex profiles that share chats, when the person picks the other in an open thread, then its next message goes to the other account and its model list is that account's.
-- **Test hooks:** `data-tb="composer.profile"` with `data-tb-profile`; `data-tb="harness.colour"`.
+- **Test hooks:** `data-tb="composer.profile"` with `data-tb-profile`; `data-tb="dialog.endsWork"`; `data-tb="harness.colour"`.
 - **Sources:** `src/agent-relay.mjs` (`thread/runtimeInstance/set`); LEDGER-COMP-91.
 
 ## Sending
@@ -444,15 +470,17 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - The button's word says what Enter will do; it changes with the setting, the draft and the turn's state, never while a press is on its way.
   - A follow-up is one submit with `followUp`; nothing else is sent for it.
-  - A harness that cannot take a message into its running turn (Cursor, Grok Build, Antigravity) queues it, whatever the setting says, and the button reads "Queue".
-  - A message sent into a turn that has just completed goes next by itself: it starts the thread's next turn, or waits in the queue when another turn runs by then. When the person stopped that turn, or it failed, nothing starts by itself, as with the queue: the message comes back to the composer with the reason, and the next press sends it as a new message.
+  - A harness that cannot take a message into its running turn (Cursor) queues it, whatever the setting says, and the button reads "Queue". Where only the program that runs cannot (the Antigravity server before Google's own program), the button reads "Steer" and the server queues the message.
+  - A message sent into a turn never ends what the turn waits on. Claude Code and OpenCode 2 move a running command or subagent to the background and read the message at once; the command goes on as background work, whose step runs until it is done.
+  - A message sent into a turn that has just completed goes next by itself: it starts the thread's next turn, or waits in the queue when another turn runs by then. One the agent did take in as its turn came to its end stands in that turn, which ends after it. When the person stopped that turn, or it failed, nothing starts by itself, as with the queue: the message comes back to the composer with the reason, and the next press sends it as a new message.
   - A message that starts with a command of the agent's own runs as a turn of its own, so during a turn it is queued, whatever the setting says, and the button reads "Queue". Its Send now is off while the turn runs and says why.
 - **Checks:**
   - a. Given a running Native turn and `followUpMode` `queue`, when the person types "Then run the tests", then the button reads "Queue"; Enter sends a submit with `followUp` `queue`, and the follow-up shows in the queue.
   - b. Given `followUpMode` `steer`, then the button reads "Steer", and Enter sends `followUp` `steer`; the message shows inside the running turn.
-  - c. Given a message sent into a turn that completes at that moment, then it starts the next turn, once, and nothing comes back; given a turn the person stopped or that failed at that moment, then the draft is back, in front of what was typed since, with the reason in the note line.
+  - c. Given a message sent into a turn that completes at that moment, then it starts the next turn, once, and nothing comes back; given one the agent took in at that moment, then the turn's end holds it; given a turn the person stopped or that failed at that moment, then the draft is back, in front of what was typed since, with the reason in the note line.
   - d. Given a follow-up with a file, when it is steered in, then the file is named under its message.
-  - e. Given `followUpMode` `steer` and a running turn, then a Claude Code, OpenCode or Muse Code draft reads "Steer", and a Cursor, Grok Build or Antigravity one "Queue".
+  - e. Given `followUpMode` `steer` and a running turn, then a Claude Code, OpenCode, Muse Code, Grok Build or Antigravity draft reads "Steer", and a Cursor one "Queue".
+  - g. Given a Claude Code turn that waits on `npm test`, when "Use tabs" is sent into it, then `npm test` goes on in the background and Claude reads "Use tabs" at once; the same of an OpenCode 2 turn.
   - f. Given `followUpMode` `steer`, a running Claude Code turn and Claude's command "/review", then "/review the parser" reads "Queue" and is queued, "Look at /review" reads "Steer", and the queued command's Send now is off with "/review runs as a turn of its own, once this one ends."
 - **Test hooks:** `data-tb="composer.send"` with `data-tb-mode="send|queue|steer"`.
 - **Sources:** `ui/src/App.jsx:1119`, `:4577`; `src/trebell-state.mjs:23`; WIRE-SUBMIT-01; WIRE-SUBMIT-04; CONV-STOP-01; LEDGER-COMP-2, LEDGER-COMP-41, LEDGER-COMP-49, LEDGER-COMP-50.

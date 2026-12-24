@@ -9,10 +9,14 @@ export const inField = (): boolean => !!document.activeElement?.closest(field);
 export const modalOpen = (): boolean => !!document.querySelector('[data-tb-layer="dialog"], [data-tb-layer="rename"], [data-tb-layer="palette"]');
 
 // A modal only borrows focus. Navigation or another menu takes it over, even when the new menu opened without a pointer press.
+// A dialog over a menu leaves it open, and a menu in a dialog, whose opener is in it, closes at a press beside it there too.
 let closeMenu: (() => void) | null = null;
-export function watchMenu(inside: (target: Element) => boolean, dismiss: () => void): () => void {
+export function watchMenu(inside: (target: Element) => boolean, dismiss: () => void, opener: Element | null = null): () => void {
   const pressed = ({ target }: PointerEvent): void => {
-    if (target instanceof Element && (target.closest("dialog[open]") || inside(target))) return;
+    if (target instanceof Element) {
+      const dialog = target.closest("dialog[open]");
+      if ((dialog && !dialog.contains(opener)) || inside(target)) return;
+    }
     dismiss();
   };
   dismissMenus();

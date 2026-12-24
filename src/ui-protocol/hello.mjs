@@ -7,7 +7,7 @@ import { RELAY_THREAD_OWNERS, canViewRelayThreads, harnessSendList } from "../re
 
 export const PROTOCOL_VERSION=1;
 // The features of version 1, each switching on the shapes and methods its WIRE item names.
-export const helloFeature=z.enum(["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]);
+export const helloFeature=z.enum(["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses","jobs"]);
 export const HELLO_FEATURES=Object.freeze(helloFeature.options);
 
 // A window of a later version may name features this version does not know; the server switches on only those it has, so accepts takes

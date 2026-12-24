@@ -5,6 +5,8 @@ import { initializedParams, initializeParams, initializeResult, notFoundError, r
 import { agentMessageDelta, commandOutputDelta, forceStopParams, forceStopResult, itemCompleted, itemNotSent, itemReadParams, itemReadResult, itemStarted, reasoningTextDelta, threadStatusChanged, tokenUsageUpdated, toolProgress, turnCompleted, turnInterruptParams, turnInterruptResult, turnPhase, turnStarted } from "./stream.mjs";
 import { cancelParams, cancelResult, queueChanged, submissionFailed, submissionPhase, submissionReadParams, submissionReadResult, submitParams, submitResult } from "./submit.mjs";
 import { itemsListParams, itemsListResult, resumeParams, resumeResult, threadCompacted, threadFeedbackParams, threadFeedbackResult, threadReadParams, threadReadResult, threadSettingsParams, threadSettingsResult, threadSettingsUpdated, threadViewParams, turnChangesUpdated, turnContinueParams, turnContinueResult, turnPlanUpdated, turnRetryUpdated, turnsListParams, turnsListResult } from "./timeline.mjs";
+import { harnessChanged } from "./harnesses.mjs";
+import { jobChangedParams } from "./jobs.mjs";
 import { threadNameSetParams, threadNameSetResult, threadNameUpdated, threadSeenParams, threadSeenResult, threadsChanged, threadsListParams, threadsListResult } from "./feed.mjs";
 
 // The new UI's wire contract, version 1 (docs/ui-spec/15-wire.md): every schema, and each method with the schemas of the messages it
@@ -14,6 +16,8 @@ import { threadNameSetParams, threadNameSetResult, threadNameUpdated, threadSeen
 
 export * from "./coexist.mjs";
 export * from "./feed.mjs";
+export * from "./harnesses.mjs";
+export * from "./jobs.mjs";
 export * from "./hello.mjs";
 export * from "./items.mjs";
 export * from "./requests.mjs";
@@ -68,6 +72,8 @@ export const SERVER_NOTIFICATIONS=Object.freeze({
   "trebell/submission/phase":submissionPhase,
   "trebell/submission/failed":submissionFailed,
   "trebell/threads/changed":threadsChanged,
+  "trebell/harness/changed":harnessChanged,
+  "trebell/job/changed":jobChangedParams,
   "serverRequest/resolved":serverRequestResolved,
 });
 // The server's requests to a window and the window's answers.

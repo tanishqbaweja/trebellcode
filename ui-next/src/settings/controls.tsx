@@ -40,10 +40,10 @@ export function Choice({ control: { options, other }, value, name, labelledBy, d
   // A value from elsewhere that is none of the options shows as it is, until another is picked.
   const all = options.some(option => option.value === value) || !other ? options : [...options, other(value)];
   const picked = all.find(option => option.value === value) ?? all[0]!;
-  if (all.length > 3 || all.some(option => say(option).length > SHORT)) {
+  if (all.length > 3 || all.some(option => option.about || say(option).length > SHORT)) {
     return (
       <Picker hook="settings.control" look={styles.picker} labelledBy={`${labelledBy} ${labelledBy}v`} describedBy={describedBy} listName={name} open={open} onOpen={setOpen} off={off ? "" : null}
-        options={all.map(option => ({ value: option.value, checked: option === picked, hook: "settings.option", data: { "data-tb-value": option.value }, children: say(option) }))}
+        options={all.map(option => ({ value: option.value, checked: option === picked, hook: "settings.option", data: { "data-tb-value": option.value }, children: option.about ? <>{say(option)}<small className={styles.means}>{t(option.about)}</small></> : say(option) }))}
         onPick={next => { onChange(next); return false; }}>
         <span id={`${labelledBy}v`}>{say(picked)}</span>
         <CaretDownIcon aria-hidden="true" focusable="false" />
@@ -84,11 +84,14 @@ export function numberOf(text: string, { min, max, empty, wrong }: Extract<Contr
  * A field (SETTINGS-SAVE-01). What was typed is saved on Enter, or as the field is left, also by closing Settings. What cannot be used stays in
  * it with what is wrong, while the saved value goes on working, and is dropped as the field is left. Escape brings the saved value back.
  */
-export function Field<Value>({ saved, parse, lines, numeric = false, placeholder, unit, labelledBy, describedBy, off, onChange }: Shared & {
+export function Field<Value>({ saved, parse, lines, most, hook = "settings.control", numeric = false, placeholder, unit, labelledBy, describedBy, off, onChange }: Shared & {
   /** The saved value as the field writes it. */
   readonly saved: string;
   readonly parse: (text: string) => Typed<Value>;
   readonly lines?: number | undefined;
+  /** How many letters it takes. */
+  readonly most?: number | undefined;
+  readonly hook?: string;
   readonly numeric?: boolean;
   readonly placeholder?: string | undefined;
   readonly unit?: string | undefined;
@@ -120,8 +123,9 @@ export function Field<Value>({ saved, parse, lines, numeric = false, placeholder
     }
   };
   const field = {
-    "data-tb": "settings.control",
+    "data-tb": hook,
     value: draft ?? saved,
+    maxLength: most,
     placeholder,
     autoComplete: "off",
     spellCheck: lines !== undefined,

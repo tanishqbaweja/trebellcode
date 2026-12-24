@@ -10,6 +10,8 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 **Changelog.**
 
+- 2026-12-25 (S3-3): SETTINGS-STORAGE-01: a database is never written anew as a whole. Every version made it able to give back space in parts, and a trial with 2 GB showed why that is the only way: all at once took 44 seconds in which nothing could be written, in parts 28 seconds in which no write waited longer than 70 ms. So the job waits for no turn, holds no message and needs no room on the disk, and `no-space` and its words are gone. What a rule for old steps would take is asked for as threads alone, which is all the question says.
+- 2026-12-25 (S3-1): SETTINGS-CHANGED-01, SETTINGS-SOURCE-01, SETTINGS-PROJECTS-01 and the access level of SETTINGS-ACCESS-01 are built. `GET /api/settings/sources` names every system too, as `systems`, so that Projects does not start the look for WSL and SSH that `/api/environments` does. "All as for all projects" has the words of its question. A project or a system is named in `openSettings` by its place, so a notice of a save that failed there leads to it.
 - 2026-12-24 (S3-1): the window and General are built. SETTINGS-WINDOW-01 says what stands there until step 3 has built every section. SETTINGS-ROW-01 says how a typed number is brought within its limits, and that a setting's control can be its own. SETTINGS-GENERAL-01: the server continues threads after a restart by itself (WIRE-COEXIST-04), so the line for a server that does not, its check and its string are gone.
 - First written for `spec-M3` (M3-spec).
 
@@ -234,7 +236,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 - **States:** nothing changed / {count} changed / asking / putting back / some could not be put back, each saying so in its row.
 - **Data:** the new UI's own settings come from its table (SETTINGS-ROW-01); the desktop's from its defaults (`desktop/snapshot-config.mjs:2-10`; background off); the server's from S3-11, a new route:
 
-  `GET /api/settings/sources` answers `defaults`, the value each of the server's settings came with; `environments`, each WSL system or linked computer that has values of its own; and `projects`, each project that has. A key that is no setting (`activeEnvironmentId`, `activeProjectId`, `agentRuntime`, `agentRuntimeInstanceId`, `environmentDefaults`, `onboardingComplete`) and the person's own answers (`chatAccess`) are not among them.
+  `GET /api/settings/sources` answers `defaults`, the value each of the server's settings came with; `systems`, every WSL system and linked computer in use, by id and name; `environments`, each of them that has values of its own; and `projects`, each project that has. A key that is no setting (`activeEnvironmentId`, `activeProjectId`, `agentRuntime`, `agentRuntimeInstanceId`, `environmentDefaults`, `onboardingComplete`) and the person's own answers (`chatAccess`) are not among them.
 - **Rules:**
   - A setting is changed when its value differs from how it came, not when it was once touched.
   - What the person filled is not a change and is never emptied by it: keys, sign-ins, profiles, servers, models, prices, themes, a budget, the answers about other harnesses' chats (WELCOME-ASK-01), the keys of project actions, and a project's own values, whose list is in Projects.
@@ -247,6 +249,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   ```
   → GET /api/settings/sources
   ← {"defaults":{"followUpMode":"queue","defaultPermissionMode":"supervised"},
+     "systems":[{"id":"wsl-ubuntu","name":"Ubuntu"}],
      "environments":[{"id":"wsl-ubuntu","name":"Ubuntu","overrides":{"autoPull":true}}],
      "projects":[{"id":"p-7","name":"parser","environmentId":null,"overrides":{"defaultPermissionMode":"full"}}]}
   ```
@@ -264,7 +267,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 - **Milestone:** M3.
 - **What the person sees:** a setting a project can have for itself says where its value comes from, in one of three lines: "As Trebell Code comes", "Set for this computer", or "Set for parser", which names the project, or the WSL system or linked computer whose defaults count there.
 
-  In its own section, the row adds how many places differ: "2 projects have their own", and in a line of its own "1 system has its own" for WSL systems and linked computers. A press opens them under the row: each project or system with its value, a press on its name to go to it in Projects, and "As for all projects", which takes its own value away. "All as for all projects" does so for every one and asks first. In Projects the same setting stands with the project's value and the same line (SETTINGS-PROJECTS-01).
+  In its own section, the row adds how many places differ: "2 projects have their own", and in a line of its own "1 system has its own" for WSL systems and linked computers. A press opens them under the row: each project or system with its value, a press on its name to go to it in Projects, and "As for all projects", which takes its own value away. "All as for all projects" does so for every one and asks first: "Let every project follow “{setting}” again?", with how many lose their own value. In Projects the same setting stands with the project's value and the same line (SETTINGS-PROJECTS-01).
 - **States:** as it came / set for this computer / set for a project or a system / places that differ: none, one or more, opened.
 - **Data:** `GET /api/settings/sources` (S3-11, SETTINGS-CHANGED-01); the order in which values count: the project's own, else its system's defaults, else this computer's (`projectSettings`, `src/trebell-state.mjs:302-312`; `environmentDefaults`, `:285-301`); taking one away, `POST /api/scoped-settings` with `resetKeys` (`:329`).
 - **Rules:**
@@ -275,7 +278,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - a. Given `defaultPermissionMode` untouched, then Access reads "As Trebell Code comes"; given it set to Auto, "Set for this computer"; given the project parser at Full access as well, the row adds "1 project has its own", which opens to parser with "Full access".
   - b. Given "As for all projects" pressed there, then one request goes with `resetKeys` `["defaultPermissionMode"]` and parser's id, and the line goes.
   - c. Given two projects that differ and "All as for all projects" confirmed, then both follow the general value.
-- **Test hooks:** `data-tb="settings.source"` with `data-tb-source="trebell|computer|place"`; `data-tb="settings.differ"` with `data-tb-count`; `data-tb="settings.differItem"` with `data-tb-project` or `data-tb-environment`; `data-tb="settings.useGeneral"`.
+- **Test hooks:** `data-tb="settings.source"` with `data-tb-source="trebell|computer|place"`; `data-tb="settings.differ"` with `data-tb-count`; `data-tb="settings.differItem"` with `data-tb-project` or `data-tb-environment`; `data-tb="settings.useGeneral"`, `data-tb="settings.useGeneralAll"` with `data-tb="dialog.useGeneralAll"`.
 - **Sources:** `src/trebell-state.mjs:285-338`; `src/gui-server.mjs:3019-3046`; `ui/src/components/ScopedSettingsCard.jsx:71-96`; LEDGER-SET-6, LEDGER-SET-50.
 
 ### SETTINGS-LIST-01 A list and its entries
@@ -367,7 +370,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - The page is not scrolled or moved to a job's end once the person has gone on (a scroll, a press or a key since they started it).
   - A clock counts from `startedAtMs` through the server's clock (PRIN-THIN-01).
   - After a reconnect the window reads `GET /api/jobs` once, so an end it missed is said then.
-  - `POST /api/jobs` answers with the job. An id the server does not know is refused with 404 and `"code":"no-job"`; an answer for a job that waits for none, with 409 and `"code":"not-waiting"`.
+  - `POST /api/jobs` answers with the job. An id the server does not know is refused with 404 and `"code":"no-job"`; an answer for a job that waits for none, with 409 and `"code":"not-waiting"`; a cancel of one that cannot be stopped, with 409 and `"code":"cannot-cancel"`. A cancel of one that has ended changes nothing.
 - **Example:**
 
   ```
@@ -928,7 +931,7 @@ The settings of this section, in this order:
 
   Below it stand `projects.find` (SETTINGS-CHATS-01) and `projects.mayRead` (WELCOME-ASK-01). Found by: project, folder, repository, per project, override, defaults, workspace.
 - **States:** projects loading / not loaded, with the reason and Retry / none yet / one picked / a system picked; per setting, its own or the general value.
-- **Data:** the projects (`GET /api/projects`, `src/gui-server.mjs:2933`; ordered by `lastOpenedAt`, `src/trebell-state.mjs:440`); the systems (`GET /api/environments`, `src/gui-server.mjs:2811`); one place's values, `GET /api/scoped-settings?projectId=` or `?environmentId=`, which answers `defaults`, `overrides` and `effective` (`src/gui-server.mjs:3019-3032`; for a system `overrides` is always empty, `:3030`, so what it has for itself comes from S3-11), and a change, `POST` with `projectId` or `environmentId`, `patch` and `resetKeys` (`:3033-3045`); how a project's older fields count (`src/trebell-state.mjs:302-312`).
+- **Data:** the projects (`GET /api/projects`, `src/gui-server.mjs:2933`; ordered by `lastOpenedAt`, `src/trebell-state.mjs:440`); the systems and what each place has for itself (`GET /api/settings/sources`, S3-11); a change, `POST` with `projectId` or `environmentId`, `patch` and `resetKeys` (`:3033-3045`); how a project's older fields count (`src/trebell-state.mjs:302-312`).
 - **Rules:**
   - A change reaches what follows it at once: a draft of that project that has not picked otherwise, the next message's tools, the next pull (LEDGER-SET-6).
   - "As for all projects" sends the setting's keys as `resetKeys`; for the three of Connections it sends `null` for their own entries of the map they share (CONNECT-SCOPE-01).
@@ -1014,14 +1017,15 @@ The settings of this section, in this order:
   - **Clean up now** works by the rules set here and by those for worktrees (CONNECT-WORKTREE-01), and says what went, a line for each kind that had something: "Deleted 12 attached files (48.2 MB).", "Deleted the text of 3 terminals.", "Removed 1 worktree." With no rule set, here or in a project, it is off: "Set a rule first."
   - **Delete old steps** takes away what agents read, ran and changed in threads that nobody used in that time, and only once the database is over 1 GB. Messages, answers, plans and file checkpoints stay. The row says how big the database is while it is under that size, and that the rule waits. Where a time that is picked would take steps at once, it asks first: "Delete the old steps of 31 threads?", "They cannot be brought back. From then on others go once nobody used them for that long.", with Delete and Cancel, where the keyboard starts.
   - The section's line at the end: project files and Git branches are never touched.
-- **States:** reading / read / could not be read, with or without earlier figures; a job running, waiting for turns to end, done or failed; per setting, SETTINGS-ROW-01's.
+- **States:** reading / read / could not be read, with or without earlier figures; a job running, waiting for the other one, done, cancelled or failed; per setting, SETTINGS-ROW-01's.
 - **Data:** today's figures and cleaning (`GET` and `POST /api/storage-cleanup`, `src/gui-server.mjs:3051-3060`; `src/storage-cleanup-service.mjs:58-105`), which also runs by itself every hour (`src/gui-server.mjs:4408-4409`); the days as the server takes them (`normalizeRetentionDays`, `src/trebell-state.mjs:98-109`); the thread database, `trebell.sqlite`, made to give back space in parts (`src/sqlite-agent-thread-store.mjs:60`), and its steps, kept in each turn's record (`src/agent-thread-store.mjs:140-157`).
 
   S3-17:
-  - `GET /api/storage-cleanup` answers two parts more: `database` `{"bytes":2469606195,"emptyBytes":712376320,"threads":1840}` (its file and what waits beside it to be written in; its free pages), and `usage` `{"records":4211,"firstAtMs":1751328000000}`. `GET /api/storage-cleanup?stepsAfterDays=28` answers `steps` alone, what that rule would take now, for the question: `{"threads":31,"steps":8120}`, both 0 while the database is under 1 GB.
+  - `GET /api/storage-cleanup` answers two parts more: `database` `{"bytes":2469606195,"emptyBytes":712376320,"threads":1840}` (its file and what waits beside it to be written in; its free pages), and `usage` `{"records":4211,"firstAtMs":1751328000000}`. `GET /api/storage-cleanup?stepsAfterDays=28` answers `steps` alone, how many threads that rule would take steps from now, for the question: `{"steps":{"threads":31}}`, 0 while the database is under 1 GB.
   - `POST /api/storage-cleanup {"job":true,"do":"clean"}` starts `storage.clean`, whose `result` is `{"files":12,"bytes":50541363,"terminals":3,"worktrees":1,"steps":0,"failed":[{"what":"worktrees","reason":"…"}]}`. `{"job":true,"do":"shrink"}` starts `storage.shrink`, whose `result` is `{"bytes":712376320}`, what was given back.
-  - Shrinking gives the free pages back a few thousand at a time, so that turns go on writing in between, and `percent` follows them. A database made before it could do that in parts is written anew once: that job waits until no turn runs, holds new messages until it is done, and is refused with `"code":"no-space"` when the disk has less room than the database needs.
-  - `storageCleanup.stepsAfterDays` is a day count like the other two. The hourly run then takes, thread by thread, every step and reasoning item out of the turns of threads with no turn and no opening in that time, and leaves on each turn `stepsRemoved` `{"count":9,"atMs":…}`, which a timeline read gives.
+  - Shrinking gives the free pages back in lots of about 20 ms each, in a thread of its own, and rests as long after each, so that turns go on writing in between; `percent` follows it. Cancel stops it after the lot it is at, and what it gave back stays given back. A file that was not made to give back space, which no version of Trebell Code made, says so.
+  - Both jobs write the database, so one waits for the other ("Waiting until the cleaning is done").
+  - `storageCleanup.stepsAfterDays` is a day count like the other two. Without one there is none. The server notes when a thread was opened, once a day at most (`src/thread-database.mjs`). The hourly run then takes, thread by thread, every step and reasoning item out of the turns of threads with no turn and no opening in that time, and leaves on each turn `stepsRemoved` `{"count":9,"atMs":…}`, which a timeline read gives.
 - **Rules:**
   - A number of days under 1 and an empty field mean never; one over 3650 is 3650; the field shows what was saved (LEDGER-SET-12). One field's save never carries the other's value.
   - Files a saved draft or a queued message still needs stay, however old. A running terminal is never touched.

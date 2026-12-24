@@ -745,7 +745,8 @@ for(const [name,golden,scenario,kind,answer,call,callStart] of [["a Claude Code"
   test(`${name} turn whose text the relay segments sends a classic window exactly its golden, and a window of the new UI the text as stretches cut at the tool call`,{timeout:60_000},async t=>{
     const record=await recordRelayTurn(t,withHarnessSegments(scenario,kind),{nextWindow:true});
     await assertMatchesGolden(golden,record);
-    const notifications=record.frames.filter(frame=>frame.method!==undefined),all=record.next.frames.filter(frame=>!isFeedFrame(frame));
+    // The steps of Claude Code's own start, which only such a window hears of (WIRE-PHASE-01), are relay-goldens.test.mjs's.
+    const notifications=record.frames.filter(frame=>frame.method!==undefined),all=record.next.frames.filter(frame=>!isFeedFrame(frame)&&frame.method!=="trebell/turn/phase");
     const turnId=notifications.find(frame=>frame.method==="turn/started").params.turn.id;
     for(const frame of all)assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
     const reply=notifications.filter(frame=>frame.method==="item/completed"&&frame.params.item.type==="agentMessage").at(-1).params.item;

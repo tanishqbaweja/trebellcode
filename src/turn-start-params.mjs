@@ -12,7 +12,8 @@ import { namedLevel, permissionPreset, relayHarness } from "./thread-start-param
 
 // The composer choices each harness on the relay takes in its turns: effort (Claude Code's effort, OpenCode's model variant, Grok's,
 // Cursor's and Muse Code's effort), speed (Claude Code's and Cursor's Fast mode) and the model's other settings (Cursor's context size
-// and thinking switch). Codex takes them in its own shapes, and Trebell Native its effort and speed.
+// and thinking switch; Claude Code's Ultracode, which only a turn that wants it names). Codex takes them in its own shapes, and Trebell
+// Native its effort and speed.
 const TAKES_EFFORT=new Set(["claude","opencode","cursor","grok","muse"]);
 const TAKES_SPEED=new Set(["claude","cursor"]);
 const TAKES_MODEL_OPTIONS=new Set(["cursor"]);
@@ -25,7 +26,7 @@ export function harnessTurnOptions(runtime,{permissionMode="supervised",reasonin
     permissionProfile:permissionMode||"supervised",
     ...(TAKES_EFFORT.has(runtime)?{reasoningEffort:reasoningEffort||null}:{}),
     ...(TAKES_SPEED.has(runtime)?{serviceTier:serviceTier||null}:{}),
-    ...(TAKES_MODEL_OPTIONS.has(runtime)?{modelOptions:modelOptions&&typeof modelOptions==="object"&&!Array.isArray(modelOptions)?modelOptions:{}}:{}),
+    ...(TAKES_MODEL_OPTIONS.has(runtime)?{modelOptions:modelOptions&&typeof modelOptions==="object"&&!Array.isArray(modelOptions)?modelOptions:{}}:runtime==="claude"&&modelOptions?.ultracode?{modelOptions}:{}),
   };
 }
 

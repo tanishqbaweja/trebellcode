@@ -4,9 +4,11 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 **Changelog.**
 
+- 2026-12-25 (S3-1): LAYOUT-NOTICES-01: a harness that is not ready is told of once, by the composer where one shows, and one that is switched off not at all.
 - 2026-12-24 (M3-spec): LAYOUT-MODAL-01: Settings and Usage are windows of the new UI, whose insides are 09-settings' and 10-usage's; Escape takes one thing away at a time before it closes one, and the two are never open together. LAYOUT-NOTICES-01 gains a setting that could not be saved and a slow action that failed, both out of sight, says where every action leads, tells of a version as soon as it is out, says why a harness is not ready in the new UI's words, has three actions for an MCP server that needs a sign-in, and tells of Trebell Native's key by the provider the shown composer sends to; the budget's notice waits for the owner. LAYOUT-SHELL-01, LAYOUT-HEADER-01 and LAYOUT-HOME-01: Home is Welcome until the first run was finished, and Welcome has an address of its own. LAYOUT-START-01: three suggestions under an empty draft, a line when a thread starts on the second choice because a plan is used up, and a typed path is checked before it becomes a project. LAYOUT-PANEL-01 and LAYOUT-EMPTY-01: Overview holds the servers and skills of a thread, and of a draft. Reason: 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers.
 - 2026-12-24 (S2-codex): LAYOUT-NOTICES-01: words about the app's harness show only while the shown composer sends to it.
 - 2026-12-24 (S2-sends): LAYOUT-START-01 gains the harness picker and shows the message on its way when a harness takes time to start. LAYOUT-EMPTY-01 loses the note for a harness that is not Native, since Home always offers a new thread.
+- 2026-12-25 (S2-claude): LAYOUT-HEADER-01: a Claude Code thread has the same name in Claude Code's own list.
 - 2026-12-24 (M1-LEDGER): LAYOUT-HEADER-01: a rename that did not go says so beside the title, with why (check e). New: LAYOUT-ERROR-03, a part whose code cannot load says so in its own place. Until now it took the whole window to the error screen. Reason: LEDGER-PERF-7.
 - 2026-12-21 (M1 integration): LAYOUT-ERROR-02 distinguishes a slow harness from an unreachable server. LAYOUT-NOTICES-01 covers a later setup read failing without losing the draft.
 
@@ -139,6 +141,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - The window controls are named Minimize, Maximize and Close, and Maximize reads Restore while the window is maximized (LEDGER-DESK-3).
   - Buttons in the header are not part of the drag region.
   - A rename to an empty title keeps the old title.
+  - A Claude Code thread has the same name in Claude Code's own list in a terminal, whichever of the two it was given in last (WIRE-CLAUDE-02).
   - A rename the server refuses, or one made while the connection is down, says so in one line beside the title, with the server's reason, and the title stays as it was (SIDEBAR-FAIL-01). The line goes with the next edit or a new title.
 - **Checks:**
   - a. Given a thread titled "Fix the parser" in the project "parser", then the header reads "parser" and then "Fix the parser".
@@ -173,7 +176,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - Only a notice with no end of its own can be dismissed, and it stays dismissed while the page is open; a new version's stays dismissed for that version, after a reload too (`trebell-next:update`).
   - Notices are ordered: the connection first, then the server's version, then setup, then what failed, then the budget, then an update.
   - Native's key and a harness that is not ready are for a person who writes to that harness: they show only while the shown composer sends to it, or no composer shows. Native's key is that of the provider the shown draft or thread runs on, whose list of models says whether there is one (`ready`, `GET /api/models?harness=native&provider=`), and with no composer on screen that of the provider picked in Settings. Its action opens that provider's key (M3).
-  - The notice of a harness that is not ready goes on with the sentence of its state (HARNESS-STATE-01), and the notice of a slow action that failed with the reason (M3).
+  - The notice of a harness that is not ready goes on with the sentence of its state (HARNESS-STATE-01), and the notice of a slow action that failed with the reason (M3). While the shown composer says the same in its note line, the notice does not say it again. There is none for a harness that is switched off (HARNESS-USE-01).
   - The notice of a failure goes once its setting or action was opened from it, once a later try worked, or when it is dismissed.
   - An MCP server that needs a sign-in is told of over the thread that went without it, once: the notice goes when the server is signed in or switched off, and with the next message sent without it (CONNECT-SIGNIN-01).
   - A failed refresh of the active harness or provider shows its own notice with Retry. It blocks a new message but leaves the loaded thread and draft in place.

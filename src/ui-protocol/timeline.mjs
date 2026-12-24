@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { contextRoom, fileChangeEntry, timelineItem } from "./items.mjs";
-import { sendOnItsWay } from "./submit.mjs";
+import { sendOnItsWay, startup } from "./submit.mjs";
 
 // Threads and turns in the timeline shape (WIRE-SHAPE-01), the turn's phases (WIRE-PHASE-01, WIRE-PHASE-02) and the reads that answer
 // in that shape: thread/read, thread/resume with its liveTurn (WIRE-RESUME-01), thread/turns/list (WIRE-HISTORY-01) and
@@ -27,8 +27,9 @@ export const RETRY_REASONS=Object.freeze(retryReason.options);
 export const turnPhaseValue=z.discriminatedUnion("kind",[
   z.object({kind:z.literal("model-call"),model:z.string().min(1),provider:z.string().min(1),call:z.int().positive(),startedAtMs:z.number()}),
   z.object({kind:z.literal("retry-wait"),reason:retryReason,attempt:z.int().positive(),maxAttempts:z.int().positive(),retryAtMs:z.number(),startedAtMs:z.number()}),
-  // servers: the MCP servers the harness says are still starting, while the turn has done nothing yet.
-  z.object({kind:z.literal("working"),startedAtMs:z.number(),servers:z.array(z.string().min(1)).optional()}),
+  // startup: the step of its own start a harness is on that starts with the turn's message (Claude Code). servers: the MCP servers the harness
+  // says are still starting. Both only while the turn has done nothing yet.
+  z.object({kind:z.literal("working"),startedAtMs:z.number(),startup:startup.optional(),servers:z.array(z.string().min(1)).optional()}),
   z.object({kind:z.literal("stopping"),startedAtMs:z.number()}),
   z.object({kind:z.literal("stop-unanswered"),startedAtMs:z.number()}),
 ]);
@@ -39,8 +40,8 @@ export const turnPlan=z.object({id:nullableString,steps:z.array(planStep),afterI
 export const turnPlanUpdated=z.object({threadId:id,turnId:id,plan:turnPlan});
 
 // A request of the turn's that its harness sends again by itself (WIRE-RETRY-01): what the harness says of it, where it came among the
-// turn's items, when it goes again where the harness says so, and how it ended.
-export const turnRetry=z.object({id,message:z.string().min(1),state:z.enum(["running","recovered","stopped"]),afterItemId:nullableString,startedAtMs:z.number(),updatedAtMs:z.number(),retryAtMs:z.number().nullable()});
+// turn's items, when it goes again where the harness says so, and how it ended. connection: it waits for the harness's connection, and sends nothing again.
+export const turnRetry=z.object({id,message:z.string().min(1),state:z.enum(["running","recovered","stopped"]),afterItemId:nullableString,startedAtMs:z.number(),updatedAtMs:z.number(),retryAtMs:z.number().nullable(),connection:z.literal(true).optional()});
 export const turnRetryUpdated=z.object({threadId:id,turnId:id,retry:turnRetry});
 
 // What a turn did to files, all together (WIRE-CHANGES-01): an entry a file, with its own diff where the harness gave the turn's (left: how
@@ -73,6 +74,8 @@ export const timelineTurn=z.object({
   retries:z.array(turnRetry).optional(),
   // The turn failed for want of room, and its harness went on by itself in the turn after it (WIRE-LIMIT-01).
   wentOn:z.boolean().optional(),
+  // The rule of Storage deleted its steps: how many, and when (SETTINGS-STORAGE-01).
+  stepsRemoved:z.object({count:z.int().positive(),atMs:z.number()}).optional(),
   changes:turnChanges.nullable().optional(),
   items:z.array(timelineItem),
 });

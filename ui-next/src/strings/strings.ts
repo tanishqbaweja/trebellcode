@@ -13,6 +13,8 @@
 // reads in lower case inside it. A brand that starts in lower case keeps its maker's capitals (xAI): the strings check lists each such
 // string, the only ones that start so.
 
+import { CONNECTIONS_STRINGS } from "./connections";
+import { HARNESSES_STRINGS } from "./harnesses";
 import { SETTINGS_STRINGS } from "./settings";
 
 export interface Plural {
@@ -38,6 +40,13 @@ const STRINGS = {
   "action.backToClassic": "Back to classic",
   "action.retry": "Retry",
   "action.cancel": "Cancel",
+  "action.refresh": "Refresh",
+  "action.refresh.doing": "Refreshing",
+  "action.install": "Install",
+  "action.install.doing": "Installing",
+  "action.update": "Update",
+  "action.signIn": "Sign in",
+  "action.signIn.doing": "Signing in",
   "dialog.classicSettings": "Usage and most settings are still in the classic UI in this version.",
   "dialog.classicSettings.open": "Open the classic UI",
 
@@ -209,6 +218,9 @@ const STRINGS = {
   "composer.profile.running": "Stop the running turn before switching the account",
   "composer.profile.switching": "Checking the account",
   "composer.profile.failed": "Could not switch to {profile}.",
+  "composer.profile.endsWork": { one: "Claude Code still runs {work} in the background. Switching to {profile} ends it.", other: "Claude Code still runs {count} things in the background: {work}. Switching to {profile} ends them." },
+  "composer.profile.endWork": { one: "Switch and end it", other: "Switch and end them" },
+  "composer.profile.keepWork": { one: "Keep it running", other: "Keep them running" },
   "composer.agent": "Agent",
   "composer.agent.default": "Default",
   "harness.otherThread": "This thread runs on {harness}, so it opens in the classic UI.",
@@ -428,6 +440,7 @@ const STRINGS = {
   "conv.startup.load": "Loading the conversation",
   "conv.startup.resume": "Resuming the conversation",
   "conv.startup.create": "Starting a new session",
+  "conv.startup.servers": "Starting the MCP servers",
   "conv.startup.model": "Setting the model",
   "conv.working": "Working",
   "conv.working.waiting": "Waiting for you",
@@ -436,6 +449,7 @@ const STRINGS = {
   "conv.live.answering": "{model} is answering",
   "conv.live.helpers": { one: "Waiting for {count} helper", other: "Waiting for {count} helpers" },
   "conv.live.retry": "Waiting to send the request again",
+  "conv.live.connection": "Waiting for the connection to {harness}",
   "conv.live.servers": { one: "Starting the MCP server {names}", other: "Starting the MCP servers {names}" },
   "conv.live.steps": { one: "{step} and 1 more", other: "{step} and {count} more" },
   "conv.turn.meta": "{harness}, {model}, {access}",
@@ -551,7 +565,8 @@ const STRINGS = {
   "composer.slash.new": "Start a new thread",
   "composer.slash.feedback": "Send OpenAI this thread and its logs, with your words",
   "composer.slash.feedbackSent": "OpenAI has your feedback.",
-  "composer.levels.now": "Codex goes on with it from its next step.",
+  "composer.levels.now": "{harness} goes on with it from its next step.",
+  "composer.levels.soon": "{harness} has it, and uses it with your next message at the latest.",
   "composer.levels.next": "This turn goes on as it is. Your next message uses it.",
   "composer.plan.prompt": "Create a clear execution plan, then carry it out.",
   "composer.slash.failed": "Could not run {command}.",
@@ -577,6 +592,7 @@ const STRINGS = {
   "composer.speed.standard": "Standard",
   "composer.speed.fast": "Fast",
   "composer.speed.fastNote": "Faster answers, at a higher price",
+  "composer.access.autoAsks": "{harness} asks for every step with this model.",
   "composer.access": "Access",
   "composer.workspace.thisFolder": "This folder",
   "composer.context": "Context",
@@ -815,6 +831,7 @@ const STRINGS = {
   "action.save.doing": "Saving",
   "action.back": "Back",
   "action.open": "Open",
+  "action.putBack": "Put back",
   "modal.close": "Close",
   "notice.saveFailed": "Could not save “{setting}”.",
   "conv.visibility.label": "Steps shown",
@@ -825,6 +842,8 @@ const STRINGS = {
   "sidebar.archive.question": "Archive “{title}”?",
   "sidebar.deleted": "Thread deleted",
   ...SETTINGS_STRINGS,
+  ...CONNECTIONS_STRINGS,
+  ...HARNESSES_STRINGS,
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

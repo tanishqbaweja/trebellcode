@@ -137,3 +137,11 @@ test("COMPOSER-ACCESS-01: a thread never lands on the default access level, whic
   assert.equal(accessChoice({ picked: null, thread: { access: null }, defaultAccess: "read-only" }), "supervised");
   assert.equal(accessChoice({ picked: "edits", thread: { access: null }, defaultAccess: "full" }), "edits", "the person's pick still wins");
 });
+
+test("COMPOSER-EFFORT-01 e: a level over the model's limit is off with the reason, one saved before shows and goes as the limit, and a limit on another model changes nothing", () => {
+  const opus = { id: "opus", label: "Opus", row: { id: "opus", reasoningEfforts: ["high", "xhigh", "max"] } } as unknown as Parameters<typeof thinkingChoice>[2];
+  const saved = (level: string) => ({ efforts: { "claude::opus": level }, tiers: {} }), limits = { opus: { max: "high", why: "Your organization's Claude Code settings stop at High." } };
+  assert.deepEqual(thinkingChoice(saved("max"), null, opus, "claude", limits), { levels: ["high", "xhigh", "max"], offersDefault: true, measured: null, level: "high", over: ["xhigh", "max"], why: limits.opus.why });
+  assert.equal(thinkingChoice(saved(""), null, opus, "claude", limits)?.level, "");
+  assert.deepEqual(thinkingChoice(saved("max"), null, opus, "claude", { sonnet: limits.opus }), { levels: ["high", "xhigh", "max"], offersDefault: true, measured: null, level: "max" });
+});

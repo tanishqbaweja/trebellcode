@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { plainModelId } from "./claude-notes.mjs";
 import { codexApprovalPolicyName } from "./codex-policy-adapter.mjs";
 
 // The access levels a harness will not run at, each with why, in the person's words (docs/ui-spec/04-composer.md COMPOSER-ACCESS-01). The
@@ -26,6 +27,32 @@ export function claudeAccessLimits(resolved){
   return limits;
 }
 
+const EFFORTS=["low","medium","high","xhigh","max"],EFFORT_NAMES={low:"Low",medium:"Medium",high:"High",xhigh:"Extra high"};
+// Whether these settings limit any model's level (maxEffortLevel), which Claude Code would run at the limit without a word.
+const limitsEfforts=resolved=>(Array.isArray(resolved?.sources)?resolved.sources:[]).some(({settings})=>settings?.maxEffortLevel||Object.values(settings?.modelSettings??{}).some(model=>model?.maxEffortLevel));
+/**
+ * The highest level each model runs at, with why, for the models that have a limit: {[id]: {max, why}}. models: the list's rows, {id,
+ * resolvedModel}. In one place's settings a model's own limit goes before the general one ("max" lifts it), and of all places the lowest counts.
+ */
+export function claudeEffortLimits(resolved,models=[]){
+  const limits={},places=Object.keys(WHOSE);
+  for(const {id,resolvedModel} of models){
+    let limit=null;const own=plainModelId(resolvedModel||id);
+    for(const {source,settings} of Array.isArray(resolved?.sources)?resolved.sources:[]){
+      const named=Object.entries(settings?.modelSettings??{}).find(([name,model])=>model?.maxEffortLevel&&plainModelId(name)===own)?.[1],at=EFFORTS.indexOf(named?.maxEffortLevel??settings?.maxEffortLevel);
+      if(at<0||at===EFFORTS.length-1)continue;
+      if(!limit||at<limit.at||at===limit.at&&places.indexOf(source)<places.indexOf(limit.source))limit={at,source};
+    }
+    if(limit)limits[id]={max:EFFORTS[limit.at],why:`${WHOSE[limit.source]??"Claude Code's settings"} stop at ${EFFORT_NAMES[EFFORTS[limit.at]]}.`};
+  }
+  return limits;
+}
+/** Both, as a window asks for them. models: reads the list of the profile's models, which only a limit on their levels needs. */
+export async function claudeLimits(resolved,models){
+  const limits=claudeAccessLimits(resolved);if(!limitsEfforts(resolved))return {limits};
+  return {limits,efforts:claudeEffortLimits(resolved,await Promise.resolve().then(models).catch(()=>[]))};
+}
+
 // ---- Codex: the rules an organization sets for it (configRequirements/read), where a list names all that is allowed and none allows everything
 // What Codex is asked for at each level: a sandbox, an approval policy and who answers (src/codex-policy-adapter.mjs). Supervised and
 // Auto-accept edits have a second form, for a Codex that takes no "untrusted". Auto has none without Codex's own reviewer: Trebell's word
@@ -40,13 +67,13 @@ export function codexAccessLimits(requirements){
 }
 
 /**
- * What Claude Code's settings turn off for a profile's environment (env) in a folder. The SDK reads them where Claude Code does, for the
+ * Claude Code's settings for a profile's environment (env) in a folder, as claudeAccessLimits and claudeEffortLimits read them. The SDK reads them where Claude Code does, for the
  * home this server's own environment names; a profile with a home of its own has that home's settings read here instead.
  */
-export async function readClaudeAccessLimits({cwd=null,env=process.env,resolveSettings=null}={}){
+export async function readClaudeSettings({cwd=null,env=process.env,resolveSettings=null}={}){
   const resolve=resolveSettings??(await import("@anthropic-ai/claude-agent-sdk")).resolveSettings,home=String(env.CLAUDE_CONFIG_DIR||""),shares=home===String(process.env.CLAUDE_CONFIG_DIR||"");
   const resolved=await resolve({...(cwd?{cwd}:{}),settingSources:[...(shares?["user"]:[]),...(cwd?["project","local"]:[])]});
-  if(shares)return claudeAccessLimits(resolved);
+  if(shares)return resolved;
   const settings=await readFile(join(home||join(homedir(),".claude"),"settings.json"),"utf8").then(JSON.parse).catch(()=>null);
-  return claudeAccessLimits({...resolved,sources:[...(resolved?.sources??[]),{source:"user",settings}]});
+  return {...resolved,sources:[...(resolved?.sources??[]),{source:"user",settings}]};
 }
