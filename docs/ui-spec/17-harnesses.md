@@ -13,6 +13,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-24 (S2-acp2): HARNESS-ANTIGRAVITY-01: Install and Update get Google's own program, as the list names it now, from the classic's Settings too (check g).
 - First written for `spec-M3` (M3-spec).
 
 ```
@@ -701,6 +702,7 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
 - **States:** not installed / Google's own program / Trebell Code's copy / downloading, with its share / waiting for the connection / signed out, for the way picked / ready.
 - **Data:**
   - S3-29, the program. The first that is there: the profile's own path; Google's program (`agy`, on PATH or where Google's installer puts it) from 1.5.1, started as an agent the way Google's documentation gives; Trebell Code's copy. The newest version is Google's own program's answer, or the version of the list's entry (`src/antigravity-runtime-installer.mjs:17`, `:157-165`); the update is the program's own, or the download. Copies stand side by side, `agent-runtimes/antigravity/<version>` in place of `current` (`:166`); a session keeps the one it started with, and one nothing runs is removed.
+  - What of S3-29 works already (S2-acp2), for Install and Update in the classic's Settings too: the download is what the list names for this computer, in either of the two forms Google has listed. Its command line program (from 1.5: an `.exe`, or a `.tar.gz` that holds the one file) comes from `https://storage.googleapis.com/antigravity-public/antigravity-cli/<version>-<build>/`, where Google's own installer fetches it, and the server before it (`agy_acp_server`, a `.zip`) from `https://dl.google.com`. Trebell Code starts the program with arguments of its own, `acp --process-per-session` and the folder it keeps its set-up in (`src/antigravity-program.mjs`). One that is installed runs on as it is until it is updated. The program needs a sign-in of its own, since the server's does not carry over.
   - The download is written to `agent-runtimes/antigravity/<version>.part` with the list's checksum and size beside it. When it breaks off, the job asks for the rest (`Range` with `If-Range`) after 2, 5, 15, 30 and 60 s, then fails and keeps the part. The whole file is checked at the end; a part of another version, or older than 7 days, is removed.
   - S3-31, the profiles. `multipleInstances` becomes true (`src/agent-runtime-manager.mjs:45`). The harness's own profile keeps `antigravity-home` (`src/antigravity-auth.mjs:34`), each other has `antigravity-homes/<profile>`, with its own sign-in, method and model list. `wayIn` is `google`, `company` or `cloud`, for Antigravity's `oauth-personal`, `oauth-business` and `agent-platform` (`:20-23`). `cloud` is `{"project","region","with":"key|computer"}`: they start it with `GOOGLE_CLOUD_PROJECT` and `GOOGLE_CLOUD_LOCATION`, Google Cloud also with `GOOGLE_GENAI_USE_VERTEXAI`, and with the key in `GOOGLE_API_KEY` or, for this computer's own sign-in, with its `GOOGLE_APPLICATION_CREDENTIALS` where it has one. The key is saved as `cloud.key`, kept as a secret of the profile (HARNESS-ENV-01), and an answer says `keySaved` alone. No other Google variable reaches it, as today (`:46-78`).
   - What is linked from the person's `~/.gemini` into each home, as its skills are (`linkPersonSkills`, `src/antigravity-auth.mjs:104-128`): `GEMINI.md`, and in `config` and `antigravity-cli` the folders `skills` and `rules` and the file `mcp_config.json`, each only when it is there.
@@ -716,6 +718,7 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
   - Another way in needs a sign-in of its own: the profile reads Signed out until then.
   - Nothing of the person's own Antigravity is changed, and neither its settings file nor a sign-in there is linked or read.
   - A missing folder is never linked, since that would break the sign-in (P-290).
+  - Nothing in the list can point the download elsewhere: another protocol, host, bucket, product, version or program name is refused before anything is fetched, and so is an entry without a checksum. The file's SHA-256 is compared before anything of it runs. Then it is started once, in a throwaway home without a key, and must give its own name and the listed version before it takes the place of the one in use.
   - Google's program older than 1.5.1 is not used: Trebell Code's copy is, and the row says that the person's own is too old.
   - A plan without Antigravity, a page that is not finished in 5 minutes and a computer without IPv6 are named as such (`src/antigravity-auth.mjs:31-32`, `:187-235`).
 - **Checks:**
@@ -725,7 +728,8 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
   - d. Given a private and a work profile, each signed in, then two threads run at once, each with its own account's models.
   - e. Given a rule and an MCP server in the person's own Antigravity set-up, then a thread here follows the rule and has the server; given none, then the sign-in still works.
   - f. Given Antigravity set to a key, then it runs on the Google Gemini key saved there, and set back it needs its own sign-in.
-- **Test hooks:** `settings.row` with `data-tb-setting="profile.wayIn"`; `data-tb="profile.cloud"` with `data-tb-field="project|region|key"`; `data-tb="harness.version"` with `data-tb-program="own|google|copy"`.
+  - g. Given the list's entry for Google's program, on Windows, macOS and Linux, then Install and Update get it, check it, start it once and put it in place; given an entry on another host, in another bucket, of another version, with another program or without a checksum, then nothing is fetched; given a file with another checksum, then nothing of it runs and the one installed before stays.
+- **Test hooks:** `tests/antigravity-program.test.mjs`; `settings.row` with `data-tb-setting="profile.wayIn"`; `data-tb="profile.cloud"` with `data-tb-field="project|region|key"`; `data-tb="harness.version"` with `data-tb-program="own|google|copy"`.
 - **Sources:** `src/antigravity-runtime-installer.mjs`; `src/antigravity-auth.mjs`; `src/agent-runtime-manager.mjs:1494-1512`, `:1752-1800`; `src/gui-server.mjs:2690-2702`; LEDGER-HARN-1, LEDGER-HARN-2, LEDGER-HARN-13.
 
 ## Codex's own features
