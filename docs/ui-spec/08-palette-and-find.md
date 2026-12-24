@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): What waits for M4 names the find bar in a page of Browser. Reason: 21-browser (BROWSER-ADDRESS-01).
 - 2026-12-24 (M3-spec): PALETTE-RUN-01: Settings and Usage open their windows. PALETTE-LIST-01: Cover private details, or Show private details, is a command. Reason: SETTINGS-WINDOW-01, SETTINGS-PRIVATE-01.
 - First written for `spec-M1-3` (R1-4).
 
@@ -86,7 +87,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ## Later
 
-- **M4:** the palette in full: every command with its key, the search of what the conversations say (`thread/search`) with its excerpts, threads past those the window holds, and the classic's other palette behaviour (LEDGER-PAL-2, LEDGER-PAL-5, LEDGER-PAL-6, LEDGER-PAL-10 to LEDGER-PAL-14, LEDGER-PAL-21 to LEDGER-PAL-26); find in a thread (Ctrl+F) with its matches across the thread's history, and the history gap a match older than the loaded turns opens (LEDGER-PAL-1, LEDGER-PAL-3, LEDGER-PAL-4, LEDGER-PAL-13, LEDGER-CONV-217); the All threads page, archived threads included; back and forward between pages, threads and tabs (LEDGER-PAL-7 to LEDGER-PAL-9, LEDGER-PAL-17 to LEDGER-PAL-20).
+- **M4:** the palette in full: every command with its key, the search of what the conversations say (`thread/search`) with its excerpts, threads past those the window holds, and the classic's other palette behaviour (LEDGER-PAL-2, LEDGER-PAL-5, LEDGER-PAL-6, LEDGER-PAL-10 to LEDGER-PAL-14, LEDGER-PAL-21 to LEDGER-PAL-26); the find bar of every surface (FIND-BAR-01), in Browser between the page's bar and its place, with the count and the marks of the page itself (BROWSER-ADDRESS-01); find in a thread (Ctrl+F) with its matches across the thread's history, and the history gap a match older than the loaded turns opens (LEDGER-PAL-1, LEDGER-PAL-3, LEDGER-PAL-4, LEDGER-PAL-13, LEDGER-CONV-217); the All threads page, archived threads included; back and forward between pages, threads and tabs (LEDGER-PAL-7 to LEDGER-PAL-9, LEDGER-PAL-17 to LEDGER-PAL-20).
 - **M5:** where the keyboard goes after each command and in a command's own questions (LEDGER-PAL-15, LEDGER-PAL-16).
 
 ## The ledger's M1 rows this chapter carries

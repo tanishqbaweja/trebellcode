@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): REQUEST-LEVEL-02: in Auto an agent's press in one of the project's own web pages is routine from M4 on, and asks in any other. REQUEST-APPROVAL-01: a card about a page names the part and the page, and Allow session covers that part alone. Reason: 21-browser (BROWSER-TOOLS-01).
 - 2026-12-24 (S2-asks): REQUEST-LEVEL-01 and REQUEST-LEVEL-02: Auto on Codex leaves the steps that go beyond its sandbox to Codex's own reviewer, and a Codex that takes no `untrusted` is asked to ask in its read-only sandbox.
 - 2026-12-24 (S2-asks): REQUEST-ASKER-01: a card that a subagent caused names it, in Claude Code and Codex as in Muse Code.
 - 2026-12-24 (S2-asks): REQUEST-FORM-01 and REQUEST-QUESTION-01: a form can be answered as it was asked: a yes or no can stay unanswered, choices of one name are told apart, a list with a field for another answer is one question, and a wanted number of choices is said.
@@ -148,7 +149,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ### REQUEST-LEVEL-02 Routine steps in Auto
 
-- **Milestone:** M2.
+- **Milestone:** M2, M4 (an agent's presses in a web page).
 - **What the person sees:** in Auto the work goes on by itself until a step is not routine. That step's card then shows, and says why it stopped: "Auto asks first. It sends commits to another computer."
 - **States:** routine, so it runs / not routine or not clear, so it asks.
 - **Data:** `whyAutoAsks` (`src/policy-engine.mjs`) and, for a command, `whyCommandAsks` (`src/routine-command.mjs`), which gives the reason in the person's words; the card's `reason` ends with it.
@@ -158,6 +159,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
     - Reading, searching and opening a page of the web are routine. A file OpenCode asks about because it can hold keys is not.
     - An edit of a known file in the project is routine, outside Git's own folder.
     - A tool that Trebell's own list describes as harmless is routine. An unknown tool is not.
+    - A press, typed words or a choice of an agent in one of the project's own pages, those of a web server that the thread or its project runs and those of its folder, is routine from M4 on. In a page of another program on this computer it asks: "It is a page of another program on this computer.", and in any other: "It acts outside this computer." (BROWSER-TOOLS-01).
     - A command is routine when each command in it is one of these, and works in the project: looking at files, Git's reading commands and add, commit, a new branch and fetch; the project's tests, builds, checks, formatters and scripts by the usual tools; making folders, copying and moving; a page of the project's own server on this computer; Git's and GitHub's lists.
   - These always ask, each with its own reason: a push, a pull, an install, a delete, a release or a script named like one, a change of what Git holds, code written in the command, a file that can hold keys, the environment, a place outside the project, another computer, administrator rights, a change of this computer, ending programs.
   - A command that Trebell does not know, or that is written in a way it cannot follow (a command inside a command, a loop, a variable, characters a screen does not show), asks. It is read as each shell that could run it would read it, and asks when any reading does.
@@ -174,7 +176,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ### REQUEST-APPROVAL-01 The approval card
 
-- **Milestone:** M1, M2 (what Codex asks: more access, an app's tool, a page to open, a device check).
+- **Milestone:** M1, M2 (what Codex asks: more access, an app's tool, a page to open, a device check), M4 (a card about a web page).
 - **What the person sees:** a card titled by what it asks: the harness's own title where it gives one (Trebell Native always does: "File write needs approval", "Command needs approval", "Browser action needs approval"); else "Command needs approval", "File changes need approval", "Network access needs approval", or, for a request of more access, "Additional access requested" with the access it asks for: network, filesystem, or both. Under the title, what is asked in plain words: Trebell Native says the action and why its access level asks ("Write src/parser.mjs. Supervised asks before each step other than reading this project's files."), with no tool's or policy's name. Then, where it asks for more access, a line for each thing it wants: the network, a folder to read, one to change files in. Then the command it would run, in a code box that scrolls inside itself when long: shown even when the words above say what it does, so nobody allows a command without seeing it. A character in it that a screen does not draw, or that turns the reading direction, stands there as its name, marked. A very long command shows its start and its end and says how many characters lie between, with "Show the whole command". Then the files a change touches, each by its path in the project, with what happens to it (a new file, deleted, moved) and the lines that change; how many lines and files more there are where the card does not show them all. A part that goes on below its edge says "There is more. Scroll to see all of it." For a page to open, its address, as a link that opens in the browser. Then the buttons: the harness's own choices, in its order, when it sent some; else Deny, Allow session, which reads "Allow commands this session" or "Allow edits this session" where the request says what the session covers, and Allow once, the main one.
 - **States:** waiting / answering (the answer on its way) / answered / settled elsewhere / the answer not sent (REQUEST-ANSWER-01).
 - **Data:** what the card shows is worked out on the server for every harness by the same rules (`approvalCard`, `src/approval-card.mjs`): `command`, `trebellCommand` (the parts it is drawn in: text, `{hidden, code}`, `{between}`), `trebellFileChanges` (`{path, kind, movePath, secret, added, removed, lines, more}`), `trebellFileChangesMore` and `trebellAccess`, from what the harness sends in its own words (`src/tool-subject.mjs`). The request's params: `trebellTitle`, `reason`, `command`, `trebellNotice`, `toolCall` with its call id and kind, and for a relay harness `approvalOptions` and `trebellSessionScope`; Codex's `networkApprovalContext`, `permissions` and `trebellFileChanges` (M2) (`src/agent-relay.mjs:1556`, `:3062`); Trebell Native's card words, which never name a tool or a policy (`nativeApprovalCard`, `src/agent-relay.mjs:226-252`, its titles at `:183-223`); the classic's card (`ApprovalCard`, `ui/src/App.jsx:715-738`); the answers, `{decision}` with `accept`, `acceptForSession` or `decline`, or the option's own `decision` (WIRE-REQUEST-01; `approval-utils.js`).
@@ -189,6 +191,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - The host a request wants to reach shows before the words about it. Only an `http` or `https` address is a link; any other shows as words.
   - An option the harness sent answers with its own decision, and its label is shown as sent. When a card moves to another window, keep its option order and show the warning with the choice it names. Never add an unavailable session choice. Cancel this request is not Stop.
   - Allow session is Trebell Native's session grant: the same kind of call does not ask again in that session (`acceptForSession`, `src/agent-relay.mjs:1545`, `:1562`).
+  - A card about a page says which part and which page: "Press “Save” on Orders (localhost:5173)." The part has an edge on the page while the card waits. From M4 Allow session there covers that tool on that part of that site alone, never a number such as `e7`, which names something else on another page (BROWSER-TOOLS-01, BROWSER-AGENT-01).
 - **Checks:**
   - a. Given a Native write of `src/parser.mjs` at Supervised, then the card reads "File write needs approval", then the action and why Supervised asks, and offers Deny, Allow session and Allow once.
   - b. Given a Native command `npm test`, then the card shows `npm test` in its code box under the words.

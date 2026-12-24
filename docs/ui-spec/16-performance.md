@@ -4,6 +4,7 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): PERF-BUDGET-05, new: the parts of the right panel, Git and the browser, each with its target. Reason: "What loads when, and what is measured" in 06-right-panel, 20-git and 21-browser.
 - 2026-12-24 (M3-spec): PERF-P6 covers Usage and Welcome too. Reason: USAGE-WINDOW-01, WELCOME-PAGE-01.
 - 2026-12-24 (S2-steps): PERF-BUDGET-02: code colouring is in, by the library and grammars Trebell has already, as a part of its own that the first opened step loads.
 - 2026-12-24 (S2-codex): PERF-BUDGET-01: of each icon the build keeps the weights the UI draws. PERF-BUDGET-02: the build people get holds no part of the gallery, as strings.md already said. Together they took 16 KB raw off the first load and 134 KB raw off what loads later, and the limit of the latter went down with them.
@@ -50,7 +51,7 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
 
 ### PERF-BUDGET-02 Code loaded later
 
-- **Milestone:** M1 (the lazy app code), M4 (the heavy parts).
+- **Milestone:** M1 (the lazy app code), M4 (the heavy parts, and the parts of PERF-BUDGET-05).
 - **What is measured:** every other script of the build. The app's own lazy code (Settings, the panels, the palette, Usage, Welcome) is measured together; the heavy parts that load only when a feature needs them are each measured apart, with a limit of their own.
 
   | Measure | Target | The classic's limit today (B11) |
@@ -101,6 +102,46 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
   - c. Given the packed size worked out, then it is within its recorded limit.
 - **Test hooks:** the packaging test (`tests/desktop-packaging.test.mjs`).
 - **Sources:** `package.json:112-122`; `tests/desktop-packaging.test.mjs`.
+
+### PERF-BUDGET-05 The parts of step 4
+
+- **Milestone:** M4. The parts of the right panel, Git and the browser stand here; those of Work, the terminal, the pages, the picture viewer, diagrams and dictation join them with their chapters.
+- **What is measured:** each of these is code of its own that loads with the first use of it and counts in none of the first load. Its scripts are measured apart, as gzip bytes. The sizes are targets until the part is built; its limit is then the size measured, by PERF-BUDGET-03. What else is measured of a part, its times and counts, stands in its chapter under "What loads when, and what is measured".
+
+  | Part | Loads with | Target, gzip | Item |
+  |---|---|---|---|
+  | The panel's frame: tabs, the row of what is open, the shared list | the panel's first opening | 12 KB | PANEL-TABS-01 |
+  | Overview | its first showing | 8 KB | PANEL-OVERVIEW-01 |
+  | Files: the tree, finding, searching | Files' first showing | 16 KB | FILES-TREE-01 |
+  | The viewer of text | the first open file | 16 KB, and the colours there are (PERF-BUDGET-02) | FILES-VIEW-01 |
+  | The other kinds of files, in three parts | the first such file | 45 KB together | FILES-KINDS-01 |
+  | PDF, with its worker | the first PDF | 420 KB | FILES-KINDS-01 |
+  | The editor | the first Edit | 115 KB | FILES-EDIT-01 |
+  | Diff: the list, the blocks, remarks | Diff's first showing | 24 KB | DIFF-VIEW-01 |
+  | Log | its first showing | 16 KB | PANEL-LOG-01 |
+  | Git: the tab, committing, branches, stashes, conflicts, commits, worktrees | Git's first showing | 30 KB | GIT-TAB-01 |
+  | A pull request or an issue | the first one opened | 35 KB | GIT-PULL-01 |
+  | The lists of pull requests and issues | the first of them | 8 KB | GIT-PULLS-01 |
+  | A tour, putting a project online, moving a thread, the form of a worktree | the first press on each | 12 KB together | GIT-TOUR-01, GIT-PUBLISH-01, WORKTREE-MOVE-01, WORKTREE-LIST-01 |
+  | The line of a pull request | the first place that shows one | 3 KB | GIT-NEXT-01 |
+  | Going back, the picker of the folder, the card of a worktree | the first use of each | 7 KB together | CHECKPOINT-BACK-01, WORKTREE-MAKE-01, WORKTREE-SETUP-01 |
+  | Browser: Start, the bar, the address line, the page's line and place | its first showing | 22 KB | BROWSER-TAB-01 |
+  | Pointing at a page, and trying a change | the first Point | 12 KB | BROWSER-POINT-01 |
+  | The strip with a page's console and requests | its first opening | 6 KB | BROWSER-INSIDE-01 |
+  | The small picture of a page an agent works in | an agent's first step in a page out of view | 4 KB | BROWSER-AGENT-01 |
+  | The section Browser of Settings | its first showing | 8 KB | BROWSER-SIGNINS-01 |
+- **States:** target / limit (PERF-BUDGET-03).
+- **Data:** `bundleReport`'s lazy chunks (`scripts/perf/lib/bundle.mjs:43-46`), each part named by the file it begins with.
+- **Rules:**
+  - A part that several of these share, as the diff in a pull request, is counted once, with the one that owns it.
+  - Two packages come with these parts, `pdfjs-dist` and CodeMirror 6. They are development dependencies, used in the bundle alone (PERF-BUDGET-04).
+  - A part whose code cannot be had says so in its own place (LAYOUT-ERROR-03).
+- **Checks:**
+  - a. Given a production build, then each part of the table is a script of its own and within its target or limit, and none of them is in the initial set.
+  - b. Given a thread opened with the panel closed, then none of them is loaded; given the panel opened on Overview, then its frame and Overview are, and nothing else.
+  - c. Given a text file opened, then neither the PDF reader nor the editor is loaded.
+- **Test hooks:** the test "B11-next", which gives each part by its name; the e2e suite records the scripts the page loads.
+- **Sources:** `scripts/perf/lib/bundle.mjs:29-49`; `tests/bundle-budgets.test.mjs:235`; PERF-BUDGET-02; PERF-BUDGET-03; PERF-BUDGET-04.
 
 ## The checks
 

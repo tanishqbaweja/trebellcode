@@ -4,6 +4,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): LAYOUT-PANEL-01: seven tabs in place of nine, in a new order (Overview, Diff, Files, Git, Browser, Work, Log), and Terminal while it holds one; which tab shows is kept for each thread. LAYOUT-EMPTY-01: with no thread open the panel is about the project picked on the start screen. LAYOUT-NARROW-01: under 520 px of window width the panel takes the whole width. LAYOUT-SIZE-01 and LAYOUT-RESIZE-01: a border inside the panel, between a list and what is opened from it. LAYOUT-SHELL-01: the small live picture of a page an agent works in is one more overlay. LAYOUT-HEADER-01: the panel's button says that a page is recorded. LAYOUT-FOCUS-01: the keyboard in a page of Browser. Reason: 06-right-panel (PANEL-TABS-01, PANEL-MEMORY-01, PANEL-ROOM-01), 21-browser (BROWSER-TAB-01, BROWSER-AGENT-01, BROWSER-PICTURES-01).
 - 2026-12-24 (M3-spec): LAYOUT-MODAL-01: Settings and Usage are windows of the new UI, whose insides are 09-settings' and 10-usage's; Escape takes one thing away at a time before it closes one, and the two are never open together. LAYOUT-NOTICES-01 gains a setting that could not be saved and a slow action that failed, both out of sight, says where every action leads, tells of a version as soon as it is out, says why a harness is not ready in the new UI's words, has three actions for an MCP server that needs a sign-in, and tells of Trebell Native's key by the provider the shown composer sends to; the budget's notice waits for the owner. LAYOUT-SHELL-01, LAYOUT-HEADER-01 and LAYOUT-HOME-01: Home is Welcome until the first run was finished, and Welcome has an address of its own. LAYOUT-START-01: three suggestions under an empty draft, a line when a thread starts on the second choice because a plan is used up, and a typed path is checked before it becomes a project. LAYOUT-PANEL-01 and LAYOUT-EMPTY-01: Overview holds the servers and skills of a thread, and of a draft. Reason: 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers.
 - 2026-12-24 (S2-codex): LAYOUT-NOTICES-01: words about the app's harness show only while the shown composer sends to it.
 - 2026-12-24 (S2-sends): LAYOUT-START-01 gains the harness picker and shows the message on its way when a harness takes time to start. LAYOUT-EMPTY-01 loses the note for a harness that is not Native, since Home always offers a new thread.
@@ -36,7 +37,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 - **States:** sidebar shown, hidden, or open over the page (LAYOUT-NARROW-01) / right panel closed, docked, maximized or overlay / terminal drawer closed or open (M4) / the main column showing a thread, a draft (LAYOUT-START-01), Welcome (M3, 11-welcome) or a page (M4).
 - **Data:** the regions' sizes (LAYOUT-SIZE-01); the desktop window opens at 1600 by 980 and is never smaller than 1180 by 720 (`desktop/main.mjs:868-871`), with no frame of its own (`:872`).
 - **Rules:**
-  - Regions never overlap. Only overlays may cover another region: menus, pickers, the palette, modals, toasts and the right panel's overlay in a narrow window.
+  - Regions never overlap. Only overlays may cover another region: menus, pickers, the palette, modals, toasts, the right panel's overlay in a narrow window and, from M4, the small live picture of a page an agent works in (BROWSER-AGENT-01).
   - The conversation's last row is never under the composer.
   - The page never scrolls as a whole: each region scrolls inside itself.
   - A region that hides keeps its state (its tab, its scroll) for when it shows again.
@@ -51,13 +52,14 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 
 ### LAYOUT-SIZE-01 Sizes and limits
 
-- **Milestone:** M1 (sidebar, right panel), M4 (terminal drawer).
+- **Milestone:** M1 (sidebar, right panel), M4 (terminal drawer, the list inside the panel).
 - **What the person sees:** each region keeps the size the person last gave it, within its limits. In a window too small for that size the region shows smaller, and it gets its size back when the window grows.
 
   | Region | Default | Smallest | Largest |
   |---|---|---|---|
   | Sidebar, width | 264 px | 210 px | 420 px, and never more than the window's width less 620 px |
   | Right panel, docked width | 440 px | 340 px | 820 px, and never more than the window's width less the sidebar's column and 400 px, unless that is under 340 px |
+  | A list inside the panel, beside what is opened from it (M4, PANEL-ROOM-01), width | 240 px | 160 px | what leaves 320 px for the opened thing |
   | Terminal drawer, height | 330 px | 190 px | 620 px, and never more than the window's height less the room the header and a composer with one line of draft need |
   | Main column, width | the rest | 400 px, or less where the docked panel's smallest width leaves less: the panel's smallest width comes first | the rest |
 
@@ -75,12 +77,12 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - c. Given a stored panel width of 820, the sidebar at 264 px and a 1280 px wide window, when the panel opens, then it is 616 px wide; when the window grows to 1600 px, it is 820 px wide.
   - d. Given a stored sidebar width of "wide", then the sidebar is 264 px wide.
   - e. Given a 940 px window, the sidebar's column at 224 px (LAYOUT-NARROW-01), when the panel opens docked, then it is 340 px wide and the main column 376 px.
-- **Test hooks:** `data-tb="layout.resizer"` with `data-tb-pane="sidebar|panel|terminal"` and its `aria-valuenow`.
+- **Test hooks:** `data-tb="layout.resizer"` with `data-tb-pane="sidebar|panel|terminal|list"` and its `aria-valuenow`.
 - **Sources:** `ui/src/layout-preferences.js:1-21`; `ui/src/App.jsx:1786-1831`; LEDGER-PANEL-132, LEDGER-TERM-11.
 
 ### LAYOUT-RESIZE-01 Resizing
 
-- **Milestone:** M1 (sidebar, right panel), M4 (terminal drawer).
+- **Milestone:** M1 (sidebar, right panel), M4 (terminal drawer, the list inside the panel).
 - **What the person sees:** a handle on the sidebar's right edge, on the docked right panel's left edge and on the terminal drawer's top edge. Pulling a handle moves its edge, within the limits. A handle also takes the keyboard: the arrow keys move it 16 px, 64 px with Shift, and Home and End take the region to its smallest and largest. Pulling the sidebar's edge left past half its smallest width hides the sidebar; Ctrl+B, or the header's sidebar button, shows it again at its stored width.
 - **States:** idle / pulled / keyboard on the handle / sidebar hidden by a pull.
 - **Data:** the classic's keyboard and pointer resizing (`ui/src/App.jsx:1835-1861`); `sidebarToggle`, Ctrl+B (`ui/src/keybindings.js:6`).
@@ -90,6 +92,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - The size is stored when the pull ends, not on every move.
   - A handle is a separator with its smallest, largest and present values (`aria-valuemin`, `aria-valuemax`, `aria-valuenow`).
   - A sidebar hidden by a pull keeps the width it had before the pull.
+  - From M4 the border between a list in the right panel and what is opened from it is such a handle too, wherever both stand side by side, also with the panel maximized or an overlay (PANEL-ROOM-01).
 - **Checks:**
   - a. Given the sidebar at 264 px, when its handle is pulled 40 px right and let go, then it is 304 px wide and 304 is stored.
   - b. Given the keyboard on the sidebar's handle at 264 px, when the person presses ArrowRight and then Shift+ArrowRight, then the sidebar is 280 px and then 344 px wide.
@@ -104,7 +107,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 - **Milestone:** M1 (the rules), M5 (fit at every width and zoom).
 - **What the person sees:** the desktop window is never narrower than 1180 px, but a browser tab can be. As the window narrows:
   - at 1120 px and below, the sidebar's column is 224 px wide, with no handle;
-  - at 900 px and below, the sidebar's column is 196 px wide, and the right panel opens as an overlay over the main column, as wide as 82% of the window up to 520 px, with a scrim behind it; Escape or a press on the scrim closes it;
+  - at 900 px and below, the sidebar's column is 196 px wide, and the right panel opens as an overlay over the main column, as wide as 82% of the window up to 520 px, with a scrim behind it; Escape or a press on the scrim closes it. In a window under 520 px it takes the whole width (M4);
   - below 820 px (819 px and narrower), the sidebar starts hidden; opened, it covers the page, and it closes once a thread, the draft or a page is picked in it.
 
   A sidebar the person hid stays hidden when the window widens again; one the narrow window hid comes back once the window is 820 px wide or wider. The three widths are layout tokens with these values to start.
@@ -140,13 +143,14 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - Buttons in the header are not part of the drag region.
   - A rename to an empty title keeps the old title.
   - A rename the server refuses, or one made while the connection is down, says so in one line beside the title, with the server's reason, and the title stays as it was (SIDEBAR-FAIL-01). The line goes with the next edit or a new title.
+  - From M4 the panel's button has a dot while a page of Trebell's browser is recorded and the panel does not show that page. Its name then says so: "Show the right panel, recording" (`browser.record.toggle`, BROWSER-PICTURES-01).
 - **Checks:**
   - a. Given a thread titled "Fix the parser" in the project "parser", then the header reads "parser" and then "Fix the parser".
   - b. Given the title pressed, when the person types "Fix offsets" and presses Enter, then `thread/name/set` is sent once with "Fix offsets", and the header reads it once the feed says so.
   - c. Given a rename under way, when the person presses Escape, then the title reads as before and nothing is sent.
   - d. Given the desktop window maximized, then the middle control reads Restore; in a browser tab there are no window controls.
   - e. Given a server that refuses `thread/name/set` with "Thread name store is read-only", when the person renames the thread, then the header says it could not rename the thread with that reason and still reads the old title; with the socket down it says the connection is down.
-- **Test hooks:** `data-tb="header.project"`, `data-tb="header.title"`, `data-tb="header.titleEdit"`, `data-tb="header.renameFailed"`, `data-tb="header.panelToggle"`, `data-tb="header.terminalToggle"`, `data-tb="header.window"` with `data-tb-control="minimize|maximize|close"`.
+- **Test hooks:** `data-tb="header.project"`, `data-tb="header.title"`, `data-tb="header.titleEdit"`, `data-tb="header.renameFailed"`, `data-tb="header.panelToggle"` with `data-tb-recording` from M4, `data-tb="header.terminalToggle"`, `data-tb="header.window"` with `data-tb-control="minimize|maximize|close"`.
 - **Sources:** `ui/src/App.jsx:5533-5577` (the classic's header); `desktop/preload.cjs:10-19`; LEDGER-DESK-3, LEDGER-DESK-10.
 
 ### LAYOUT-NOTICES-01 The notices lane
@@ -223,21 +227,21 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 ### LAYOUT-PANEL-01 The right panel
 
 - **Milestone:** M1 (the panel's frame with its Overview tab), M4 (the other tabs and their content).
-- **What the person sees:** a panel at the window's right edge with a row of tabs: Overview, Files, Diff, Git, Browser, Context, Goal, Agents, Runtime. Overview comes first and holds the thread's details (06-right-panel). From M3 it holds, under them, the servers and skills the thread's agent gets (CONNECT-SCOPE-01). Docked, the panel sits beside the main column at its stored width. Maximized, it takes the main column's room as well, and the conversation waits behind it, as it was, until the panel is restored. In a narrow window it is an overlay (LAYOUT-NARROW-01). Mod+Alt+B shows and hides it; in the desktop app Mod+W closes it; its Maximize (Restore) and Close buttons end the tab row.
+- **What the person sees:** a panel at the window's right edge with a row of tabs: Overview, Diff, Files, Git, Browser, Work and Log, and Terminal while it holds a terminal (PANEL-TABS-01). Overview comes first and shows the thread at a glance (PANEL-OVERVIEW-01); from M3 it holds the servers and skills the thread's agent gets (CONNECT-SCOPE-01). Under the tabs a second row holds what is open in the shown one, once something is (PANEL-OPEN-01). Docked, the panel sits beside the main column at its stored width. Maximized, it takes the main column's room as well, and the conversation waits behind it, as it was, until the panel is restored. In a narrow window it is an overlay (LAYOUT-NARROW-01). Mod+Alt+B shows and hides it; in the desktop app Mod+W closes it; its Maximize (Restore) and Close buttons end the tab row.
 - **States:** closed / docked / maximized / overlay; the tab shown.
-- **Data:** the classic's tabs (`ui/src/components/RightPanel.jsx:5-14`) and their rules: Diff, Context and Git off for a thread with no project, Agents only for a harness that can delegate (`ui/src/App.jsx:5642`); `rightPanelToggle`, `rightPanelClose` and `rightPanelMaximize` (`ui/src/keybindings.js:21`, `:23-24`); whether the harness delegates (`delegation`, `src/runtime-capabilities.mjs:36`).
+- **Data:** the classic's eight tabs (`ui/src/components/RightPanel.jsx:5-14`), of which Context and Runtime became Log, and Goal and Agents became Work; `rightPanelToggle`, `rightPanelClose` and `rightPanelMaximize` (`ui/src/keybindings.js:21`, `:23-24`).
 - **Rules:**
   - A tab that is not built yet does not show: in M1 the row holds Overview alone.
   - A tab that cannot serve the open thread shows as off, with the reason in its tooltip.
-  - Whether the panel is open, and which tab it shows, is kept per window in the new UI's own storage.
+  - Whether the panel is open, and whether it is docked or maximized, is kept per window in the new UI's own storage. Which tab it shows is kept with it, and from M4 for each thread (PANEL-MEMORY-01).
   - Opened from the keyboard, the panel gives the keyboard to its tab; closed, it gives the keyboard back to where it was.
 - **Checks:**
   - a. Given the panel closed, when the person presses Mod+Alt+B, then it opens docked on Overview; pressed again, it closes.
   - b. Given the panel docked, when the person presses its Maximize, then it fills the main column's room as well and its button reads Restore; Restore brings back the conversation where it was.
   - c. Given M1, then the tab row holds Overview alone.
-  - d. Given a thread with no project and the tabs of M4, then Diff, Context and Git show as off, each with its reason.
+  - d. Given a General chat and the tabs of M4, then Diff and Git show as off, each with its reason.
   - e. Given an open thread and M3, then Overview has the part "Servers and skills" with its counts, and opening it starts no server.
-- **Test hooks:** `data-tb="layout.panel"` with `data-tb-state`; `data-tb="panel.tab"` with `data-tb-tab="overview|files|diff|git|browser|context|goal|agents|runtime"`; `data-tb="panel.maximize"`, `data-tb="panel.close"`; `data-tb="panel.connections"` (CONNECT-SCOPE-01).
+- **Test hooks:** `data-tb="layout.panel"` with `data-tb-state`; `data-tb="panel.tab"` with `data-tb-tab="overview|diff|files|git|browser|work|log|terminal"` (PANEL-TABS-01); `data-tb="panel.maximize"`, `data-tb="panel.close"`; `data-tb="panel.connections"` (CONNECT-SCOPE-01).
 - **Sources:** `ui/src/components/RightPanel.jsx:5-14`; `ui/src/App.jsx:5638-5642`; LEDGER-PANEL-126, LEDGER-PANEL-129, LEDGER-PANEL-131, LEDGER-PANEL-132.
 
 ### LAYOUT-TERMINAL-01 The terminal drawer
@@ -266,6 +270,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - With the keyboard on the page and in no field, Page Up, Page Down, Home, End and Space scroll the conversation.
   - The focus ring shows when the keyboard moved the focus.
   - The full table of keys and layers is 13-keyboard-and-focus's.
+  - From M4 a page of Browser takes the keyboard out of Trebell Code's own page. F6 leaves it for the next area and Shift+F6 for the bar over it, also with "Give it every key" on, and Tab from the bar's last button goes into it (BROWSER-TAB-01). Its area is the panel's.
 - **Checks:**
   - a. Given the keyboard in the sidebar and the panel open, when the person presses F6 four times, then it goes to the conversation, the composer, the panel and back to the sidebar.
   - b. Given the keyboard in the composer, when the person presses Shift+F6, then it goes to the conversation.
@@ -344,7 +349,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
 - **Milestone:** M1.
 - **What the person sees:** a region with nothing to show says what it would show and how to get there, with Trebell's mascot small where a whole region is empty:
   - a thread this window cannot read: the lane names its harness and says the thread opens in the classic UI, with "Back to classic" (PRIN-NATIVE-01);
-  - the right panel with no thread open: "Open a thread to see its details here"; on the start screen, from M3, the servers and skills the draft will get stand under it (CONNECT-SCOPE-01);
+  - the right panel with no thread open, until M4: "Open a thread to see its details here"; on the start screen, from M3, the servers and skills the draft will get stand under it (CONNECT-SCOPE-01). From M4 the panel is then about the project picked on the start screen (PANEL-TABS-01), and this text goes;
   - a thread with no turn yet (a send stopped before its turn started): the start screen's heading over its centred composer, with the draft;
   - the sidebar's own empty states are 02-sidebar's.
 - **States:** one per region and case above.
@@ -353,7 +358,7 @@ The window's regions and their sizes, how they resize and give way in a narrow w
   - An empty state never stands for a load that failed (LAYOUT-LOADING-01, LAYOUT-ERROR-02).
   - Each empty state has one action that gets the person somewhere, or none when nothing applies.
 - **Checks:**
-  - a. Given no thread open, when the person opens the right panel, then it shows its empty text.
+  - a. Given no thread open, when the person opens the right panel, then until M4 it shows its empty text, and from M4 the project picked on the start screen (PANEL-TABS-01).
   - b. Given a Claude Code thread and a server that does not let this window read it, then the lane names Claude Code and shows "Back to classic", and no composer.
   - c. Given a send stopped before its turn started in a new thread, then that thread shows the start screen's heading over its composer, which holds the draft.
 - **Test hooks:** `data-tb="empty"` with `data-tb-kind="other-harness|panel-no-thread|no-turns"`.

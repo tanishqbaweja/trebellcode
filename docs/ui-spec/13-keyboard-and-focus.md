@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): KEYS-TABLE-02, new: the commands of the right panel, Git and the browser with their keys. Reason: 06-right-panel, 20-git, 21-browser. Its lines are as of `e903109f`.
 - 2026-12-24 (M3-spec): KEYS-TABLE-01: a command can have several keys, and Settings writes them. KEYS-MATCH-01 and KEYS-LAYER-01: Ctrl+F in Settings is its search, no command runs while a key is recorded, and Settings and Usage are layers whose Escape takes one thing away at a time. Reason: SETTINGS-KEYS-01, SETTINGS-WINDOW-01.
 - 2026-12-21 (R1-6): KEYS-TABLE-01 makes an early Stop specific to a live turn. KEYS-LAYER-01 distinguishes a click outside a picker from returning to its opener, so focus does not jump away from the next task.
 
@@ -56,6 +57,56 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - f. Given B opening from A with B's working turn named, pressing Stop twice before B's resume answers sends one interrupt naming B and its turn. If B has moved to a later turn, that turn is not stopped.
 - **Test hooks:** `data-tb-shortcut` on each control that shows a key, holding its command's id (PRIN-KEYS-01).
 - **Sources:** `ui/src/keybindings.js:1-73`; `ui/src/App.jsx:3058-3156`; `src/trebell-state.mjs:48-49`; PRIN-KEYS-01; LEDGER-THREAD-25, LEDGER-THREAD-116, LEDGER-CONV-32.
+
+### KEYS-TABLE-02 The commands of M4 and their keys
+
+- **Milestone:** M4. The commands of the right panel, Git and the browser stand here. Those of the terminal, find, the palette, the thread, the message box and the pages join the same table with their chapters.
+- **What the person sees:** each of these has its name in the table of commands in `strings.md` (`settings.shortcuts.cmd.<id>`), and from there it stands in the palette, in Shortcuts (SETTINGS-KEYS-01), in menus and in tooltips. "No dialog" means that `modalOpen` does not hold (KEYS-MATCH-01).
+
+  | Command | Default key | Runs when | What it does | Item |
+  |---|---|---|---|---|
+  | `overview`, `log` (new) | none | no dialog | Overview; Log | PANEL-TABS-01 |
+  | `files` | Ctrl+P | no dialog; also in a General chat, whose Files has the chat's own folder | Files, with the keyboard in the field that finds a file | FILES-FIND-01 |
+  | `searchInFiles` (new) | Mod+Shift+H | no dialog | Files on Text, with the keyboard in the field | FILES-SEARCH-01 |
+  | `diffToggle` | Mod+D | the keyboard not in the terminal, no dialog | Diff on what it was left on; closes the panel when Diff shows | PANEL-WAYS-01 |
+  | `source` | Ctrl+Shift+G | a project, no dialog | Git, at its start | GIT-TAB-01 |
+  | `goal` | Ctrl+Shift+L | a thread shows, no dialog | Work, at Goal | PANEL-WAYS-01 |
+  | `openNext`, `openPrevious` (new) | Mod+PageDown, Mod+PageUp | the desktop app, the keyboard in the panel, no dialog | The next, the previous of what is open in the tab | PANEL-OPEN-01 |
+  | `panelReopen` (new) | Mod+Shift+O | no dialog | Brings back what was closed last | PANEL-OPEN-01 |
+  | `openInEditor` (new) | Mod+O | the desktop app, the keyboard not in the terminal, no dialog | The shown file at its line, else the project, in the picked editor | FILES-OPENIN-01 |
+  | `remark` (new) | Mod+Alt+C | lines are marked in an open file or in the changes, no dialog | The box for a remark | DIFF-REMARK-01 |
+  | `addToMessage` (new) | Mod+Shift+A | something is marked that can go along, no dialog | A chip of it in the message box: marked lines of a file or of a change go as `lines` | COMPOSER-CHIP-01, FILES-SEND-01 |
+  | `copyReference` | Mod+Shift+C | a thread or something in the panel shows, the keyboard not in the terminal, no dialog | Copies by the table of FILES-MENU-01 | FILES-MENU-01 |
+  | `copyPullRequestNumber` | Mod+Shift+K | a pull request shows, the keyboard not in the terminal, no dialog | Copies its number | GIT-PULL-01 |
+  | `gitCommit`, `gitPull`, `gitPush`, `gitFetch`, `gitBranches`, `pullMake` (new) | none | the shown folder has a repository | Commit, Pull, Push, Ask for news, Switch the branch, Make a pull request. Pull, Push and Ask for news run at once, the others bring Git to that place. One that is off says GIT-SYNC-01's reason | GIT-TAB-01 |
+  | `workspacePicker` (new) | none | a message box in a project, no dialog | Opens the picker of where the thread works | WORKTREE-MAKE-01 |
+  | `previewToggle` | Mod+Shift+J | the keyboard not in the terminal, no dialog | Browser with the keyboard in the address line; closes the panel when Browser shows | BROWSER-TAB-01 |
+  | `previewFocusUrl` | Mod+L | the keyboard in the Browser tab, no dialog | The address line, marked | BROWSER-ADDRESS-01 |
+  | `previewRefresh` | Mod+R, and F5, which wins over `windowReload` there | the same | Loads the page again | BROWSER-ADDRESS-01 |
+  | `previewZoomIn`, `previewZoomOut`, `previewResetZoom` | Mod+=, Mod+-, Mod+0 | the same | The page's zoom | BROWSER-ADDRESS-01 |
+  | `pageNew` (new) | Mod+T | the desktop app, and the same | Shows Start | BROWSER-TAB-01 |
+  | `pageClose` (new) | Mod+W, which wins over `rightPanelClose` there | the desktop app, a page shows, and the same | Closes the page | BROWSER-TAB-01 |
+  | `pageBack`, `pageForward` (new) | Mod+[ and Mod+]; on Windows and Linux also Alt+ArrowLeft and Alt+ArrowRight; they win over `navigationBack` and `navigationForward` there | the same | The page's own steps | BROWSER-ADDRESS-01 |
+  | `pageFresh` (new) | Mod+Shift+R | the same | Loads the page afresh | BROWSER-ADDRESS-01 |
+  | `pagePoint` (new) | Mod+Alt+P | a page shows in the panel, no dialog | Point | BROWSER-POINT-01 |
+  | `pagePicture` (new) | none | the same | Takes a picture of the page | BROWSER-PICTURES-01 |
+  | `pageInspector` (new) | F12 | the desktop app, the keyboard in the Browser tab | The page's inspector | BROWSER-INSIDE-01 |
+- **States:** none of its own.
+- **Data:** the commands the classic has keep their ids and keys (`KEYBINDING_COMMANDS`, `ui/src/keybindings.js:1-47` as of `e903109f`); the new ones join that table with their defaults and conditions, and so `POST /api/shortcuts` takes them (S3-14).
+- **Rules:**
+  - `previewFocus` holds while the keyboard is in the Browser tab: its bar, its page, its strip or Start. In the classic it holds while the tab shows (`ui/src/App.jsx:3067`).
+  - The keys of a page come from the main process (`pages.onKey`), which gets the list of keys that are commands (`pages.keys`) again whenever a rule or a condition changes (BROWSER-TAB-01).
+  - In the row of what is open F2 renames the entry and Alt+ArrowLeft and Alt+ArrowRight move it, so `threadRename`, `pageBack` and `pageForward` do not run there (PANEL-OPEN-01). In Diff, Alt+ArrowDown and Alt+ArrowUp go from file to file, only while the keyboard is in it (DIFF-VIEW-01).
+  - F3 and Shift+F3 go through the hits of a search in files while a file opened from it shows and no find bar is open (FILES-SEARCH-01).
+  - A key that a browser keeps for itself is bound in the desktop app alone; in a browser window the command stays in the palette and at its button.
+- **Checks:**
+  - a. Given a General chat, when Ctrl+P is pressed, then Files shows the chat's own folder with the keyboard in its field.
+  - b. Given the keyboard in a page of Browser, when Mod+W is pressed, then the page closes and the panel stays; given it in Files, then the panel closes.
+  - c. Given lines marked in an open file, when Mod+Shift+A is pressed, then one chip of the kind `lines` stands in the message box; given nothing marked, then the key does nothing.
+  - d. Given a folder without a repository, then the palette has Commit with the reason "This folder has no Git repository.", and running it changes nothing.
+  - e. Given a person's rule that gives `remark` another key, then the "+" at a line, the menu and the palette all show that key.
+- **Test hooks:** `data-tb-shortcut` (KEYS-TABLE-01); `data-tb="shortcuts.row"` with `data-tb-command`.
+- **Sources:** `ui/src/keybindings.js:1-47`; `ui/src/App.jsx:3058-3156`; KEYS-TABLE-01; KEYS-MATCH-01; SETTINGS-KEYS-01.
 
 ### KEYS-MATCH-01 How a key press finds its command
 
@@ -142,7 +193,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 ## Later
 
 - **M3:** Shortcuts in Settings, which edits the rules, with its search and the key a person's keyboard layout gives: LEDGER-KEY-6, LEDGER-KEY-8 and LEDGER-KEY-9 are carried by SETTINGS-KEYS-01.
-- **M4:** the commands of the M4 surfaces and their keys (the terminal, the preview, find, back and forward, stash, the number keys for threads and models, the copy keys, the theme); the project actions' own keys (LEDGER-KEY-1 to LEDGER-KEY-5, LEDGER-KEY-7, LEDGER-KEY-10, LEDGER-KEY-11).
+- **M4:** the other commands of the M4 surfaces and their keys, which join KEYS-TABLE-02 (the terminal, find, back and forward, stash, the number keys for threads and models, the pages, the theme); the mouse's back and forward buttons, which are the page's while the pointer is over a page of Browser (KEYS-BACK-01); the project actions' own keys (LEDGER-KEY-1 to LEDGER-KEY-5, LEDGER-KEY-7, LEDGER-KEY-10, LEDGER-KEY-11).
 - **M5:** where the keyboard goes after every action of every surface.
 
 ## The ledger's M1 rows this chapter carries

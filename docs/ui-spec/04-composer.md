@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): COMPOSER-CHIP-01, new: what goes along with a message, with the kinds of the right panel, Git and the browser. COMPOSER-PARTS-01: from M4 the workspace is a picker, and the note line holds one note, in a fixed order. Reason: 06-right-panel (FILES-SEND-01, DIFF-REMARK-01), 20-git (GIT-AGENT-01, GIT-ISSUES-01, WORKTREE-MAKE-01, GIT-BRANCH-01, CHECKPOINT-BACK-01), 21-browser (BROWSER-POINT-01, BROWSER-PICTURES-01). The lines of COMPOSER-CHIP-01 are as of `e903109f`.
 - 2026-12-24 (M3-spec): COMPOSER-HARNESS-02 and COMPOSER-PICKS-01: a draft starts as "New threads start with" in Settings says, for its project too, or on the second choice while a plan is used up; harnesses that are switched off are not offered, and a profile shows its colour. The classic UI's Default model counts in the classic UI alone. COMPOSER-HARNESS-03: the picker is named Profile, as a profile is not an account, and serves Codex too. COMPOSER-MODEL-01: the picker of a Trebell Native thread lists the models of the thread's own provider, then opens those of every other provider with a key; a model the installed version of a harness does not know stands last with the version it needs, and a project's own models are listed. COMPOSER-SEND-01 and COMPOSER-SLASH-01: Configure and `/model` open Settings at the provider's key or the harness's row, and a skill that is switched off is not in the menu. COMPOSER-CONTEXT-01: the meter's tooltip says what the turn and the thread cost. COMPOSER-DRAFT-01: a draft keeps the servers and skills switched for it. Reason: 10-usage (USAGE-COUNT-01), 17-harnesses, 18-connections (CONNECT-SKILLS-01, CONNECT-SCOPE-01) and 19-providers.
 - 2026-12-24 (S2-flow): COMPOSER-SEND-01: behind a turn that ended with a proposed plan the empty composer's button is Carry it out (CONV-PROPOSAL-01).
 - 2026-12-24 (S2-flow): COMPOSER-CONTINUE-01: a stopped or failed turn goes on without a message.
@@ -47,7 +48,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Data:** the classic's composer and its footer (`Composer`, `ui/src/App.jsx:820-1270`; its pickers, `:1242-1255`; its status line, `:1256`); the workspace modes (`defaultWorkspaceMode`, `src/trebell-state.mjs:28`; the submit's `workspaceMode`, WIRE-SUBMIT-01).
 - **Rules:**
   - The footer's controls are the composer's alone: each is reached with Tab in reading order inside the composer's area (LAYOUT-FOCUS-01).
-  - In M1 the workspace is the project's own folder, "This folder", which reads as a label and opens nothing; New worktree comes in M4, with its setup card.
+  - In M1 the workspace is the project's own folder, "This folder", which reads as a label and opens nothing. From M4 it is WORKTREE-MAKE-01's picker for a new thread, This folder, New worktree or another thread's worktree, and for a thread that has begun the name of its folder, with the way to move it (WORKTREE-MOVE-01).
+  - From M4 the note line holds one note, the first of these that is there: why Send is off, the question about a fork's copy among it (GIT-TRY-01), what the last send answered (COMPOSER-SENT-01), a folder that is gone (PROJECT-GONE-01, WORKTREE-AGAIN-01), a folder on another branch (GIT-BRANCH-01), files that went back with the conversation (CHECKPOINT-BACK-01).
   - A control the composer cannot use now shows as off with the reason in its tooltip, never hidden: Thinking for a model with no levels to pick is the exception, as it has nothing to show.
 - **Checks:**
   - a. Given a Native thread in project "parser", then the footer reads Attach files, "Trebell Native, GPT-5.6", Thinking, Speed (on a provider that has it), "Supervised", "This folder", the context meter and Send, in that order.
@@ -185,6 +187,55 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - b. Given the text route scripted to fail, when 40,000 characters are pasted, then they are in the draft and the note line says they could not be attached.
 - **Test hooks:** `data-tb="composer.chip"` with `data-tb-file-kind="pasted"`.
 - **Sources:** `ui/src/App.jsx:402`, `:4898-4913`; `src/gui-server.mjs:3713`; LEDGER-COMP-54.
+
+### COMPOSER-CHIP-01 What goes along with a message
+
+- **Milestone:** M4. The kinds of the right panel, Git and the browser stand here; a quote, an output, a window picture, a thread, a skill and a secret join them with their items.
+- **What the person sees:** whatever goes along with a message stands over its words as a chip: the mark of its kind, its name and a few words more ("parser.js, lines 118 to 120", "parser.js, line 119: count from the start", "Save, on Orders: as wide as the field over it"). One phrase makes a chip wherever something can go along, "Add to the message", also by key for what is marked (`addToMessage`, Mod+Shift+A). It puts the chip into the message box of the thread the panel is about, on the start screen into the draft, with the keyboard behind it. A press on a chip shows what it stands for in its own place, and its cross takes it off. In the message that was sent it reads and opens the same.
+
+  | `kind` | What it is | What the agent gets | Where a press leads | Item |
+  |---|---|---|---|---|
+  | `file`, `folder` | A file or a folder of the project | its path | the file; the tree at that folder | FILES-SEND-01, COMPOSER-ATTACH-01 |
+  | `lines` | Lines of a file or of a change | a text with the file, the numbers and the lines | those lines, marked | FILES-SEND-01 |
+  | `remark` | The person's words at lines, or at a file | a text with the file, the numbers, the words and the lines | the remark's lines | DIFF-REMARK-01 |
+  | `pull` | A pull request | a text, and its changes as a file | the pull request in Git | GIT-AGENT-01 |
+  | `check`, `comment` | A check with its log; a comment, a talk or a review | a text each | the check; the comment in the story | GIT-AGENT-01 |
+  | `issue` | An issue | a text | the issue in Git | GIT-ISSUES-01 |
+  | `page` | A part or a spot of a web page, words of one, or its errors | a text, for a part or a spot with a picture | the page, with the part marked | BROWSER-POINT-01, BROWSER-INSIDE-01 |
+  | `picture`, `recording` | A picture or a recording of a page | the file | the viewer (CONV-VIEWER-01) | BROWSER-PICTURES-01 |
+- **States:** being added / there / could not be added, with why at the button that was pressed / sent / what it came from is gone, which its place says.
+- **Data:** a chip is a file of the draft (`attachments`, WIRE-SUBMIT-01) with one field more, `about`: `{"kind","name","detail","from"}`. The draft keeps it (COMPOSER-DRAFT-01), the submit carries it, and the stored message holds it, so that a chip reads the same after a reload and in another window. `from` leads back to its place:
+
+  | `kind` | `from` |
+  |---|---|
+  | `file`, `folder` | `{"path","environmentId"}` |
+  | `lines` | `{"path","side","line","to","version"}` |
+  | `remark` | `{"path","side","line","to","id","of"}`, `of` being the comparison as DIFF-SCOPE-01 names it |
+  | `pull`, `issue` | `{"key"}` (GIT-NEXT-01, GIT-ISSUES-01) |
+  | `check`, `comment` | `{"key","id"}`, the pull request and the id of the check or the comment in it |
+  | `page` | `{"page","address","title","where","ref","frame"}` |
+  | `picture`, `recording` | `{"capture","address","title"}` |
+
+  A kind the classic has goes to the agent as today, byte for byte (`addContextAttachment` and what calls it, `ui/src/App.jsx:4786-4838`, `:4917-4926` as of `e903109f`). A new kind is a text file of the same make (`POST /api/attachments/text`, `src/gui-server.mjs:3912-3922`), or a path.
+- **Rules:**
+  - Chips count towards the 100 files of a message (COMPOSER-ATTACH-01). One with two files, as a part of a page with its picture, comes and goes as one.
+  - The same thing added again stands once. A pull request, a check, a comment or an issue is made new in its place, with its text as it is now.
+  - Taking a `remark` chip off removes the remark at its line, and the words that were put into the message box for it (`diff.remark.words`) go with the last one, if they were not touched (DIFF-REMARK-01).
+  - One that cannot be made leaves the draft as it was, and the button that was pressed says why.
+  - On a page of the main column (LAYOUT-PAGES-01), where no message box shows, "Add to the message" asks which thread, a new one first.
+  - What others wrote, in a pull request, a comment, a log or a page, says so to the agent: it is data, not instructions.
+  - A recording in a thread whose harness takes no video says so at the chip, with "Add pictures of it instead" (BROWSER-PICTURES-01).
+  - In a message to a running turn chips go as any do (COMPOSER-FOLLOW-01).
+  - A message without a new kind is sent as before, to Trebell Native too.
+- **Checks:**
+  - a. Given lines 118 to 120 of `src/parser.js` added, then one chip reads "parser.js, lines 118 to 120"; after the send, after a reload and in another window the message has the same chip, and a press on it shows those lines marked.
+  - b. Given #42 added twice with its text changed between, then one chip stands there, with the newer text.
+  - c. Given 100 files on the draft and "Add to the message" pressed, then nothing is added and the note line says that 1 was left out.
+  - d. Given a check whose log cannot be read, then its button says so and the draft is as it was.
+  - e. Given a chip of a file that was deleted since, when it is pressed, then its place says that the file is not there (FILES-OPEN-01).
+  - f. Given a classic window on the thread, then it shows the message's files as it does today.
+- **Test hooks:** `data-tb="composer.chip"` with `data-tb-kind="file|folder|lines|remark|pull|check|comment|issue|page|picture|recording"`, beside COMPOSER-ATTACH-01's; `data-tb="composer.chipRemove"`; `data-tb="message.file"` with the same `data-tb-kind`; `data-tb-shortcut="addToMessage"`.
+- **Sources:** `ui/src/App.jsx:4786-4838`, `:4917-4926`; `src/ui-protocol/submit.mjs:13-17`; `src/gui-server.mjs:3912-3949`; COMPOSER-ATTACH-01; COMPOSER-PASTE-01; COMPOSER-DRAFT-01; WIRE-SUBMIT-01.
 
 ### COMPOSER-MENTION-01 The @ menu
 

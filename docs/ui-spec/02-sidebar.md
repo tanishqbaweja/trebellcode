@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): SIDEBAR-DELETE-01: deleting the last thread of a worktree can take the worktree with it. SIDEBAR-MENU-01: a new thread in the same worktree, moving a thread into one and back, and copying its branch and path. SIDEBAR-ROW-01: a pull request's chip says in its tooltip what the pull request waits for. Reason: 20-git (WORKTREE-CLEAR-01, WORKTREE-MAKE-01, WORKTREE-MOVE-01, GIT-NEXT-01).
 - 2026-12-24 (M3-spec): SIDEBAR-ROW-01: a thread that runs in a profile with a colour carries it on its harness chip, and the tooltip names the profile. SIDEBAR-FOOTER-01: Settings and Usage open their windows, and the harness button opens the row it is about and says a harness's state in HARNESS-STATE-01's words. SIDEBAR-MOVE-01, SIDEBAR-ARCHIVE-01 and SIDEBAR-DELETE-01 ask first, or do not, as "Ask before" in Settings says. Reason: SETTINGS-WINDOW-01, SETTINGS-ASK-01, HARNESS-PROFILE-01, HARNESS-STATE-01.
 - 2026-12-24 (S2-codex): SIDEBAR-MENU-01, SIDEBAR-FORK-01: a thread of any harness this window can send to takes the same actions as a Native one, from its menu, the header's title, the palette and the keys. The classic's "Open in" its harness has nothing to do here, since no thread waits for a switch.
 - 2026-12-24 (M1-LEDGER): SIDEBAR-LIST-01: the current thread's row comes into view as it is opened from elsewhere and as a search is cleared (check h). Reason: LEDGER-PERF-24.
@@ -117,6 +118,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - The mark's colour is said in the tooltip's words by the profile's name, never by the colour alone.
   - Ages move on once a minute while the window is visible, in one draw of the rows whose age text changed. While a turn runs in the shown thread they wait for its end, so a streaming turn draws nothing in the sidebar (PERF-P1).
   - Once a snoozed thread's wake time has passed while it is still snoozed (no window woke it, WIRE-COEXIST-04), the row reads "Due to wake" in place of the wake time.
+  - From M4 the tooltip of a pull request's chip, and its name for a screen reader, are the line of that pull request (GIT-NEXT-01). The chip keeps its number alone.
 - **Checks:**
   - a. Given a record with the title "Fix the parser's offsets", the harness Trebell Native, the project `H:/work/parser` named "parser", one pull request #42 and its last activity 5 minutes ago, then the row reads the title, "#42" and "5m", and its tooltip names the title, "parser", "Trebell Native" and the date and time of that activity.
   - b. Given a Claude Code thread, then its row has a chip reading "Claude Code".
@@ -233,6 +235,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Closing the menu gives the keyboard back to the row it opened from (LAYOUT-FOCUS-01); an item that opens a dialog gives it back there once the dialog closes.
   - Copy ID puts the thread's id on the clipboard; a clipboard that refuses says so (SIDEBAR-FAIL-01).
   - The menu lies whole over the sidebar, also on the last rows above the footer.
+  - From M4 the menu also has "New thread in the same worktree" (WORKTREE-MAKE-01), under "Move to" either "A worktree" or "The project's folder" (WORKTREE-MOVE-01), and under Copy the branch and the path of the folder the thread works in (`folder`, WIRE-FEED-03).
 - **Checks:**
   - a. Given a pinned Native thread, then its menu reads Unpin, Snooze, Settle, Fork thread, Copy ID, Archive and Delete.
   - b. Given a snoozed thread, then its menu offers Wake thread in place of Snooze; given a settled one, Un-settle in place of Settle.
@@ -300,14 +303,15 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 ### SIDEBAR-DELETE-01 Delete
 
-- **Milestone:** M1.
-- **What the person sees:** Delete asks first, unless the person turned that off (SETTINGS-ASK-01, M3), when it deletes at once and a toast says "Thread deleted", with no Undo. It asks in the app's own dialog, never the browser's: "Delete “Fix the parser's offsets”? This cannot be undone.", with "Delete thread" and "Cancel", the keyboard on Cancel. Cancel, Escape or the close button keeps the thread. "Delete thread" deletes it: its row goes, and if it was shown, a new draft in its project shows. A delete cannot be undone, so it offers no Undo.
+- **Milestone:** M1, M4 (the tick for the thread's worktree).
+- **What the person sees:** Delete asks first, unless the person turned that off (SETTINGS-ASK-01, M3), when it deletes at once and a toast says "Thread deleted", with no Undo. It asks in the app's own dialog, never the browser's: "Delete “Fix the parser's offsets”? This cannot be undone.", with "Delete thread" and "Cancel", the keyboard on Cancel. Cancel, Escape or the close button keeps the thread. "Delete thread" deletes it: its row goes, and if it was shown, a new draft in its project shows. A delete cannot be undone, so it offers no Undo. From M4 the dialog has a tick more when nothing else uses the thread's worktree, "Remove its worktree too, 1.2 GB", ticked when "Once its last thread is deleted" is; when the worktree holds work that is nowhere else, the tick is off and says what, and files Git ignores that are nowhere else are named under it (WORKTREE-CLEAR-01).
 - **States:** asking / deleting / deleted / refused (SIDEBAR-FAIL-01).
 - **Data:** `thread/delete` (`src/agent-relay.mjs:2441-2450`), the deleted thread in the feed's `removed` (WIRE-FEED-02); the classic asks in its own dialog (`askConfirm`, `ui/src/ask-dialog.js:61`; `ui/src/thread-actions.js:122-124`).
 - **Rules:**
   - The dialog asks once however Delete was pressed: a double click on Delete opens one dialog, and its second click answers nothing.
   - The keyboard starts on Cancel, so Enter keeps the thread; "Delete thread" is reached with Tab.
   - With the connection to Trebell's server down, Delete says so and asks nothing (SIDEBAR-FAIL-01).
+  - From M4, where the dialog has the tick for the worktree, it is the stop between Cancel and "Delete thread", and `thread/delete` carries `"worktree":true` when it is set. With "Deleting a thread" off in Ask before no dialog comes, and the worktree goes by the rule alone (WORKTREE-CLEAR-01).
 - **Checks:**
   - a. Given the dialog, when the person presses Escape, then the thread is kept and nothing is sent; the same for Cancel.
   - b. Given the dialog, when the person presses Tab and Enter, then one `thread/delete` is sent, the row goes, and no toast offers Undo.

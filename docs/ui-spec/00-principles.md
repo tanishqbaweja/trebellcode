@@ -4,6 +4,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): PRIN-LOOK-01: added and removed lines are green and red, or blue and orange. Reason: 06-right-panel (DIFF-VIEW-01).
 - 2026-12-24 (M3-spec): PRIN-NATIVE-01: a thread of Trebell Native keeps its provider, as every thread keeps its harness, its profile and its model; the provider picked in Settings is where new threads start, and a pick there no longer leaves open threads without their model. PRIN-ATTENTION-01: alerts and sounds are two settings, the window plays the sounds itself, and a turn that finished well can be left out. PRIN-DENSITY-01 and PRIN-LOOK-01 gain the values of Settings (Tight, the person's themes and fonts, contrast) and eight colours for charts, one for each harness. PRIN-KEYS-01: one command can have several keys. Reason: 09-settings, 10-usage and 19-providers (PROVIDER-CHOOSE-01).
 - 2026-12-24 (S2-codex): PRIN-NATIVE-01: now that threads run in Codex too, a fresh install, which names Codex without anyone having chosen it, still starts its first thread in Trebell Native (check a). Codex is the person's default once the first run is done.
 - 2026-12-24 (S2-steps): PRIN-LOOK-01: code has one tint of its own, for what stands in quotes, made of the amber and the text. Its other tones are the text's own. A program's own colours in an output are six tokens. Reason: a command and a file in an opened step show in the colours of their language, and an output in its program's (CONV-STEP-02).
@@ -195,6 +196,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - Every text role meets 4.5:1 contrast on each surface it sits on, in dark and light.
   - No purple or violet, no glow, gradient, shimmer or ambient background.
   - A status is never told by colour alone: each has its mark or word too.
+  - Added and removed lines are green and red, or blue and orange for those who cannot tell green from red (`look.changes`, M4). That pick sets `--add`, `--del` and their two grounds, `--add-ground` and `--del-ground`, in both modes and over a person's theme, and nothing else: a program's own colours in an output keep theirs (DIFF-VIEW-01).
   - What the look sets is what a person's theme and fonts replace, token by token (M3), with two tokens more, `--font-conv` and `--fs-code`. The limits on colour (no purple, one green accent) are for Trebell Code's own themes. In every theme text reaches 7:1 and every other text role, the accent and the states 4.5:1 on canvas, sidebar and card, the focus ring 3:1 (SETTINGS-LOOK-01).
   - Charts have eight colours of their own, one for each harness (`--chart-native` to `--chart-muse`, USAGE-CHART-01). They stand for the harness and for nothing else, and a theme of the person's own keeps those of its mode.
   - The first frame takes the appearance cached in the new UI's own key (LAYOUT-LOADING-01). Once the settings answer, their appearance wins at once, with no transition, and is cached: it may differ when the look was changed in the classic since, which writes only its own key (WIRE-COEXIST-01).

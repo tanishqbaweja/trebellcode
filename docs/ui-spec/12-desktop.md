@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): DESKTOP-TOOLS-01: from M4 the browser's tools work on the pages of Browser, answered by the main process for the windows of the new UI. What waits for M4 names what 21-browser asks of the items to come. Reason: 21-browser (BROWSER-TOOLS-01, BROWSER-TAB-01).
 - 2026-12-24 (M3-spec): DESKTOP-NOTIFY-01: every notification is silent, as the window plays the person's own sounds, and a turn that finished well can be left out. DESKTOP-TOOLS-01: a tool group the person switched off is gone from a turn, and a late call of it is refused by the server. The list for M3 is 09-settings'. Reason: SETTINGS-ALERTS-01, SETTINGS-ACCESS-01, SETTINGS-DESKTOP-01.
 - 2026-12-24 (M1-LEDGER): DESKTOP-TOOLS-01: a call that comes before the tools' code waits for it, and is refused in the classic's words when that code cannot load (check e).
 - 2026-12-15 (R1-4): DESKTOP-WATCH-01: when the watch loads the classic UI, it does so for that start only. The kept choice stays the new UI, so each start tries it again, and the log says why the classic was loaded (its check a too). Reason: S1-14's watchdog, as settled for R1-4's questions: a busy machine can miss the 15 s once, and switching back for good would hide the new UI from the developer testing it.
@@ -113,6 +114,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Each call is answered once, on the socket it came on; a call the window cannot run is refused at once, never left waiting.
   - A call that comes before the tools' code has loaded waits for it, and calls keep their order. When that code cannot load, the call runs nothing and is refused in the classic's words: "Part of Trebell could not load. Reload Trebell to get it back." (LEDGER-PERF-10)
   - The pull request link and delegation calls never reach a window: the server answers them for the calling thread (S1-13).
+  - From M4 the main process answers the browser's tools on the pages of BROWSER-TAB-01, by BROWSER-TOOLS-01's rules, for every turn that a window of the new UI sent. A turn a classic window sent stays that window's. The road carries three things beside the call: the thread and, for a helper, the thread that started it; the folder's environment; and a question before the approval, what a name such as `e7` stands for in the page the thread has in hand, answered with its role, its name, the page's title and its site.
 - **Example:** WIRE-REQUEST-01's, a click from a Supervised thread refused.
 - **Checks:**
   - a. Given a Supervised thread running in the background while the composer shows Full access for another thread, when its agent calls the computer tool to click, then the new UI answers `success:false` with the Full access reason, and the bridge stub records no click (PRIN-THIN-01 check a).
@@ -128,7 +130,12 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 - **M2:** the Labs switch in the classic UI's Settings and "Back to classic" through it (the main process's choice).
 - **M3:** 09-settings: running on with the window closed and starting at sign-in, window pictures and their key (SETTINGS-DESKTOP-01), the system's region and whether it is on battery or locked (S3-19), updates and their notice (SETTINGS-ABOUT-01).
-- **M4:** notifications that open their thread (S4-5); zoom keys and Ctrl+wheel (LEDGER-DESK-4); Open in an editor (LEDGER-DESK-6); SnapShots and screenshots into the draft; the Agent Browser's own panel; sign-ins brought into Trebell's browser (SETTINGS-DESKTOP-01); the browser and computer tools answered by the main process with the window hidden (S4-1).
+- **M4:** notifications that open their thread (S4-5); zoom keys and Ctrl+wheel (LEDGER-DESK-4); Open in an editor (LEDGER-DESK-6); SnapShots and screenshots into the draft; the browser and computer tools answered by the main process with the window hidden (S4-1). The Agent Browser's own panel and the sign-ins brought into Trebell's browser are 21-browser's. That chapter asks these of the items to come:
+  - the tray: while the new UI is loaded there is no window of the agent's own, so "Open Agent Browser" (`trayMenuTemplate`, `desktop/main.mjs:175-182` as of `e903109f`) opens Trebell Code on Browser, or goes;
+  - DESKTOP-START-01: quitting asks once for all pages with work that is not saved, naming them (BROWSER-ALLOW-01);
+  - DESKTOP-ZOOM-01: the zoom keys and Ctrl with the wheel act on a page while the keyboard, or the pointer for the wheel, is in it, and on the window elsewhere and under a dialog or the palette (BROWSER-ADDRESS-01, LEDGER-PANEL-161);
+  - DESKTOP-MENU-01: its menu opens on a page too, with the entries of BROWSER-TAB-01's table on top; Cut, Copy, Paste, Paste as plain text and Select all are its strings;
+  - DESKTOP-WINDOWS-01: a page shows in one window at a time (BROWSER-TAB-01).
 - **M5:** the new UI as the desktop app's default (S5-1).
 
 ## The ledger's M1 rows this chapter carries

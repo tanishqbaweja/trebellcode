@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): What the first half of step 4 sends, all of it for windows that take the new features alone. New items: WIRE-FOLDER-01, WIRE-PULL-01 and WIRE-BACK-01, with the features `folders`, `pulls` and `threadFacts` in WIRE-HELLO-01; their examples stand as lists until their schemas are there. WIRE-SHAPE-02: a step of Trebell's browser says which page and which part it was about. WIRE-JOB-01: a job has the last line its program wrote. WIRE-SUBMIT-01, WIRE-SUBMIT-02 and WIRE-SUBMIT-04: a new worktree, its set-up, a wait for a Git action, and why each was refused. WIRE-FEED-03: `folder` and `issues`. WIRE-COEXIST-01: `trebell-next:panel` holds each thread's panel, `trebell-next:pages` a project's earlier pages, and `trebell-next:typed` is a database of words not saved or sent. WIRE-COEXIST-02: the further keys. Reason: 06-right-panel, 20-git, 21-browser.
 - 2026-12-24 (M3-spec): What step 3 sends, all of it for windows that take the new features alone. New items: WIRE-USAGE-02, WIRE-JOB-01, WIRE-HARNESS-01 and WIRE-CONNECT-01, with the features `usage`, `jobs`, `harnesses`, `addedHarnesses` and `connections` in WIRE-HELLO-01; their examples stand as lists until the contract has their schemas. WIRE-SHAPE-01: which limit ended a turn, `stepsRemoved` on a turn, `broughtIn` on a thread and `cut` on a message. WIRE-SHAPE-02: `without` on a notice. WIRE-RESUME-01: what the thread goes without. WIRE-USAGE-01: what the turn and the thread cost. WIRE-CODEX-01: Codex's own list waits for the person's yes. WIRE-SUBMIT-01: a new thread's own switches; a harness that is switched off takes no new thread; a thread of Trebell Native keeps its provider. WIRE-SUBMIT-02 and WIRE-SUBMIT-04: the step `worktree` also makes a removed worktree again, and `worktree-failed` when it cannot. WIRE-COEXIST-01: the keys of Settings, Usage and the update notice, and the last model of Trebell Native kept for each provider. WIRE-COEXIST-02: a patch of `nextUi` is merged one key deep, a save that cannot be written changes nothing, and which shared keys Settings writes and how; `mcpServers` is a view. Reason: 09-settings (S3-10 to S3-19), 10-usage and 11-welcome (S3-2, S3-70 to S3-81), 17-harnesses (S3-20 to S3-36), 18-connections (S3-40 to S3-53) and 19-providers (S3-60 to S3-67).
 - 2026-12-24 (S2-flow): WIRE-SEGMENT-01: a stretch that is a plan the harness proposes says so (check f).
 - 2026-12-24 (S2-flow): WIRE-COEXIST-04: the server wakes snoozed threads, settles those whose pull requests are done and carries on Codex turns a restart cut off, while no classic window is open. `serverRuns` is gone: a classic window needs no word of it.
@@ -120,6 +121,9 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `addedHarnesses` | The harnesses the person added: their definitions, profiles and threads, and sends to them (M3) | HARNESS-ADD-01 | S3-35 |
   | `connections` | `trebell/connection/changed` (M3) | WIRE-CONNECT-01 | S3-42 |
   | `usage` | `trebell/usage/changed` (M3) | WIRE-USAGE-02 | S3-70, S3-78 |
+  | `folders` | `trebell/folder/watch`, `trebell/folder/changed` (M4) | WIRE-FOLDER-01 | S4-2 |
+  | `pulls` | `trebell/pull/watch`, `trebell/pull/changed` (M4) | WIRE-PULL-01 | S4-37 |
+  | `threadFacts` | The further fields of a thread's record (M4): `folder` and `issues`, and those of the chapters to come | WIRE-FEED-03 | S4-44, S4-47 |
 
 - **States:** classic (before the answer, or a window that never says hello) / timeline (from the answer on, with its features).
 - **Data:** today the relay's `initialize` reads none of its params (`src/agent-relay.mjs:2289`) and `emit` sends one frame to every window (`:1740-1750`); the flag kept per window and the frames shaped per window are S1-6; `serverNowMs` is the server's clock as it answers (S1-6). As of `d6177073`: the hello's params with `answers` (`helloParams`, `src/ui-protocol/hello.mjs:16`), answered and kept with the socket (`answerHello`, `src/window-hello.mjs:27-42`; the relay's hello, `src/agent-relay.mjs:3116-3118`). As of `86814b1f`: the agent socket's features (`AGENT_SOCKET_FEATURES`, `src/window-hello.mjs:17`); each frame shaped for each window by its features (`emit`, `src/agent-relay.mjs:1812-1838`), ids and offsets for a window with `streamIdentity` (`toIdentityWindows`, `:117`), and Native's segments and reasoning items sent only to windows with `segments` (`emitSegment`, `:1842-1845`).
@@ -245,7 +249,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `commandExecution` | A command | `command`, `cwd`, `status`, `aggregatedOutput`, `exitCode`, `durationMs`; `line`, `main` and `purpose` where they say more; `outputCut` and `logPath` where its harness shortened the output |
   | `fileChange` | An edit | `changes` (`path`, `kind`, `diff`, `movePath`, `added`, `removed`), `status`; `answer`, why one that failed did not go through |
   | `mcpToolCall` | A tool of an MCP server | `server`, `tool`, `arguments`, `answer` or `result`, `status` |
-  | `dynamicToolCall` | One of Trebell's tools, or a harness's own (`namespace` `agent`) | `namespace`, `tool`, `arguments`, `contentItems`, `success`, `status`; `changes` when it changed a file; `does` and `answer`; `file` (`path`, `text`, `from`, `note`) when it read one |
+  | `dynamicToolCall` | One of Trebell's tools, or a harness's own (`namespace` `agent`) | `namespace`, `tool`, `arguments`, `contentItems`, `success`, `status`; `changes` when it changed a file; `does` and `answer`; `file` (`path`, `text`, `from`, `note`) when it read one; from M4 `page` (`number`, `address`, `title`, `part`) for a step of Trebell's browser, which comes as `trebell_browser` whichever harness made it (BROWSER-AGENT-01) |
   | `webSearch`, `imageView`, `imageGeneration` | A search, an image looked at or made | `query`, `status`, `results` (`title`, `url`, `snippet`) or `answer`; the image's path |
   | `context` | The repository context the message went with (the submit's `context` step) | `title`, `files`, `tokens`, `status` |
   | `contextCompaction` | A compaction of the thread's context | its status; `context` and `reason` (WIRE-COMPACT-01) |
@@ -844,7 +848,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 ### WIRE-JOB-01 `trebell/job/changed`
 
 - **Milestone:** M3.
-- **What is sent, and when:** with `jobs` on, each change of a slow action the server runs (a job, SETTINGS-JOB-01), whichever window or none started it: when it starts, at most once a second while it goes on, when it waits for the person, and always when it ends. The job goes whole each time. The jobs that ran before the window came are read with `GET /api/jobs`, once after the hello and once after each reconnect.
+- **What is sent, and when:** with `jobs` on, each change of a slow action the server runs (a job, SETTINGS-JOB-01), whichever window or none started it: when it starts, at most once a second while it goes on, when it waits for the person, and always when it ends. The job goes whole each time, from M4 with `said`, the last line its program wrote (GIT-RUN-01). The jobs that ran before the window came are read with `GET /api/jobs`, once after the hello and once after each reconnect.
 - **States:** waiting / running / needs-you / done / failed / cancelled.
 - **Data:** the fields of a job (SETTINGS-JOB-01, S3-12); the notification goes to every window that took the feature, whatever thread it shows.
 - **Rules:**
@@ -913,6 +917,56 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - d. Given a server entry changed in a classic window, then a window with `connections` gets `{"list":true}`; the classic window gets no frame of this method.
 - **Test hooks:** schema to come with S3-42: `connectionChanged`.
 - **Sources:** CONNECT-SERVERS-01; CONNECT-SIGNIN-01; CONNECT-OWN-01; CONNECT-HOSTS-01; WIRE-HELLO-01; `src/window-hello.mjs:17-42`.
+
+### WIRE-FOLDER-01 `trebell/folder/watch` and `trebell/folder/changed`
+
+- **Milestone:** M4.
+- **What is sent, and when:** with `folders` on, the window sends `trebell/folder/watch` with every folder it shows and what it needs to know of each, again whenever that changes. The list replaces the one before it; an empty one ends all of them, and so do a closed socket and a new hello. The answer says for each how it is watched and how its Git stands. After that `trebell/folder/changed` comes each time something in one of them changed, whoever changed it.
+- **States:** of a folder: watched by the system (`system`) / looked at from time to time (`look`) / not watched, with why (`none`).
+- **Data:** the fields are FILES-LIVE-01's (S4-2). `git` is `{"branch","commit","notCommitted","doing"}`, or null when nothing in the repository's own data changed or the folder has no Git repository. After news from the host, a push, a new branch or a stash it is there too, though its fields may read as before.
+- **Rules:**
+  - What changes within 150 ms is one frame, and at most four a second go for one folder.
+  - `seq` grows by one with each frame of a folder. A window that misses one, and one that comes back after a reconnect, sends its list again and reads what it shows once.
+  - At most 200 files are named in a frame; more than that is `all`: true.
+  - At most 20 folders in one list. A folder that is not a thread's or a project's is refused with -32602.
+  - No frame holds what stands in a file. Paths are from the folder's own.
+  - A window that did not take `folders` gets none of this.
+- **Example** (a list for now: with its schemas, S4-2, it moves into a block, which the wire test then checks):
+  - `→ {"id":31,"method":"trebell/folder/watch","params":{"folders":[{"path":"H:/work/parser","environmentId":null,"what":["files","changes","git"],"files":["src/parser.js"],"folders":["src"]}]}}`
+  - `← {"id":31,"result":{"folders":[{"path":"H:/work/parser","environmentId":null,"by":"system","why":null,"seq":118,"git":{"branch":"fix-offsets","commit":"9f2c41d0","notCommitted":7,"doing":null}}]}}`
+  - `← {"method":"trebell/folder/changed","params":{"path":"H:/work/parser","environmentId":null,"seq":119,"atMs":1766550000000,"files":[{"path":"src/parser.js","is":"changed","version":"41aa","by":{"threadId":"th-41","turnId":"tu-8"}}],"all":false,"changes":true,"git":null}}`
+
+- **Checks:**
+  - a. Given two windows on one folder, when a file in it is written, then both get one frame naming it, and the server has one watch.
+  - b. Given a window that sends an empty list, then no frame comes for a change after its answer, and with no window left the watch has ended.
+  - c. Given 1,000 files written within a second, then at most 5 frames come, the last with `all` true.
+  - d. Given a commit made in a terminal of the system, then a frame comes with `git` and the new commit.
+  - e. Given a classic window, then it gets no frame of this method.
+- **Test hooks:** schemas to come with S4-2: `folderWatchParams`, `folderWatchResult`, `folderChangedParams`.
+- **Sources:** FILES-LIVE-01; WIRE-HELLO-01; `src/window-hello.mjs:17-42`; LEDGER-PANEL-1, LEDGER-PANEL-142.
+
+### WIRE-PULL-01 `trebell/pull/watch` and `trebell/pull/changed`
+
+- **Milestone:** M4.
+- **What is sent, and when:** a window that took `pulls` names the pull requests and issues it has open in front of the person, not the rows of a list, with the request `trebell/pull/watch`, `{keys}`; each request takes the place of the one before it, and an empty list, a closed socket and a new hello end them. The answer repeats the keys the server knows. While a window that shows one is in front, the server asks the host at the pace of SETTINGS-BACKGROUND-01 and tells every window that took the feature what is new, with `trebell/pull/changed`: for one pull request or issue `key`, the `parts` to read again and its record (`pull` or `issue`); for the list of a repository `list`.
+- **States:** none of its own.
+- **Data:** the records of GIT-NEXT-01 and GIT-ISSUES-01 (S4-36, S4-37, S4-44); the parts of `GET /api/source-control/pr-detail` (GIT-PULL-01).
+- **Rules:**
+  - `parts` holds `head`, `story`, `files`, `commits` or `checks`. A window reads again only what it shows.
+  - What a window's own action changed comes the same way, to every window, also to the one that asked.
+  - A pull request linked to a thread is told of though no window watches it, as the sweep finds it.
+  - No frame holds a comment's text or a log: they are read through the routes.
+- **Example** (a list for now: with its schemas, S4-37, it moves into a block, which the wire test then checks):
+  - `→ {"id":61,"method":"trebell/pull/watch","params":{"keys":["github.com|acme/parser|42"]}}`
+  - `← {"id":61,"result":{"keys":["github.com|acme/parser|42"]}}`
+  - `← {"method":"trebell/pull/changed","params":{"list":{"repository":"github.com|acme/parser","readAtMs":1766550000000}}}`
+
+- **Checks:**
+  - a. Given two windows with `pulls` and a check that ends at the host, then both get one `trebell/pull/changed` with `checks` among its parts, and only the one that shows it reads them.
+  - b. Given a window that takes the watch back, then the host is no longer asked for that pull request at the pace of a shown one.
+  - c. Given a classic window, then it gets no frame of this method.
+- **Test hooks:** schemas to come with S4-37: `pullWatchParams`, `pullWatchResult`, `pullChangedParams`.
+- **Sources:** GIT-PULL-01; WIRE-HELLO-01; `src/branch-pull-request-sweep.mjs`.
 
 ### WIRE-CODEX-01 Codex's threads in the timeline
 
@@ -1046,7 +1100,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - `clientMessageId`: a fresh random UUID per message, unique across windows and launches, which the server stores as the message's `clientId`, and by which it knows a submit sent again (the rules below).
   - `target`: `{threadId}` for a thread that exists; `{project:{path, environmentId}}` for a new thread in a project; `{general:true}` for a new General chat.
   - `draft`: `{text, attachments, contextChips}`: the files the window already sent to the server's attachment routes, as `{path, name, mime, size}`, and the mentions picked in the composer, as `{type:"mention", path}`.
-  - `harness`, `model`, `provider` (Native's), `thinking` (the reasoning effort), `speed` (the service tier), `modelOptions`, `permissionMode` (`supervised`, `edits`, `auto`, `full`, `read-only`), `workspaceMode` (`current`; `worktree` from M4), `collaborationMode`, `providerAgent`, `goal` (M4).
+  - `harness`, `model`, `provider` (Native's), `thinking` (the reasoning effort), `speed` (the service tier), `modelOptions`, `permissionMode` (`supervised`, `edits`, `auto`, `full`, `read-only`), `workspaceMode` (`current`; `worktree` from M4, with `worktree`: `{from, fresh}` for a new one, `from` being a branch or null for where the folder is, or `{path}` for one that is there; WORKTREE-MAKE-01), `collaborationMode`, `providerAgent`, `goal` (M4).
   - `desktopTools`: `{browser, computer}`, whether this window can answer the browser and computer tools.
   - `connections` (M3): for a new thread, the servers and skills switched for its draft, `{key: true or false}` (CONNECT-SCOPE-01); refused for a thread that exists, whose switches go through `POST /api/connections/thread`.
   - `followUp`: what to do when the thread's turn is running: `queue` (the follow-up waits in the thread's queue, to start as a turn of its own by the rules below), `steer` (it goes into the running turn), or null. The composer picks it, by the `followUpMode` setting or the person's choice (04-composer).
@@ -1068,7 +1122,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A queued follow-up's turn starts with `turn/start` and its input as queued (`thread/queue/start`, `src/agent-relay.mjs:2625-2634`). In version 1 it gets no checkpoint and no context packet, as a Native follow-up queued in the classic does today, and no submission events: its turn's frames are the thread's, as any turn's are.
   - Queued follow-ups are listed, edited, removed, reordered and sent at once with today's `thread/queue/*` methods (WW-QUEUE-19, WW-QUEUE-23).
   - A queue start claims a single id before session or model preparation. Reject a competing start or a change to the claimed row. A window can send `expectedInput` to reject an edit, removal or start overtaken by another edit. Only the removing window can use its `forSteer` transfer (`fromQueuedSubmissionId`) to steer that message or put it back with its original client id.
-  - Without `harnessSends` only `harness` `native` is taken, and only while Trebell Native is the active harness (`harness-switching`). With it the server takes every harness it granted, whichever one is active: a new thread in a project or General, a reply, a queued follow-up and a message into the running turn. A new worktree and a goal are still refused (`not-yet`), and a harness that was not granted is refused (`harness-not-supported`).
+  - Without `harnessSends` only `harness` `native` is taken, and only while Trebell Native is the active harness (`harness-switching`). With it the server takes every harness it granted, whichever one is active: a new thread in a project or General, a reply, a queued follow-up and a message into the running turn. Until M4 a new worktree and a goal are refused (`not-yet`). A harness that was not granted is refused (`harness-not-supported`).
   - `profile` names the harness profile a new thread starts in. Left out, it is the app's pick for that harness, else the harness's own profile. An existing thread keeps its own, and a different `profile` is refused. A profile that is turned off or gone is refused (`profile-unavailable`), never replaced by another, which may be signed in to a different account.
   - A new thread for a harness that is switched off in its project is refused with `profile-unavailable`; a thread that exists is never refused for it (HARNESS-USE-01, M3).
   - `provider` is that of the model picked. From M3 a submit to a Native thread that names none goes to the thread's own provider, and one for a new thread to the provider picked in Settings (S3-60).
@@ -1124,7 +1178,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `files` | Checks the attached files are there and readable | |
   | `compaction` | Compacts the thread first, when its last known use is at the threshold | |
   | `thread` | Creates the thread and its record | `threadId` |
-  | `worktree` | Makes the thread's worktree again when it was removed (M3, S3-53); prepares a new one (M4) | For a removed one it comes first of all, as the files, the compaction and the session need the folder. It is not sent for a worktree that is there, and one that fails ends the submission |
+  | `worktree` | Makes the thread's worktree again when it was removed (M3, S3-53); makes a new one, and runs its set-up where the agent waits for it (M4, S4-47) | For a removed one it comes first of all, as the files, the compaction and the session need the folder. For a new one it comes after `files` and before `thread`, so that the session begins in it, with `detail` `{job, branch, path}`; it ends `done` when the person starts the turn without waiting for the set-up (WORKTREE-SETUP-01). It is not sent for a worktree that is there, and one that fails ends the submission |
+  | `git` | Waits for a Git action that changes the folder's files (M4, S4-30) | `detail` `{job}`. It comes before `checkpoint` and is not sent when none runs |
   | `checkpoint` | Saves a checkpoint of the project's files | |
   | `context` | Builds the repository context for the turn | `detail.files` |
   | `goal` | Sets the goal the send carries (M4) | |
@@ -1226,7 +1281,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 ### WIRE-SUBMIT-04 `trebell/submission/failed`
 
 - **Milestone:** M1.
-- **What is sent, and when:** the end of a submission that did not start its turn: `{submissionId, threadId, reason, error:{code, message}, draft}`. `reason` is `cancelled` (the person stopped it), `refused` (the server would not start it) or `error` (a step failed). `error.code` names a refusal: `harness-switching`, `harness-not-supported`, `model-not-offered`, `turn-running` (a turn runs and the submit named no follow-up), `cannot-steer` (the harness cannot take a message into its running turn), `steer-refused` (the person stopped the turn, or it failed, before the message went in, or it had not started yet), `not-connected` (the harness is not running), `clone-failed`, `files-missing`, `files-unreadable`, `worktree-failed` (M3: the thread's worktree was removed and could not be made again), `not-yet` (a mode of a later milestone). `error.message` says what happened and what to do, in plain words. `draft` is the draft as submitted, or null for a window that only follows the submission (WIRE-SUBMIT-06).
+- **What is sent, and when:** the end of a submission that did not start its turn: `{submissionId, threadId, reason, error:{code, message}, draft}`. `reason` is `cancelled` (the person stopped it), `refused` (the server would not start it) or `error` (a step failed). `error.code` names a refusal: `harness-switching`, `harness-not-supported`, `model-not-offered`, `turn-running` (a turn runs and the submit named no follow-up), `cannot-steer` (the harness cannot take a message into its running turn), `steer-refused` (the person stopped the turn, or it failed, before the message went in, or it had not started yet), `not-connected` (the harness is not running), `clone-failed`, `files-missing`, `files-unreadable`, `worktree-failed` (M3: the thread's worktree was removed and could not be made again; M4: a new one could not be made, or the set-up the agent waits for failed; `error.why` is `not-made`, `branch-gone` or `set-up`), `copy-asked` (M4: the folder holds the files of a pull request from a fork, and the person has not said yet whether its code may run), `not-yet` (a mode of a later milestone). `error.message` says what happened and what to do, in plain words. `draft` is the draft as submitted, or null for a window that only follows the submission (WIRE-SUBMIT-06).
 - **States:** cancelled / refused / error.
 - **Data:** today's send refusals and failure (WW-SEND-2, WW-SEND-26; `ui/src/App.jsx:4483-4495`); the file check names missing files (`POST /api/attachments/validate`, WW-SEND-4); S1-10a.
 - **Rules:**
@@ -1303,6 +1358,29 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - c. Given a classic window that opens the thread meanwhile, then its answer has no `sending`.
 - **Test hooks:** schemas `sendOnItsWay`, `resumeResult`, `submissionFailed`.
 - **Sources:** `tests/harness-sends.test.mjs`; CONV-MSG-01; LEDGER-CONV-70, LEDGER-CONV-71.
+
+### WIRE-BACK-01 `trebell/thread/back`
+
+- **Milestone:** M4.
+- **What is sent, and when:** when the person goes back to before one of their messages, one request with `threadId`, `beforeTurnId` and `files` (whether the files go back too). The server does the whole act and answers once it is done: how many `turns` went, the `files` that were put back and those that stayed, the `undoId` under which the files are kept as they were, how many `helpers` were stopped and `notes` put back. `POST /api/workspace/changes/back` with that `undoId` brings back the files that went, but for one that was changed since, which its answer names (DIFF-BACK-01).
+- **States:** going back / gone back / refused, with everything as it was.
+- **Data:** S4-46 (CHECKPOINT-BACK-01).
+- **Rules:**
+  - It comes with the feature `submit`, and takes a thread of a harness the window was granted in `harnessSends` alone.
+  - The error's `data.reason` is `turn-running`, `cannot`, `files`, `refused` or `no-turn`, `data.filesPutBack` says whether files that had gone back were put as they were, and `data.helpers` how many helpers were stopped by then.
+  - The window waits 10 minutes for the answer, as for a turn's start (WIRE-SOCKET-01). The same request sent again, after a dropped connection or a reload, is answered with what came of the first, while that runs and for 10 minutes after.
+  - While it runs, a submit to the thread waits for its end. Every window that shows the thread gets `thread/reverted` once, and then reads its turns again.
+  - A classic window goes on with `thread/revert` and `POST /api/checkpoints/restore` as today.
+- **Example** (a list for now: with its schemas, S4-46, it moves into a block, which the wire test then checks):
+  - `→ {"id":70,"method":"trebell/thread/back","params":{"threadId":"th-41","beforeTurnId":"tu-7","files":true}}`
+  - `← {"id":70,"error":{"code":-32000,"message":"Stop the running turn first.","data":{"reason":"turn-running","filesPutBack":false}}}`
+
+- **Checks:**
+  - a. Given two windows on one thread, when one goes back, then the other shows the shorter conversation without a press.
+  - b. Given a submit that lands while it runs, then it starts after it, or is refused with the thread as it then is; it never lands in a turn that goes.
+  - c. Given the socket dropped while it runs, when the window asks again for the same turn, then it gets the first request's answer and no more turns go.
+- **Test hooks:** schemas to come with S4-46: `backParams`, `backResult`.
+- **Sources:** `src/agent-relay.mjs:4181-4227`; CHECKPOINT-BACK-01; CONV-EDIT-01.
 
 ## Requests to the person and the agent's calls to the app
 
@@ -1421,7 +1499,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 ### WIRE-FEED-03 The thread record
 
-- **Milestone:** M1.
+- **Milestone:** M1, M4 (the fields for a window with `threadFacts`).
 - **What is sent, and when:** one compact record per thread, the same in the list and in changed frames:
 
   | Field | What it says | Where it comes from |
@@ -1439,6 +1517,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `attention` | `{id, kind, atMs}`: the latest event that calls the person, `kind` one of `needs-you`, `finished`, `failed`; a new event has a new id | S1-11 |
   | `activityAtMs` | When the thread last had activity, which orders the feed | the thread's own last-update time as its harness lists it, in ms: the relay's stored `updatedAt`, which a send, turn start, stored item, turn end, rename, `thread/settings/update`, Native compaction or `thread/tools/ensure` moves, but a move between sections does not (`src/agent-thread-store.mjs:285-287`, `:305`, `:339`, `:348`); for a thread the relay does not hold (Codex), the `updatedAt` of the catalog's copy of the listed thread (`threadSnapshot`, `src/thread-snapshot.mjs:9`) |
   | `pullRequests` | `{number, url, state}` of the linked pull requests and the branch's | the catalog's `linkedPullRequests` and `branchPullRequest` |
+  | `folder` | M4: where the thread works, `{path, branch, worktree}`, the branch as of its last turn; `setUp`, how its worktree's set-up stands, until that is done; `gone`, `{atMs, by, branch}`, while its worktree is not there, `branch` saying whether its branch still is; null in a General chat | the thread's folder, the state its last turn ended with, and its worktree (S4-45, S4-47) |
+  | `issues` | M4: the issues linked to it, by their keys | the thread's record (S4-44) |
   | `seq` | The feed's position when the record last changed | S1-11 |
 
 - **States:** run: idle / starting / working / stopping; pending: none / approval / question / form; unseen: none / finished / failed.
@@ -1451,6 +1531,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A `progressWake` (a Monitor update while work continues) reads working while running. Once it ends, `unseen`, `lastError` and `attention` are those of the preceding visible turn.
   - A Codex thread's `run` comes from Codex's status as the GUI server sees it (S1-11); until it has seen one, `idle`.
   - A snoozed or archived thread's `attention` events have `kind` set as usual, but the window never notifies for them (PRIN-ATTENTION-01).
+  - `folder` and `issues` go only to a window that took `threadFacts` (M4), so that a window of an earlier step gets the record it knows.
 - **Example:** in WIRE-FEED-01 and WIRE-FEED-02.
 - **Checks:**
   - a. Given a thread with no section and no project, then `section.kind` is `general`; given one with a project, `active`; given one in a section named "Snoozed", `snoozed`.
@@ -1526,10 +1607,15 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - `trebell-next:usage`, `{"time","place","unit","hidden","table"}` (USAGE-WINDOW-01), with `budgetSaid` (USAGE-BUDGET-01).
   - `trebell-next:appearance` in SETTINGS-LOOK-01's form, which holds the look's colours and fonts; the older form, `{"mode","theme"}`, is still read.
   - `trebell-next:composer`: `lastModel` holds Trebell Native's for each provider, as `native:<provider>`; an older `native` is read as that of the provider picked in Settings. `lastNative`, `{"provider":"anthropic","picked":"openai"}`, is the provider of the model last used with Trebell Native and the one that was picked in Settings then. While Settings still has that pick, a new draft goes to `provider`; once it has another, to that one (PROVIDER-START-01).
+  From M4 also:
+  - `trebell-next:panel` in local storage: what the right panel shows for each thread and each project, `{"v":2,"last","threads","projects"}`, with `git` in a record for what Git keeps of it, 512 KB at most, so that `trebell-next:drafts` always finds room (PANEL-MEMORY-01). In session storage the same name goes on holding this window's `{"state","tab"}`.
+  - `trebell-next:layout` gains `panelList`, `{"width":240,"hidden":[]}` (PANEL-ROOM-01).
+  - `trebell-next:typed`, a database of the browser (IndexedDB) and not a key: words typed and not saved or sent, one record for each thing they are about (PANEL-MEMORY-01).
+  - `trebell-next:pages` in local storage: the pages looked at last in each project, `{"v":1,"projects":{"local|H:/work/parser":[{"address","title","atMs","times"}]}}`, 256 KB at most (BROWSER-ADDRESS-01).
 - **States:** first run (no key of its own yet) / running.
 - **Data:** the classic's keys: `trebell-appearance-v1` (`ui/src/App.jsx:372`, written at `:2037`, read before the styles load at `ui/index.html:9-18`), `trebell-layout-v1` (`ui/src/App.jsx:1472`, `:1786`), `trebell-last-model:<harness>` (`:479`, `:2446-2449`), `trebell:browser-history:v1:<project>` (`ui/src/components/PreviewPage.jsx:15`), the editor picked for Open in (`ui/src/components/OpenInControl.jsx:5-6`), the diff's line wrap (`ui/src/components/WorkspacePanel.jsx:18`), and in session storage `trebell-window-key` (`ui/src/App.jsx:285-287`) and `trebell-navigation-v1` (`ui/src/navigation-history.js:6`).
 - **Rules:**
-  - The new UI reads `trebell-appearance-v1` only once, to seed its own appearance when it has none, and writes no key of the classic's.
+  - The new UI reads `trebell-appearance-v1` only once, to seed its own appearance when it has none, and from M4 `trebell.preferredEditor` once, as the start of `nextUi.editor` (FILES-OPENIN-01), and `trebell:browser-history:v1:<project>` once for each project, as the start of its earlier pages (BROWSER-ADDRESS-01). It writes no key of the classic's.
   - A draft lives in the browser until it is sent or emptied; a draft whose submission failed comes back into it (WIRE-SUBMIT-04).
   - Home text, chips, file references and destination belong to one record. A window's session storage is its own reload copy, distinct from the shared restart copy. Changing only a destination in a second reader never redirects the shared record.
 - **Example:**
@@ -1554,9 +1640,9 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
   | Written with | Keys |
   |---|---|
-  | `POST /api/settings` | `backgroundMode`, `continueThreadsAfterRestart`, `autoCompactContext`, `autoCompactThresholdPercent`, `customThemes`, `storageCleanup`, `agentBrowser`, `agentComputer`, `backgroundChecks` (09-settings); `harnessesOff`, `harnessAutoUpdate`, `harnessCheckTime` (17-harnesses); `newThread`, `planFallback`, `shortTexts` (19-providers); `autoPull`, `worktreeSubmodules`, `worktreeCleanup`, `sourceControlTextStyle`, `sourceControlCustomInstructions`, `sourceControlFollowTemplates`, `sourceControlMergeMethod`, `autoSettleMergedThreads`, `skillFolders`, and `connectionSwitches`, merged one key deep (18-connections); `onboardingComplete` (`true`, once), `chatAccess`, merged one key deep, `null` taking an answer away, `usageOutside`, `usageKeepDays`, `monthBudget` (10-usage, 11-welcome) |
-  | `nextUi` in the same route | `clock`, `openAt`, `askFirst`, `coverPrivate`, `themes`, `fonts`, `contrast`, `embedWidth`, `alertFinished`, `sounds`, `labs` and `limitsAs`, beside `conversationWidth`, `stepVisibility` and `density` |
-  | the server alone, on a route of its own | `agentRuntimeInstances`, `addedHarnesses`, `removedProfiles` (`POST` and `DELETE /api/agent-runtimes`, S3-28, S3-35); `modelProvider` (`POST /api/providers`, S3-60); `customModels` (`POST /api/own-models`, S3-61); `modelsCountAs` (`POST /api/models-count-as`, S3-66); `gatewayLimits` (`POST /api/gateway-limits`, S3-67); `agentServers` (`POST /api/connections`, S3-40); `githubAccounts` (`POST /api/source-control/hosts`, S3-52), a project's `githubAccount` going through `POST /api/scoped-settings` |
+  | `POST /api/settings` | `backgroundMode`, `continueThreadsAfterRestart`, `autoCompactContext`, `autoCompactThresholdPercent`, `customThemes`, `storageCleanup`, `agentBrowser`, `agentComputer`, `backgroundChecks` (09-settings); `harnessesOff`, `harnessAutoUpdate`, `harnessCheckTime` (17-harnesses); `newThread`, `planFallback`, `shortTexts` (19-providers); `autoPull`, `worktreeSubmodules`, `worktreeCleanup`, `sourceControlTextStyle`, `sourceControlCustomInstructions`, `sourceControlFollowTemplates`, `sourceControlMergeMethod`, `autoSettleMergedThreads`, `skillFolders`, and `connectionSwitches`, merged one key deep (18-connections); from M4 `autoFetch`, `branchAfterMerge`, `mergeWithoutCredits`, `defaultWorkspaceMode`, `worktreeFolder`, `worktreeParts` and `branchNames` (20-git); `onboardingComplete` (`true`, once), `chatAccess`, merged one key deep, `null` taking an answer away, `usageOutside`, `usageKeepDays`, `monthBudget` (10-usage, 11-welcome); from M4 `browserProfiles`, and `browserAllowed`, which the desktop's main process writes as a page's question is answered (21-browser) |
+  | `nextUi` in the same route | `clock`, `openAt`, `askFirst`, `coverPrivate`, `themes`, `fonts`, `contrast`, `embedWidth`, `alertFinished`, `sounds`, `labs` and `limitsAs`, beside `conversationWidth`, `stepVisibility` and `density`; from M4 also `openResult`, `openFiles`, `overview`, `diffView`, `fileView`, `fileSearch`, `editor` and `changeColours` (06-right-panel), `pulls`, `{"order":"oldest","bots":false,"settled":false,"files":"folder"}` and `pullViews` (20-git), `webLinks`, `searchEngine`, `newPages`, `recording` and `pagePicture` (21-browser) |
+  | the server alone, on a route of its own | `agentRuntimeInstances`, `addedHarnesses`, `removedProfiles` (`POST` and `DELETE /api/agent-runtimes`, S3-28, S3-35); `modelProvider` (`POST /api/providers`, S3-60); `customModels` (`POST /api/own-models`, S3-61); `modelsCountAs` (`POST /api/models-count-as`, S3-66); `gatewayLimits` (`POST /api/gateway-limits`, S3-67); `agentServers` (`POST /api/connections`, S3-40); `githubAccounts` (`POST /api/source-control/hosts`, S3-52), a project's `githubAccount` going through `POST /api/scoped-settings`; from M4 `codeHosts` (`POST /api/source-control/hosts`, S4-35) |
 
   It never writes `defaultModel`, `sourceControlTextModel` or `mcpServers`.
 - **States:** none of its own.

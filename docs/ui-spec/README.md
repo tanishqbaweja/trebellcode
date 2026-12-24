@@ -4,6 +4,7 @@ This folder describes Trebell Code's new UI (`ui-next/`): what a person sees and
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): The first half of the spec of step 4 is written: `06-right-panel.md`, and two new chapters, `20-git.md` and `21-browser.md`, with their strings in `strings.md`, their parts in `components.md`, and what they change in `00-principles.md` to `05-requests.md`, `08-palette-and-find.md`, `09-settings.md`, `12-desktop.md`, `13-keyboard-and-focus.md` (KEYS-TABLE-02), `15-wire.md` (WIRE-FOLDER-01, WIRE-PULL-01, WIRE-BACK-01), `16-performance.md` (PERF-BUDGET-05) and `18-connections.md`, each by an entry in its own changelog. Their data and sources lines are as of `e903109f`. The chapter table names them, and the work-item table has their server and desktop work, S4-2, S4-6 to S4-24 and S4-30 to S4-59. The second half, `07-terminal.md`, `22-work.md`, `23-recovery.md`, `24-projects.md` and what they add to the earlier chapters, is still to be written: an item these three name and no chapter has yet comes with it. Issues of Linear and Jira (GIT-ISSUES-01) and three young code hosts (GIT-HOST-01) wait for the owner. Reason: the spec of the right panel, Git and the browser.
 - 2026-12-24 (M3-spec): The spec of step 3 is written: `09-settings.md`, `10-usage.md` and `11-welcome.md`, and three new chapters, `17-harnesses.md`, `18-connections.md` and `19-providers.md`, with their strings in `strings.md`, their parts in `components.md`, and what they change in `00-principles.md` to `04-composer.md`, `08-palette-and-find.md`, `12-desktop.md`, `13-keyboard-and-focus.md`, `15-wire.md` and `16-performance.md`, each by an entry in its own changelog. Their data and sources lines are as of `aa57768b`. The chapter table names them, and the work-item table has their server and desktop work, S3-10 to S3-81. USAGE-BUDGET-01 and the lines on what leaves this computer (SETTINGS-REPORT-01) wait for the owner. Reason: the spec of Settings, harness setup, connections, providers, Usage and the first run.
 - 2026-12-14 (R1-4): `02-sidebar.md`, `04-composer.md`, `05-requests.md`, `08-palette-and-find.md`, `12-desktop.md`, `13-keyboard-and-focus.md` and `components.md` written (their M1 parts), with their strings in `strings.md`; their data and sources lines are as of `land-218` at `d6177073`. The owed changelog entries applied: `strings.md` and `03-conversation.md` (U1-6), `notes/virtual-list.md` (PLUMB-2), `15-wire.md` (S1-6) and `12-desktop.md` (S1-14's watchdog, DESKTOP-WATCH-01); and, for the new chapters, `15-wire.md` WIRE-COEXIST-02 and `01-layout.md` LAYOUT-START-01. The work-item table lists S4-1 and S5-1, which `12-desktop.md` names. Reason: spec part 3.
 - 2026-12-13 (R1-3): `03-conversation.md` and `strings.md` written (their M1 parts); Stop and Force stop move from `05-requests.md` to `03-conversation.md` (CONV-STOP-01), with the rest of a turn's end; a chapter or a changelog entry may give its lines as of a later commit than the first set's; the work-item table lists S1-1b, U1-4 and S3-2, which the chapters name. Reason: spec part 2.
@@ -34,7 +35,7 @@ Every behaviour is an item with an id, so code, tests and reviews can point at i
 
 Item ids are `<CHAPTER>-<AREA>-<nn>`, for example `WIRE-HELLO-01`, or `PERF-P1` for the numbered performance checks. An id never changes and is never given to another item. An item that is dropped keeps its heading, marked Removed, with the reason.
 
-Lines in data and sources lines are as of `land-218` at `607cf1c5`, unless the chapter or a changelog entry names a later commit for them (`03-conversation.md` and `strings.md` are as of `5262daff`; `02-sidebar.md`, `04-composer.md`, `05-requests.md`, `08-palette-and-find.md`, `12-desktop.md`, `13-keyboard-and-focus.md` and `components.md` as of `d6177073`; `09-settings.md`, `10-usage.md`, `11-welcome.md`, `17-harnesses.md`, `18-connections.md` and `19-providers.md` as of `aa57768b`). Code moves: read it there before relying on a line number.
+Lines in data and sources lines are as of `land-218` at `607cf1c5`, unless the chapter or a changelog entry names a later commit for them (`03-conversation.md` and `strings.md` are as of `5262daff`; `02-sidebar.md`, `04-composer.md`, `05-requests.md`, `08-palette-and-find.md`, `12-desktop.md`, `13-keyboard-and-focus.md` and `components.md` as of `d6177073`; `09-settings.md`, `10-usage.md`, `11-welcome.md`, `17-harnesses.md`, `18-connections.md` and `19-providers.md` as of `aa57768b`; `06-right-panel.md`, `20-git.md` and `21-browser.md` as of `e903109f`). Code moves: read it there before relying on a line number.
 
 ### Milestones
 
@@ -55,7 +56,7 @@ Lines in data and sources lines are as of `land-218` at `607cf1c5`, unless the c
 | `03-conversation.md` | Row kinds, the live turn, folds, streaming and resync, the visibility setting, scrolling, history, errors, waits and limits, Stop and Force stop | Written (M1 parts, R1-3) |
 | `04-composer.md` | Text entry, triggers, keys, input methods, paste, attachments, pickers, modes, send, steer, queue, stash | Written (M1 parts, R1-4) |
 | `05-requests.md` | Approvals, questions, MCP forms, auto review denials | Written (M1 parts, R1-4) |
-| `06-right-panel.md` | Tabs: Overview, Files, Diff, Git, Browser, Context, Goal, Agents, Runtime | To write (for M4) |
+| `06-right-panel.md` | The right panel: its tabs, what is open in them, what it remembers and its room; Overview, Diff, Files and Log; the parts other chapters share (the list with a filter, the file viewer, the diff, remarks) | Written (spec-M4) |
 | `07-terminal.md` | Drawer, tabs, splits, links, keys | To write (for M4) |
 | `08-palette-and-find.md` | Command palette, find in thread, all threads | Written (M1 parts, R1-4) |
 | `09-settings.md` | The Settings window, the parts every section shares (a row, saving, putting back, a key, a slow action), and its sections Access, General, Appearance, Notifications, Shortcuts, Desktop, Projects, Storage, Labs and About | Written (spec-M3) |
@@ -69,12 +70,17 @@ Lines in data and sources lines are as of `land-218` at `607cf1c5`, unless the c
 | `17-harnesses.md` | Settings' section Harnesses: each harness's state, installing, updating, signing in, keys, profiles, its own settings, Codex's own features, harnesses the person adds | Written (spec-M3) |
 | `18-connections.md` | Settings' sections Connections (MCP servers and skills) and Git (code hosts, their accounts, commit and pull request texts, worktrees) | Written (spec-M3) |
 | `19-providers.md` | Settings' section Models: Trebell Native's provider and key, what new threads start with, short texts, the person's models, prices, a gateway's limits | Written (spec-M3) |
-| `components.md` | The component catalogue and its `data-tb` hooks | Written (M1 parts, R1-4; M3 parts, M3-spec) |
-| `strings.md` | Every visible string with its id | Written for 01-layout, 02-sidebar, 03-conversation, 04-composer, 05-requests, 08-palette-and-find, 12-desktop, 13-keyboard-and-focus and the error screen (R1-3, R1-4), and for 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers (M3-spec); later chapters add theirs |
+| `20-git.md` | The Git tab: the folder's state, committing, branches, stashes, conflicts, commits, the code hosts, pull requests, issues; file checkpoints and going back; worktrees | Written (spec-M4) |
+| `21-browser.md` | The Browser tab: pages for the person and the agent, the address line, web servers, sizes, pointing and trying a change, the agent at work in a page and its browser tools, pictures and recordings, console and requests, sign-ins and profiles, what pages may use | Written (spec-M4) |
+| `22-work.md` | The Work tab: goals, a turn's checks, helpers and a conversation beside the thread, one task on several models, what runs in the background, the timetable; what agents can ask Trebell Code for | To write (for M4) |
+| `23-recovery.md` | A start that fails, a window, a harness or a network that broke, what goes on after a restart, a computer that runs low, the log | To write (for M4) |
+| `24-projects.md` | Projects: the page of all of them, adding, making and cloning one, its name, actions and hooks, a folder that is gone; the page Environments | To write (for M4) |
+| `components.md` | The component catalogue and its `data-tb` hooks | Written (M1 parts, R1-4; M3 parts, M3-spec; of M4 those of 06, 20 and 21, M4-spec) |
+| `strings.md` | Every visible string with its id | Written for 01-layout, 02-sidebar, 03-conversation, 04-composer, 05-requests, 08-palette-and-find, 12-desktop, 13-keyboard-and-focus and the error screen (R1-3, R1-4), and for 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers (M3-spec), and for 06-right-panel, 20-git and 21-browser (M4-spec); later chapters add theirs |
 | `ledger.md` | The carry-over ledger: every behaviour of the classic UI, its tests and the milestone the new UI carries it by | Written |
 | `window-work.md` | Everything the classic window does besides drawing, and where each piece goes | Written |
 
-The chapters stand by number, and Settings' sections have chapters of their own where they are large: 17 to 19 are part of the same window as 09. Later chapters may refine an item of an earlier one only through that item's own chapter, by the changelog rule below.
+The chapters stand by number, and Settings' sections have chapters of their own where they are large: 17 to 19 are part of the same window as 09. Two tabs of the right panel have chapters of their own too, 20 and 21, in the panel of 06. Later chapters may refine an item of an earlier one only through that item's own chapter, by the changelog rule below.
 
 ## Strings
 
@@ -82,7 +88,7 @@ Every string the new UI shows goes into `strings.md`, each with an id, and the U
 
 ## Frozen chapters and the changelog
 
-A set of chapters is frozen when the merge step tags it: this first set, `README.md`, `00-principles.md`, `01-layout.md`, `15-wire.md` and `16-performance.md`, is `spec-M1-1`; the set of step 3, `09-settings.md` to `11-welcome.md` and `17-harnesses.md` to `19-providers.md` with their strings and parts, is `spec-M3`. A frozen chapter changes only through a dated entry in the changelog at its top, which says what changed and why, newest first; the item's text then changes in place. Item ids never change. Builders read the changelog of each chapter they use before starting.
+A set of chapters is frozen when the merge step tags it: this first set, `README.md`, `00-principles.md`, `01-layout.md`, `15-wire.md` and `16-performance.md`, is `spec-M1-1`; the set of step 3, `09-settings.md` to `11-welcome.md` and `17-harnesses.md` to `19-providers.md` with their strings and parts, is `spec-M3`; the first half of step 4's, `06-right-panel.md`, `20-git.md` and `21-browser.md` with theirs, is `spec-M4`. A frozen chapter changes only through a dated entry in the changelog at its top, which says what changed and why, newest first; the item's text then changes in place. Item ids never change. Builders read the changelog of each chapter they use before starting.
 
 ## Work items the data lines name
 
@@ -175,9 +181,58 @@ A data line that names a work item points at behaviour that does not exist yet. 
 | S3-80 | `chatAccess`: a yes or a no for each harness whose chats Trebell Code would read, which harnesses that is, the refusal without a yes, and Codex's own list read into the sidebar only with one (11-welcome: WELCOME-ASK-01). |
 | S3-81 | Which of the folders found are busy, a folder that becomes a project without a chat, and a path checked before it becomes one (11-welcome: WELCOME-PROJECTS-01). |
 | S4-1 | The agent's calls of the app's browser and computer tools answered by the desktop app's main process, so they work with the window hidden (12-desktop: DESKTOP-TOOLS-01). |
-| S4-2 | Pushes instead of polls for what the right panel shows. |
+| S4-2 | Pushes instead of polls for what the right panel shows: the folder watch, `trebell/folder/watch` and `trebell/folder/changed`, the hello's feature `folders` (06-right-panel: FILES-LIVE-01). |
 | S4-4 | Bounded history: lighter pages, item bodies on demand, store-level page reads. |
 | S4-5 | Desktop notifications that name their thread and open it when clicked; if two windows that can notify ever exist, the desktop app showing each event's id once. |
+| S4-6 | `GET /api/workspace/folder`: one folder of the tree, with what Git ignores, links and chains (06-right-panel: FILES-TREE-01). |
+| S4-7 | `GET /api/workspace/search?for=panel`: folders, ignored files, tracked `build` and `dist`, the letters that fit (06-right-panel: FILES-FIND-01). |
+| S4-8 | `GET /api/workspace/text`: searching the text for the person, answered file by file (06-right-panel: FILES-SEARCH-01). |
+| S4-9 | `POST /api/workspace/where`: one reader of file names and their lines for every chapter (06-right-panel: FILES-OPEN-01). |
+| S4-10 | `GET /api/workspace/file?for=panel`: kinds, older writings, 2 MB in one piece, a file outside to read only, one as it stood in a commit (06-right-panel: FILES-VIEW-01). |
+| S4-11 | `GET /api/workspace/lines`: a long file in pieces, and finding in it (06-right-panel: FILES-VIEW-01). |
+| S4-12 | The raw address: names in any script, more kinds, a version, saving, a picture inside a document, a side of a comparison (06-right-panel: FILES-KINDS-01, FILES-LIVE-01, DIFF-VIEW-01). |
+| S4-13 | The page server, on an origin of its own, and `POST /api/workspace/page` (06-right-panel: FILES-KINDS-01). |
+| S4-14 | `POST /api/workspace/document`: tables, documents, sheets, slides and notebooks by their parts, and a key that stands for a file whose lock was opened (06-right-panel: FILES-KINDS-01). |
+| S4-15 | `POST /api/workspace/inside`: archives and databases (06-right-panel: FILES-KINDS-01). |
+| S4-16 | `PUT /api/workspace/file` for the new UI: every line keeps its end, a code with each refusal (06-right-panel: FILES-EDIT-01). |
+| S4-17 | The desktop: an editor at the line in its project's window, the file itself on the clipboard, saving a copy, a picture the system can draw (06-right-panel: FILES-OPENIN-01, FILES-MENU-01, FILES-KINDS-01). |
+| S4-18 | `GET /api/workspace/changes`: the files of any comparison, with counts, sorts, states and what is left out (06-right-panel: DIFF-SCOPE-01). |
+| S4-19 | A changed file's lines, the lines between, and finding in all of them (06-right-panel: DIFF-VIEW-01). |
+| S4-20 | `POST /api/workspace/changes/read` and `readChanges`: ticks that go when the file changes (06-right-panel: DIFF-FILES-01). |
+| S4-21 | `POST` and `GET /api/workspace/changes/back`: a piece, a file or all taken back, and the way back from it, kept for 14 days and over a restart (06-right-panel: DIFF-BACK-01). |
+| S4-22 | `GET /api/context/given`: what went with each of the last 20 messages of a thread (06-right-panel: PANEL-GIVEN-01). |
+| S4-23 | `GET /api/traces` with kinds, trouble, a cursor and the turns it holds (06-right-panel: PANEL-LOG-01). |
+| S4-24 | `GET /api/harnesses/behind`: the harness, the session and what it can do, for one thread (06-right-panel: PANEL-HARNESS-01). |
+| S4-30 | Git actions as jobs with no time limit, their last line, one at a time in a folder, what stays after Cancel and half way, the request that undoes each, a code for each refusal, and no switch under a working agent or away from commits on no branch (20-git: GIT-RUN-01, GIT-BRANCH-01). |
+| S4-31 | `GET /api/git/info?as=state`: the state of a folder's repository, its next step and why there is nothing to show (20-git: GIT-TAB-01, GIT-NONE-01). |
+| S4-32 | Committing the files picked, through an index of its own, held to the branch and commit that were seen, its undo, and conflict marks in files Git shows nothing of (20-git: GIT-COMMIT-01, GIT-CONFLICT-01). |
+| S4-33 | `autoFetch`: news from the code host by itself, in refs of its own; a pull by rebase or merge, and one by itself that waits for a working agent; a push onto a new branch (20-git: GIT-SYNC-01). |
+| S4-34 | Branches, stashes, conflicts and commits: their routes and actions, and the branch a thread worked on last (20-git: GIT-BRANCH-01, GIT-STASH-01, GIT-CONFLICT-01, GIT-HISTORY-01). |
+| S4-35 | Which host a server is (`codeHosts`), forks that go by their original, what each host can do, Gitea's own program, and publishing by HTTPS or SSH (20-git: GIT-HOST-01, GIT-PUBLISH-01). |
+| S4-36 | `GET /api/source-control/prs?as=lines`: the pull requests of one project or all, what each waits for, and several actions in one go (20-git: GIT-PULLS-01, GIT-NEXT-01). |
+| S4-37 | One pull request part by part, its story, kept and pushed (`trebell/pull/watch`, `trebell/pull/changed`), labels, pictures, documents and links into it (20-git: GIT-PULL-01). |
+| S4-38 | The changes and commits of a pull request read with Git on every host, ticks by a file's own content, and the order in which files build up (20-git: GIT-CODE-01). |
+| S4-39 | The checks of every host one by one, their logs, and starting them again (20-git: GIT-CHECKS-01). |
+| S4-40 | Talks at lines, reviews sent as one, reviewers, emoji, people and numbers (20-git: GIT-REVIEW-01). |
+| S4-41 | Merging held to the commit that was seen, merging by itself, queues, closing, bringing up to date and back, undoing, the message without agents' credits, and stacks (20-git: GIT-MERGE-01, GIT-STACK-01). |
+| S4-42 | A pull request in one job from the commit on, templates of every host, and texts about the files picked (20-git: GIT-MAKE-01, GIT-TEXT-01). |
+| S4-43 | Chips for a pull request, a check and a comment, a pull request an agent watches, trying one in a worktree with nothing of a fork's copy run before a yes, and tours (20-git: GIT-AGENT-01, GIT-TRY-01, GIT-TOUR-01). |
+| S4-44 | Issues of every host that has them, their actions, and their threads (20-git: GIT-ISSUES-01). |
+| S4-45 | The state of the files at a turn's end, whose each change is, and ignored files that were added (20-git: CHECKPOINT-KEEP-01). |
+| S4-46 | `trebell/thread/back`: going back as one act of the server in every harness that can, with the files in every folder, helpers, Claude Code's notes and the meter (20-git: CHECKPOINT-BACK-01). |
+| S4-47 | `GET` and `POST /api/worktrees`; a new or a shared worktree in the submit, where it is kept, its name and parts; its set-up as a job in every environment, and every folder of a worktree counted as in it (20-git: WORKTREE-MAKE-01, WORKTREE-SETUP-01, WORKTREE-LIST-01). |
+| S4-48 | Moving a thread into a worktree and back, for the person and for agents (20-git: WORKTREE-MOVE-01). |
+| S4-49 | Clearing worktrees by two rules more, squashes and rebases told as merged, submodules, with the last thread, the list of what went, and a worktree made again when it is needed, on the branch it was on (20-git: WORKTREE-CLEAR-01, WORKTREE-AGAIN-01). |
+| S4-50 | Pages in the desktop's main process, `trebellDesktop.pages`: opening, placing, resting, keys, pages that open pages, Trebell Code's own address kept out (21-browser: BROWSER-TAB-01). |
+| S4-51 | A page's steps, loading and stopping, zoom, finding, emptying cookies and cache (21-browser: BROWSER-ADDRESS-01). |
+| S4-52 | Web servers found by the program that holds the port, for each thread and in every environment, with a passage to a linked computer (21-browser: BROWSER-SERVERS-01). |
+| S4-53 | Why a page did not open, its console, its requests and the inspector (21-browser: BROWSER-FAIL-01, BROWSER-INSIDE-01). |
+| S4-54 | A page's size, touch and look (21-browser: BROWSER-DEVICE-01). |
+| S4-55 | Pointing at a page: its parts with their picture, one part in full, a change tried on it (21-browser: BROWSER-POINT-01). |
+| S4-56 | The agents' browser tools in the main process: real presses, limits of time, ten tools more for the other harnesses, who has the page, the step's words (21-browser: BROWSER-TOOLS-01, BROWSER-AGENT-01). |
+| S4-57 | Pictures and recordings of pages as files, `GET` and `POST /api/captures`, the recorder and its job (21-browser: BROWSER-PICTURES-01). |
+| S4-58 | `browserProfiles`, `POST /api/browser/sign-ins` and its job, Zen (21-browser: BROWSER-SIGNINS-01). |
+| S4-59 | What a page asks: use of a device, a name and a password, a certificate, leaving, boxes, downloads; `browserAllowed` (21-browser: BROWSER-ALLOW-01, BROWSER-FAIL-01). |
 | S5-1 | The new UI made the desktop app's default, through the main process's choice of UI, with the classic UI still one step away (12-desktop: DESKTOP-CHOICE-01). |
 | U1-1 | The new UI's scaffold: build, tokens, router, store, socket client, string module, `data-tb` hooks, the error screen. |
 | U1-3 | Build plumbing: the bundle measurement taking a config and a base, the new UI's budgets, the packed-size check. |
