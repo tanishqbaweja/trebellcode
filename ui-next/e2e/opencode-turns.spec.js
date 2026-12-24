@@ -178,7 +178,11 @@ test("CONV-LIMIT-01, LEDGER-CONV-88: an OpenCode 2 turn a usage limit stopped en
 
 // OpenCode 2 waits on the answer to its interrupt with no time limit; this one never answers it.
 const deaf={server:{routes:{"POST /api/session/ses_main/interrupt":()=>{}}},relayOptions:{stopConfirmMs:1500}};
-const UNANSWERED="OpenCode has not stopped this turn 2 seconds after Stop. Force stop ends the turn and closes its session, and your next message starts it again.";
+// The seconds it names are those that passed since Stop, whatever the machine does meanwhile: the 1.5 s of the wait at least, rounded, and never more than the page has waited.
+async function unanswered(live,stopped){
+  const said=/^OpenCode has not stopped this turn (\d+) seconds after Stop\. Force stop ends the turn and closes its session, and your next message starts it again\./;await expect(live).toHaveText(said);
+  const seconds=Number(said.exec(await live.innerText())[1]);expect(seconds).toBeGreaterThanOrEqual(2);expect(seconds).toBeLessThanOrEqual(Math.ceil((Date.now()-stopped)/1000));
+}
 test("CONV-STOP-01, WIRE-PHASE-02, LEDGER-CONV-106: a Stop OpenCode never carries out goes on waiting while the reply does, offers Force stop, which ends the turn stopped with what it wrote, and the next message runs",async({page})=>{
   let turns=0,go=()=>{};
   await onHarness(page,"opencode",v2({...deaf,onPrompt:({sessionID,emit})=>{
@@ -187,10 +191,10 @@ test("CONV-STOP-01, WIRE-PHASE-02, LEDGER-CONV-106: a Stop OpenCode never carrie
     started(emit,sessionID);more(emit,sessionID,"Reading the parser first.");go=()=>more(emit,sessionID," Then the lexer.");
   }}),async({thread,open,say,rows,ended,reload})=>{
     await open(thread());await say("Refactor the parser");await expect(rows.text).toHaveText("Reading the parser first.");
-    await rows.stop.click();await expect(rows.stop).toHaveAttribute("data-tb-state","stopping");await expect(rows.line).toHaveAttribute("data-tb-state","stopping");
-    const force=hook(page,"turn.forceStop");await expect(force).toBeVisible();await expect(rows.live).toContainText(UNANSWERED);await expect(rows.live).toHaveAttribute("data-tb-state","unanswered");
+    const stopped=Date.now();await rows.stop.click();await expect(rows.stop).toHaveAttribute("data-tb-state","stopping");await expect(rows.line).toHaveAttribute("data-tb-state","stopping");
+    const force=hook(page,"turn.forceStop");await expect(force).toBeVisible();await unanswered(rows.live,stopped);await expect(rows.live).toHaveAttribute("data-tb-state","unanswered");
     go();await expect(rows.text).toHaveText("Reading the parser first. Then the lexer.");
-    await expect(rows.live).toContainText(UNANSWERED);await expect(rows.line).toHaveAttribute("data-tb-state","unanswered");await expect(force).toBeEnabled();
+    await unanswered(rows.live,stopped);await expect(rows.line).toHaveAttribute("data-tb-state","unanswered");await expect(force).toBeEnabled();
     await force.click();await ended("stopped");await expect(force).toHaveCount(0);await expect(rows.live).toHaveCount(0);
     for(const again of [false,true]){if(again)await reload();await expect(rows.text).toHaveText("Reading the parser first. Then the lexer.");await expect(rows.answer).toHaveCount(0)}
     await say("Refactor the parser again");await ended("finished");await expect(rows.answer).toHaveText("Refactored it this time.");expect(turns).toBe(2);
