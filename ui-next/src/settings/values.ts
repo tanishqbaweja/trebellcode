@@ -149,8 +149,9 @@ export function createValues(transport: Transport, now: () => number = Date.now,
     }
     changes = changes.filter(({ id }) => !ended.has(id));
     const { saving, failed } = store.getState();
+    // One that goes again has been on its way since its first change.
     draw({
-      saving: { ...Object.fromEntries(Object.entries(saving).filter(([id]) => !ended.has(id))), ...Object.fromEntries(again.map(({ id }) => [id, now()])) },
+      saving: Object.fromEntries(Object.entries(saving).filter(([id]) => !ended.has(id))),
       ...(reason === null ? {} : { failed: { ...failed, ...Object.fromEntries([...ended].map(([id, change]) => [id, { patch: change.patch, name: change.name, named: change.named, reason }])) } }),
     });
     for (const change of again) send([change]);
