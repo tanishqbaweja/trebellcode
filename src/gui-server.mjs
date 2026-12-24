@@ -68,6 +68,7 @@ import { RepositoryKnowledgeService } from "./repository-knowledge-service.mjs";
 import { REPOSITORY_TOOL_DEFINITIONS, invokeRepositoryTool, parseRepositoryToolArguments, repositoryDynamicToolNamespace, repositoryToolHandlers } from "./repository-tool-catalog.mjs";
 import { EventJournal, NOISY_METHOD } from "./event-journal.mjs";
 import { enrichGoal, goalAdditionalContext, goalBudgetGate, normalizeGoal } from "./goal-state.mjs";
+import { createAutomations } from "./automations.mjs";
 import { codexStartingModel, withConfiguredCodexServiceTier } from "./codex-model-catalog.mjs";
 import { codexModelOptions } from "./codex-model-options.mjs";
 import { codexGoalObjectiveTooLong, codexGoalRecord, codexGoalSetParams, codexGoalStatus } from "./codex-goal.mjs";
@@ -1064,6 +1065,18 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     }
     state.updateThreadMeta(threadId,patch);
     return {threadId,links:threadPullRequestLinks(threadId),lifecycle,pendingSettlement:patch.autoSettlePending||null};
+  }
+  // The threads whose pull requests are all merged or closed, each once for the state they are in. None while Settings has that off.
+  function pullRequestSettlements(){
+    const items=[];if(!state.settings().autoSettleMergedThreads)return items;
+    for(const [threadId,meta] of Object.entries(state.listThreadMeta())){
+      const links=(meta.attachments||[]).filter(item=>item?.attachmentType==="pull_request").map(item=>item.payload||{});
+      const lifecycle=linkedPullRequestTerminalStatus(links.length?links:(meta.linkedPullRequests||[]));
+      if(!lifecycle.terminal||meta.autoSettleAppliedSignature===lifecycle.signature)continue;
+      const pending=meta?.autoSettlePending;
+      items.push({threadId,signature:lifecycle.signature,requestedAt:Number(pending?.requestedAt)||null,reason:pending?.reason||"pull_requests_terminal"});
+    }
+    return items;
   }
   const syncBranchPullRequests=createBranchPullRequestSweep({
     state,pullRequestForBranch,inEnvironment:inSourceControlEnvironment,repositoryIdentity:sourceControlRepositoryIdentity,listPullRequests,
@@ -3291,17 +3304,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         return json(res,200,await inSourceControlEnvironment(environmentId,()=>pullRequestDetail(cwd,url.searchParams.get("number"),{provider:url.searchParams.get("provider")||null})));
       }catch(error){return json(res,400,{ok:false,error:error.message});}
     }
-    if(url.pathname==="/api/source-control/settlements"&&req.method==="GET"){
-      const enabled=Boolean(state.settings().autoSettleMergedThreads);const items=[];
-      if(enabled)for(const [threadId,meta] of Object.entries(state.listThreadMeta())){
-        const links=(meta.attachments||[]).filter(item=>item?.attachmentType==="pull_request").map(item=>item.payload||{});
-        const lifecycle=linkedPullRequestTerminalStatus(links.length?links:(meta.linkedPullRequests||[]));
-        if(!lifecycle.terminal||meta.autoSettleAppliedSignature===lifecycle.signature)continue;
-        const pending=meta?.autoSettlePending;
-        items.push({threadId,signature:lifecycle.signature,requestedAt:Number(pending?.requestedAt)||null,reason:pending?.reason||"pull_requests_terminal"});
-      }
-      return json(res,200,{enabled,items});
-    }
+    if(url.pathname==="/api/source-control/settlements"&&req.method==="GET")return json(res,200,{enabled:Boolean(state.settings().autoSettleMergedThreads),items:pullRequestSettlements()});
     if(url.pathname==="/api/source-control/branch-reviews"&&req.method==="GET"){
       const items=[];
       for(const [threadId,meta] of Object.entries(state.listThreadMeta())){
@@ -4059,6 +4062,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const preview=codexMessageAsTyped(thread.preview,goalObjective);
     return preview!==thread.preview?{...thread,preview}:thread;
   };
+  let automations=null;
   const relay=attachCodexRelay(upgrades,{
     // A mock server runs no Codex: its requests go to the app-server port it was given, where a test's stand-in answers. A real one
     // has no such fallback, since a program on a fixed port is not this Trebell's Codex.
@@ -4071,6 +4075,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     // codexUpstreamToken): its pool entry, or the catalog app-server for the base route. A mock server's stand-in has none.
     upstreamToken:(url,route)=>codexUpstreamToken(codexAppServers,{key:route?.key,url},appServer),
     retireTarget:route=>retireCodexAppServer(route),
+    windowsChanged:()=>void automations?.look(),
     transformClientMessage:message=>transformCodexClientMessage(message),
     handleServerRequest:async message=>resolveCodexServerRequest(message),
     // A card whose "Allow session" allows its kind for the rest of the thread's session says which (trebellSessionScope, command or
@@ -4315,6 +4320,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     },
   });
   const agentRelay=mock&&!mockAgentRelay?null:attachAgentRelay(upgrades,{
+    windowsChanged:()=>void automations?.look(),
     runtimeManager:agentRuntimes,
     harnessTextSegments:GUI_RELAY_TEXT_SEGMENTS,
     harnessSends:HARNESS_SENDERS,
@@ -4406,6 +4412,20 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }
     }finally{pullRequestSyncRunning=false}
   };
+  // What goes on with a thread by itself while no classic window is open (src/automations.mjs).
+  const shown=threadId=>{const meta=state.threadMeta(threadId);return Boolean(meta)&&!meta.archived&&!meta.deletedAt};
+  automations=agentRelay?createAutomations({
+    classicOpen:()=>agentRelay.windows().classic||relay.windows()>0,
+    snoozes:()=>Object.entries(state.listThreadMeta()).filter(([threadId,meta])=>Number(meta?.snoozedUntil)>0&&shown(threadId)&&agentRelay.section(threadId)==="Snoozed").map(([threadId,meta])=>({threadId,untilMs:Number(meta.snoozedUntil)})),
+    settlements:()=>pullRequestSettlements().filter(({threadId})=>shown(threadId)),
+    restarts:()=>agentRelay.windows().codex?codexRecoverySnapshot().items:[],
+    running:agentRelay.running,move:agentRelay.moveThread,keep:(threadId,patch)=>{state.updateThreadMeta(threadId,patch);agentRelay.touch(threadId)},
+    async goOn(threadId,turnId){
+      try{if((await agentRelay.carryCodexOn(threadId,turnId)).ended)clearCodexRecovery(threadId,"completed")}
+      catch(error){clearCodexRecovery(threadId,"error",error?.message||String(error));throw error}
+    },
+    log:message=>{relayLog.push({at:Date.now(),stream:"automations",text:safeLogText(String(message)+"\n")});if(relayLog.length>250)relayLog.splice(0,relayLog.length-250)},
+  }):null;
   const sweepAutoPull=async()=>{
     if(autoPullRunning)return;autoPullRunning=true;
     try{
@@ -4432,6 +4452,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(cleanupTimer)clearInterval(cleanupTimer);
       if(pullRequestSyncTimer)clearInterval(pullRequestSyncTimer);
       if(autoPullTimer)clearInterval(autoPullTimer);
+      automations?.close();
       for(const controller of cancellableGitActions.values())cancelGitAction(controller);
       codexGoalContinuations.clear();
       for(const reader of codexReaders.values())reader.client.close();codexReaders.clear();

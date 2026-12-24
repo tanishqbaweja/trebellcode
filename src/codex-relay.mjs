@@ -43,6 +43,7 @@ export function attachCodexRelay(httpServer, {
   handleRequest = null,
   handleServerRequest = null,
   transformClientMessage = null,
+  windowsChanged = () => {},
   // Synchronous (message, {targetKey, targetUrl, requestUpstream, connected}) => message: rewrites a Codex notification before the
   // renderer gets it, so notifications keep their order. false keeps it from the renderer (a goal Trebell is still writing).
   // connected() says whether the renderer is still there: a request made for it later, once it has gone, opens a connection no one
@@ -149,7 +150,7 @@ export function attachCodexRelay(httpServer, {
       return baseTarget(message);
     };
     const closeClient=(code=1000,reason="")=>{
-      if(context.closed)return;context.closed=true;clients.delete(context);
+      if(context.closed)return;context.closed=true;clients.delete(context);if(!context.own)windowsChanged();
       const left=new Set();
       for(const record of context.upstreams.values()){
         for(const threadId of record.follows)left.add(threadId);
@@ -438,6 +439,8 @@ export function attachCodexRelay(httpServer, {
         close:()=>socket.close(),
       };
     },
+    /** How many windows but the server's own are open. */
+    windows:()=>[...clients].filter(context=>!context.own&&context.browserSocket.readyState===WebSocket.OPEN).length,
     // How many windows follow the thread; own: only the server's own, or only the others.
     followers(threadId,{own=null}={}){return followersOf(String(threadId||"")).filter(context=>own===null||context.own===own).length},
     broadcast(method,params={}){

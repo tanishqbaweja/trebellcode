@@ -6,7 +6,7 @@ import { ensureRuntimeProject, normalizedPath } from "./codex-projects.mjs";
 import { codexDenial, codexUnanswered, codexWindowRequest } from "./codex-requests.mjs";
 import { codexItem, codexTurn, createCodexTimeline, withNotices } from "./codex-timeline.mjs";
 import { guardianDeniedEvent } from "./guardian-denied-event.mjs";
-import { CARRY_ON_TRIGGER } from "./restart-continuation.mjs";
+import { CARRY_ON_TRIGGER, RESTART_TRIGGER } from "./restart-continuation.mjs";
 import { compactThreadSnapshot } from "./thread-snapshot.mjs";
 import { turnInput } from "./turn-start-params.mjs";
 
@@ -299,6 +299,8 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     if(wire.status==="inProgress"&&!runs(threadId))wire.status="cancelled";
     // Nor does it keep what stopped a turn when the person did not: a hook, or its app-server's end.
     if(wire.status==="cancelled"&&!wire.error&&note.stoppedBy)wire.error=note.stoppedBy;
+    // A restart of Trebell cut this one off, and it was not carried on: the record says why.
+    const cut=metaOf(threadId).restartRecovery;if(wire.status==="cancelled"&&!wire.error&&cut?.turnId===wire.id&&cut.message)wire.error={message:text(cut.message)};
     // The failure of a turn that went on by itself was a wait, also when the person stopped that wait. A used-up allowance keeps what was
     // known of it.
     if(note.wentOn)Object.assign(wire,{status:"completed",error:null,wentOn:true});
@@ -433,6 +435,13 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     if(text(last?.id)!==turnId)throw unreadable("This is not the thread's last turn, so it cannot go on.");
     if(!["interrupted","failed"].includes(last.status)&&!(last.status==="inProgress"&&made.timeline.running()===null))throw unreadable("Only a turn that was stopped or failed can go on.");
     return startTurn(threadId,{input:[],turnTrigger:CARRY_ON_TRIGGER});
+  }
+  /** A turn that a restart of Trebell cut off goes on, in a turn of Codex's own, unless it had ended after all (ended). */
+  async function afterRestart(threadId,turnId){
+    const made=await follow(threadId),turn=(await using(made,()=>newestTurn(made,TURNS_READ))).find(entry=>text(entry?.id)===turnId);
+    if(!turn)throw fault("Codex no longer has the turn that the restart cut off.");
+    if(turn.status!=="inProgress")return {ended:true};
+    await startTurn(threadId,{input:[],turnTrigger:RESTART_TRIGGER});return {ended:false};
   }
   // A message from the queue comes as the queue keeps every harness's: its files apart from its text. Codex opens a file its text names.
   async function queuedInput(input){
@@ -662,7 +671,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   },sweepMs);sweep.unref?.();
 
   return {
-    owns,record,view,turns,item,startThread,startTurn,carryOn,steer,interrupt,forceStop,compact,rename,archive,remove,move,fork,refresh,refreshSoon,follow,modes,keepSettings,setProfile,feedback,delegate,
+    owns,record,view,turns,item,startThread,startTurn,carryOn,afterRestart,steer,interrupt,forceStop,compact,rename,archive,remove,move,fork,refresh,refreshSoon,follow,modes,keepSettings,setProfile,feedback,delegate,
     starting:threadId=>starting.has(threadId),
     /** Follows a thread whose turn the server saw start, so its state is known before a message goes to it. */
     async prepare(threadId){if(runs(threadId)||follows.has(threadId)||!metaOf(threadId).codexSettings)await follow(threadId)},

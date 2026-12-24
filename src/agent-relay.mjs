@@ -982,7 +982,7 @@ function tokenUsageOf(update){
 // of the threads Codex keeps, which the relay does not hold (WIRE-FEED-03); null where no Codex runs.
 // codexHost: makes the host of the Codex threads the new UI reads and sends to (src/codex-threads.mjs), given what it asks of the relay:
 // send, ask, touch and turnEnded. Without one no window is given Codex.
-export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,nativeThreadTools={},prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null,codexHost=null,harnessTextSegments=[],harnessSends=[]}={}){
+export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,nativeThreadTools={},prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null,codexHost=null,harnessTextSegments=[],harnessSends=[],windowsChanged=()=>{}}={}){
   const wss=new WebSocketServer({noServer:true});
   // Each change to sessions arms or stops the idle sweep below (armSessionSweep), as does a session the sweep comes to keep (keepSession).
   const sessions=new (class extends Map{set(key,value){super.set(key,value);armSessionSweep();return this}delete(key){const had=super.delete(key);if(had)armSessionSweep();return had}clear(){super.clear();armSessionSweep()}})();
@@ -3131,6 +3131,20 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const live=sessions.get(threadId);if(live)sessionUsed.set(live,now());
     }
   }
+  // The thread goes where beforeThreadId says (thread-section-order.mjs), and the place is kept with the thread. Neither a move nor the tiebreak
+  // it gives the threads beside it changes their last-update time, so it moves nothing else in the list.
+  function moveToSection(params){
+    const thread=threadMetadata(params.threadId);if(!thread)throw new Error("Thread not found");
+    const sectionId=params.sectionId==null||params.sectionId===""?null:String(params.sectionId),entering=threadSectionId(thread)!==sectionId;
+    const placement=sectionMovePlacement(threadStore.list(thread.runtime),{threadId:thread.id,sectionId,beforeThreadId:params.beforeThreadId});
+    let moved=null;
+    for(const [id,order] of placement){
+      const patch=id===String(thread.id)?{...order,section:sectionId?{id:sectionId,name:sectionId}:null,...(entering?{sectionEnteredAt:sectionId?Math.floor(now()/1000):null}:{})}:order;
+      const updated=threadStore.update(id,patch,{touch:false});if(id===String(thread.id))moved=updated;
+    }
+    // The thread's record in the feed takes its new section (WIRE-FEED-02); the places of the threads beside it are no part of a record.
+    threadFeed?.touch(thread.id);return moved;
+  }
   // ---- Codex's threads
   // Codex keeps them and the host follows them, so what a window asks of one goes there. Its queue is the relay's own, as for every harness.
   const CODEX_READS=new Set(["thread/turns/list","thread/read","trebell/item/read"]);
@@ -3436,21 +3450,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       for(const row of agentQueue(state,params.threadId))queueNotStarted.delete(row.id);
       sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
     }
-    if(method==="thread/section/move"){
-      // The thread goes where beforeThreadId says (thread-section-order.mjs), and the place is kept with the thread. Neither a move nor
-      // the tiebreak it gives the threads beside it changes their last-update time, so it moves nothing else in the list.
-      const thread=threadMetadata(params.threadId);if(!thread)throw new Error("Thread not found");
-      const sectionId=params.sectionId==null||params.sectionId===""?null:String(params.sectionId),entering=threadSectionId(thread)!==sectionId;
-      const placement=sectionMovePlacement(threadStore.list(thread.runtime),{threadId:thread.id,sectionId,beforeThreadId:params.beforeThreadId});
-      let moved=null;
-      for(const [id,order] of placement){
-        const patch=id===String(thread.id)?{...order,section:sectionId?{id:sectionId,name:sectionId}:null,...(entering?{sectionEnteredAt:sectionId?Math.floor(now()/1000):null}:{})}:order;
-        const updated=threadStore.update(id,patch,{touch:false});if(id===String(thread.id))moved=updated;
-      }
-      // The thread's record in the feed takes its new section (WIRE-FEED-02); the places of the threads beside it are no part of a record.
-      threadFeed?.touch(thread.id);
-      return {thread:moved};
-    }
+    if(method==="thread/section/move")return {thread:moveToSection(params)};
     if(method==="thread/settings/update"){
       // The composer sends a collaboration mode change as a top-level collaborationMode (the shape Codex takes).
       const current=threadMetadata(params.threadId);const nextSettings={...(current?.settings||{}),...(params.settings||{}),...(params.collaborationMode?.mode?{collaborationMode:params.collaborationMode}:{})};
@@ -4258,7 +4258,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // answer is classic, and every one after it is shaped by the flag (WIRE-HELLO-01).
         if(message.method==="trebell/hello"){
           const answer=answerHello(context,message.params,{features:AGENT_SOCKET_FEATURES,version,now,segmentedHarnesses,harnessSends:sendsTo});
-          reply({id:message.id,...answer});askAgain();
+          reply({id:message.id,...answer});askAgain();windowsChanged();
           if(readsCodex(context))codex?.windowOpened();
           return;
         }
@@ -4284,7 +4284,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           if(pending.method==="item/tool/call"){pendingServer.delete(id);pending.reject(new Error("The Trebell window running this tool closed before it answered, so the tool may or may not have run."));continue}
           pending.holder=null;
         }
-        askAgain();
+        askAgain();if(!closing)windowsChanged();
       });
     });
   };
@@ -4316,6 +4316,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     await Promise.all(closes);return closes.length;
   }
   return {reset:closeSessions,closeRuntimeSessions,
+  // What the server does with a thread by itself asks these (src/automations.mjs). windows: whether a classic window is open on this socket, and one
+  // that sends to Codex; section and running: the thread's; moveThread: into the section of that name, or out of any with null.
+  windows(){const open=[...socketContexts].filter(isOpen);return {classic:open.some(context=>!context.hello),codex:open.some(context=>context.hello?.harnessSends?.includes("codex")===true)}},
+  section:threadId=>threadMetadata(String(threadId))?.section?.name??null,
+  running:threadId=>threadMetadata(String(threadId))?.status?.type==="active",
+  moveThread:async(threadId,name)=>codexOwns(threadId)&&!storedMetadata(threadId)?codex.move(String(threadId),name):moveToSection({threadId,sectionId:name,beforeThreadId:null}),
+  touch:threadId=>threadFeed.touch(String(threadId)),
+  carryCodexOn:(threadId,turnId)=>codex.afterRestart(String(threadId),String(turnId)),
   // A turn of a Codex thread began, whoever started it: the windows of the new UI hear it from here on. A deleted thread is let go.
   codexTurnStarted(threadId){if([...socketContexts].some(readsCodex))codex?.noticed(String(threadId))},
   codexThreadGone(threadId){

@@ -9,6 +9,8 @@ export const RESTART_CONTINUATION_PROMPT="Trebell Code restarted while you were 
 export const CARRY_ON_PROMPT="Your last turn stopped part way, and now I ask you to go on from there. A command or tool call you had started may have finished, or may have been cut off: check its effects before you repeat anything that changes files or other state. Then finish what was left.";
 /** What starts Codex's turn of that kind, which holds no message: its context carries the words above. */
 export const CARRY_ON_TRIGGER="trebell-carry-on";
+/** The same for one that a restart of Trebell cut off. */
+export const RESTART_TRIGGER="trebell-restart-continuation";
 
 // A turn whose continuation keeps ending in another restart (Trebell crashing as the turn goes on) is continued at most
 // RESTART_LOOP_LIMIT times within RESTART_LOOP_WINDOW_MS; after that the restart leaves it to the person. The count is kept with the

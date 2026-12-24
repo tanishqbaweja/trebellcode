@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-flow): WIRE-COEXIST-04: the server wakes snoozed threads, settles those whose pull requests are done and carries on Codex turns a restart cut off, while no classic window is open. `serverRuns` is gone: a classic window needs no word of it.
 - 2026-12-24 (S2-flow): WIRE-CODEX-01: a message sent into a Codex turn is an item at once, `steer-<client id>`, with `waits` until Codex reads it. WIRE-CONTINUE-01: a message its harness never took in is sent again after a Stop too (check d).
 - 2026-12-24 (S2-flow): WIRE-CODEX-04: what Codex is asked for beside a person's message. WIRE-PHASE-01: a `working` phase names the MCP servers that are still starting.
 - 2026-12-24 (S2-flow): WIRE-LIMIT-01: what is known of a used-up allowance, and a Codex turn that goes on by itself once its model has room.
@@ -1379,25 +1380,33 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Test hooks:** the e2e suite records `POST /api/thread-meta` bodies.
 - **Sources:** `src/runtime-capabilities.mjs:36`; `ui/src/native-queue.js:21-24`; `src/agent-relay.mjs:1752-1764`; WW-QUEUE-1 to WW-QUEUE-23.
 
-### WIRE-COEXIST-04 Automations
+### WIRE-COEXIST-04 What goes on by itself
 
-- **Milestone:** M1 (the rule), M2 (the server runs them, S2-7).
-- **What is sent, and when:** verification planning after a turn, auto-settle, the snooze wake, restart continuation and the catalog snapshots run in the classic window today, once in each classic window that is open. The new UI never runs them. Until the server runs them, they do not run while only the new UI is open: in M1 a thread worked from the new UI alone gets no automatic verification plan, auto-settle or snooze wake. From S2-7 the server runs each once and says so in `/api/bootstrap` as `serverRuns`, and a classic window stops running the work it finds named there (a classic fix with its tests).
-- **States:** classic runs them / server runs them (announced).
-- **Data:** window-work.md section 11 (WW-NOTE-19, WW-VER-1, WW-VER-4, WW-TIME-26, WW-TIME-27, WW-WIN-1, WW-WIN-2, WW-WIN-7); `/api/bootstrap` (`src/gui-server.mjs:1486-1517`); S2-7.
+- **Milestone:** M1 (the rule), M2 (the server does it, S2-7), M4 (a turn's checks, with the page that shows them).
+- **What is sent, and when:** some work goes on with a thread while nobody presses anything. A classic window does it all while it is open. The server does it while no classic window is, on either socket, so nothing runs twice and the classic window stays as it is:
+  - a snoozed thread wakes at its time: it leaves Snoozed, and its record forgets the time;
+  - a thread whose pull requests are all merged or closed goes into Settled, once for the state they are in, where Settings has that on, and never while a turn of it runs;
+  - a Codex turn that a restart of Trebell cut off goes on once a window that sends to Codex says hello, where Settings has that on: Codex goes on in a turn of its own that no message starts (`trebell-restart-continuation`), as with Continue (WIRE-CONTINUE-01). One that may have acted, or that restarts kept cutting off, is left to the person, and its end says why. The other harnesses' turns go on as before (LEDGER-REC-9).
+
+  The records every list of threads reads are the server's own by now (WIRE-CODEX-01). Planning a turn's checks and running them stays the classic window's until M4: such a turn spends the person's money, so it comes with the page that shows it.
+- **States:** a classic window does it / the server does it.
+- **Data:** `src/automations.mjs`; the thread's record (`snoozedUntil`, `linkedPullRequests`, `restartRecovery`); `windows` of `src/agent-relay.mjs` and `src/codex-relay.mjs`; the settings `autoSettleMergedThreads` and `continueThreadsAfterRestart`.
 - **Rules:**
-  - The new UI never calls `POST /api/verification/plan-turn`, `GET /api/source-control/settlements` or `/api/recovery` to do the classic's automations.
-- **Example:**
+  - The new UI never calls `POST /api/verification/plan-turn`, `GET /api/source-control/settlements` or `/api/recovery` to do any of it.
+  - The server looks as a window opens or closes, at the next snoozed thread's time, and every 30 s. One thread that fails holds up no other and is tried again after a minute. A turn is carried on once, whether or not that works.
+- **Example:** a thread that woke by itself reaches the windows as any other change of the feed does:
 
   ```
-  ← GET /api/bootstrap {"agentRuntime":"native","providerReady":true,"serverRuns":["verification","autoSettle","snoozeWake","restartContinuation","catalogSnapshots"],"version":"2.1.6"}
+  ← {"method":"trebell/threads/changed","params":{"changed":[{"id":"019a","section":{"kind":"active","name":null},"snoozedUntil":null}]}}
   ```
 
 - **Checks:**
   - a. Given M1 and a turn finished in the new UI, then the new UI sends no verification plan request.
-  - b. Given S2-7, a classic window and a new one open together, when a turn completes, then the turn is planned once.
-- **Test hooks:** the e2e suite records the API requests.
-- **Sources:** window-work.md sections 4, 8 and 9; WW-NOTE-19, WW-TIME-26, WW-TIME-27, WW-WIN-1.
+  - b. Given a snoozed thread whose time comes while a classic window and a new one are open, then the server leaves it to the classic window; once that one is closed, the thread wakes and the new window's list says so.
+  - c. Given a thread whose only pull request was merged, then it settles, and stays out once the person takes it out again.
+  - d. Given Trebell restarted during a Codex turn that was writing and during another that ran `npm publish`, when a new window opens, then the first goes on, once, and the second stays stopped and says why.
+- **Test hooks:** the e2e suite records the API requests; `tests/automations.test.mjs`, `tests/automations-server.test.mjs`.
+- **Sources:** `ui/src/App.jsx:2947-2989`; `ui/src/turn-support.js:155-190`; LEDGER-REC-9, LEDGER-PERF-48.
 
 ### WIRE-COEXIST-05 What classic windows keep
 

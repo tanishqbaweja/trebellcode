@@ -31,13 +31,10 @@ export const settingsPatch=z.union([
   z.object({modelOptionValues:z.record(modelKey,optionPicks)}).strict(),
 ]);
 
-// The work the server runs itself from S2-7, which a classic window then leaves alone.
-const serverRun=z.enum(["verification","autoSettle","snoozeWake","restartContinuation","catalogSnapshots"]);
-export const SERVER_RUNS=Object.freeze(serverRun.options);
 export const bootstrapResult=z.object({
   agentRuntime:z.string().min(1),
   providerReady:z.boolean(),
-  serverRuns:z.array(serverRun).optional(),
+  onboardingComplete:z.boolean().optional(),
   version:z.string().min(1),
 });
 
