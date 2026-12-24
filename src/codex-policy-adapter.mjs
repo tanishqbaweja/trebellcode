@@ -49,26 +49,21 @@ export function workspaceFilePath(workspace,path){
   return api.relative(base,api.resolve(base,file))||file;
 }
 
-// files: the files a file change touches (codexFileChanges). Each is decided as the path asked for, a move's new path too: one
-// rejected rejects the change, and one to confirm asks, the decision of a person's rule first (its rule), as "Allow session" never
-// answers what a rule asks about.
+// files: the files a file change touches (codexFileChanges), each decided on its own, a move's new path too (evaluatePolicy's
+// requestedPaths).
 export function codexApprovalPolicyDecision(message,{profile="supervised",workspace=null,rules=[],provenance="unknown",files=[]}={}){
   if(!isCodexApprovalRequest(message))return null;
   const params=message.params||{},permissionEscalation=message.method==="item/permissions/requestApproval";
-  const decide=path=>evaluatePolicy({
+  return evaluatePolicy({
     profile,runtime:"codex",workspace,
     action:approvalAction(message),kind:approvalKind(message.method,params),rawInput:params,
-    requestedPath:path,networkTarget:networkTarget(params),
+    requestedPath:requestedPath(params),requestedPaths:(Array.isArray(files)?files:[]).flatMap(file=>[file?.path,file?.movePath]),networkTarget:networkTarget(params),
     requestedPermissionEscalation:permissionEscalation,
     provenance:params?._meta?.provenance||params.provenance||provenance,
     externalSideEffect:params?._meta?.externalSideEffect,
     riskLevel:params?._meta?.riskLevel,reversibility:params?._meta?.reversibility,idempotent:params?._meta?.idempotent,
     rules,
   });
-  const paths=(Array.isArray(files)?files:[]).flatMap(file=>[file?.path,file?.movePath]).filter(Boolean);
-  if(!paths.length)return decide(requestedPath(params));
-  const decisions=paths.map(decide);
-  return decisions.find(item=>item.decision===POLICY_REJECT)||decisions.find(item=>item.decision===POLICY_CONFIRM&&item.rule)||decisions.find(item=>item.decision===POLICY_CONFIRM)||decisions[0];
 }
 
 export function codexApprovalResponse(message,decision){

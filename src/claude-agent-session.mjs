@@ -1857,11 +1857,12 @@ export class ClaudeAgentSession{
       if(toolUseID){this.refusedCalls.set(toolUseID,words);if(this.refusedCalls.size>500)this.refusedCalls.delete(this.refusedCalls.keys().next().value)}
       return {behavior:"deny",message:"Not run: "+words,toolUseID};
     }
-    // What Claude Code forwards in Full access, in Plan mode (whatever plan mode does not allow) or for an ask rule in any mode (the
-    // SDK's matchedAskRule: the person's own wish to be asked) is the person's to decide: askUser
-    // keeps the relay from accepting it for Trebell's policy.
-    const fullAccess=this.permissionMode==="full";
-    const askUser=fullAccess||this.collaborationMode==="plan"||Boolean(rule);
+    // What Claude Code forwards in Full access, in Plan mode (whatever plan mode does not allow), in its own auto mode (which lets routine
+    // steps through by itself) or for an ask rule in any mode (the SDK's matchedAskRule: the person's own wish to be asked) is the
+    // person's to decide: askUser keeps the relay from accepting it for Trebell's policy. A Claude Code that offers no auto mode runs in
+    // its default one, asks about each step, and Trebell lets the routine ones through (src/policy-engine.mjs).
+    const fullAccess=this.permissionMode==="full",reviewsItself=this.permissionMode==="auto"&&(this.live?.permissionMode??"auto")==="auto";
+    const askUser=fullAccess||reviewsItself||this.collaborationMode==="plan"||Boolean(rule);
     if(disposition==="allow"&&!askUser)return {behavior:"allow",updatedInput:input,toolUseID};
     const once=options?.suppressAlwaysAllowRule===true||options?.defaultToNo===true;
     const choices=[

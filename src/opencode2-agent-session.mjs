@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { fileUri, fileUriPath } from "./file-uri.mjs";
-import { OpenCodeAgentSession, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePermissionDisposition, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
+import { OpenCodeAgentSession, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePolicyRequest, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
-import { normalizePermissionKind, normalizePermissionMode } from "./permission-policy.mjs";
+import { normalizePermissionKind, normalizePermissionMode, permissionDisposition } from "./permission-policy.mjs";
 import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
@@ -559,14 +559,15 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     const requestID=String(data?.id||"");if(!requestID||this.permissionsHandled.has(requestID))return;
     if(!(await this.#belongs(data?.sessionID)))return;
     if(this.permissionsHandled.has(requestID))return;this.permissionsHandled.add(requestID);
-    const kind=String(data?.action||""),disposition=openCodePermissionDisposition(this.permissionMode,kind),turn=this.activePrompt;
+    const kind=String(data?.action||""),asks=openCodePolicyRequest(this.permissionMode,kind,{workspace:this.cwd,patterns:data?.resources,metadata:data?.metadata}),turn=this.activePrompt;
+    const disposition=permissionDisposition(this.permissionMode,asks.kind,asks.input);
     let decision=disposition==="allow"?"accept":disposition==="deny"?"decline":"decline";
     if(disposition==="ask"&&this.onPermission){
       const options=[{optionId:"once",name:"Allow once",kind:"allow_once"},...(Array.isArray(data?.save)&&data.save.length?[{optionId:"always",name:"Allow session",kind:"allow_always"}]:[]),{optionId:"reject",name:"Reject",kind:"reject_once"}];
-      const toolCall={title:permissionTitle(data),toolCallId:String(data?.id||""),rawInput:{...(data?.metadata||{}),resources:Array.isArray(data?.resources)?data.resources:[]},kind:normalizePermissionKind(kind)};
+      const toolCall={title:permissionTitle(data),toolCallId:String(data?.id||""),rawInput:{...(data?.metadata||{}),resources:Array.isArray(data?.resources)?data.resources:[]},kind:asks.kind};
       // One the window stopped waiting for (left unanswered until the relay's wait ran out) got no answer of the person's. A wait that
       // ended otherwise (Trebell closing) is stopped, as the session's close stops the run.
-      decision=await Promise.resolve().then(()=>this.onPermission({method:"permission",params:{toolCall,permissionType:kind,options}})).then(value=>value||"decline",error=>isUserResponseTimeout(error)?"unanswered":"cancel");
+      decision=await Promise.resolve().then(()=>this.onPermission({method:"permission",params:{toolCall,permissionType:kind,options,...(asks.input.asks?{policy:{asks:asks.input.asks}}:{})}})).then(value=>value||"decline",error=>isUserResponseTimeout(error)?"unanswered":"cancel");
     }
     if(decision==="acceptForSession"&&String(data.sessionID)===this.sessionId){
       const resources=(Array.isArray(data?.save)&&data.save.length?data.save:data?.resources)||[];

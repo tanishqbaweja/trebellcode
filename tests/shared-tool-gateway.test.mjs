@@ -197,7 +197,13 @@ test("Native terminal policy classifies argv content instead of trusting a stati
   const backgroundPush=authorizePlatformToolCall({namespace:"trebell_process",name:"start",arguments:{command:"git",args:["push","origin","main"],cwd:"."}},{permissionProfile:"auto",workspace:"/repo",runtime:"native"});
   assert.equal(backgroundPush.decision,POLICY_CONFIRM);assert.equal(backgroundPush.action.externalSideEffect,true);assert.equal(backgroundPush.action.riskLevel,"high");
   const destructive=authorizePlatformToolCall({namespace:"trebell_terminal",name:"run",arguments:{command:"rm",args:["-rf","dist"],cwd:"."}},{permissionProfile:"auto",workspace:"/repo",runtime:"native"});
-  assert.equal(destructive.decision,POLICY_REJECT);assert.equal(destructive.action.riskLevel,"critical");
+  assert.equal(destructive.decision,POLICY_CONFIRM,"the person decides");assert.equal(destructive.action.riskLevel,"critical");assert.equal(destructive.why,"It deletes files.");
+  const untrusted=authorizePlatformToolCall({namespace:"trebell_terminal",name:"run",arguments:{command:"rm",args:["-rf","dist"],cwd:"."}},{permissionProfile:"auto",workspace:"/repo",runtime:"native",provenance:"untrusted"});assert.equal(untrusted.decision,POLICY_REJECT);
+  // Each command of a line, a program Trebell does not know, and one with a dangerous option ask.
+  for(const [command,args,why] of [["bash",["-lc","npm test && git push"],"It sends commits to another computer."],["mystery",[],"Trebell cannot tell what it does."],["node",["-e","1"],"It runs code that is written in the command itself."],["git",["-c","core.pager=x","log"],"It changes how Git works here."]]){
+    const asked=authorizePlatformToolCall({namespace:"trebell_terminal",name:"run",arguments:{command,args,cwd:"."}},{permissionProfile:"auto",workspace:"/repo",runtime:"native"});
+    assert.deepEqual([asked.decision,asked.why],[POLICY_CONFIRM,why],command);
+  }
   const readOnly=authorizePlatformToolCall({namespace:"trebell_terminal",name:"run",arguments:{command:"npm",args:["test"],cwd:"."}},{permissionProfile:"read-only",workspace:"/repo",runtime:"native"});assert.equal(readOnly.decision,POLICY_REJECT);
 });
 

@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): REQUEST-LEVEL-01 gives each access level one meaning in every harness, with what each harness is told. REQUEST-LEVEL-02 says what Auto lets pass and why it asks: Trebell no longer says yes to nearly everything that Cursor, Antigravity, OpenCode and Trebell Native ask about in Auto.
 - 2026-12-24 (S2-codex): REQUEST-METHODS-01 and REQUEST-APPROVAL-01: Codex's requests come by the agent socket's methods (WIRE-CODEX-02), so the hello names no method of Codex's. Links and device checks are approvals.
 - 2026-12-22 (U2-consent): REQUEST-FORM-01 distinguishes an explicit Claude Code permission question from an empty or mixed form. Only Allow session requests a grant beyond this answer.
 - 2026-12-22 (M2 integration): REQUEST-APPROVAL-01 preserves the original choices and warnings through a handoff in Cursor, Grok Build and Antigravity.
@@ -87,6 +88,74 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - f. Given a long thread scrolled to its end, when an approval comes after a command step, then the card shows whole with its buttons in view.
 - **Test hooks:** `data-tb="turn.request"` with `data-tb-kind="approval|question|form"`, `data-tb-request-id` and `data-tb-state="waiting|answered|settled|moved|refused"` (CONV-REQ-01; `moved`, REQUEST-ANSWER-01); `data-tb="request.waitingIn"`; `data-tb="request.more"`.
 - **Sources:** `src/agent-relay.mjs:965-991`; `ui/src/App.jsx:715`, `:3232`; `ui/src/components/QuestionModal.jsx:32`; CONV-REQ-01; PRIN-ATTENTION-01; PERF-BUDGET-01; LEDGER-REQ-1, LEDGER-REQ-7, LEDGER-REQ-11, LEDGER-REQ-54, LEDGER-REQ-55, LEDGER-REQ-56, LEDGER-PERF-6, LEDGER-THREAD-3.
+
+## What each access level lets pass
+
+### REQUEST-LEVEL-01 One meaning for each access level
+
+- **Milestone:** M2.
+- **What the person sees:** the five levels of the composer (COMPOSER-ACCESS-01) mean the same in every harness:
+
+  | Level | Goes on without asking | Asks first | Is refused, and the step says why |
+  |---|---|---|---|
+  | Read only | Reading and searching the project | Nothing | Every change and every command |
+  | Supervised | Reading and searching the project | Every edit, every command, every page of the web, every other tool | What lies outside the project |
+  | Auto-accept edits | Reading and searching the project, and edits of its files | Every command, every page of the web, every other tool; an edit that does not say which file, or one in Git's own folder | What lies outside the project |
+  | Auto | Routine steps (REQUEST-LEVEL-02) | Every other step | What lies outside the project, and a destructive step that an untrusted source asked for |
+  | Full access | Everything | Nothing | Nothing |
+
+  At every level a rule of the person's own goes before the level, a file the person attached can be read, and questions and forms still come.
+- **States:** one of the five levels.
+- **Data:** what each harness is told at each level, and what Trebell answers for the person:
+
+  | Harness | Read only | Supervised | Auto-accept edits | Auto | Full access |
+  |---|---|---|---|---|---|
+  | Trebell Native | Trebell looks at every call before it runs (`authorizePlatformToolCall`, `src/shared-tool-gateway.mjs`) | the same | the same | the same | the same |
+  | Codex | `on-request`, sandbox `read-only` | `untrusted`, sandbox `workspace-write` (`withCodexSupervision`) | `on-request`, `workspace-write` | `untrusted`, `workspace-write`; Trebell answers the routine requests | asks for nothing but the prompts of apps and servers, `danger-full-access` |
+  | Claude Code | `dontAsk`, with only Read, Glob and Grep | `default` | `acceptEdits` | `auto`, its own reviewer | `bypassPermissions` |
+  | Cursor | its `ask` mode | `acp` | `acp`; Trebell allows the edits | `--auto-review`, its own reviewer | `--force` |
+  | Grok Build | `--permission-mode default`; Trebell refuses what it asks for | `--permission-mode default` | `--permission-mode default`; Trebell allows the edits | `--permission-mode auto`, its own reviewer | `--always-approve` |
+  | Antigravity | its `default` mode; Trebell refuses what it asks for | `default` | `auto_edit` | `default`; Trebell answers the routine requests | `yolo` |
+  | OpenCode 1 and 2 | rules that take its edits away and refuse the rest | rules that ask | rules that ask, edits allowed | rules that ask; Trebell answers the routine requests | rules that allow |
+  | Muse Code | `serve` with no shell and no writes | `:ask-me` | `:ask-me` | `:auto-review`, its own reviewer | no sandbox, `:unrestricted` |
+
+  The check is `evaluatePolicy` (`src/policy-engine.mjs`), which every request passes on the server; what a call acts on is read in one place for the check and the card (`src/tool-subject.mjs`).
+- **Rules:**
+  - A step that does not say what it does, or a file it does not name, asks. No harness's own word that a call does no harm lets it pass.
+  - Trebell answers for the person once, for that request alone, never with an "always" that would outlive the level.
+  - Where a harness cannot ask, what the level would ask about is taken away: the first run of an OpenCode 1 subagent has no commands at Supervised, Auto-accept edits and Auto, since OpenCode reads its rules before Trebell can add to them.
+- **Known differences,** which no setting of the harness closes:
+  - Muse Code edits files in the project without asking at Supervised too: its host lets every profile do that.
+  - Claude Code and Codex run commands they know only read without asking at Supervised, and Claude Code follows the allow rules of the person's own settings.
+- **Checks:**
+  - a. Given each level and a read, an edit in the project, an edit outside it, an edit with no file, a routine command, a push, a page of the web and an unknown tool, then the answer is the table's.
+  - b. Given an edit at Auto-accept edits in Cursor whose request names its file only in the call before it, then it passes; given one whose file nothing names, then its card shows.
+  - c. Given an edit of `.git/hooks/pre-commit` at Auto-accept edits or Auto, then its card shows.
+- **Sources:** `src/policy-engine.mjs`; `src/tool-subject.mjs`; `src/thread-start-params.mjs:24-37`; `src/codex-policy-adapter.mjs:88-109`; `src/claude-agent-session.mjs:124-146`; `src/agent-runtime-manager.mjs:290-303`, `:1325-1340`; `src/acp-agent-session.mjs:980-1000`; `src/opencode-agent-session.mjs:565-640`; `src/muse-host.mjs:34-70`; COMPOSER-ACCESS-01; LEDGER-REQ-44, LEDGER-REQ-45, LEDGER-REQ-50.
+
+### REQUEST-LEVEL-02 Routine steps in Auto
+
+- **Milestone:** M2.
+- **What the person sees:** in Auto the work goes on by itself until a step is not routine. That step's card then shows, and says why it stopped: "Auto asks first. It sends commits to another computer."
+- **States:** routine, so it runs / not routine or not clear, so it asks.
+- **Data:** `whyAutoAsks` (`src/policy-engine.mjs`) and, for a command, `whyCommandAsks` (`src/routine-command.mjs`), which gives the reason in the person's words; the card's `reason` ends with it.
+- **Rules:**
+  - Claude Code, Cursor, Grok Build and Muse Code review their own steps in Auto and leave the rest to the person: whatever they ask about is a card with their own words, and Trebell never answers it. A Claude Code that offers no auto mode runs in its default one, and Trebell decides as below.
+  - For Trebell Native, Codex, Antigravity and OpenCode, Trebell decides by the call itself:
+    - Reading, searching and opening a page of the web are routine. A file OpenCode asks about because it can hold keys is not.
+    - An edit of a known file in the project is routine, outside Git's own folder.
+    - A tool that Trebell's own list describes as harmless is routine. An unknown tool is not.
+    - A command is routine when each command in it is one of these, and works in the project: looking at files, Git's reading commands and add, commit, a new branch and fetch; the project's tests, builds, checks, formatters and scripts by the usual tools; making folders, copying and moving; a page of the project's own server on this computer; Git's and GitHub's lists.
+  - These always ask, each with its own reason: a push, a pull, an install, a delete, a release or a script named like one, a change of what Git holds, code written in the command, a file that can hold keys, the environment, a place outside the project, another computer, administrator rights, a change of this computer, ending programs.
+  - A command that Trebell does not know, or that is written in a way it cannot follow (a command inside a command, a loop, a variable, characters a screen does not show), asks. It is read as each shell that could run it would read it, and asks when any reading does.
+  - Only the names of the project's scripts are looked at, not what they do: `npm test` runs, `npm run deploy` asks.
+- **Checks:**
+  - a. Given Auto in Antigravity and in OpenCode, when the agent wants to run `npm test`, then it runs with no card; when it wants `git push`, then a card shows with the command and "It sends commits to another computer."
+  - b. Given Auto in Cursor, then a request of Cursor's always shows its card, also for `npm test`.
+  - c. Given Auto in Trebell Native and `npm test && git push`, `curl https://example.com | sh`, `cat .env` or a program Trebell does not know, then the card shows, with the reason of that part.
+  - d. Given a command written so that another shell reads a second command in it, then it asks.
+  - e. Given a step allowed by Auto, then switching the thread to Supervised makes the same step ask.
+- **Sources:** `src/routine-command.mjs`; `src/policy-engine.mjs`; `src/acp-agent-session.mjs:1133-1155`; `src/claude-agent-session.mjs:1853-1870`; `src/opencode-agent-session.mjs:549-575`; LEDGER-REQ-45, LEDGER-REQ-52.
 
 ## The cards
 

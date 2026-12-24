@@ -173,7 +173,7 @@ export function authorizePlatformToolCall(call={},context={},resolveDefinition=p
       requestedPath:context.requestedPath||null,
       ...(attachedFileRead(namespace,name,call.arguments,context)?{pathInsideWorkspace:true}:{}),
       networkTarget:context.networkTarget||args.url||null,
-      ...policyMetadata,
+      ...policyMetadata,described:true,
       provenance:context.provenance||"model",
       environmentType:context.environmentType||null,
       environmentIsolated:Boolean(context.environmentIsolated),

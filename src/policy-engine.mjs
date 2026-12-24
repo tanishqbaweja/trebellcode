@@ -1,11 +1,15 @@
 import { posix, win32 } from "node:path";
+import { normalizePolicyKind } from "./policy-kinds.mjs";
+import { ROUTINE_COMMAND_ASKS, whyCommandAsks } from "./routine-command.mjs";
+import { commandOfCall, folderOfCall, pathOfInput } from "./tool-subject.mjs";
+
+export { normalizePolicyKind };
 
 export const POLICY_ALLOW="ALLOW";
 export const POLICY_CONFIRM="CONFIRM";
 export const POLICY_REJECT="REJECT";
 
 const PROFILES=new Set(["read-only","workspace-write","supervised","auto","full","isolated-environment"]);
-const KINDS=new Set(["read","edit","execute","fetch","network","other"]);
 const RISKS=new Set(["low","medium","high","critical"]);
 const REVERSIBILITY=new Set(["not-applicable","full","partial","none"]);
 const RISK_RANK={low:0,medium:1,high:2,critical:3};
@@ -18,16 +22,6 @@ export function normalizePolicyProfile(value){
   if(["full-access","full_access"].includes(profile))return "full";
   if(["isolated","sandboxed","isolated_environment"].includes(profile))return "isolated-environment";
   return PROFILES.has(profile)?profile:"supervised";
-}
-
-export function normalizePolicyKind(value){
-  const kind=String(value||"").trim().toLowerCase();
-  if(["edit","write","file_write","file-write","workspace_write","workspace-write","patch"].includes(kind))return "edit";
-  if(["read","readonly","read_only","read-only","glob","grep","search","list"].includes(kind))return "read";
-  if(["execute","exec","bash","shell","terminal","command","process"].includes(kind))return "execute";
-  if(["fetch","web","webfetch","web_fetch","browse"].includes(kind))return "fetch";
-  if(["network","http","https","socket"].includes(kind))return "network";
-  return KINDS.has(kind)?kind:"other";
 }
 
 function enumValue(value,allowed,fallback){const text=String(value??fallback).toLowerCase();return allowed.has(text)?text:fallback}
@@ -56,10 +50,6 @@ function hostOf(value){
   const text=String(value||"").trim();if(!text)return "";
   try{return new URL(text.includes("://")?text:"https://"+text).hostname.toLowerCase()}catch{return text.toLowerCase().split(/[/:]/)[0]}
 }
-function inferPath(raw={}){
-  for(const key of ["path","filePath","file_path","targetPath","target_path","cwd"]){if(raw?.[key])return String(raw[key])}
-  return null;
-}
 function inferNetwork(raw={}){
   for(const key of ["url","uri","href","host","hostname","endpoint"]){if(raw?.[key])return String(raw[key])}
   return null;
@@ -68,13 +58,16 @@ function actionText(input={}){
   return String(input.action||input.tool||input.toolCall?.title||input.toolCall?.toolName||"").trim().slice(0,500);
 }
 
+const changesGitFolder=(kind,path)=>kind==="edit"&&/(?:^|[\\/])\.git(?:[\\/]|$)/i.test(String(path||""));
+
 export function classifyPolicyAction(input={}){
   const raw=input.rawInput||input.toolCall?.rawInput||input.toolCall?.arguments||{};
   const kind=normalizePolicyKind(input.kind||input.toolCall?.kind||input.permissionKind);
+  const command=commandOfCall({kind,rawInput:raw}),folder=folderOfCall({rawInput:raw});
   let action=actionText(input);
-  if(kind==="execute"&&raw?.command){
-    const command=[Array.isArray(raw.command)?raw.command.map(String).join(" "):String(raw.command),...(Array.isArray(raw.args)?raw.args.map(String):[])].join(" ").trim();
-    if(command&&!action.toLowerCase().includes(command.toLowerCase()))action=(action+" "+command).trim().slice(0,500);
+  if(kind==="execute"&&command){
+    const line=(Array.isArray(command)?command.join(" "):command).trim();
+    if(!action.toLowerCase().includes(line.toLowerCase()))action=(action+" "+line).trim().slice(0,500);
   }
   const lower=action.toLowerCase();
   let risk=kind==="read"||kind==="fetch"?"low":kind==="edit"||kind==="execute"||kind==="network"?"medium":"medium";
@@ -87,14 +80,21 @@ export function classifyPolicyAction(input={}){
   if(criticalTerms.some(term=>lower.includes(term))){risk="critical";reversibility="none";idempotent=false}
   const destructiveTerms=["delete","remove","reset --hard","force push"];
   if(destructiveTerms.some(term=>lower.includes(term))&&risk!=="critical"){risk="high";reversibility="partial";idempotent=false}
-  const requestedPath=input.requestedPath||input.path||inferPath(raw),networkTarget=input.networkTarget||inferNetwork(raw);
+  const requestedPath=input.requestedPath||input.path||pathOfInput(raw)||folder||null,networkTarget=input.networkTarget||inferNetwork(raw);
   const explicitRisk=input.riskLevel||input.risk,explicitReversibility=input.reversibility;
   if(explicitRisk!=null)risk=enumValue(explicitRisk,RISKS,risk);
   if(explicitReversibility!=null)reversibility=enumValue(explicitReversibility,REVERSIBILITY,reversibility);
+  // Git runs what its own folder holds (its hooks, the programs its settings name), so a change there is no edit of the project.
+  if(changesGitFolder(kind,requestedPath)&&RISK_RANK[risk]<RISK_RANK.high)risk="high";
   if(input.idempotent!=null)idempotent=Boolean(input.idempotent);
   if(input.externalSideEffect!=null||input.externalSideEffects!=null)externalSideEffect=Boolean(input.externalSideEffect??input.externalSideEffects);
   const provenance=String(input.provenance||input.trust||"unknown").trim().toLowerCase()||"unknown";
+  // stated: what a call can do was said with it, not read from its words. described: Trebell's own tool list says it (the policy of each
+  // of its tools, and of an MCP server's), which alone is believed when it says that a call does no harm. asks: why a harness's own kind
+  // of request asks (whyAutoAsks).
+  const stated=[input.riskLevel,input.risk,input.reversibility,input.externalSideEffect,input.externalSideEffects].some(value=>value!=null);
   return {
+    command:command||null,folder:folder||null,stated,described:stated&&input.described===true,asks:input.asks?String(input.asks):null,
     runtime:String(input.runtime||"").trim().toLowerCase()||null,action:action||kind,kind,
     requestedPath:requestedPath?String(requestedPath):null,workspace:input.workspace?String(input.workspace):null,
     pathInsideWorkspace:input.pathInsideWorkspace==null?policyPathInside(input.workspace,requestedPath):Boolean(input.pathInsideWorkspace),
@@ -103,11 +103,6 @@ export function classifyPolicyAction(input={}){
     environmentType:String(input.environmentType||"").trim().toLowerCase()||null,
     environmentIsolated:Boolean(input.environmentIsolated),
     requestedPermissionEscalation:Boolean(input.requestedPermissionEscalation),
-    metadataKnown:Boolean(
-      input.riskLevel!=null||input.risk!=null||input.reversibility!=null||input.idempotent!=null||
-      input.externalSideEffect!=null||input.externalSideEffects!=null||requestedPath||networkTarget||
-      input.provenance||input.trust||input.requestedPermissionEscalation
-    ),
   };
 }
 
@@ -133,9 +128,36 @@ function ruleMatches(rule,action){
   return true;
 }
 
-function result(decision,reason,{profile,action,rule=null}={}){return {decision,reason,profile,action,rule}}
+// why: what the access level asks about, as a sentence for the person (Auto's, whyAutoAsks).
+function result(decision,reason,{profile,action,rule=null,why=null}={}){return {decision,reason,profile,action,rule,...(why?{why}:{})}}
 
+// Why Auto asks before an action, as a sentence for the approval card, or null for a routine step (docs/ui-spec/05-requests.md
+// REQUEST-LEVEL-01, REQUEST-LEVEL-02). What cannot be told asks.
+function whyAutoAsks(action){
+  if(action.asks)return action.asks;
+  if(changesGitFolder(action.kind,action.requestedPath))return ROUTINE_COMMAND_ASKS.gitFolder;
+  if(action.stated){
+    if(action.externalSideEffect)return "It acts outside this computer.";
+    if(action.reversibility==="none")return "It cannot be undone.";
+    if(RISK_RANK[action.riskLevel]>=RISK_RANK.high)return "It is a risky step.";
+    if(action.described)return null;
+  }
+  if(action.kind==="read"||action.kind==="fetch")return null;
+  if(action.kind==="execute")return whyCommandAsks(action.command,{workspace:action.workspace,cwd:action.folder});
+  if(action.kind==="network")return ROUTINE_COMMAND_ASKS.internet;
+  if(action.kind!=="edit")return ROUTINE_COMMAND_ASKS.unknown;
+  return action.pathInsideWorkspace===true?null:"Trebell cannot tell which file it changes.";
+}
+
+// requestedPaths: the files one request touches. Each is decided as the one path asked for: one refused refuses the request, and one to
+// confirm asks, the decision of a person's rule first (its rule), as "Allow session" never answers what a rule asks about.
 export function evaluatePolicy(input={}){
+  const paths=[...new Set((Array.isArray(input.requestedPaths)?input.requestedPaths:[]).filter(Boolean).map(String))];
+  if(!paths.length)return evaluateOne(input);
+  const decisions=paths.map(requestedPath=>evaluateOne({...input,requestedPath}));
+  return decisions.find(item=>item.decision===POLICY_REJECT)||decisions.find(item=>item.decision===POLICY_CONFIRM&&item.rule)||decisions.find(item=>item.decision===POLICY_CONFIRM)||decisions[0];
+}
+function evaluateOne(input){
   const profile=normalizePolicyProfile(input.profile||input.permissionProfile||input.mode),action=classifyPolicyAction(input);
   if(profile==="read-only"&&action.requestedPermissionEscalation)return result(POLICY_REJECT,"Read Only profile rejects permission escalation.",{profile,action});
   if(profile!=="full"&&action.requestedPermissionEscalation&&action.provenance==="untrusted")return result(POLICY_REJECT,"Untrusted work cannot silently escalate permissions.",{profile,action});
@@ -152,7 +174,7 @@ export function evaluatePolicy(input={}){
   if(action.requestedPermissionEscalation)return result(POLICY_CONFIRM,"Permission escalation requires explicit confirmation.",{profile,action});
   if(profile==="read-only")return result(POLICY_ALLOW,"Read Only profile allows this non-mutating read.",{profile,action});
   if(profile==="workspace-write"){
-    if(action.kind==="edit"&&!action.externalSideEffect&&RISK_RANK[action.riskLevel]<=RISK_RANK.medium)return result(POLICY_ALLOW,"Workspace Write allows bounded local edits.",{profile,action});
+    if(action.kind==="edit"&&action.pathInsideWorkspace===true&&!action.externalSideEffect&&RISK_RANK[action.riskLevel]<=RISK_RANK.medium)return result(POLICY_ALLOW,"Workspace Write allows bounded local edits.",{profile,action});
     return result(POLICY_CONFIRM,"Workspace Write requires confirmation for execution, network, external, or high-risk actions.",{profile,action});
   }
   if(profile==="isolated-environment"){
@@ -161,9 +183,10 @@ export function evaluatePolicy(input={}){
     return result(POLICY_ALLOW,"Action is bounded by an isolated environment.",{profile,action});
   }
   if(profile==="auto"){
-    if(action.riskLevel==="critical"&&(action.provenance==="untrusted"||action.externalSideEffect||action.reversibility==="none"))return result(POLICY_REJECT,"Auto/Guarded rejects critical untrusted or irreversible external actions.",{profile,action});
-    if(action.metadataKnown&&(action.externalSideEffect||RISK_RANK[action.riskLevel]>=RISK_RANK.high||action.reversibility==="none"||action.requestedPermissionEscalation))return result(POLICY_CONFIRM,"Auto/Guarded requires confirmation for high-risk, irreversible, external, or escalating actions.",{profile,action});
-    return result(POLICY_ALLOW,"Auto/Guarded allows actions without known elevated risk.",{profile,action});
+    if(action.riskLevel==="critical"&&action.provenance==="untrusted")return result(POLICY_REJECT,"Auto/Guarded rejects critical actions from an untrusted source.",{profile,action});
+    const why=whyAutoAsks(action);
+    if(why)return result(POLICY_CONFIRM,"Auto/Guarded requires confirmation for high-risk, irreversible, external or unclear actions.",{profile,action,why});
+    return result(POLICY_ALLOW,"Auto/Guarded allows routine actions.",{profile,action});
   }
   return result(POLICY_CONFIRM,"Supervised profile requires confirmation.",{profile,action});
 }

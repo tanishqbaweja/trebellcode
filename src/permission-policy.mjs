@@ -11,6 +11,8 @@ export function normalizePermissionKind(value){
   return normalizePolicyKind(value);
 }
 
+// policyInput: what evaluatePolicy goes by beside them. At Auto that is the call itself (its input as rawInput, the project folder as
+// workspace, the files it changes as requestedPaths): a call that does not say what it does asks.
 export function permissionDisposition(mode,kind,{readOnlyAllowsRead=true,...policyInput}={}){
   const profile=normalizePermissionMode(mode),action=normalizePermissionKind(kind);
   if(profile==="read-only"&&action==="read"&&!readOnlyAllowsRead)return "deny";
@@ -32,7 +34,7 @@ const NOT_ALLOWED_WORDS=new Map([
 ]);
 export function notAllowedWords(reason){
   const said=String(reason||"").trim();
-  return NOT_ALLOWED_WORDS.get(said)||(said.startsWith("Auto/Guarded rejects ")?"Auto does not allow a risky action that cannot be undone.":null);
+  return NOT_ALLOWED_WORDS.get(said)||(said.startsWith("Auto/Guarded rejects ")?"Auto does not allow work from an untrusted source to do something this risky.":null);
 }
 // permissionDisposition's refusal in the person's words: why the access level refuses the call (deny), or null when it does not.
 export function permissionRefusalWords(mode,kind,{readOnlyAllowsRead=true,...policyInput}={}){

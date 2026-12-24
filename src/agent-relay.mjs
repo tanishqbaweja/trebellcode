@@ -52,6 +52,7 @@ import { delegationContextValue, delegationGoalPatch, delegationPolicies } from 
 import { executeDelegation } from "./delegation-executor.mjs";
 import { normalizePermissionMode, notAllowedWords } from "./permission-policy.mjs";
 import { evaluatePolicy, normalizePolicyProfile, POLICY_ALLOW, POLICY_CONFIRM, POLICY_REJECT } from "./policy-engine.mjs";
+import { filesOfCall } from "./tool-subject.mjs";
 import { redactReplyText, redactSecretText, stableReplyPrefix } from "./secret-redactor.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
@@ -207,12 +208,13 @@ export function nativeApprovalGrantKey(call={},authorization={}){
 const NATIVE_ASKS={
   supervised:"Supervised asks before each step other than reading this project's files.",
   "workspace-write":"Auto-accept edits asks before each step other than reading or editing this project's files.",
-  auto:"Auto asks before a risky action, one that cannot be undone, or one that reaches outside this computer.",
 };
+// Why Auto stopped at a step it did not take for a routine one (evaluatePolicy's why, a sentence of its own).
+const autoAsks=why=>`Auto asks first. ${why}`;
 function nativeApprovalWhy(authorization={}){
   if(authorization?.rule)return String(authorization.rule.reason||"").trim()&&authorization.reason!=="Matched an explicit user policy rule."?String(authorization.rule.reason).trim():"A rule in your settings asks before this.";
   if(authorization?.reason==="Permission escalation requires explicit confirmation.")return "It asks for more access than this task has.";
-  return NATIVE_ASKS[normalizePolicyProfile(authorization?.profile)]||"This access level asks before this.";
+  return authorization?.why?autoAsks(authorization.why):NATIVE_ASKS[normalizePolicyProfile(authorization?.profile)]||"This access level asks before this.";
 }
 const cut=(value,limit=400)=>{const line=String(value??"").trim();return line.length>limit?line.slice(0,limit-3)+"...":line};
 const typed=(args,where)=>typeof args.text==="string"&&args.text?`Type "${cut(args.text,160)}" ${where}`:`Type ${where}`;
@@ -304,9 +306,9 @@ export function agentPermissionPolicyDecision(thread,request={},settings={}){
     profile:thread?.providerMeta?.permissionProfile||"supervised",
     runtime:thread?.runtime||null,workspace:thread?.cwd||null,
     action:toolCall.title||params.title||request?.method||"Agent tool",
-    kind:toolCall.kind||params.kind||params.permissionType||"other",
+    kind:toolCall.kind||params.kind||params.permissionType||"other",asks:policy.asks||null,
     rawInput:toolCall.rawInput||params.rawInput||{},
-    requestedPath:policy.requestedPath||params.path||null,networkTarget:policy.networkTarget||params.url||null,
+    requestedPath:policy.requestedPath||params.path||null,requestedPaths:filesOfCall(toolCall),networkTarget:policy.networkTarget||params.url||null,
     externalSideEffect:policy.externalSideEffect??policy.externalSideEffects,
     riskLevel:policy.riskLevel||policy.risk,reversibility:policy.reversibility,idempotent:policy.idempotent,
     provenance:policy.provenance||params.provenance||"unknown",
@@ -4148,11 +4150,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             // declined it.
             declineCallIds(thread.id,params.toolCall,policyRefusalWords(policy));return "decline";
           }
+          // A step Trebell stopped at says why, under the harness's own words; one the harness itself left to the person has those alone.
+          const why=policy.why&&!askUser?autoAsks(policy.why):"";
           // The call's row says its card waits while it does (markAwaitingApproval), for every harness as for Native.
           const waiting=refusalCallIds(params.toolCall);for(const id of waiting)markAwaitingApproval(thread.id,id,true);
           try{
             // An ACP harness's own choices (approvalOptions) are shown as the card's buttons; each answers with its decision.
-            const result=await context.serverRequest("item/tool/requestApproval",{threadId:thread.id,reason:card?.reason||agentApprovalReason(params),toolCall:params.toolCall,options,...(Array.isArray(approvalOptions)&&approvalOptions.length?{approvalOptions}:{}),
+            const result=await context.serverRequest("item/tool/requestApproval",{threadId:thread.id,reason:[card?.reason||agentApprovalReason(params),why].filter(Boolean).join("\n"),toolCall:params.toolCall,options,...(Array.isArray(approvalOptions)&&approvalOptions.length?{approvalOptions}:{}),
               ...(card?.title?{trebellTitle:card.title}:{}),...(card?.command?{command:card.command}:{}),...(card?.notice?{trebellNotice:card.notice}:{})},thread.id,signal,{runless}),decision=result?.decision||"decline";
             // A card its harness withdrew (withdrawServerRequest) was answered by nobody: the harness settled the call itself (a hook of the
             // person's allowed it, Muse Code's reviewer decided it), so the call is not declined, and its record says withdrawn, not

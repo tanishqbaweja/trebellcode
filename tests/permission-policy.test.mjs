@@ -12,11 +12,15 @@ test("permission policy normalizes Trebell modes and action kinds",()=>{
 });
 
 test("permission policy preserves Trebell's high-level allow deny and ask contract",()=>{
-  for(const kind of ["read","edit","execute","fetch","other"]){
-    assert.equal(permissionDisposition("full",kind),"allow");
-    assert.equal(permissionDisposition("auto",kind),"allow");
-  }
-  assert.equal(permissionDisposition("edits","edit"),"allow");
+  const file={workspace:"/repo",requestedPath:"src/a.js"};
+  for(const kind of ["read","edit","execute","fetch","other"])assert.equal(permissionDisposition("full",kind),"allow");
+  for(const kind of ["read","fetch"])assert.equal(permissionDisposition("auto",kind),"allow");
+  assert.equal(permissionDisposition("auto","edit",file),"allow");
+  assert.equal(permissionDisposition("auto","execute",{workspace:"/repo",rawInput:{command:"npm test"}}),"allow");
+  // Auto asks about what does not say what it does.
+  for(const kind of ["edit","execute","other"])assert.equal(permissionDisposition("auto",kind),"ask");
+  assert.equal(permissionDisposition("edits","edit",file),"allow");
+  assert.equal(permissionDisposition("edits","edit"),"ask");
   assert.equal(permissionDisposition("edits","execute"),"ask");
   assert.equal(permissionDisposition("supervised","edit"),"ask");
   assert.equal(permissionDisposition("read-only","read"),"allow");

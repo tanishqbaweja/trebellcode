@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { OpenCodeAgentSession, configureOpenCodeMcpServers, connectedOpenCodeModels, openCodeStartingVariant, openCode2ModelId, openCodeSubagentRules, openCodeLongRequestFetch, openCodeMessageId, openCodeMessageTime, openCodeModelVariants, openCodePermissionDisposition, openCodeSessionRules, openCodePrimaryAgents, openCodeRulesEndWith, openCodeSlashCommand, openCodeTrustedDirectories, waitForOpenCode2Models } from "../src/opencode-agent-session.mjs";
+import { OpenCodeAgentSession, configureOpenCodeMcpServers, connectedOpenCodeModels, openCodeStartingVariant, openCode2ModelId, openCodeSubagentRules, openCodeLongRequestFetch, openCodeMessageId, openCodeMessageTime, openCodeModelVariants, openCodePermissionDisposition, openCodePolicyRequest, openCodeSessionRules, openCodePrimaryAgents, openCodeRulesEndWith, openCodeSlashCommand, openCodeTrustedDirectories, waitForOpenCode2Models } from "../src/opencode-agent-session.mjs";
 
 test("OpenCode 2 model ids keep the provider plus the model's native id verbatim",()=>{
   assert.equal(openCode2ModelId({providerID:"opencode",id:"big-pickle"}),"opencode/big-pickle");
@@ -38,12 +38,25 @@ test("OpenCode model selection stays inside connected providers instead of picki
 test("OpenCode permission events follow Trebell shared policy using provider permission types",()=>{
   assert.equal(openCodePermissionDisposition("full","bash"),"allow");
   assert.equal(openCodePermissionDisposition("auto","webfetch"),"allow");
-  assert.equal(openCodePermissionDisposition("edits","edit"),"allow");
-  assert.equal(openCodePermissionDisposition("edits","write"),"allow");
+  const file={workspace:"/repo",patterns:["src/app.js"]};
+  assert.equal(openCodePermissionDisposition("edits","edit",file),"allow");
+  assert.equal(openCodePermissionDisposition("edits","write",file),"allow");
+  assert.equal(openCodePermissionDisposition("edits","edit"),"ask","an edit that names no file");
   assert.equal(openCodePermissionDisposition("edits","bash"),"ask");
   assert.equal(openCodePermissionDisposition("edits","webfetch"),"ask");
   assert.equal(openCodePermissionDisposition("edits","unknown-provider-permission"),"ask");
   assert.equal(openCodePermissionDisposition("supervised","edit"),"ask");
+});
+
+test("REQUEST-LEVEL-01, REQUEST-LEVEL-02: in Auto OpenCode's routine requests pass and the rest ask, each by what it names",()=>{
+  const auto=(type,patterns,metadata={})=>openCodePermissionDisposition("auto",type,{workspace:"/repo",patterns,metadata}),why=(type,patterns)=>openCodePolicyRequest("auto",type,{workspace:"/repo",patterns}).input.asks??null;
+  assert.deepEqual([auto("bash",["npm test"]),auto("shell",["npm test","git status"]),auto("edit",["src/app.js"],{filepath:"/repo/src/app.js"}),auto("webfetch",["https://example.com"]),auto("websearch",["parser"]),auto("codesearch",["parser"])],["allow","allow","allow","allow","allow","allow"]);
+  assert.deepEqual([auto("bash",["npm test","git push"]),auto("bash",[]),auto("github_create_issue",["*"]),auto("doom_loop",["bash"])],["ask","ask","ask","ask"]);
+  // An edit of several files is decided by each: one outside the project refuses it.
+  assert.equal(auto("edit",["src/app.js","../other/b.js"]),"deny");
+  // OpenCode asks about a read only when the file can hold keys, and about a folder only when it is another one.
+  assert.deepEqual([auto("read",["/repo/.env"]),why("read",["/repo/.env"])],["ask","It opens a file that can hold passwords or keys."]);
+  assert.deepEqual([auto("external_directory",["/other/*"]),why("external_directory",["/other/*"])],["ask","It works outside the project folder."]);
 });
 
 test("OpenCode read-only keeps its conservative deny-on-permission behavior",()=>{
@@ -146,7 +159,8 @@ test("each Trebell mode is a set of OpenCode session rules",()=>{
   assert.deepEqual({bash:decide(child("supervised"),"bash"),edit:decide(child("supervised"),"edit"),read:decide(child("supervised"),"read")},{bash:"deny",edit:"deny",read:"allow"});
   assert.deepEqual({bash:decide(child("edits"),"bash"),edit:decide(child("edits"),"edit")},{bash:"deny",edit:"allow"});
   assert.deepEqual({bash:decide(child("read-only"),"bash"),edit:decide(child("read-only"),"edit"),read:decide(child("read-only"),"read")},{bash:"deny",edit:"deny",read:"allow"});
-  assert.equal(decide(child("auto"),"bash"),"allow");
+  // Auto asks about a command that is not routine, which it cannot in the subagent's first run, so it has no commands there.
+  assert.deepEqual({bash:decide(child("auto"),"bash"),edit:decide(child("auto"),"edit"),webfetch:decide(child("auto"),"webfetch")},{bash:"deny",edit:"allow",webfetch:"allow"});
 });
 
 test("OpenCode rule updates are sent only when they change something, and a subagent keeps OpenCode's own rules last",()=>{
@@ -170,7 +184,7 @@ test("a mode's rules come in layers: a subagent's denies, then ask for the rest,
   const secrets=action=>[rule("read",action,"*.env"),rule("read",action,"*.env.*"),rule("read","allow","*.env.example")];
   assert.deepEqual(openCodeSessionRules("supervised"),[...gated.map(tool=>rule(tool,"deny")),rule("*","ask"),...gated.map(tool=>rule(tool,"ask")),...unasked,...secrets("ask")]);
   assert.deepEqual(openCodeSessionRules("edits"),[...gated.filter(tool=>tool!=="edit").map(tool=>rule(tool,"deny")),rule("*","ask"),...gated.map(tool=>rule(tool,"ask")),...unasked,...secrets("ask"),rule("edit","allow")]);
-  assert.deepEqual(openCodeSessionRules("auto"),[rule("*","ask"),...gated.map(tool=>rule(tool,"ask")),...unasked,...secrets("ask")]);
+  assert.deepEqual(openCodeSessionRules("auto"),[...["bash","doom_loop","external_directory"].map(tool=>rule(tool,"deny")),rule("*","ask"),...gated.map(tool=>rule(tool,"ask")),...unasked,...secrets("ask")]);
   const removed=gated.filter(tool=>tool!=="webfetch");
   assert.deepEqual(openCodeSessionRules("read-only"),[...removed.map(tool=>rule(tool,"deny")),rule("*","ask"),...removed.map(tool=>rule(tool,tool==="bash"?"ask":"deny")),...unasked,...secrets("deny")]);
   // The repository tools follow OpenCode's own unasked tools; trusted folders come last, each once in the order first given, as text,
@@ -211,11 +225,11 @@ test("every OpenCode permission key is either one a mode decides or one that run
     full:()=>"allow",
   };
   // A subagent starts with the parent's denials and folder rules: no guarded key where nobody could be asked, except edits in edits
-  // mode and a URL fetch in read only mode, and other folders as the parent's session answers them.
+  // mode, a URL fetch in read only mode and what Auto lets pass unseen, and other folders as the parent's session answers them.
   const forSubagent={
     supervised:key=>key==="external_directory"?"ask":guarded.has(key)?"deny":"allow",
     edits:key=>key==="external_directory"?"ask":guarded.has(key)&&key!=="edit"?"deny":"allow",
-    auto:key=>key==="external_directory"?"ask":"allow",
+    auto:key=>key==="external_directory"?"ask":["bash","doom_loop"].includes(key)?"deny":"allow",
     "read-only":key=>guarded.has(key)&&key!=="webfetch"?"deny":"allow",
     full:()=>"allow",
   };
