@@ -163,6 +163,21 @@ function keyTarget(target: EventTarget | null): { readonly editable: boolean; re
   return { editable, control };
 }
 
+/** What is being read while every row takes a new height: the row at the view's top, and how much of it stands above the view. */
+interface Reading {
+  readonly key: string;
+  readonly share: number;
+  /** When its rows have surely taken their new heights. */
+  readonly until: number;
+}
+/** How long rows go on taking new heights after they were estimated again: the drawn ones are measured within a frame or two, and a font may still load. */
+const TAKES_MS = 1_000;
+function readingAt(virtualizer: Virtualizer<HTMLDivElement, HTMLDivElement>, place: ViewPlace | null): Reading | null {
+  if (!place || place.end) return null;
+  const size = virtualizer.measurementsCache.find(item => item.key === place.key)?.size;
+  return size ? { key: place.key, share: Math.min(1, Math.max(0, place.into / size)), until: performance.now() + TAKES_MS } : null;
+}
+
 /** Where a list opens: at the place given while its row is among the rows, else at the end, never at the top of rows that lack it. */
 const openingOf = (place: ViewPlace | undefined, shape: RowShape): ViewPlace => (place && !place.end && shape.keys.includes(place.key) ? place : AT_END);
 
@@ -217,8 +232,10 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
   drawing.current = false;
   // The same rows estimated again (a new width) move every row below one whose estimate changed, and the virtualizer keeps the view in
   // place only when rows come or go at the edges. So the list notes where the view is before the virtualizer takes the new estimates,
-  // and puts the view back there once they are drawn: at the end, or with the row at its top where it was.
+  // and puts the view back there once they are drawn: at the end, or with the row at its top where it was. The rows drawn take their new
+  // heights only after that. Until they have, the same share of the row that is being read stands above the view, unless the person moves.
   const reestimated = useRef<ViewPlace | null>(null);
+  const reading = useRef<Reading | null>(null);
   const box = (): ScrollBox | null => {
     const element = scroller.current;
     const virtualizer = earlier.current;
@@ -227,6 +244,7 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
   };
   if (before !== null && shape !== before && sameRows(before, shape.keys, shape.kinds) && earlier.current) {
     reestimated.current = viewPlace(earlier.current, scroller.current, controller.mode, box());
+    reading.current = readingAt(earlier.current, reestimated.current);
   }
   // The header's height is the virtualizer's scroll margin. A change of it that comes with no change at the rows' edges moves every row,
   // which the virtualizer does not make up for: the list moves the view with them once they are drawn.
@@ -317,12 +335,22 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
     if (Math.abs(element.scrollTop - target) >= 1) element.scrollTop = target;
     controller.anchoredAt(element.scrollTop, element.clientHeight);
   };
-  // After each change the virtualizer places: the view kept at the end while it follows it, or on its anchored row.
+  const holdReading = ({ key, share, until }: Reading): void => {
+    const element = scroller.current, index = checkedShape.current?.shape.keys.indexOf(key) ?? -1, item = virtualizer.measurementsCache[index];
+    if (!element || !item || performance.now() > until) {
+      reading.current = null;
+      return;
+    }
+    const target = item.start + share * item.size;
+    if (Math.abs(element.scrollTop - target) >= 1) element.scrollTop = target;
+  };
+  // After each change the virtualizer places: the view kept at the end while it follows it, on its anchored row, or on what is being read.
   hooks.current = {
     minHeight: () => (controller.mode === "follow" ? 0 : floor.current),
     placed: () => {
       if (controller.mode === "follow") toEnd();
       else if (controller.mode === "anchored" && controller.anchor) holdAnchor(controller.anchor);
+      else if (reading.current) holdReading(reading.current);
     },
   };
   // A change of whether the view follows the end: the virtualizer's own following, the scroller's mark, the room and the view. One that
@@ -471,14 +499,19 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
       latest.current.onView?.(current.scrollTop, current.clientHeight);
     };
     const wheeled = (event: WheelEvent): void => {
+      reading.current = null;
       const current = box();
       if (current) controller.wheel(event.deltaY, current);
     };
     const keyed = (event: KeyboardEvent): void => {
+      reading.current = null;
       const current = box();
       if (current) controller.key(event.key, event.shiftKey, keyTarget(event.target), current);
     };
-    const held = (): void => controller.hold(true);
+    const held = (): void => {
+      reading.current = null;
+      controller.hold(true);
+    };
     const released = (): void => controller.hold(false);
     resized();
     const observer = new ResizeObserver(resized);

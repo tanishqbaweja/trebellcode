@@ -84,8 +84,8 @@ function Files({ used }: { readonly used: (theme: ColourTheme) => boolean }) {
         <li key={key} data-tb="settings.themeFile" data-tb-state={state}>
           {state === "done" ? (
             <>
-              {t("settings.look.file.done", { theme: theme!.name })} {missing != null && t("settings.look.file.partMissing", { file: missing })}{" "}
-              {!used(theme!) && <button type="button" className={body.back} data-tb="settings.themeUse" onClick={pressOnce(() => showTheme(theme!))}>{t("settings.look.own.use")}</button>}
+              {t("settings.look.file.done", { theme: theme!.name })}{missing != null && <> {t("settings.look.file.partMissing", { file: missing })}</>}
+              {!used(theme!) && <> <button type="button" className={body.back} data-tb="settings.themeUse" onClick={pressOnce(() => showTheme(theme!))}>{t("settings.look.own.use")}</button></>}
             </>
           ) : state === "asks" ? (
             <>

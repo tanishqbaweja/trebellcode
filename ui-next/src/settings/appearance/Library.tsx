@@ -101,7 +101,10 @@ export function Library() {
   const state = failed !== null ? "failed" : found === null ? "reading" : found.themes.length === 0 ? "none" : found.words === "" ? "popular" : "results";
   return (
     <div className={body.rows} data-tb="settings.library" data-tb-state={state} data-tb-page="appearance">
-      <button type="button" className={styles.back} data-tb="settings.libraryBack" onClick={pressOnce(() => showSection("appearance", { setting: "look.library", focus: true }))}><CaretLeftIcon aria-hidden="true" focusable="false" />{t("action.back")}</button>
+      <button type="button" className={styles.back} data-tb="settings.libraryBack" onClick={pressOnce(() => {
+        library.setState({ open: false });
+        showSection("appearance", { setting: "look.library", focus: true });
+      })}><CaretLeftIcon aria-hidden="true" focusable="false" />{t("action.back")}</button>
       <h3 className={styles.name}>{t("settings.look.library")}</h3>
       <p className={body.quiet}>{t("settings.look.library.from")}</p>
       <input ref={field} type="text" className={styles.field} data-tb="settings.libraryField" autoComplete="off" spellCheck={false} aria-label={t("settings.look.library.field")} placeholder={t("settings.look.library.field")} value={words} onChange={event => setWords(event.currentTarget.value)} />
