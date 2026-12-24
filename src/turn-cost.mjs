@@ -31,12 +31,23 @@ const COUNTS=Object.freeze(["inputTokens","cachedInputTokens","cacheWriteInputTo
 export const promptLength=tokens=>PROMPT_LENGTHS.findLast(length=>count(tokens)>length)??0;
 /**
  * The parts of a turn with one request more (S3-65): its tokens join those of the requests that count at the same prices, by their speed and the
- * length of their prompts. usage.inputTokens is the whole prompt. speed: fast, or null for any other.
+ * length of their prompts. usage.inputTokens is the whole prompt, unless prompt says how long that was. speed: fast, or null for any other.
  */
-export function withRequest(parts,usage,speed=null){
-  const over=promptLength(usage?.inputTokens),at=(parts??[]).findIndex(part=>part.speed===speed&&part.over===over),before=at<0?null:parts[at].usage;
+export function withRequest(parts,usage,speed=null,prompt=usage?.inputTokens){
+  const over=promptLength(prompt),at=(parts??[]).findIndex(part=>part.speed===speed&&part.over===over),before=at<0?null:parts[at].usage;
   const part={speed,over,usage:Object.fromEntries(COUNTS.map(name=>[name,count(before?.[name])+count(usage?.[name])]))};
   return at<0?[...(parts??[]),part]:parts.map((each,index)=>index===at?part:each);
+}
+
+/**
+ * A turn's parts as they add up to what it used, with what they leave of that at the usual price: a harness can count more at a turn's end than
+ * its requests told. Null where they hold more than the turn, or tell nothing.
+ */
+export function partsOf(parts,usage){
+  if(!parts?.length)return null;
+  const left=Object.fromEntries(COUNTS.map(name=>[name,count(usage?.[name])-parts.reduce((sum,part)=>sum+count(part.usage?.[name]),0)])),rest=Object.values(left);
+  if(rest.some(value=>value<0))return null;
+  return rest.some(value=>value>0)?withRequest(parts,left,null,0):parts;
 }
 
 const valid=value=>value!==null&&value!==undefined&&value!==""&&Number.isFinite(Number(value))&&Number(value)>=0?Number(value):null;
@@ -57,6 +68,9 @@ export function publicPriceOf({runtime,provider,model,at}){
   if(!byProvider(runtime))return publicPrice(model,{at});
   return Object.hasOwn(PRICE_PAGES,String(provider))?publicPrice(model,{maker:provider,at}):null;
 }
+
+const partsIn=record=>record.parts?.length?record.parts:[{speed:null,over:0,usage:record.usage}];
+const usedAny=record=>partsIn(record).some(part=>Object.values(part.tokens??tokensByKind(part.usage,record.runtime)).some(value=>value>0));
 
 // The price a record counts at: the person's, the maker's on its day, then the same two of the model it counts as (PROVIDER-SAME-01).
 function priceFor(record,own,countAs,listedAt){
@@ -86,10 +100,12 @@ function rates(price,{speed,over}){const at=speed==="fast"&&price.fast?price.fas
 export function turnCost(record,{own=[],countAs=[],listed=publicPriceOf}={}){
   const named=record?.cost?.currency==="USD"&&Number.isFinite(Number(record.cost.amount))?Number(record.cost.amount):null;
   // One number for all of a turn's tokens does not say what was new and what was stored, so no price can tell what they cost.
-  const price=isSplit(record??{})?priceFor(record??{},own,countAs,listed):null;
+  const split=isSplit(record??{}),price=split?priceFor(record??{},own,countAs,listed):null;
+  // A turn that failed before its first answer used nothing, which costs nothing whatever the price is.
+  if(!price&&named===null&&split&&record&&!usedAny(record))return {amount:0,about:false,by:null,kinds:null,saved:0};
   if(!price)return {amount:named,about:false,by:named===null?null:"harness",kinds:null,saved:null};
   const kinds=Object.fromEntries(PRICED_KINDS.map(kind=>[kind,0]));let saved=0;
-  for(const part of record.parts?.length?record.parts:[{speed:null,over:0,usage:record.usage}]){
+  for(const part of partsIn(record)){
     const tokens=part.tokens??tokensByKind(part.usage,record.runtime),at=price.of(part),newInput=at.newInput??0,storing=at.storing??newInput,stored=at.stored??newInput;
     kinds.newInput+=tokens.newInput*newInput/1e6;kinds.storing+=tokens.storing*storing/1e6;kinds.stored+=tokens.stored*stored/1e6;kinds.output+=tokens.output*(at.output??0)/1e6;
     if(at.stored===null)saved=null;

@@ -86,6 +86,8 @@ import { CARRY_ON_PROMPT, CARRY_ON_TRIGGER, RESTART_CONTINUATION_PROMPT, recentC
 import { codexAppServerExitText, codexHookStopText, codexMcpStartFailureText, codexStopReason } from "./codex-stop-reason.mjs";
 import { withCodexContextPieces } from "./codex-additional-context.mjs";
 import { createCodexTurnUsage } from "./codex-turn-usage.mjs";
+import { partsOf } from "./turn-cost.mjs";
+import { codexThreadSettings } from "./codex-messages.mjs";
 import { continuityAdditionalContext, continuitySnapshot, normalizeContinuityNotes } from "./continuity-state.mjs";
 import { verificationRepairAttempt, verificationRepairChainState, verificationRepairContext, verificationRepairPrompt, verificationRepairState } from "./verification-repair.mjs";
 import { collectVerificationEvidence } from "./verification-evidence-collector.mjs";
@@ -778,6 +780,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const codexThreadModels=new Map();
   // The model Codex ran a turn on when it rerouted the turn to another model than the one asked for (model/rerouted), by thread and
   // turn: the turn's usage is filed under the model that ran it, which the Usage page counts and prices it by. The 500 newest are kept.
+  // The threads that run at Codex's Fast (priority, or fast in an older Codex), as each turn starts and as Codex tells their settings: their
+  // requests count at the price of Fast (PROVIDER-PRICE-01).
+  const codexFastThreads=new Set();
+  function noteCodexSpeed(threadId,tier){const id=String(threadId||"");if(!id)return;if(["priority","fast"].includes(String(tier||"").toLowerCase()))codexFastThreads.add(id);else codexFastThreads.delete(id)}
   const codexReroutedTurns=new Map(),codexTurnKey=(threadId,turnId)=>String(threadId)+"\0"+String(turnId);
   // As state: one sqlite connection for the agent threads, closed in close(). The server is the only writer of them.
   const agentThreads=new AgentThreadStore(env,{keepConnection:true});
@@ -1999,7 +2005,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   }
   // Codex deleted the thread: everything Trebell keeps of it goes.
   function codexThreadDeleted(threadId){
-    codexThreadModels.delete(threadId);noteCodexTurnEnded(threadId);codexFeed.forget(threadId);codexAppServerExits.delete(String(threadId));agentRelay?.codexThreadGone?.(threadId);const meta=state.threadMeta(threadId);state.removeThreadMeta(threadId);
+    codexThreadModels.delete(threadId);codexFastThreads.delete(String(threadId));noteCodexTurnEnded(threadId);codexFeed.forget(threadId);codexAppServerExits.delete(String(threadId));agentRelay?.codexThreadGone?.(threadId);const meta=state.threadMeta(threadId);state.removeThreadMeta(threadId);
     setTimeout(()=>releaseCodexThreadServer(threadId).catch(()=>{}),0);
     // The thread's checkpoints and their refs go first, while its worktree, which reaches its repository, is still there.
     checkpoints.forgetThread(threadId).then(()=>meta?.cwd?worktreeCleanup.sweep({reason:"thread-delete",path:meta.cwd}):null).catch(error=>cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(error.message+"\n")}));
@@ -4390,6 +4396,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           const permissionPatch=codexPermissionProfilePatch(message.params||{});
           if(Object.keys(permissionPatch).length){state.updateThreadMeta(threadId,permissionPatch);codexSessionApprovals.turnStarted(threadId,permissionPatch.permissionProfile)}
           if(model)codexThreadModels.set(threadId,model);
+          if(Object.hasOwn(message.params,"serviceTier"))noteCodexSpeed(threadId,message.params.serviceTier);
         }
       }
       // A thread the window lets go unloads: what "Allow session" allowed in it goes.
@@ -4447,6 +4454,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }
       if(message?.method==="thread/status/changed"&&params.threadId&&params.status&&params.status.type!=="active")noteCodexTurnEnded(params.threadId);
       if(message?.method==="hook/completed")noteCodexHookStop(params);
+      if(message?.method==="thread/settings/updated"&&params.threadId)noteCodexSpeed(params.threadId,codexThreadSettings(params.threadId,params)?.serviceTier);
+      if(["thread/start","thread/resume","thread/fork"].includes(route?.requestMethod)&&message?.result?.thread?.id&&Object.hasOwn(message.result,"serviceTier"))noteCodexSpeed(message.result.thread.id,message.result.serviceTier);
       if(message?.method==="model/rerouted"&&params.threadId&&params.turnId&&params.toModel){
         const key=codexTurnKey(params.threadId,params.turnId);codexReroutedTurns.delete(key);codexReroutedTurns.set(key,String(params.toModel));
         while(codexReroutedTurns.size>500)codexReroutedTurns.delete(codexReroutedTurns.keys().next().value);
@@ -4456,9 +4465,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(message?.method==="thread/tokenUsage/updated"&&params.threadId&&params.turnId){
         // The turn a read or resume found running without naming it is the one its thread's next update is for.
         if(codexUnnamedTurns.delete(String(params.threadId))&&!codexRunningTurns.get(String(params.threadId))?.has(String(params.turnId)))noteCodexTurnStarted(params.threadId,params.turnId);
-        const usage=codexTurnUsage.update({threadId:params.threadId,turnId:params.turnId,tokenUsage:params.tokenUsage,running:Boolean(codexRunningTurns.get(String(params.threadId))?.has(String(params.turnId)))});
-        const meta=usage?state.threadMeta(params.threadId):null;
-        if(usage)state.recordUsage({runtime:"codex",provider:codexRuntimeProvider(params.threadId),model:codexReroutedTurns.get(codexTurnKey(params.threadId,params.turnId))||codexThreadModels.get(params.threadId)||null,environmentId:meta?.environmentId??state.settings().activeEnvironmentId??null,threadId:params.threadId,turnId:params.turnId,usage,cost:null,at:Date.now()});
+        const usage=codexTurnUsage.update({threadId:params.threadId,turnId:params.turnId,tokenUsage:params.tokenUsage,running:Boolean(codexRunningTurns.get(String(params.threadId))?.has(String(params.turnId))),speed:codexFastThreads.has(String(params.threadId))?"fast":null});
+        const meta=usage?state.threadMeta(params.threadId):null,profile=usage?codexRuntimeProvider(params.threadId,meta):null,place=meta?.environmentId??state.settings().activeEnvironmentId??null;
+        if(usage)state.recordUsage({runtime:"codex",provider:profile,profile,billed:agentRuntimes.billedBy(profile,place),parts:partsOf(codexTurnUsage.parts(params),usage),model:codexReroutedTurns.get(codexTurnKey(params.threadId,params.turnId))||codexThreadModels.get(params.threadId)||null,environmentId:place,threadId:params.threadId,turnId:params.turnId,usage,cost:null,at:Date.now()});
       }
     },
   });

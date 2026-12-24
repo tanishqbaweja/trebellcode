@@ -1,3 +1,5 @@
+import { withRequest } from "./turn-cost.mjs";
+
 // What each running Codex turn used, summed over all the model requests the turn makes.
 //
 // After every model request of a thread Codex sends thread/tokenUsage/updated, whose tokenUsage holds `total`, the thread's running
@@ -88,12 +90,18 @@ class ThreadTally {
     if (this.#counting?.turn === turn) this.#counting = null;
   }
 
-  // Adds a step to the turn's sum, which starts from nothing when another turn (or none) was being counted, and gives the sum.
-  addStep(turn, step) {
-    if (this.#counting?.turn !== turn) this.#counting = { turn, sum: tokenCounts(null) };
+  // Adds a step to the turn's sum, which starts from nothing when another turn (or none) was being counted, and gives the sum. The step also
+  // joins the turn's parts, by the speed it ran at and the length of the prompt it was asked with (PROVIDER-PRICE-01).
+  addStep(turn, step, { speed = null, prompt = 0 } = {}) {
+    if (this.#counting?.turn !== turn) this.#counting = { turn, sum: tokenCounts(null), parts: null };
     const { sum } = this.#counting;
     for (const name of COUNTERS) sum[name] += step[name];
+    this.#counting.parts = withRequest(this.#counting.parts, step, speed, prompt);
     return sum;
+  }
+
+  partsOf(turn) {
+    return this.#counting?.turn === turn ? this.#counting.parts : null;
   }
 }
 
@@ -109,7 +117,8 @@ export function createCodexTurnUsage({ maxThreads = 500, rememberedTotals = 64 }
   };
   return {
     // The usage so far of the running turn this update counts toward, or null when it counts toward none (or the turn has none yet).
-    update({ threadId, turnId, tokenUsage, running = false } = {}) {
+    // speed: fast while the thread runs at Codex's Fast, else null.
+    update({ threadId, turnId, tokenUsage, running = false, speed = null } = {}) {
       const thread = threadId ? String(threadId) : "";
       const turn = turnId ? String(turnId) : "";
       if (!thread || !turn || !tokenUsage?.total) return null;
@@ -121,7 +130,11 @@ export function createCodexTurnUsage({ maxThreads = 500, rememberedTotals = 64 }
         tally.stopCounting(turn);
         return null;
       }
-      return presented(tally.addStep(turn, stepOf(total, earlier, tokenUsage.last)));
+      return presented(tally.addStep(turn, stepOf(total, earlier, tokenUsage.last), { speed, prompt: tokenUsage.last?.inputTokens }));
+    },
+    // The running turn's requests apart by the price they count at (withRequest), or null when it is not the one being counted.
+    parts({ threadId, turnId } = {}) {
+      return tallies.get(String(threadId ?? ""))?.partsOf(String(turnId ?? "")) ?? null;
     },
   };
 }

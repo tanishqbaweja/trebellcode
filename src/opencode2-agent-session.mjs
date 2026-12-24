@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { access, readFile } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { fileUri, fileUriPath } from "./file-uri.mjs";
-import { OpenCodeAgentSession, openCodeCommandOf, personsOwn, openCodeUsage, openCodeCutOutput, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePolicyRequest, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, openCodeRunOutput, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
+import { OpenCodeAgentSession, openCodeCommandOf, personsOwn, openCodeCutOutput, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePolicyRequest, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, openCodeRunOutput, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { isOpenCodeEdit, openCodeChanges } from "./opencode-edits.mjs";
+import { openCodeModelName } from "./opencode-turn-use.mjs";
 import { normalizePermissionKind, normalizePermissionMode, permissionDisposition } from "./permission-policy.mjs";
 import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
@@ -282,8 +283,6 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     this.agentIds=new Map();
     // The access level the subagent sessions under this one were last given in full (#applySubagentRules), or null.
     this.subagentLevel=null;
-    // The session's tokens and cost so far, and the last step's tokens (#showUsage).
-    this.sessionUsage=null;this.stepTokens=null;
     // The run OpenCode has going in this session, {own}: whether it answers a message of Trebell's (#goesOn). sending and sent: the messages
     // Trebell sends, until OpenCode has named each, and their ids; others: those it did not send, by id, until OpenCode takes them in. newest:
     // the last message a turn ended with; compacting: Trebell asked for the run that comes next. messageDue: until when a message on its way
@@ -524,6 +523,8 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     if(assistant?.error)throw new Error(errorText(assistant.error));
     if(assistant?.finish==="error")throw new Error("OpenCode reported that the model turn failed.");
     this.#showRest(turn,since);
+    // What OpenCode kept of each step counts for one whose event was missed.
+    for(const item of since)if(item?.type==="assistant")this.use.message({id:item.id,model:openCodeModelName(item.model),tokens:item.tokens,cost:item.cost??null});
     return {stopReason:"end_turn",providerMessageId:user?.id||accepted?.id||null,assistantMessageId:turn.assistantMessageId,raw:assistant||accepted};
   }
   // Sends a message into the session. OpenCode's answer names it, which tells its run from one that another window began.
@@ -615,11 +616,6 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     if(full.length<=turn.text.length||!full.startsWith(turn.text))return;
     const rest=full.slice(turn.text.length);turn.text=full;
     this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:rest}}});
-  }
-
-  #showUsage(){
-    if(!this.sessionUsage)return;const {tokens,cost}=this.sessionUsage;
-    this.onUpdate?.({sessionId:this.sessionId,update:openCodeUsage(tokens,{size:this.contextByModel.get(this.model)||0,cost:cost!=null?Number(cost):null,step:this.stepTokens??tokens})});
   }
 
   async steer(parts){
@@ -930,9 +926,17 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     if(event.type==="session.reasoning.delta"&&turn&&sessionID===this.sessionId){
       const delta=String(data.delta||"");if(delta)this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"agent_thought_chunk",content:{type:"text",text:delta},messageId:String(data.assistantMessageID||"reasoning")}});return;
     }
-    // OpenCode 2 counts the whole session's tokens, and each step's as it ends: the last step's say what the context holds.
-    if(event.type==="session.step.ended"&&sessionID===this.sessionId){this.stepTokens=data.tokens||null;return this.#showUsage()}
-    if(event.type==="session.usage.updated"&&sessionID===this.sessionId){this.sessionUsage={tokens:data.tokens||{},cost:data.cost};return this.#showUsage()}
+    // A step names its model as it starts and its tokens and cost as it ends, failed ones too. What OpenCode says the whole session took so far
+    // (session.usage.updated) is no turn's.
+    if(event.type==="session.step.started")return this.noteModel(data.assistantMessageID,data.model);
+    if((event.type==="session.step.ended"||event.type==="session.step.failed")&&data.tokens){
+      this.use.step({message:data.assistantMessageID,model:this.messageModels.get(String(data.assistantMessageID))??null,tokens:data.tokens,cost:data.cost??null});
+      if(sessionID===this.sessionId)this.showUse(data.tokens);return;
+    }
+    if(event.type==="session.compaction.ended"&&sessionID===this.sessionId&&data.tokens){
+      const id=`compaction:${event.id??randomUUID()}`,step={id,message:id,model:this.model,tokens:data.tokens,cost:data.cost??null};
+      if(data.reason==="manual"||!this.activePrompt)this.compactionTook(step);else this.use.step(step);
+    }
     // A compaction OpenCode makes by itself. The person's Compact says itself how it went (compact()).
     if(sessionID===this.sessionId&&data.reason!=="manual"&&Object.hasOwn(COMPACTION_STATES,event.type)){
       if(event.type==="session.compaction.started"||!this.compactionId)this.compactionId=randomUUID();

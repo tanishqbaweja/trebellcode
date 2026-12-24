@@ -82,6 +82,11 @@ test("USAGE-COUNT-01 h: a turn whose harness gave one number for all its tokens 
   assert.equal(turnCost({...turn,cost:{amount:.02,currency:"USD"}}).amount,.02);
 });
 
+test("PROVIDER-PRICE-01: a turn that used nothing cost nothing, also on a model without a price",()=>{
+  assert.deepEqual(turnCost(native({provider:"hcnsec",model:"glm-5.3",usage:usage(0,0)})),{amount:0,about:false,by:null,kinds:null,saved:0});
+  assert.equal(turnCost(native({provider:"hcnsec",model:"glm-5.3",usage:usage(1,0)})).amount,null);assert.equal(turnCost(null).amount,null);
+});
+
 test("USAGE-SAVED-01 a and c: what stored input saved comes from prices, less what storing it cost more, also where the harness named the cost",()=>{
   const price={newInput:3,storing:3.75,stored:.3,output:15,long:null,fast:null},turn=native({usage:usage(1_100_000,0,1_000_000,100_000)});
   near(turnCost(turn,made(price)).saved,2.7-.075,"the item's own turn");

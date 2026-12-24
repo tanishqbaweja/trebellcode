@@ -26,6 +26,7 @@ import { createServerNews } from "./mcp-server-news.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
 import { isUserResponseTimeout } from "./user-response-timeout.mjs";
+import { OpenCodeTurnUse, openCodeModelName } from "./opencode-turn-use.mjs";
 
 // OpenCode's SDK clients load with the first OpenCode server Trebell talks to, before it starts one, not with the server (budget B25).
 let openCodeSdk=null,openCodeV2Sdk=null,openCode2Client=null;
@@ -943,6 +944,28 @@ export class OpenCodeAgentSession{
     this.run=null;this.sentMessages=new Set();
     // The subagents that work on after their call returned, by their session: the row of that call as its end leaves it.
     this.background=new Map();
+    // What the turn took so far, step by step, and the model each message is of, by its id: subagents' too.
+    this.use=new OpenCodeTurnUse();this.messageModels=new Map();
+  }
+  /** What the turn that ends took, a row for each model it ran on, or null when no step of it was heard of. The next turn starts anew. */
+  takeTurnUse(){return this.use.take()}
+  /** The model a message is of, as OpenCode names it before its steps end. */
+  noteModel(messageID,model){
+    const id=String(messageID||""),name=openCodeModelName(model);if(!id||!name)return;
+    this.messageModels.delete(id);this.messageModels.set(id,name);for(const old of this.messageModels.keys()){if(this.messageModels.size<=400)break;this.messageModels.delete(old)}
+  }
+  // A step of this session, or of a subagent of it, ended with its tokens and its cost.
+  async #stepTook(part){
+    if(part.sessionID!==this.sessionId&&!(await this.#isSubagentSession(part.sessionID)))return;
+    const step={id:part.id,message:part.messageID,model:this.messageModels.get(part.messageID)??null,tokens:part.tokens,cost:part.cost};
+    if(this.summarizing&&!this.activePrompt)this.compactionTook(step);else this.use.step(step);
+  }
+  /** A step of the compaction the person asked for, which is no turn's. */
+  compactionTook(step){const own=new OpenCodeTurnUse();own.step(step);this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"compaction_usage",rows:own.take()}})}
+  /** Tells the meter: its total is the turn's so far, and its context what the last step of the session itself held. */
+  showUse(step,size=this.contextByModel.get(this.model)||0){
+    const {tokens,cost}=this.use.sum();
+    this.onUpdate?.({sessionId:this.sessionId,update:openCodeUsage(this.use.size>1?tokens:step,{size,cost,step})});
   }
   // onStartup: told each step as it begins (WIRE-SUBMIT-02).
   async start({providerSessionId=null,model=null,onStartup=null}={}){
@@ -1077,7 +1100,11 @@ export class OpenCodeAgentSession{
     const full=responseTextParts.map(part=>part.text||"").join("");
     const emitted=responseTextParts.map(part=>this.partText.get(part.id)||"").join("");
     if(full&&full!==emitted){const suffix=full.startsWith(emitted)?full.slice(emitted.length):full;this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text:suffix}}})}
-    if(info.tokens?.input!=null)this.onUpdate?.({sessionId:this.sessionId,update:openCodeUsage(info.tokens,{size:this.contextByModel.get(`${info.providerID||selected?.providerID||""}/${info.modelID||selected?.modelID||""}`)||0,cost:info.cost!=null?info.cost:null})});
+    if(info.tokens?.input!=null){
+      // The answer has the last step's tokens, which count when no event told of that step.
+      this.use.message({id:info.id,model:openCodeModelName(info),tokens:info.tokens,cost:info.cost??null});
+      this.showUse(info.tokens,this.contextByModel.get(`${info.providerID||selected?.providerID||""}/${info.modelID||selected?.modelID||""}`)||0);
+    }
     // A session error during a turn that still finished is not lost: it is shown once the turn is done.
     if(turn.sessionError&&!this.#recentlyReported(turn.sessionError)){this.#remember(turn.sessionError);this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"runtime_error",message:turn.sessionError}})}
     return {stopReason:"end_turn",providerMessageId,assistantMessageId:info.id||null,raw:result};
@@ -1402,6 +1429,8 @@ export class OpenCodeAgentSession{
       if(event.type==="session.error")this.background.get(p.sessionID).failed=true;
       else if(event.type==="session.status"&&p.status?.type==="idle"){const {failed}=this.background.get(p.sessionID);this.#workEnded(p.sessionID,failed?"failed":"completed")}
     }
+    if(event.type==="message.updated"&&p.info?.role==="assistant")this.noteModel(p.info.id,p.info);
+    if(event.type==="message.part.updated"&&p.part?.type==="step-finish")await this.#stepTook(p.part);
     if(p.sessionID&&p.sessionID!==this.sessionId&&p.info?.sessionID!==this.sessionId)return;
     if(event.type==="message.updated"){
       if(p.info?.sessionID===this.sessionId&&p.info?.id)this.#noteMessage(p.info.id,roleOf(p.info));
@@ -1464,7 +1493,7 @@ export class OpenCodeAgentSession{
         // The task tool names the subagent's session once it has created it.
         if(part.tool==="task"&&part.state?.metadata?.sessionId)await this.#applyChildRules(part.state.metadata.sessionId);
       }else if(part.type==="subtask")this.onUpdate?.({sessionId:this.sessionId,update:{sessionUpdate:"tool_call",toolCallId:part.id,title:part.description||`Subtask · ${part.agent}`,kind:"other",status:"in_progress",rawInput:{prompt:part.prompt,agent:part.agent}}});
-      else if(part.type==="step-finish")this.onUpdate?.({sessionId:this.sessionId,update:openCodeUsage(part.tokens,{size:this.contextByModel.get(this.model)||0,cost:Number(part.cost||0)})});
+      else if(part.type==="step-finish")this.showUse(part.tokens);
     }
     else if(event.type==="todo.updated")this.onUpdate?.({sessionId:this.sessionId,update:openCodePlan(p.todos)});
     else if((event.type==="permission.asked"||event.type==="permission.updated")&&p.sessionID===this.sessionId){await this.#goOn();await this.#permission(event.type,p)}

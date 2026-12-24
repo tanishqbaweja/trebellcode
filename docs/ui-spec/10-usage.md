@@ -15,6 +15,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 **Changelog.**
 
 - 2026-12-25 (S3-7): USAGE-HISTORY-01: how records are kept is built (S3-73). Deleting what is too old is a job (SETTINGS-JOB-01), the one that Clean up now starts, which the server starts by itself as a shorter time is saved; it goes some at a time, so that turns write in between. What a goal still counts is kept apart from the records, in `state_usage_goals`. An older Trebell Code can work on the same database: it keeps its 5,000 there, and the parts keep the rest in the sums.
+- 2026-12-25 (S3-7): USAGE-COUNT-01: every harness's record is built. An OpenCode turn is its steps together, its subagents' too, each under the model it ran on: OpenCode's answer has the last step alone, and OpenCode 2 tells what the whole session took so far, which counted every earlier turn again. A turn that a forced Stop or the retry watch ended counts too, and so does what a turn used before a restart cut it, beside what it uses as it goes on. A compaction the person asked for counts for Claude Code and OpenCode as it does for Trebell Native. A turn that failed before its first answer used nothing, and costs nothing.
 - First written for `spec-M3` (M3-spec).
 
 ```
@@ -610,11 +611,11 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   | Trebell Native | the sum of its model calls (`native.model.completed`, `src/native-agent-loop.mjs:2296-2303`) | prices | the provider and model each call went to |
   | Codex | what the thread's running total grew by while the turn ran (`src/codex-turn-usage.mjs:1-19`) | prices | the model Codex moved the turn to, else the thread's (`src/gui-server.mjs:765-768`, `:4296-4304`) |
   | Claude Code | what each model's running total grew by (`modelUsageGrowth` and `claudeTurnUsageRows`, `src/claude-agent-session.mjs:234-269`, `:1664-1680`) | its own, for each model | each model that ran, a record for each |
-  | OpenCode | its answer's own counts (`usageFromPromptResult`, `src/agent-relay.mjs:461-479`) | its own | the thread's model |
+  | OpenCode | the sum of its steps, those of its subagents among them (`src/opencode-turn-use.mjs`); its answer has the last one alone | its own, of each step | each model that ran, a record for each |
   | Muse Code | the sum of its steps (`museTurnUsage`, `src/muse-agent-session.mjs:139-145`) | prices; its own estimate is not taken | the thread's model |
   | Cursor, Grok Build, Antigravity, one the person added | what comes with the end of its answer, else the last number it gave (`src/agent-relay.mjs:2916-2924`) | its own, where it names one | the thread's model |
 
-  Each is kept by `recordUsage` (`src/trebell-state.mjs:634-655`; the relay's, `src/agent-relay.mjs:2236-2249`), with `parts` and `billed` (S3-65). S3-73 adds the `profile` it ran in, and `split`, false where the harness gave one number for all its tokens.
+  Each is kept by `recordUsage` (`src/trebell-state.mjs:634-655`; the relay's, `src/agent-relay.mjs:2236-2249`), with `parts` and `billed` (S3-65). S3-73 adds the `profile` it ran in, `split`, false where the harness gave one number for all its tokens, and `kind`, `compaction` or `text` for what is no turn. A turn's first record goes by the turn's id. Another model of it, and what it used before a restart that it went on after, have one of their own beside that, with the turn's `turnId`.
 
   S3-76, a Claude Code conversation that goes on in a new process. The totals of a result (`total_cost_usd`, `modelUsage`) run on through a process, and the server counts from nothing with each new one (`costBase` and `modelBase`, `src/claude-agent-session.mjs:1154-1156`), while a Claude Code can begin a conversation it opens again at that conversation's old totals: its first turn then counts all the turns before it once more (P-182). So the server keeps the last totals of each conversation with its thread, `claudeTotals` `{"sessionId":"…","costUSD":1.1,"models":{"claude-opus-5-5":{"inputTokens":6100,"cacheCreationInputTokens":12000,"cacheReadInputTokens":98000,"outputTokens":3900,"costUSD":1.1}}}`, all of them 0 for one that begins here, and takes the first totals of a new process so:
   1. No count is lower than the kept one, and they grew by at least what the stream measured of this turn's own requests (`summedUsage`, `src/claude-agent-session.mjs:224-228`): they go on from the kept ones, and the turn counts the growth.
@@ -627,7 +628,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - It is filed under the model that ran, not the one picked: a turn that ran Sonnet in Plan mode with Haiku picked is Sonnet's (LEDGER-USAGE-24), and one that Codex moved to another model is that one's (P-273).
   - A turn whose harness gave one number has those tokens in Tokens alone and no cost, unless the harness named one: it does not say what was new and what was stored. A harness that gave none has no tokens and is no zero either: its turns count as turns.
   - A thread an agent started for a helper has turns of its own, which count there and not in the turn that started it.
-  - A compaction Trebell Native makes between two turns, and a text a provider's model wrote (PROVIDER-TEXTS-01), are in the sums and in the latest turns, and are not counted as turns.
+  - A compaction Trebell Native makes between two turns, one the person asks Claude Code or OpenCode for, and a text a provider's model wrote (PROVIDER-TEXTS-01), are in the sums and in the latest turns, and are not counted as turns.
   - Trebell Code's own checks of a harness, a provider or a key count nothing.
 - **Checks:**
   - a. Given a Codex turn of three requests, with 40,700 tokens in all, then it counts 40,700 and not the last request's; given Codex moving it to another model, then it is filed there (LEDGER-USAGE-5, P-273).
@@ -639,6 +640,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - g. Given Haiku picked in Plan mode and a result that names Sonnet 5.5, then the turn is filed under Sonnet 5.5 (LEDGER-USAGE-24).
   - h. Given a Cursor turn that gave 12,000 as its one number, then Tokens has 12,000 more, no other figure moves, and the turn's cost reads "No price".
   - i. Given a Trebell Native turn on Meta with 42,232 tokens in and a price for its model, then the meter's tooltip and the latest turns give the same cost (LEDGER-USAGE-20).
+  - j. Given an OpenCode turn of three steps for $0.01, $0.02 and $0.03 whose subagent asked `grok-code` for $0.001, then it counts $0.06 and $0.001, each under its model, and the next turn neither.
 - **Test hooks:** schemas `usageRecord`, `threadCost`; `data-tb="composer.context"` with `data-tb-cost`; the server's tests drive scripted harnesses.
 - **Sources:** the table's; `src/claude-agent-session.mjs:195-269`, `:1154-1156`, `:1664-1680`; `ui/src/App.jsx:509-530`; PROVIDER-PRICE-01; LEDGER-USAGE-3, LEDGER-USAGE-5, LEDGER-USAGE-24, LEDGER-USAGE-25, LEDGER-USAGE-26.
 
