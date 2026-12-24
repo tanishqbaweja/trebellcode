@@ -812,7 +812,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     // unanswered: no answer came in time (the relay's wait ran out), or there is no one to ask. A wait that ended otherwise (Trebell
     // closing) is no answer either, nor one left unanswered: the question is cancelled as the session's close stops the run.
     let answers=null,unanswered=typeof this.onQuestion!=="function";
-    if(!unanswered)answers=await untilAborted(Promise.resolve().then(()=>this.onQuestion({toolName:"question",input:{questions:dialog.questions},signal:pending.controller.signal})),pending.controller.signal).catch(error=>{unanswered=isUserResponseTimeout(error);return null});
+    if(!unanswered)answers=await untilAborted(Promise.resolve().then(()=>this.onQuestion({toolName:"question",input:{questions:dialog.questions},toolCallId:own&&form.metadata?.kind==="question"?[...this.toolCalls].findLast(([,call])=>call.name==="question")?.[0]??"":"",signal:pending.controller.signal})),pending.controller.signal).catch(error=>{unanswered=isUserResponseTimeout(error);return null});
     // Settled elsewhere, or the session closed: there is nothing to send.
     if(pending.controller.signal.aborted||this.closed)return;
     pending.answering=true;

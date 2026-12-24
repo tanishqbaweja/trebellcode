@@ -8,6 +8,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): REQUEST-OPEN-01: a question Codex asks without stopping shows as a card that holds nothing up. Its answer goes into the turn that runs, or as the next message.
+- 2026-12-24 (S2-asks): REQUEST-KEPT-01: what an agent asked and what the person answered stays in its turn, with the choices there were, also after a reload.
 - 2026-12-24 (S2-asks): REQUEST-QUESTION-01: a question keeps its lines and its code, a choice can carry a sketch and is picked by its number, an answer of the person's own can run over several lines and take a pasted picture, and what was written for a question that goes away moves to the composer.
 - 2026-12-24 (S2-asks): REQUEST-REFUSE-01: a refusal can say why, which the agent reads in every harness, or stop the turn. A message written while a card waits can be the refusal.
 - 2026-12-24 (S2-asks): REQUEST-APPROVAL-01: a card shows the command or the files with the lines that change for every harness, names what a screen does not draw, says how much of a long command and of a scrolling part is left, and lists the access Codex asks for.
@@ -223,6 +225,46 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - k. Given an option with a `preview`, then its lines stand under that option, unbroken.
 - **Test hooks:** `data-tb="request.question"` with `data-tb-request-id`; `data-tb="question.part"`; `data-tb="question.option"` with `aria-pressed`; `data-tb="question.preview"`; `data-tb="question.own"`; `data-tb="question.attach"`; `data-tb="question.file"`; `data-tb="question.submit"`; `data-tb="question.cancel"`.
 - **Sources:** `ui/src/components/QuestionModal.jsx:29-104`; `ui/src/App.jsx:3232`, `:4977-4978`; `src/agent-relay.mjs:3082-3090`; WIRE-REQUEST-01; LEDGER-REQ-1, LEDGER-REQ-3, LEDGER-REQ-4, LEDGER-REQ-10, LEDGER-REQ-12.
+
+### REQUEST-KEPT-01 A question and its answer stay in the thread
+
+- **Milestone:** M2.
+- **What the person sees:** once a question is answered, its place in the turn keeps it: the question as the agent wrote it, under it "You said: vitest", the files that went with it, and "Other choices: node --test, jest". It stays in view when the turn folds, and is there after a reload and in every window. A question that went away without an answer keeps "Not answered". In another window than the one that shows its card it reads "Waiting for an answer".
+- **States:** waiting / answered / unanswered (cancelled, withdrawn by its harness, its turn stopped, Trebell started again).
+- **Data:** the turn's item `question` (WIRE-SHAPE-02), made from the questions of the request and the answers the window gave (`askedQuestions`, `src/asked-questions.mjs`). A question a harness asks with a call of its own tool is kept on that call, which then has no other row. For any other harness it is an item of its own. Codex keeps neither, so Trebell's notes of the turn do (WIRE-CODEX-01).
+- **Rules:**
+  - The item is there from the moment the agent asks, so the question keeps its place among the turn's steps. While its card shows in this window the card is its row.
+  - An answer to a `secret` question is kept nowhere: the thread says that one was given.
+  - The question's words up to 4,000 characters, 20 questions of a request with 50 choices each, and up to 20,000 characters of the person's own words.
+  - The classic shows the same item as a finished step, "Asked: Which runner should the new test use?", which opens to the answer.
+- **Checks:**
+  - a. Given a question of Claude Code's with the choices "node --test" and "vitest", when the person picks "vitest", then the thread keeps the question, "You said: vitest" and "Other choices: node --test", also after a reload, and shows no other step for that call.
+  - b. The same for Codex, OpenCode, Muse Code, Cursor, Grok Build and Antigravity.
+  - c. Given a question whose turn is stopped, then it reads "Not answered".
+  - d. Given an answer to a `secret` question, then no frame, no stored turn and no row holds it.
+- **Test hooks:** `data-tb="turn.request"` with `data-tb-state="kept"`; `data-tb="asked.question"`; `data-tb="asked.answer"`; `data-tb="asked.files"`; `data-tb="asked.others"`.
+- **Sources:** `src/asked-questions.mjs`; `keepQuestions`, `src/agent-relay.mjs`; `answer`, `src/codex-threads.mjs`; REQUEST-QUESTION-01; WIRE-SHAPE-02.
+
+### REQUEST-OPEN-01 A question that holds nothing up
+
+- **Milestone:** M2 (Codex).
+- **What the person sees:** the question's card in its place in the turn, with "The work goes on meanwhile. Answer when you like." under its title. The turn goes on beside it, the working line keeps its clock, and the thread's row does not say that it waits. The card stays when the turn ends and folds. An answer given while the turn runs goes into it. One given later goes as the thread's next message, which starts a turn. The question then stays in the thread with its answer (REQUEST-KEPT-01).
+- **States:** waiting, beside a turn that runs or after it / answered / cancelled.
+- **Data:** the request `item/tool/requestUserInput` with `trebellOptional: true`. Codex asks in two ways: a message it sends on its way, with `questions` (each a `title` and its `options`), and a request of its own with `isBlocking: false` (WIRE-CODEX-02).
+- **Rules:**
+  - The answer to a request goes back on that request for as long as Codex waits for it there. Any other answer goes as the person's own message, each part under the question it answers: "Which folder?", then "lib".
+  - Cancel answers nothing and sends nothing.
+  - Questions like this never queue and never hide another: the next question that does hold a turn shows as usual.
+  - A question that asks for a secret is never answered by a message. It goes when Codex stops waiting for it.
+  - The card goes with its thread, or when Trebell stops. The thread then keeps the question as not answered, and the person can still write.
+- **Checks:**
+  - a. Given Codex asks "Which folder?" in a message on its way, then the card shows, the turn goes on and the thread's row reads working, not waiting.
+  - b. Given that turn still runs, when the person picks "lib", then Codex gets "Which folder?" and "lib" in that turn.
+  - c. Given that turn has ended, when the person answers, then the same words start the next turn.
+  - d. Given a request with `isBlocking: false` that Codex still waits for, then the answer goes back on it and no message is sent.
+  - e. Given such a card and a question that holds the turn, then both show.
+- **Test hooks:** `data-tb="request.open"`.
+- **Sources:** `askOpen`, `src/codex-threads.mjs`; `tellAgent`, `src/agent-relay.mjs`; `answerMessage`, `src/asked-questions.mjs`; WIRE-CODEX-02.
 
 ### REQUEST-ANSWER-01 Answering a card
 

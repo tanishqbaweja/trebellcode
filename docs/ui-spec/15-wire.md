@@ -8,6 +8,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): WIRE-CODEX-02: the questions Codex asks without stopping come as requests that hold nothing up.
+- 2026-12-24 (S2-asks): WIRE-SHAPE-02: the `question` item, what an agent asked the person and what they answered. WIRE-REQUEST-01: a question names that item and its turn, and a choice can carry a `preview`.
 - 2026-12-24 (S2-asks): WIRE-REQUEST-01: an approval carries what its card draws, and a refusal can carry a note for the agent or stop the turn.
 - 2026-12-24 (S2-asks): WIRE-CODEX-02: Auto-accept edits asks before each command of Codex's, as in every other harness, and Trebell allows the edits.
 - 2026-12-24 (S2-codex): `GET /api/bootstrap` says whether the first run is done (`onboardingComplete`), which decides whether Codex, every fresh install's harness, is the person's default. WIRE-CODEX-02: every request to Codex names the person as the one it asks.
@@ -225,6 +227,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `context` | The repository context the message went with (the submit's `context` step) | `title`, `files`, `tokens`, `status` |
   | `contextCompaction` | A compaction of the thread's context | its status |
   | `sessionHandoff` | The thread moved to another session or harness | `harness`, `title` |
+  | `question` | What an agent asked the person and what they answered (REQUEST-KEPT-01), which only a window with `segments` reads: another gets the call it is stored on | `state` (`waiting`, `answered`, `unanswered`), `questions`, each `{header, question, answered, picked, others, said, files, secret}` |
   | `notice` | What a harness itself tells the person (a hook's reason, a usage limit the turn waits for), which only a window with `segments` reads: another gets the finished `dynamicToolCall` it is stored as | `title`, `tone` (`info` or `warning`) |
   | `collabAgentToolCall`, `subAgentActivity` | Work given to other agents (M4) | `tool`, `kind`, `status` |
   | `enteredReviewMode`, `exitedReviewMode` | A review's start and end (M4) | none |
@@ -711,7 +714,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | To run a command, reach a host or change files | `item/tool/requestApproval` with the command, the host or the files | `accept`, `acceptForSession`, `decline` |
   | For more access (network, folders) | the same, with a line for each thing it asks for in `trebellAccess` | all of it for the turn or the session, or nothing |
   | To use an app's or MCP server's tool | the same, with the tool, its values and `approvalOptions` | once, for the session or always, each only where the server of the tool offers it |
-  | Questions | `item/tool/requestUserInput` | the answers, or none |
+  | Questions | `item/tool/requestUserInput`, with `trebellOptional` where `isBlocking` is false | the answers, or none |
+  | Questions of a message Codex sends on its way (its `questions`) | `item/tool/requestUserInput` with `trebellOptional` | nothing on a request: the answer goes as the person's message (REQUEST-OPEN-01) |
   | An MCP server's form | `mcpServer/elicitation/request` | its values, or declined |
   | An MCP server's page to open | `item/tool/requestApproval` with `trebellLink` | done, or declined |
   | A check that it is the person | `item/tool/requestApproval` | the signed proof Codex makes on this device, or cancelled |
@@ -1057,7 +1061,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   A question (`src/agent-relay.mjs:3033-3046`) and a form (Native's, `:1469-1471`; a relay harness's, `:3050-3058`), each with an answer in today's shape (the question's, `ui/src/App.jsx:5005`; the form's, `ui/src/components/McpElicitationModal.jsx:100`). Which requests the new UI can answer is in 05-requests. An approval is in WIRE-RESYNC-02's example.
 
   ```
-  ← {"id":"agent-18","method":"item/tool/requestUserInput","params":{"threadId":"th-41","questions":[{"id":"q1","header":"Test runner","question":"Which runner should the new test use?","required":true,"allowMultiple":false,"options":[{"label":"node --test","description":"The runner the parser's tests use today"},{"label":"vitest","description":""}]}]}}
+  ← {"id":"agent-18","method":"item/tool/requestUserInput","params":{"threadId":"th-41","turnId":"tu-7","itemId":"toolu_01","questions":[{"id":"q1","header":"Test runner","question":"Which runner should the new test use?","required":true,"allowMultiple":false,"options":[{"label":"node --test","description":"The runner the parser's tests use today"},{"label":"vitest","description":"","preview":"describe(\"parser\", ...)"}]}]}}
   → {"id":"agent-18","result":{"answers":{"q1":{"answers":["node --test"]}}}}
   ← {"id":"agent-19","method":"mcpServer/elicitation/request","params":{"threadId":"th-41","serverName":"tracker","message":"Which board should the issue go on?","requestedSchema":{"type":"object","properties":{"board":{"type":"string","enum":["parser","docs"]}},"required":["board"]},"_meta":{"trebell_source":"native","mcp_server_id":"mcp-3"}}}
   → {"id":"agent-19","result":{"action":"accept","content":{"board":"parser"},"_meta":null}}

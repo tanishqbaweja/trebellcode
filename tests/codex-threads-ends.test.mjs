@@ -36,7 +36,7 @@ test("WIRE-CODEX-01, LEDGER-CONV-63, LEDGER-CONV-194: retries that ran out on HT
 });
 
 test("WIRE-CODEX-01, LEDGER-CONV-100: a window that opens the thread while its turn runs and fails gets each step and the failure once, with nothing left running",slow,async t=>{
-  const w=await world(t,{steps:[{think:["Reading"]},{run:"node --test",output:"1 failed\n",exit:1},{run:"npm publish",output:"Sending",hold:"go"},{fail:"The model went away"}]}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project,{permissionMode:"edits"})),{threadId}=sent;
+  const w=await world(t,{steps:[{think:["Reading"]},{run:"node --test",output:"1 failed\n",exit:1},{run:"npm publish",output:"Sending",hold:"go"},{fail:"The model went away"}]}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project,{permissionMode:"full"})),{threadId}=sent;
   await window.waitFor(frame=>frame.method==="item/commandExecution/outputDelta"&&frame.params.delta.includes("Sending"));
   const other=await w.open(),{liveTurn}=await other.request("trebell/thread/view",{threadId});assert.deepEqual(liveTurn.items.filter(item=>item.type==="commandExecution").map(item=>item.status),["failed","inProgress"]);
   await w.release("go");const turn=await w.ended(other,sent.turnId),page=await newest(other,threadId);
@@ -65,7 +65,7 @@ test("WIRE-CODEX-01, WIRE-FEED-03: a turn that is over before Codex answers the 
 
 test("WIRE-CODEX-01, LEDGER-CONV-67: a thread's history comes a page at a time, newest first, older turns only as they are asked for, each whole",slow,async t=>{
   const w=await world(t,{steps:[{run:"node --test",output:"ok\n"},{say:"Checked."}]}),window=await w.open();let target=w.project;const ids=[];
-  for(const [index,words] of ["One","Two","Three"].entries()){const sent=await w.send(window,w.draft("m-"+index,target,{text:words,permissionMode:"edits"}));target={threadId:sent.threadId};await w.ended(window,sent.turnId);ids.push(sent.turnId)}
+  for(const [index,words] of ["One","Two","Three"].entries()){const sent=await w.send(window,w.draft("m-"+index,target,{text:words,permissionMode:"full"}));target={threadId:sent.threadId};await w.ended(window,sent.turnId);ids.push(sent.turnId)}
   const {threadId}=target;await w.restart();const again=await w.open();await again.request("trebell/thread/view",{threadId});assert.equal((await w.requests("thread/turns/list")).length,0,"opening reads no turn by itself");
   const page=cursor=>again.request("thread/turns/list",{threadId,limit:2,sortDirection:"desc",itemsView:"full",...(cursor?{cursor}:{})}),first=await page(),second=await page(first.nextCursor);
   assert.deepEqual([first.data.map(turn=>turn.id),second.data.map(turn=>turn.id),second.nextCursor],[[ids[2],ids[1]],[ids[0]],null]);

@@ -60,7 +60,7 @@ async function step(thread,turn,given){
   if(turn.stop)throw new Stopped();
   if(given.wait){while(!existsSync(join(root,"release-"+given.wait))){if(turn.stop)throw new Stopped();await delay(5)}}
   else if("say" in given){
-    const id=newId("msg"),phase=given.phase===undefined?"final_answer":given.phase,entry={type:"agentMessage",id,text:"",phase,memoryCitation:null};started(entry);
+    const id=newId("msg"),phase=given.phase===undefined?"final_answer":given.phase,entry={type:"agentMessage",id,text:"",phase,memoryCitation:null,...(given.questions?{delivery:"async",questions:given.questions}:{})};started(entry);
     await streamed(turn,given.say,delta=>send("item/agentMessage/delta",{itemId:id,delta}));
     if(given.hold)await step(thread,turn,{wait:given.hold});completed({...entry,text:given.say});
   }else if(given.think){
@@ -87,6 +87,8 @@ async function step(thread,turn,given){
     for(const message of given.progress||[])send("item/mcpToolCall/progress",{itemId:id,message});if(given.hold)await step(thread,turn,{wait:given.hold});
     completed({...entry,status:"completed",result:{content:[{type:"text",text:given.output||"ok"}],structuredContent:null},durationMs:20});
   }else if(given.plan)send("turn/plan/updated",{explanation:null,plan:given.plan.map(([words,status])=>({step:words,status}))});
+  // A request that does not hold the turn (isBlocking false) waits for its answer beside it.
+  else if(given.request&&given.params?.isBlocking===false)void ask(thread.id,given.request,{turnId:turn.id,itemId:newId("call"),...given.params});
   else if(given.request){const answer=await ask(thread.id,given.request,{turnId:turn.id,itemId:newId("call"),...given.params});if(turn.stop)throw new Stopped();if(given.then)await step(thread,turn,{say:given.then+JSON.stringify(answer),phase:given.phase})}
   else if(given.retry)send("error",{willRetry:true,error:{message:given.retry,codexErrorInfo:given.info??null,additionalDetails:null}});
   else if(given.tell)send(given.tell,given.params||{});

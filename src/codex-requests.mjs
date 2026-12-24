@@ -106,7 +106,8 @@ function prompt(params){
 function questions(params){
   return {
     method:"item/tool/requestUserInput",
-    params:{...place(params),questions:list(params.questions).map((question,index)=>({
+    // Codex goes on working beside a question that does not hold its turn, so the thread does not wait on the person (trebellOptional).
+    params:{...place(params),...(params.isBlocking===false?{trebellOptional:true}:{}),questions:list(params.questions).map((question,index)=>({
       id:text(question?.id)||`q${index+1}`,header:text(question?.header),question:text(question?.question)||text(question?.header)||"Your answer",required:true,
       ...(list(question?.options).length&&question.isOther===false?{allowCustomAnswer:false}:{}),...(question?.isSecret?{secret:true}:{}),
       options:list(question?.options).map(option=>({label:text(option?.label),description:text(option?.description)})).filter(option=>option.label),
@@ -152,6 +153,10 @@ export function codexDenial({threadId,turnId,targetItemId,action={}}){
     toolCall:{toolCallId:text(targetItemId)||"codex",kind:"other",title:step},approvalOptions:[{decision:"decline",label:"Leave it refused"},{decision:"accept",label:"Allow anyway"}],
   });
 }
+/** The questions of a message Codex sent on its way (request_user_input_async), as a question card asks them: a title and its choices. */
+export const codexMessageQuestions=item=>item?.type==="agentMessage"?list(item.questions).filter(question=>text(question?.title)).map((question,index)=>({
+  id:`q${index+1}`,header:"",question:text(question.title),required:true,options:list(question.options).map(text).filter(Boolean).map(label=>({label,description:""})),
+})):[];
 /** What Codex gets for a request nobody will answer: the turn was stopped, or its card could not be shown. */
 export function codexUnanswered({method,params={}}){
   const request=codexWindowRequest({method,params});

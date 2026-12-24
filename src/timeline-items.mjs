@@ -1,3 +1,5 @@
+import { questionItem } from "./asked-questions.mjs";
+
 // The items of a turn as the new UI reads them (docs/ui-spec/15-wire.md WIRE-SHAPE-02), where the stored item says less than what it is.
 // The stored thread and every classic window keep each item as the relay stored it: these are the timeline's own forms of it, made from
 // the stored one as it is sent or read, so a thread recorded by an earlier build reads the same as one recorded today.
@@ -17,6 +19,8 @@ const isStoredList=item=>item.type==="fileChange"&&Array.isArray(item.rawInput?.
 /** A stored item as the timeline has it: the same object when it needs no other form, or null for one that is no item of the turn. */
 export function timelineItem(item){
   if(!item||typeof item!=="object")return item;
+  // A question an agent asked the person, stored with their answer on the harness's own call for it or as an item of its own.
+  if(item.asked)return questionItem(item);
   if(isNotice(item))return {type:"notice",id:item.id,title:String(item.tool||""),tone:noticeTone(item)};
   if(!isStoredList(item))return item;
   if(item.status!=="failed")return null;

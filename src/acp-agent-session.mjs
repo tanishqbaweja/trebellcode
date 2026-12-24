@@ -1124,9 +1124,9 @@ export class AcpAgentSession{
   #cancelUserWaits(){for(const cancel of [...this.userWaits])cancel();this.userWaits.clear()}
 
   // Asks the user through the relay's question prompt; null when dismissed or cancelled.
-  async #ask(questions){
+  async #ask(questions,toolCallId=""){
     if(typeof this.onQuestion!=="function")return null;
-    const result=await this.#waitForUser(()=>this.onQuestion({input:{questions}}));
+    const result=await this.#waitForUser(()=>this.onQuestion({input:{questions},toolCallId}));
     if(result===CANCELLED||!result||typeof result!=="object"||!Object.keys(result).length)return null;
     const out={};
     for(const [id,value] of Object.entries(result))out[id]=(Array.isArray(value)?value:[value]).map(item=>text(item)).filter(Boolean);
@@ -1157,7 +1157,7 @@ export class AcpAgentSession{
   async #antigravityQuestion(toolCall,options){
     const question=antigravityChoiceQuestion(toolCall,options);
     if(!question)return CANCELLED_OUTCOME;
-    const answers=await this.#ask([question.prompt]);
+    const answers=await this.#ask([question.prompt],text(toolCall?.toolCallId));
     return antigravityChoiceAnswer(question.choices,answers?.[question.prompt.id]?.[0]);
   }
 
@@ -1182,7 +1182,7 @@ export class AcpAgentSession{
     const list=Array.isArray(params?.questions)?params.questions:[];
     const questions=list.map((question,index)=>({id:text(question?.id)||`q${index+1}`,header:text(params?.title)||"Question",question:text(question?.prompt)||CURSOR_WORDLESS_QUESTION,multiSelect:question?.allowMultiple===true,options:(question?.options||[]).map(option=>({label:text(option?.label)||text(option?.id),description:""}))}));
     if(!questions.length)return {outcome:{outcome:"skipped",reason:"No questions were asked"}};
-    const answers=await this.#ask(questions);
+    const answers=await this.#ask(questions,text(params?.toolCallId));
     if(!answers)return {outcome:{outcome:"cancelled"}};
     const chosen=[],notes=[];
     for(const [index,question] of list.entries()){
@@ -1202,7 +1202,7 @@ export class AcpAgentSession{
       options:(question?.options||[]).length?question.options.map(option=>({label:String(option?.label||""),description:String(option?.description||option?.label||"")})):[{label:"OK",description:"Continue"}],
     }));
     if(!questions.length)return {outcome:"cancelled"};
-    const answers=await this.#ask(questions);
+    const answers=await this.#ask(questions,text(params?.toolCallId||params?.tool_call_id));
     return answers?grokQuestionResponse(list,answers):{outcome:"cancelled"};
   }
 

@@ -1140,6 +1140,8 @@ export class ClaudeAgentSession{
       ...(this.agent?{agent:this.agent}:{}),
       ...(this.reasoningEffort?{effort:this.reasoningEffort}:{}),
       thinking:{type:"adaptive",display:"summarized"},
+      // Claude Code draws a sketch beside the choices of its questions only for an app that shows them, as Trebell's question card does.
+      toolConfig:{askUserQuestion:{previewFormat:"markdown"}},
       settings,
       ...(directories.length?{additionalDirectories:directories}:{}),
       includePartialMessages:true,
@@ -1827,7 +1829,7 @@ export class ClaudeAgentSession{
       const questions=Array.isArray(input?.questions)?input.questions:[];
       let answers=null;
       if(this.onQuestion&&questions.length){
-        try{answers=await untilAborted(this.onQuestion({toolName,input,options,...(withdrawn?{signal:withdrawn}:{})}),signal,null)}catch{answers=null}
+        try{answers=await untilAborted(this.onQuestion({toolName,input,options,toolCallId:toolUseID,...(withdrawn?{signal:withdrawn}:{})}),signal,null)}catch{answers=null}
       }
       const mapped=options?.signal?.aborted?null:claudeQuestionAnswers(questions,answers);
       if(!mapped)return {behavior:"deny",message:CLAUDE_QUESTIONS_UNANSWERED,toolUseID};

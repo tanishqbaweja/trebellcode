@@ -1275,7 +1275,7 @@ export class OpenCodeAgentSession{
     if(this.onQuestion&&questions.length){
       const input={questions:questions.map((item,index)=>({id:`q${index+1}`,header:String(item?.header||""),question:String(item?.question||""),multiSelect:Boolean(item?.multiple),...(item?.custom===false?{allowCustomAnswer:false}:{}),options:(Array.isArray(item?.options)?item.options:[]).map(option=>({label:String(option?.label||""),description:String(option?.description||"")}))}))};
       try{
-        const reply=await this.onQuestion({toolName:"question",input});
+        const reply=await this.onQuestion({toolName:"question",input,toolCallId:String(p.tool?.callID||"")});
         answers=input.questions.map(question=>{const value=reply?.[question.id];return (Array.isArray(value)?value:value==null?[]:[value]).map(item=>String(item??"").trim()).filter(Boolean)});
       }catch{answers=null}
     }

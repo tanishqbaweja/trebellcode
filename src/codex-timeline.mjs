@@ -47,6 +47,8 @@ const answerParts=output=>typeof output==="string"?[{type:"inputText",text:outpu
 
 /** A notice of a turn: what Codex itself tells the person, in its place among the steps (WIRE-SHAPE-02). */
 export const noticeItem=(id,title,tone="info")=>({type:"notice",id,title,tone});
+// What Trebell keeps of a turn that Codex does not: its notices, and what Codex asked with the person's answer (REQUEST-KEPT-01).
+const isKept=item=>item.type==="notice"||item.type==="question";
 
 // The kinds Codex gives no status: their start and their end say it (start, codexItem).
 const UNSTATED=new Set(["webSearch","imageView","imageGeneration","sleep"]);
@@ -242,10 +244,17 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     turn.entries.set(id,{item,open:false,startedAtMs:held?.startedAtMs??at,completedAtMs:at,parts:[]});
     return [inTurn("item/completed",{item,completedAtMs:at})];
   }
-  // The item a notice came after, but for other notices, or null when it came first: where a later read puts it back.
+  /** Puts a question Codex asked into the turn that runs, or how it stands now, in its place. */
+  function keep(item){
+    if(turn?.status!=="inProgress")return [];
+    const held=turn.entries.get(item.id),at=now(),waits=item.state==="waiting";
+    turn.entries.set(item.id,{item,open:waits,startedAtMs:held?.startedAtMs??at,completedAtMs:waits?null:at,parts:[]});
+    return [...opened(),waits?inTurn("item/started",{item,startedAtMs:held?.startedAtMs??at}):inTurn("item/completed",{item,completedAtMs:at})];
+  }
+  // The item a notice came after, but for others that Trebell keeps, or null when it came first: where a later read puts it back.
   function before(noticeId){
     let last=null;
-    for(const [id,entry] of turn.entries){if(id===text(noticeId))break;if(entry.item.type!=="notice")last=id}
+    for(const [id,entry] of turn.entries){if(id===text(noticeId))break;if(!isKept(entry.item))last=id}
     return last;
   }
   function end(given){
@@ -359,7 +368,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
       if(!turn||turn.whole)return;
       turn.whole=true;turn.unnamed=null;if(!items.length)return;
       const held=turn.entries,given=new Map(codexItems(items,{typed:()=>typed(turn.id)}).map(item=>[item.id,{item,open:false,startedAtMs:null,completedAtMs:null,parts:[]}]));
-      const said=[...held.values()].filter(entry=>entry.item.type==="notice").map(({item})=>({...item,after:before(item.id)}));
+      const said=[...held.values()].filter(entry=>isKept(entry.item)).map(({item})=>({...item,after:before(item.id)}));
       turn.entries=new Map(withNotices([...given.values()].map(entry=>entry.item),said).map(item=>[item.id,given.get(item.id)??held.get(item.id)]));
     },
     /** Whether the turn that runs was seen from its start: only then does its end give every item. */
@@ -380,7 +389,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     stop(kind){return turn?.status==="inProgress"?[...opened(),phase({kind,startedAtMs:now()})]:[]},
     /** Ends the turn that runs without Codex's word: its app-server went. */
     cutOff(message){return turn?.status==="inProgress"?end({id:turn.id,status:"failed",error:{message}}):[]},
-    notice,before,
+    notice,keep,before,
   };
 }
 

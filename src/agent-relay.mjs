@@ -57,6 +57,7 @@ import { approvalCard, withPresentText } from "./approval-card.mjs";
 import { refusalOf } from "./refusal-note.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
 import { redactReplyText, redactSecretText, stableReplyPrefix } from "./secret-redactor.mjs";
+import { askedQuestions, storedQuestion } from "./asked-questions.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
 import { providerFeatureEnabled } from "./provider-capabilities.mjs";
@@ -1076,10 +1077,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       return;
     }
     pending.resolve(result);if(!threadId||!note||takesNote)return;
-    await delay(0);
-    const turnId=running(),input=[{type:"text",text:note}],clientId=newId();
+    await delay(0);await tellAgent(context,threadId,note);
+  }
+  // The person's words from a card, as their message to the agent: into the running turn where the harness takes one there, else as the
+  // thread's next one.
+  async function tellAgent(context,threadId,words){
+    const last=lastTurnOf(threadId),turnId=last?.status==="inProgress"?String(last.id):null,input=[{type:"text",text:words}],clientId=newId();
     if(turnId&&sharedRuntimeCapabilities(threadMetadata(threadId)?.runtime).steering)try{return await request(context,"turn/steer",{threadId,expectedTurnId:turnId,input},{clientId})}
-    catch(error){log("A refusal's note could not go into its turn, so it is queued: "+(error?.message||error))}
+    catch(error){log("The person's words could not go into their turn, so they are queued: "+(error?.message||error))}
     await request(context,"thread/queue/add",{threadId,input,clientUserMessageId:"trebell-queue-"+newId()},{clientMessageId:clientId});
     if(!turnId)await autoStartNextQueued(threadId,context);
   }
@@ -1107,6 +1112,23 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   const closedCards=new Map();
   const declineToolCall=(threadId,toolCallId,{notAllowed="",note=""}={})=>{if(!toolCallId)return;keepBounded(declinedToolCalls,threadId+":"+String(toolCallId),{notAllowed:notAllowed||"",note})};
   const declineCallIds=(threadId,toolCall,why)=>{for(const id of refusalCallIds(toolCall))declineToolCall(threadId,id,why)};
+  // What an agent asks the person stays in its turn with their answer (REQUEST-KEPT-01): on the harness's own call of its question tool where
+  // the harness shows one, else on an item of its own. A harness can ask before the relay has heard of its call, so the item of a call it
+  // named waits for the call's own words, which leave the question on it (askedCalls, the last 500).
+  const askedCalls=new Map(),withAsked=(key,item)=>{const held=askedCalls.get(key);if(!held)return item;held.own=false;return Object.assign(item,{asked:held.asked})};
+  function keepQuestions(threadId,toolCallId,questions){
+    const turn=peekThread(threadId)?.turns?.at(-1);if(!turn)return null;
+    const turnId=turn.id,itemId=toolCallId||"question-"+newId(),held={asked:null,own:!turn.items?.some(item=>item?.id===itemId)};keepBounded(askedCalls,threadId+":"+itemId,held);
+    const put=asked=>{
+      held.asked=asked;if(!held.own)flushToolItem(threadId,itemId);
+      const item=threadStore.addItem(threadId,turnId,held.own?storedQuestion(itemId,asked):{id:itemId,asked});if(!item)return;
+      if(held.own&&asked.state==="waiting")emit("item/started",{threadId,turnId,item,startedAtMs:now()});
+      else if(SETTLED_ITEM_STATUSES.has(item.status))emit("item/completed",{threadId,turnId,item,completedAtMs:now()});
+      else emit("item/tool/progress",{threadId,turnId,item});
+    };
+    put(askedQuestions(questions));
+    return {turnId,itemId,settle:answers=>put(askedQuestions(questions,answers??null))};
+  }
   const refusedUpdate=(key,update)=>{const refused=declinedToolCalls.get(key);return refused===undefined?nativeRuleRefusal(update,()=>state?.settings?.()?.policyRules):refused.notAllowed?{...update,notAllowed:refused.notAllowed}:{...update,declined:true,...(refused.note?{refusalNote:refused.note}:{})}};
   // A call of a turn the person stopped that its harness then reports failed was cut off by the Stop: it reads stopped, or not run when
   // the Stop answered its card (Native ends both as failed: "This operation was aborted", "Tool execution was not approved.").
@@ -2910,7 +2932,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // The text before the call is a segment of its own, stored before the call's item (cutSegments).
       if(turnId)cutSegments(source||toolSession,threadId,turnId,String(update.toolCallId||""));
       const key=threadId+":"+String(update.toolCallId||"");
-      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId});const {item}=lifecycle;
+      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId}),item=withAsked(key,lifecycle.item);
       const start=toolStart(threadId,turnId,item.id);
       const pending=turnId&&writeToolItem(threadId,String(update.toolCallId||""),turnId,item,{done:lifecycle.terminal});
       const startedAtMs=now();
@@ -2925,7 +2947,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       else if(lifecycle.output)liveToolOutput.set(key,lifecycle.output);
     }else if(type==="tool_call_update"){
       const key=threadId+":"+String(update.toolCallId||"");
-      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId});const {item}=lifecycle;
+      const lifecycle=agentToolLifecycle(refusedUpdate(key,update),liveToolOutput.get(key)||"",{newId}),item=withAsked(key,lifecycle.item);
       // A Native call that failed only because the close cut off its approval did not run: its row reads not run and says why.
       if(item.type==="dynamicToolCall"&&item.status==="failed"&&item.rawOutput?.error===APPROVAL_CUT_OFF){item.status="notRun";item.rawOutput=APPROVAL_CUT_OFF}
       const callTurnId=turnId&&toolUpdateTurn(threadId,String(update.toolCallId||""),turnId);if(turnId&&!callTurnId)return;
@@ -3195,7 +3217,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       pending.timer.unref?.();
     }
     pendingServer.set(id,pending);threadFeed?.touch(threadId);offer(id,pending);
-    return {answer:promise,cancel:()=>withdrawServerRequest(id)};
+    // say: the answer as the person's message, from the window that gave it, for a question Codex does not wait on.
+    return {answer:promise,cancel:()=>withdrawServerRequest(id),say:words=>tellAgent(pending.answeredBy,threadId,words)};
   }
   if(typeof codexHost==="function")codex=codexHost({
     send(method,params){
@@ -4210,7 +4233,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             journal?.record?.({...traceBase,name:"permission.resolved",status:"error",data:{...traceData,message:error?.message||String(error)}});throw error;
           }finally{for(const id of waiting)markAwaitingApproval(thread.id,id,false)}
         },
-        async userQuestion(thread,{input,signal=null}){
+        // toolCallId: the harness's own call that asks, where it names one.
+        async userQuestion(thread,{input,signal=null,toolCallId=""}){
           const questions=(input?.questions||[]).map((question,index)=>({
             id:String(question.id||`q${index+1}`),
             header:String(question.header||question.question||`Question ${index+1}`),
@@ -4220,10 +4244,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             // A question only its own choices answer (Antigravity's) says so, and a choice with a value (its option id) answers with it;
             // without the flag the person's own words answer too.
             ...(question.allowCustomAnswer===false?{allowCustomAnswer:false}:{}),
-            options:(question.options||[]).map(option=>typeof option==="string"?{label:option,description:""}:{label:String(option.label||option.value||""),description:String(option.description||""),...(option.value!=null&&String(option.value)!==""?{value:String(option.value)}:{})}),
+            options:(question.options||[]).map(option=>typeof option==="string"?{label:option,description:""}:{label:String(option.label||option.value||""),description:String(option.description||""),...(option.value!=null&&String(option.value)!==""?{value:String(option.value)}:{}),
+              // A sketch or a piece of code that shows what the choice would be (Claude Code's).
+              ...(typeof option.preview==="string"&&option.preview.trim()?{preview:option.preview}:{})}),
           }));
           if(!questions.length)return {};
-          const result=await context.serverRequest("item/tool/requestUserInput",{threadId:thread.id,questions},thread.id,signal);
+          const kept=keepQuestions(thread.id,String(toolCallId||""),questions);let result=null;
+          try{result=await context.serverRequest("item/tool/requestUserInput",{threadId:thread.id,...(kept?{turnId:kept.turnId,itemId:kept.itemId}:{}),questions},thread.id,signal)}
+          finally{kept?.settle(result?.answers)}
           const answers={};for(const [id,value] of Object.entries(result?.answers||{}))answers[id]=Array.isArray(value?.answers)?value.answers:value;
           return answers;
         },
@@ -4257,7 +4285,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
             if(turnId&&evidence)request(context,"thread/verification/evidence/record",{threadId,turnId,evidence}).catch(()=>{});
           }
           if(message.error){pending.reject(new Error(message.error.message||"Request declined"));return}
-          if(pending.method!=="item/tool/requestApproval"){pending.resolve(message.result);return}
+          pending.answeredBy=context;if(pending.method!=="item/tool/requestApproval"){pending.resolve(message.result);return}
           answerApproval(context,message.id,pending,message.result).catch(error=>{
             log(error?.stack||String(error));emit("error",{threadId:pending.threadId,message:"What you asked for with your refusal could not be done: "+(error?.message||error)});
           });
