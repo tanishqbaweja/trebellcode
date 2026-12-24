@@ -6,6 +6,7 @@ import { FramePlayer, type FrameSequence } from "../player/frame-player";
 import { answer, modelCall, ms, newestTurns, phase, thread, THREAD, TIMELINE_FEATURES, turn } from "../player/sequences";
 import type { ItemRecord } from "../store/records";
 import { createTrebellStore, turnItemList, turnItems, turnKey, type TrebellStore } from "../store/store";
+import { withItems, withPhase, withThread, withTurnRecord } from "../store/timeline";
 import { foldWords, liveLine, providerName, sendLine, workingLine, type LiveLine, type WorkingLine } from "./lines";
 import { threadRowsSelector } from "./rows";
 
@@ -92,6 +93,63 @@ test("CONV-LIVE-01 d: the next turn, sent after a switch of model and access lev
   assert.equal(first(20).working.meta, "Trebell Native, GPT-5.6, Supervised");
   // The clock counts from the turn's start on the server, given in its turn/started.
   assert.equal(first(20).working.clockFrom, ms(7000));
+});
+
+// External sessions can provide tool items and text but no model-call phase. The items are evidence of work,
+// not of a particular model call, start time or provider. Native continues to follow its own phases.
+function observedTurn(runtime: string) {
+  const store = createTrebellStore();
+  const status = { type: "active" as const, activeFlags: [] };
+  store.setState(withThread(store.getState(), { id: THREAD, runtime, status }));
+  store.setState(withTurnRecord(store.getState(), THREAD, { id: "outside", status: "inProgress", permissionProfile: "read-only", items: [] }));
+  const rows = threadRowsSelector(THREAD);
+  const changing = (id: string, status: "inProgress" | "completed" | "awaitingApproval", startedAtMs?: number) => {
+    store.setState(withItems(store.getState(), THREAD, "outside", [{ type: "commandExecution", id, command: `check ${id}`, status, startedAtMs }], "replace", { readStarts: true }));
+  };
+  return { store, changing, rows: () => rows(store.getState()), lines: () => linesOf(store, "outside") };
+}
+
+test("CONV-LIVE-01: an external turn with access but no model still names the access it actually ran with", () => {
+  assert.equal(observedTurn("cursor").lines().working.meta, "Cursor, Read only");
+});
+
+test("CONV-LIVE-02: concurrent relay calls stay visible through later text, a fold, completion and Stop with no model phase", () => {
+  const { store, changing, rows, lines } = observedTurn("opencode");
+  const live = () => rows().filter(row => row.kind === "live");
+  assert.equal(live().length, 0, "no phase or tool yet");
+  changing("first", "inProgress", ms(20));
+  const key = live()[0]?.key;
+  assert.ok(key, "the first tool supplies a live row");
+  changing("second", "awaitingApproval");
+  store.setState(withItems(store.getState(), THREAD, "outside", [{ type: "textSegment", id: "words", phase: null, text: "Looking.", reply: null, superseded: null }], "insert"));
+  const line = rows().find(row => row.kind === "turnLine");
+  assert.ok(line);
+  store.getState().choose(THREAD, line.key, false);
+  assert.deepEqual(live().map(row => row.key), [key]);
+  assert.equal(rows().at(-1)?.kind, "live");
+  assert.deepEqual([lines().live?.stepId, lines().live?.more, lines().live?.pulsing, lines().live?.clockFrom], ["second", 1, false, null]);
+  changing("second", "completed");
+  assert.deepEqual([lines().live?.words, lines().live?.more, lines().live?.pulsing], ["check first", 0, true]);
+  store.setState(withPhase(store.getState(), THREAD, "outside", { kind: "stopping", startedAtMs: ms(45) }));
+  assert.equal(lines().live?.stepId, "first");
+  store.setState(withTurnRecord(store.getState(), THREAD, { id: "outside", status: "cancelled", items: [] }, { ended: true }));
+  assert.deepEqual(live(), []);
+});
+
+test("CONV-LIVE-02: a relay's completed step yields to later words, without a made-up model clock", () => {
+  const { store, changing, rows, lines } = observedTurn("claude");
+  changing("test", "completed", ms(20));
+  assert.equal(rows().at(-1)?.kind, "live");
+  assert.deepEqual([lines().live?.stepId, lines().live?.stepStatus], ["test", "done"]);
+  store.setState(withItems(store.getState(), THREAD, "outside", [{ type: "textSegment", id: "reply", phase: null, text: "Done.", reply: null, superseded: null }], "insert"));
+  assert.equal(rows().at(-1)?.kind, "live");
+  assert.deepEqual([lines().live?.stepId, lines().live?.clockFrom], [null, null]);
+});
+
+test("CONV-LIVE-02: a Native command before its phase never invents an extra live row", () => {
+  const { changing, rows } = observedTurn("native");
+  changing("test", "inProgress");
+  assert.equal(rows().some(row => row.kind === "live"), false);
 });
 
 test("CONV-LIVE-02 a: a call's line reads Calling GPT-5.6 with the call's clock, then GPT-5.6 is answering once its text starts to come, the clock going on", async () => {

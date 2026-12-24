@@ -13,6 +13,43 @@ const message = (n: number) => ({ type: "userMessage", id: `user-${n}`, content:
 const final = (n: number) => ({ type: "textSegment", id: `answer-${n}`, phase: "final", text: `Done ${n}`, superseded: null, reply: { itemId: `assistant-${n}`, offset: 0 } });
 const turn = (n: number) => ({ id: `turn-${n}`, status: "completed", itemsView: "full", items: [message(n), final(n)] });
 
+test("WIRE-RESYNC-02: a shown relay thread cannot fall back to resume before the screen sees a replacement hello", async () => {
+  const store = createTrebellStore();
+  const thread = { id: threadId, runtime: "muse", status: { type: "idle" as const } };
+  store.setState({ threads: { byId: { [threadId]: thread }, order: [] } });
+  const sent: string[] = [];
+  const adapter = new TimelineAdapter({ store, transport: { async request(method) { sent.push(method); return { thread }; } } });
+  store.getState().patchConnection({ status: "ready", protocol: 1, features, relayThreads: ["muse"] });
+  adapter.connected(features);
+  adapter.openThread(threadId);
+  await settle();
+  assert.deepEqual(sent, ["trebell/thread/view"]);
+  adapter.dropped();
+  store.getState().patchConnection({ relayThreads: [] });
+  adapter.connected(features);
+  adapter.showThread(threadId);
+  await settle();
+  assert.deepEqual(sent, ["trebell/thread/view"]);
+  assert.equal(adapter.shownThread, null);
+});
+
+test("WIRE-RESUME-01: a view with another owner is not a Native record and does not load pages", async () => {
+  const store = createTrebellStore(), sent: string[] = [];
+  const thread = { id: threadId, runtime: "cursor", status: { type: "idle" as const } };
+  store.setState({ threads: { byId: { [threadId]: thread }, order: [] } });
+  store.getState().patchConnection({ status: "ready", protocol: 1, features, relayThreads: ["cursor"] });
+  const adapter = new TimelineAdapter({ store, newestTurnsOnOpen: true, transport: { async request(method) {
+    sent.push(method);
+    return { thread: { ...thread, runtime: "native", providerMeta: { permissionProfile: "full" } } };
+  } } });
+  adapter.connected(features);
+  adapter.openThread(threadId);
+  await settle();
+  assert.deepEqual(sent, ["trebell/thread/view"]);
+  assert.deepEqual(store.getState().threads.byId[threadId], thread);
+  assert.equal(store.getState().sync.byThread[threadId], "outOfDate");
+});
+
 // The server can run more turns between sockets and pause a page while the new socket streams.
 async function opened(count: number) {
   const store = createTrebellStore();

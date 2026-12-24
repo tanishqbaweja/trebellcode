@@ -65,11 +65,12 @@ import { userResponseTimeout } from "./user-response-timeout.mjs";
 import { RESTART_CONTINUATION_PROMPT } from "./restart-continuation.mjs";
 import { AGENT_SOCKET_FEATURES, answerHello, timelineRead, timelineTurnStatus, windowFrame } from "./window-hello.mjs";
 import { windowRequests } from "./window-requests.mjs";
+import { threadViewParams } from "./ui-protocol/timeline.mjs";
 import { answerThreadTool, browserAnswerReceipt } from "./native-thread-tools.mjs";
-import { SUBMISSION_KEEP_MS, createTurnSubmissions, isSubmitMethod, threadEnvironmentId as resolveThreadEnvironment } from "./turn-submit.mjs";
+import { SUBMISSION_KEEP_MS, createTurnSubmissions, cursorSubmitCheck, isSubmitMethod, threadEnvironmentId as resolveThreadEnvironment } from "./turn-submit.mjs";
 import { PENDING_ORDER, createThreadFeed } from "./thread-feed.mjs";
 import { ThreadFeedMarks } from "./thread-feed-marks.mjs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve as resolvePath } from "node:path";
 
 const IMAGE_MIME={".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".gif":"image/gif",".webp":"image/webp",".bmp":"image/bmp"};
 const TOOL_WRITE_MS=500;
@@ -84,6 +85,9 @@ const RETIRED_NATIVE_TOOL_NAMESPACES=new Set(["trebell_device"]);
 // ACP harnesses, OpenCode and Muse Code run processes per thread; reopening one of their threads does not start them (see
 // thread/resume).
 const LAZY_SESSION_RUNTIMES=new Set(["cursor","grok","antigravity","opencode","muse"]);
+// The GUI opts in only the relay sessions whose live and resumed views have been checked together. Native supplies
+// its own segments, and Codex uses its own socket. A bare relay keeps its original stream unless its caller opts in.
+export { RELAY_THREAD_OWNERS as GUI_RELAY_TEXT_SEGMENTS } from "./relay-thread-view.mjs";
 // The tool kinds whose work ends with the call. A harness that ran any other (a command, a subagent, an MCP tool, a call of no kind)
 // may have left it running past its turn: a dev server or a watcher, or a Grok background task that answers in a wake turn of its own.
 const SETTLED_TOOL_KINDS=new Set(["read","edit","delete","move","search","fetch","switch_mode"]);
@@ -777,8 +781,8 @@ function agentQueue(state,threadId){
   return Array.isArray(queue)?queue.map(item=>({...item,input:[...(item.input||[])]})):[];
 }
 
-function saveAgentQueue(state,threadId,queue){
-  state?.updateThreadMeta?.(threadId,{queuedSubmissions:queue});
+function saveAgentQueue(state,threadId,queue,submitReceipt=null){
+  state?.updateThreadMeta?.(threadId,{queuedSubmissions:queue},submitReceipt);
   return queue;
 }
 
@@ -968,7 +972,7 @@ function tokenUsageOf(update){
 // services), the GUI server's own; submissionKeepMs: how long a submission's outcome is kept after it ends (WIRE-SUBMIT-05).
 // codexThreads: what the GUI server saw of Codex's threads on the Codex socket (src/codex-feed-status.mjs), for the thread feed's records
 // of the threads Codex keeps, which the relay does not hold (WIRE-FEED-03); null where no Codex runs.
-export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,nativeThreadTools={},prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null,harnessTextSegments=[]}={}){
+export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,nativeThreadTools={},prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null,harnessTextSegments=[],relaySubmit=[]}={}){
   const wss=new WebSocketServer({noServer:true});
   // Each change to sessions arms or stops the idle sweep below (armSessionSweep), as does a session the sweep comes to keep (keepSession).
   const sessions=new (class extends Map{set(key,value){super.set(key,value);armSessionSweep();return this}delete(key){const had=super.delete(key);if(had)armSessionSweep();return had}clear(){super.clear();armSessionSweep()}})();
@@ -1360,6 +1364,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // starting the harness again after the relay closed or in the environment it left.
       const generation=sessionGeneration;await starting.catch(()=>{});
       if(generation!==sessionGeneration)throw restartedWhileStarting();
+      // A fork joining a submitted Cursor start uses the session just as a fork arriving after startup does.
+      // Reopening it from the old thread record here could turn Read only back into Auto-accept edits.
+      if(thread.runtime==="cursor"&&!options.freshIfLost&&submissions.underWay(thread.id)&&sessions.has(thread.id))return usedSession(sessions.get(thread.id));
       return ensureSession(threadStore.get(thread.id)||thread,context,options);
     }
     const run=startSession(thread,context,options);sessionStarts.set(thread.id,run);
@@ -1477,9 +1484,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // (closeThreadSession) or by a close or reset of the relay, and closeSessions stops waiting for a check still running (resetWaits).
   const sessionHarnesses=new WeakMap(),resetWaits=new Set(),closedSessions=new WeakSet();
   // The relay harnesses whose reply text the relay itself cuts into stretches at their tool calls, as textSegment items for the windows
-  // that read segments (relaySegmentText): only those harnessTextSegments names, none unless the relay is told, as M1's live turns are
-  // Trebell Native's, whose session reports its own segments; S2-2 turns it on for every relay harness. segmentedSessions: their sessions.
-  const segmentedHarnesses=new Set((Array.isArray(harnessTextSegments)?harnessTextSegments:[]).map(String)),segmentedSessions=new WeakSet();
+  // that read segments (relaySegmentText). The GUI names the harnesses to segment. Native reports its own segments.
+  // Track the session, not the selected profile: the person can switch while a turn is still running.
+  const segmentedHarnesses=new Set(Array.isArray(harnessTextSegments)?harnessTextSegments:[]),segmentedSessions=new WeakSet();
+  // The GUI opts into sends separately from reads. A relay without the model and profile checks cannot opt in.
+  const cursorSubmit=Array.isArray(relaySubmit)&&relaySubmit.length===1&&relaySubmit[0]==="cursor"&&segmentedHarnesses.has("cursor")
+    &&typeof submitServices?.models==="function"&&typeof runtimeManager.activeInstance==="function"&&typeof runtimeManager.instances==="function"&&typeof state?.settings==="function";
   const failedWhereItRuns=(harness,error,generation,session=null)=>Boolean(harness)&&typeof runtimeManager.recheck==="function"&&!isHarnessSessionLost(error)&&!isSessionRefusal(error)&&!(session&&closedSessions.has(session))&&!closing&&generation===sessionGeneration;
   // The relay closes a thread's session whose turn may still run (an archive, a delete, a profile switch): whatever error the harness
   // ends that prompt with, the relay caused it. What that session still asked of the person goes with it (closeSession).
@@ -1511,8 +1521,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // freshIfLost: a turn is about to run, so a conversation the harness lost continues in a fresh session (see below); opening,
   // forking, compacting and rewinding a thread keep the lost-session error.
-  async function startSession(thread,context,{permissionMode=null,model=null,freshIfLost=false,compactSignal=null}={}){
+  async function startSession(thread,context,{permissionMode=null,model=null,freshIfLost=false,compactSignal=null,checkSelection=null}={}){
     if(closing)throw new Error("The relay closed before the harness started.");
+    checkSelection?.();
     const generation=sessionGeneration;
     if(thread?.runtime==="native"){
       const storedNamespaces=Array.isArray(thread.providerMeta?.dynamicToolNamespaces)?thread.providerMeta.dynamicToolNamespaces:[],activeNamespaces=expandableNativeToolNamespaces(storedNamespaces);
@@ -1544,15 +1555,18 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // of its own, never the store's shared one.
     if(threadStore.isShared?.(thread))thread=threadStore.get(thread.id)||thread;
     const effectivePermissionMode=normalizePermissionMode(permissionMode||thread.providerMeta?.permissionProfile||"supervised");
+    checkSelection?.();
     const instances=runtimeManager.instances();
-    const instance=instances.find(item=>item.id===thread.runtimeInstanceId)||instances.find(item=>item.kind===thread.runtime)||runtimeManager.activeInstance();
+    const instance=checkSelection?instances.find(item=>item.id===(thread.runtimeInstanceId??thread.providerMeta?.runtimeInstanceId)&&item.kind===thread.runtime&&item.enabled!==false)
+      :instances.find(item=>item.id===thread.runtimeInstanceId)||instances.find(item=>item.kind===thread.runtime)||runtimeManager.activeInstance();
+    if(!instance)throw new Error("The selected profile is no longer available.");
     if(instance.kind==="codex")throw new Error("Codex uses the native Codex relay");
     const environmentId=sessionEnvironment(thread);
     // The start checks again a Muse Code whose model list failed (starting), and a harness that cannot run refuses it in the words
     // of its check's reason, when it has one, not those for Settings (its Refresh). An install of it on its way ends first, so the
     // check reads the binary the session will start.
-    await runtimeManager.untilInstalled?.(instance.kind);compactSignal?.throwIfAborted();
-    const status=await runtimeManager.probe(instance,{environmentId,starting:true});compactSignal?.throwIfAborted();
+    await runtimeManager.untilInstalled?.(instance.kind);compactSignal?.throwIfAborted();checkSelection?.();
+    const status=await runtimeManager.probe(instance,{environmentId,starting:true});compactSignal?.throwIfAborted();checkSelection?.();
     if(!status.available)throw new Error(status.reason||status.message||`${status.name} is unavailable`);
     // A profile on an API key starts only with its key, whatever status was kept from before the key went (keyRefusal): without it the
     // harness would run on a login of its own.
@@ -1794,6 +1808,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     catch(error){
       reportModels();await runtime.close().catch(()=>{});
       if(ended())throw restartedWhileStarting();
+      checkSelection?.();
       // A harness that no longer has the thread's conversation continues it in one fresh session, whose first prompt hands the
       // earlier messages over. A harness that cannot run at all fails as it is, and so does the
       // fresh session's start: a lost conversation never loops.
@@ -1804,6 +1819,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       catch(freshError){reportModels();await runtime.close().catch(()=>{});if(ended())throw restartedWhileStarting();recordResumeFallback(thread,{...lost,sessionId:null,error:freshError});throw await startFailure(freshError)}
     }
     if(ended()){await runtime.close().catch(()=>{});throw restartedWhileStarting()}
+    // A stale cold start must not publish its session or overwrite this thread's saved model.
+    try{checkSelection?.()}catch(error){await runtime.close().catch(()=>{});throw error}
     sessionHarnesses.set(runtime,harness);if(segmentedHarnesses.has(instance.kind))segmentedSessions.add(runtime);
     reportModels();sessionModelReports.set(runtime,reportModels);
     const discoveredMeta=threadMetadata(thread.id)?.providerMeta||{};
@@ -2035,8 +2052,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const assistant=String(text||"").trim();if(!assistant)return;
     const item={type:"agentMessage",id:`assistant-${turnId}`,text:assistant,phase:null,memoryCitation:null,delivery:null,questions:null};
     threadStore.addItem(threadId,turnId,item);
-    const held=replyHeldBySegment(peekThread(threadId)?.turns?.find(turn=>turn.id===turnId),item.id);
-    emit("item/completed",{threadId,turnId,item,completedAtMs:now()},held?notToSegmentWindows:null);
+    const stored=peekThread(threadId)?.turns?.find(turn=>turn.id===turnId);
+    const held=replyHeldBySegment(stored,item.id),completedAtMs=now();
+    const saved=held?stored.items.find(entry=>entry.id===item.id):null;
+    const identified=saved&&saved.text!==item.text?toIdentityWindows("item/completed",{threadId,turnId,item:saved,completedAtMs}):null;
+    emit("item/completed",{threadId,turnId,item,completedAtMs},held?hello=>hello.features.has("segments")?null:identified?.(hello):null);
   }
   // The turns Force stop ended (turn/forceStop), by id: what their prompts settle with later is not theirs to say.
   const forceEnded=new Set();
@@ -2140,11 +2160,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       items.push(withLiveTool(threadId,turnId,entry.start.item));
     }
     // Mask the whole reply before the record bounds it. The open stretch uses the same mask, even across an earlier call.
-    const turn=session?.__segments,relay=turn?.turnId===turnId&&turn.reply!=null?syncStretches(turn):null;
+    const turn=session?.__segments,relay=turn?.turnId===turnId&&turn.reply!=null?syncStretches(turn,{snapshot:true}):null;
     for(const {kept,item} of openTurnItems(session,threadId,turnId,{whole:true})){
       if(!kept)continue;
-      // Open calls can precede the stretch in this record. Only the stretch takes the masked text.
-      items.push(relay?.open&&item.id===turn.open.id?{...item,text:relay.open.text}:item);
+      // When a header spans tools, more than one stretch may still need its original position after a crash.
+      const waiting=relay?.pending.find(part=>part.id===item.id);
+      if(waiting)items.push({...item,text:waiting.text,position:{at:waiting.at,offset:waiting.offset}});
+      else items.push(relay?.open&&item.id===turn.open.id?{...item,text:relay.open.text}:item);
     }
     // A clean quit closes the stretches before saving. Still mask the merged text first: a bound inside a long value
     // separates the tail from the header that tells the store to mask it.
@@ -2302,7 +2324,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const recovery=thread.recovery;if(!recovery?.pending||!thread.providerSessionId||recoveryInFlight.has(thread.id))continue;
       recoveryInFlight.add(thread.id);
       try{
-        const goal=assertGoalBudget(thread.id),session=await ensureSession(thread,context,{model:thread.model||null,freshIfLost:true});const turn=threadStore.restartTurn(thread.id,recovery.turnId);
+        // A restart can resend the saved draft. Its private receipt distinguishes this work from a classic turn,
+        // including on a fork whose only stored profile is in providerMeta.
+        const submitted=thread.runtime==="cursor"&&threadStore.hasSubmittedTurn?.(thread.id,recovery.turnId);
+        const checkSelection=submitted?cursorSubmitCheck(thread,cursorSelected):null;
+        checkSelection?.();
+        const goal=assertGoalBudget(thread.id),session=await ensureSession(thread,context,{model:thread.model||null,freshIfLost:true,checkSelection});
+        checkSelection?.();
+        const turn=threadStore.restartTurn(thread.id,recovery.turnId);
         if(!turn)throw new Error("Interrupted turn was not found");
         if(session instanceof NativeAgentSession)session.__liveTurnId=turn.id;
         session.__assistant="";session.__usage=null;emit("turn/started",{threadId:thread.id,turn});emit("thread/status/changed",{threadId:thread.id,status:{type:"active",activeFlags:[]}});
@@ -2318,6 +2347,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{remote:threadRunsRemote(thread),home:documentHome});
         const delivered=unsent?awaitDelivery(thread.id,turn.id):null;
         const promptOptions={messageId:newId(),agent:thread.agent||null,...(thread.runtime==="native"?nativePromptBudgets(goal):{}),...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
+        if(checkSelection)promptOptions.checkSelection=checkSelection;
         settlePrompt({thread,turn,session,promptPromise:session.prompt(prompt,promptOptions),model:thread.model||null,context,resend:claudeLostSessionResend({thread,turn,session,input,durable,promptOptions,excludeTurnId:unsent?turn.id:null,delivered})});
       }catch(error){
         // The open window says what the turn stores, so the error reads the same live and after a reload.
@@ -2358,9 +2388,28 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // resets or its reply's deltas, which every other window gets as before (WIRE-SEGMENT-02, WIRE-SEGMENT-03). Trebell Native's session
   // reports its segments (streamSegments); the relay cuts the reply of a harness it is told to into stretches itself (segmentedSessions).
   function textShape(source){return source?.streamSegments===true||segmentedSessions.has(source)?notToSegmentWindows:null}
-  // A Native reply delta's shape: what the session's text shape gives (none for a window that reads segments), else its form with its item's
-  // id and offset for a window that takes streamIdentity.
-  function nativeReplyShape(shape,params){
+  // Only a window reading identities without stretches uses this batch. Classic windows still get the harness's
+  // pieces as they arrive. A pending batch is never part of an item read or a reconnect's starting offset.
+  function offerMergedReply(turn){
+    if(!turn.mergedShown)return publishMergedReply(turn);
+    if(turn.mergedTimer)return;
+    turn.mergedTimer=setTimeout(()=>publishMergedReply(turn),50);turn.mergedTimer.unref?.();
+  }
+  function publishMergedReply(turn,ending=false){
+    if(turn.mergedTimer){clearTimeout(turn.mergedTimer);turn.mergedTimer=null}
+    const {threadId,turnId}=turn,shown=turn.mergedShown??"",offset=shown.length;
+    const environment=threadStore.env,whole=redactSecretText(turn.reply,{environment});
+    const text=ending?whole:stableReplyPrefix(whole,{environment});
+    if(text.length<=offset||!text.startsWith(shown))return;
+    turn.mergedShown=text;
+    let wire=null;
+    for(const context of socketContexts){
+      if(!isOpen(context)||!context.hello?.features.has("streamIdentity")||readsSegments(context))continue;
+      wire??=JSON.stringify({method:"item/agentMessage/delta",params:{threadId,turnId,itemId:`assistant-${turnId}`,offset,delta:text.slice(offset)}});
+      context.ws.send(wire);
+    }
+  }
+  function replyShape(shape,params){
     const identity=toIdentityWindows("item/agentMessage/delta",params);
     return hello=>{const own=typeof shape==="function"?shape(hello):undefined;return own===undefined?identity(hello):own};
   }
@@ -2393,7 +2442,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   function startSegment(turn,key=null,start=null){
     if(turn.open)closeSegment(turn,turn.open,{phase:"commentary"});
     turn.count++;const id=textSegmentId(turn.turnId,turn.count);
-    const at=start==null?null:peekThread(turn.threadId)?.turns?.find(entry=>entry.id===turn.turnId)?.items?.length;
+    // A header before a tool may still be waiting for its value. It already owns a position in the live turn.
+    const at=start==null?null:(peekThread(turn.threadId)?.turns?.find(entry=>entry.id===turn.turnId)?.items?.length??0)+turn.stretches.filter(part=>!part.item).length;
     const segment=turn.open={key:key??id,number:turn.count,id,text:"",shown:"",pending:false,timer:null,later:[],stored:false,start,at,startedAtMs:now()};
     emitSegment("item/started",{threadId:turn.threadId,turnId:turn.turnId,item:{type:TEXT_SEGMENT,id,phase:null,text:"",reply:null,superseded:null},startedAtMs:segment.startedAtMs});
     return segment;
@@ -2404,14 +2454,16 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(!segment.shown){flushSegment(turn,segment);return}
     if(!segment.timer){segment.timer=setTimeout(()=>{segment.timer=null;if(turn.open===segment)flushSegment(turn,segment)},50);segment.timer.unref?.()}
   }
-  function flushSegment(turn,segment,{closing=false}={}){
+  function flushSegment(turn,segment){
     if(segment.timer){clearTimeout(segment.timer);segment.timer=null}if(!segment.pending)return;
-    // Relay offsets count what the window has, not the raw words masked out of the merged reply. A later piece can
-    // lengthen a masked word without adding a character. Only a completion can revise an already displayed prefix.
-    const open=segment.start==null?null:syncStretches(turn,{closing}).open;
-    segment.pending=open?.held===true;
-    const shown=open?.text??segment.text,offset=segment.shown.length;
-    if(shown.length<=offset||(segment.start!=null&&!shown.startsWith(segment.shown)))return;
+    segment.pending=false;
+    const shown=segment.start==null?segment.text:syncStretches(turn).open.text;
+    advanceSegment(turn,segment,shown);
+  }
+  // Each offset counts the characters this window has, not the raw words that the display masked out.
+  function advanceSegment(turn,segment,shown){
+    const offset=segment.shown.length;
+    if(shown.length<=offset||!shown.startsWith(segment.shown))return;
     segment.shown=shown;
     emitSegment("item/agentMessage/delta",{threadId:turn.threadId,turnId:turn.turnId,itemId:segment.id,offset,delta:shown.slice(offset)});
   }
@@ -2421,37 +2473,46 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // A tool can stand between a credential's header and its value. Mask the merged text as the store does (keepTurnReply trims
   // first), then take each stretch from that result. Keep the outer blanks in the stretches, not in the reply offsets. This runs
-  // at a batch flush, close or live save. A later word can complete a mask that also changed an earlier stretch.
-  function syncStretches(turn,{closing=false}={}){
+  // at a batch flush, close or live save. A tool ends the stretch, not necessarily the header. Keep its unfinished
+  // spelling open at the original position until the next word or the end of the turn settles the text.
+  function syncStretches(turn,{ending=false,snapshot=false}={}){
     const raw=turn.reply,trimmed=raw.trim(),lead=raw.length-raw.trimStart().length,tail=lead+trimmed.length;
     const parts=turn.open?[...turn.stretches,turn.open]:turn.stretches;
     const positions=parts.flatMap(part=>[part.start,part.end??raw.length]).map(pos=>Math.min(trimmed.length,Math.max(0,pos-lead)));
-    const {text,offsets}=redactReplyText(trimmed,positions,{environment:threadStore.env});
+    const environment=threadStore.env;
+    const {text,offsets}=redactReplyText(trimmed,positions,{environment});
+    const whole=raw.slice(0,lead)+text+raw.slice(tail);
+    const prefix=ending?whole:stableReplyPrefix(whole,{environment,snapshot});
+    const pending=[];
     let open=null;
     for(const [index,part] of parts.entries()){
       const offset=offsets[2*index],end=part.end??raw.length;
       const slice=raw.slice(part.start,Math.min(lead,end))+text.slice(offset,offsets[2*index+1])+raw.slice(Math.max(tail,part.start),end);
-      if(part===turn.open){open={text:slice,offset};continue}
+      const from=part.start<lead?part.start:lead+offset;
+      const available=slice.slice(0,Math.max(0,prefix.length-from));
+      if(part===turn.open){open={text:available,offset};continue}
+      if(!part.item){
+        if(snapshot){pending.push({id:part.id,at:part.at,text:available,offset});continue}
+        advanceSegment(turn,part,available);
+        if(available.length<slice.length)continue;
+      }
       const reply=part.reason?null:{itemId:`assistant-${turn.turnId}`,offset};
       const previous=part.item;
       if(previous&&previous.text===slice&&previous.phase===part.phase&&previous.reply?.offset===reply?.offset)continue;
       part.item=storedTextSegment({turnId:turn.turnId,number:part.number,phase:part.phase,text:slice,reply,superseded:part.reason?{reason:part.reason}:null});
       writeSegment(turn,part.item,part.at);
     }
-    const reply=raw.slice(0,lead)+text+raw.slice(tail);
-    if(open&&!closing){
-      const prefix=stableReplyPrefix(open.text,{environment:threadStore.env}),held=open.text.length-prefix.length;
-      if(held)return {reply:reply.slice(0,-held),open:{text:prefix,offset:open.offset,held:true}};
-    }
-    return {reply,open};
+    return {reply:prefix,open,pending};
   }
-  function closeSegment(turn,segment,{phase,reason=null}){
-    flushSegment(turn,segment,{closing:true});if(turn.open===segment)turn.open=null;
+  function closeSegment(turn,segment,{phase,reason=null,ending=false}){
     if(segment.start!=null){
-      const {number,start,at}=segment;
-      turn.stretches.push({number,start,end:start+segment.text.length,at,phase,reason});
-      syncStretches(turn);
+      if(segment.timer)clearTimeout(segment.timer);
+      turn.open=null;
+      const {id,number,start,at,shown,startedAtMs}=segment;
+      turn.stretches.push({id,number,start,end:start+segment.text.length,at,phase,reason,shown,startedAtMs});
+      syncStretches(turn,{ending});
     }else{
+      flushSegment(turn,segment);if(turn.open===segment)turn.open=null;
       const reply=!reason&&phase==="final"?{itemId:`assistant-${turn.turnId}`,offset:0}:null;
       const item=storedTextSegment({turnId:turn.turnId,number:segment.number,phase,text:segment.text,reply,superseded:reason?{reason}:null});
       turn.closed.set(segment.key,{id:segment.id,number:segment.number,superseded:Boolean(reason)});
@@ -2479,10 +2540,15 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // rather than send the text again. A Stop, failure, retry stall or quit leaves commentary, as does moving on from an old turn.
   function endSegments(source,threadId,{turnId=null,completed=false,reply=null}={}){
     const turn=source?.__segments;if(!turn||(turnId&&turn.turnId!==turnId))return;delete source.__segments;
+    if(turn.mergedTimer)clearTimeout(turn.mergedTimer);
     if(turn.threadId!==threadId){if(turn.open)keepLaterItems(turn.open);return}
     if(reply!=null&&turn.reply!=null&&reply.length<turn.reply.length)replaceDiagnostic(turn,reply);
-    if(turn.open)closeSegment(turn,turn.open,{phase:completed&&turn.open.start!=null?"final":"commentary"});
-    else if(completed&&turn.stretches.length){turn.stretches.at(-1).phase="final";syncStretches(turn)}
+    if(turn.open)closeSegment(turn,turn.open,{phase:completed&&turn.open.start!=null?"final":"commentary",ending:true});
+    else if(turn.stretches.length){
+      if(completed)turn.stretches.at(-1).phase="final";
+      syncStretches(turn,{ending:true});
+    }
+    if(turn.reply!=null)publishMergedReply(turn,true);
   }
   // The segment of the turn its session has open now, if any.
   function openSegment(source,turnId){const turn=source?.__segments;return turn?.turnId===turnId?turn.open:null}
@@ -2516,6 +2582,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(!/^\0*[\p{L}\p{N}\p{M}\p{Pc}\u200d\udc00-\udfff]/u.test(text))closeSegment(turn,turn.open,{phase:"commentary"});
     }
     turn.reply=session.__assistant;
+    offerMergedReply(turn);
     if(turn.open)return growSegment(turn,turn.open,text,session);
     let waiting=turn.waiting;if(waiting)waiting.text+=text;else waiting=turn.waiting={text:said,at};
     if(!waiting.text.trim())return;
@@ -2597,7 +2664,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // far, the piece still waiting for its 50 ms batch included, for the record a Trebell that stops keeps.
   function openTurnItems(session,threadId,turnId,{whole=false}={}){
     const id=String(threadId),items=[],own=state=>state?.turnId===turnId&&String(state.threadId)===id;
-    const segment=own(session?.__segments)?session.__segments.open:null;
+    const turn=own(session?.__segments)?session.__segments:null,segment=turn?.open;
+    for(const part of turn?.stretches??[]){
+      if(part.item)continue;
+      items.push({at:part.at,item:{type:TEXT_SEGMENT,id:part.id,startedAtMs:part.startedAtMs,phase:null,text:part.shown,reply:null,superseded:null},open:true,kept:true,segmentsOnly:true});
+    }
     if(segment){
       items.push({at:segment.at,item:{type:TEXT_SEGMENT,id:segment.id,startedAtMs:segment.startedAtMs,phase:null,text:whole?segment.text:segment.shown,reply:null,superseded:null},open:true,kept:true,segmentsOnly:true});
       for(const later of segment.later)items.push({item:later.item,open:false,kept:true,segmentsOnly:isNativeReasoning(later.item,turnId)});
@@ -2609,7 +2680,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     return items;
   }
   // The reply a running turn has written so far, as a classic window's draft shows it: the Native draft on show, else the reply's text.
-  function replySoFar(session,turnId){
+  function replySoFar(context,session,turnId){
+    if(segmentedSessions.has(session)&&context?.hello?.features.has("streamIdentity")){
+      return session.__segments?.turnId===turnId?session.__segments.mergedShown??"":"";
+    }
     const draft=session?.__nativeDraft?.turnId===turnId?session.__nativeDraft:null;
     return session?(draft?draft.emitted:String(session.__assistant||"")):"";
   }
@@ -2619,7 +2693,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   function liveTurnItems(context,threadId,turnId){
     const session=sessions.get(String(threadId)),segments=readsSegments(context);
     const entries=openTurnItems(session,threadId,turnId).filter(entry=>segments||!entry.segmentsOnly);
-    const reply=segments&&(session?.streamSegments===true||segmentedSessions.has(session))?"":replySoFar(session,turnId);
+    const reply=segments&&(session?.streamSegments===true||segmentedSessions.has(session))?"":replySoFar(context,session,turnId);
     if(reply)entries.push({item:{type:"agentMessage",id:`assistant-${turnId}`,text:reply,phase:null,memoryCitation:null,delivery:null,questions:null},open:true,kept:false,segmentsOnly:false});
     return entries;
   }
@@ -2712,10 +2786,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(draft?.emitted&&text.startsWith(draft.emitted)){const rest=text.slice(draft.emitted.length);if(rest)emit("item/agentMessage/delta",{threadId,turnId:draft.turnId,itemId:draft.itemId,delta:rest,offset:draft.emitted.length},shape)}
       else{
         if(draft?.emitted)emit("item/agentMessage/reset",{threadId,turnId:draft.turnId,itemId:draft.itemId,reason:"replaced",chars:draft.emitted.length},shape);
-        // Trebell Native's reply that no draft showed, or that a reset took back, goes on from the reply so far (the draft a reset clears is
-        // none of it): a window that takes streamIdentity gets it with the reply item's id and that offset. A relay harness's text keeps its
-        // frames for every window that does not get it as stretches (relaySegmentText); S2-2 gives them its item's id and offset.
-        if(text&&turnId)emit("item/agentMessage/delta",{threadId,turnId,delta:text},holder instanceof NativeAgentSession?nativeReplyShape(shape,{threadId,turnId,itemId:`assistant-${turnId}`,offset:String(session?.__assistant||"").length,delta:text}):shape);
+        // A negotiated relay reply goes through the masked batch below. Leave the original pieces for classic windows only.
+        if(text&&turnId){
+          const forWindow=segmentedSessions.has(holder)?hello=>hello.features.has("streamIdentity")?null:shape(hello)
+            :holder instanceof NativeAgentSession?replyShape(shape,{threadId,turnId,itemId:`assistant-${turnId}`,offset:String(session?.__assistant||"").length,delta:text}):shape;
+          emit("item/agentMessage/delta",{threadId,turnId,delta:text},forWindow);
+        }
       }
       // Where the harness's own text starts in the merged reply: after the break the relay put before it, if any.
       const at=String(session?.__assistant||"").length+String(text).length-String(said).length;
@@ -2894,10 +2970,28 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // The stored thread as the window reads it, for a read that pages it: a page counts its items, and its cursors name them, among the
   // items the window reads.
   const windowThread=(context,thread)=>readsSegments(context)?threadWithSegments(thread):threadWithoutTextSegments(thread);
+  // The read part of a resume, also used without a session by trebell/thread/view. Cursors count the window's own items.
+  function resumeSnapshot(context,thread,params){
+    const resumed=agentThreadResumePayload(windowThread(context,peekThread(thread.id)),params),collaborationMode=thread.runtime==="claude"||thread.runtime==="cursor"?resumed?.thread?.settings?.collaborationMode:null;
+    // A turn still running gives its reply so far, which the thread stores only once the turn ends. A window that reads segments
+    // gets the open items with their text so far instead, so subsequent deltas continue from the same offsets (WIRE-RESUME-01).
+    const turn=lastTurnOf(thread.id),running=turn?.status==="inProgress",liveText=running?replySoFar(context,sessions.get(thread.id),turn.id):"";
+    const liveTurn=running&&context?.hello?.features.has("timeline")?liveTurnFor(context,thread.id,turn.id):null;
+    const liveTurns=resumed?.thread?.turns?.length?withLiveWork(thread.id,withCutOffCalls(resumed.thread.turns)):null,live=liveTurns&&liveTurns!==resumed.thread.turns?{thread:{...resumed.thread,turns:liveTurns}}:{};
+    return {...resumed,...live,...(collaborationMode?.mode?{collaborationMode}:{}),...(liveText&&!readsSegments(context)?{trebellLiveReply:{turnId:turn.id,text:liveText}}:{}),...(liveTurn?{liveTurn}:{})};
+  }
   // internal: what only the server passes with a request it makes itself, never a window (the submit's, src/turn-submit.mjs): the
   // client id its message keeps (clientId), a turn whose requests go to the window that submitted it (submitted), a queued follow-up's
   // client id (clientMessageId) and onSend, which is given a turn/start's place among the thread's waiting sends, for a cancel.
   async function request(context,method,params={},internal={}){
+    // A viewer observes the stored owner and any live work. It must not touch session use, select a runtime or probe one.
+    if(method==="trebell/thread/view"){
+      const owners=context?.hello?.relayThreads;
+      if(!owners)throw Object.assign(new Error(`Unsupported external-agent RPC method: ${method}`),{code:-32601});
+      const checked=threadViewParams.safeParse(params),thread=checked.success?peekThread(checked.data.threadId):null;
+      if(!thread||!owners.includes(thread.runtime))throw Object.assign(new Error("This thread is not available to view."),{code:-32602});
+      return resumeSnapshot(context,thread,{excludeTurns:true});
+    }
     const threadId=params?.threadId?String(params.threadId):"";if(!threadId)return windowRead(context,method,await serveRequest(context,method,params,null,internal));
     // Send now moves a submitted message out of the queue, then either steers it or puts it back. Only the socket that
     // removed it can use that row, once. Take its input and identities from the relay, never from a supplied client id.
@@ -2918,6 +3012,21 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const live=sessions.get(threadId);if(live)sessionUsed.set(live,now());
     }
   }
+  // A classic start can fall back to another instance of the same harness. A submitted message cannot: compare the
+  // actual selection, both stored ids and any warm session to the same destination after every wait.
+  function cursorSelected({id,cwd,instanceId}){
+    const selected=readSettings(),thread=threadMetadata(id);
+    // A managed environment can change hosts without changing id or folder. Only an explicit local thread is bound.
+    if(!cursorSubmit||!instanceId||!cwd||thread?.runtime!=="cursor"||thread.cwd!==cwd||thread.archived
+      ||selected.agentRuntime!=="cursor"||runtimeManager.activeRuntime()!=="cursor"||selected.agentRuntimeInstanceId!==instanceId
+      ||selected.activeEnvironmentId!=null||thread.providerMeta?.environmentId!==null
+      ||(thread.runtimeInstanceId??thread.providerMeta?.runtimeInstanceId)!==instanceId
+      ||(thread.providerMeta?.runtimeInstanceId??instanceId)!==instanceId)return false;
+    const matches=instance=>instance?.id===instanceId&&instance.kind==="cursor"&&instance.enabled!==false;
+    if(!matches(runtimeManager.activeInstance())||!runtimeManager.instances().some(matches)||threadRuntimeCwd(thread,null)!==cwd)return false;
+    const session=sessions.get(id),held=session&&sessionHarnesses.get(session);
+    return !session||(session instanceof AcpAgentSession&&!session.remoteIo&&session.cwd===resolvePath(cwd)&&matches(held?.instance)&&held.environmentId===null);
+  }
   // The person's sends as one request each (docs/ui-spec/15-wire.md WIRE-SUBMIT-01 to WIRE-SUBMIT-05), for the windows whose hello
   // switched submit on. They start threads and turns through the relay's own requests, as the submitting window's.
   // A thread whose turn/start is on its way (waitingSends) has a turn under way that does not exist yet, which a submit with no
@@ -2926,8 +3035,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   const submissions=createTurnSubmissions({
     request,notify:(context,method,params)=>{notifyWindow(context,method,params);if(params?.threadId)threadFeed?.touch(params.threadId)},
     activeRuntime:()=>runtimeManager.activeRuntime(),threadOf:threadMetadata,storedThread:peekThread,lastTurnOf:id=>lastTurnOf(String(id||"")),starting:id=>waitingSends.has(String(id||"")),
+    storedSubmit:(hash,opening)=>threadStore.submitReceipt?.(hash,opening),
     settings:readSettings,threadMeta:id=>state?.threadMeta?.(id)||{},updateThreadMeta:(id,patch)=>state?.updateThreadMeta?.(id,patch),
-    services:submitServices||{},log,now,newId,keepMs:submissionKeepMs,
+    cursorSelected:cursorSubmit?cursorSelected:null,services:submitServices||{},log,now,newId,keepMs:submissionKeepMs,
   });
   // The thread feed (docs/ui-spec/15-wire.md WIRE-FEED-01 to WIRE-FEED-04), for the windows whose hello switched threadFeed on: every
   // stored thread of every harness, the relay's and Codex's. A relay thread works while its turn runs, reads stopping once a Stop is taken
@@ -3086,18 +3196,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // that no longer has the thread's conversation does not fail the open either: the saved transcript shows, and the next
       // turn continues the thread in a fresh session, as it does for the lazy harnesses.
       if(!LAZY_SESSION_RUNTIMES.has(thread.runtime))await ensureSession(thread,context,{model:params.model||thread.model}).catch(error=>{if(!isHarnessSessionLost(error))throw error});
-      // The thread as the window reads it, a classic window without segments: a resume without its turns names the last of its items in
-      // its cursor.
-      const resumed=agentThreadResumePayload(windowThread(context,peekThread(thread.id)),params),collaborationMode=thread.runtime==="claude"||thread.runtime==="cursor"?resumed?.thread?.settings?.collaborationMode:null;
-      // A turn still running gives its reply so far, which the thread stores only once the turn ends: the thread opened again shows
-      // it from its start, and the deltas sent after this answer go on from it. A Native draft on show is that reply meanwhile. A window
-      // whose hello switched the timeline on gets the running turn itself (liveTurn): its items so far in order, the open ones with their
-      // text so far, which for a window that reads segments stands in for the reply so far (WIRE-RESUME-01).
-      const turn=lastTurnOf(thread.id),running=turn?.status==="inProgress",liveText=running?replySoFar(sessions.get(thread.id),turn.id):"";
-      const liveTurn=running&&context?.hello?.features.has("timeline")?liveTurnFor(context,thread.id,turn.id):null;
-      // The composer shows the collaboration mode the thread last ran in (Claude Code's and Cursor's Plan mode).
-      const liveTurns=resumed?.thread?.turns?.length?withLiveWork(thread.id,withCutOffCalls(resumed.thread.turns)):null,live=liveTurns&&liveTurns!==resumed.thread.turns?{thread:{...resumed.thread,turns:liveTurns}}:{};
-      return {...resumed,...live,...(collaborationMode?.mode?{collaborationMode}:{}),...(liveText&&!readsSegments(context)?{trebellLiveReply:{turnId:turn.id,text:liveText}}:{}),...(liveTurn?{liveTurn}:{})};
+      return resumeSnapshot(context,thread,params);
     }
     if(method==="thread/items/list"){
       // A page counts its items, and its cursors name them, among the items the window reads: a classic window's are the thread's
@@ -3335,7 +3434,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A follow-up the submit queued keeps its message's client id (clientMessageId), which its turn's message stores once it starts;
       // one a window queues itself keeps none, as before.
       const queue=agentQueue(state,params.threadId),queuedSubmission={id:newId(),input:params.input,clientUserMessageId:String(params.clientUserMessageId||""),...(dynamicToolNamespaces.length?{dynamicToolNamespaces}:{}),...(internal.clientMessageId?{clientMessageId:String(internal.clientMessageId)}:{})};
-      queue.push(queuedSubmission);saveAgentQueue(state,params.threadId,queue);
+      queue.push(queuedSubmission);saveAgentQueue(state,params.threadId,queue,internal.submitReceipt);
       if(isOpen(context))queuedWindows.set(queuedSubmission.id,{sender:context,threadId:params.threadId});
       emit("thread/queue/changed",{threadId:params.threadId});return {queuedSubmission};
     }
@@ -3455,6 +3554,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const claimed=nativeQueueStarting.get(params.threadId);
       if(claimed&&internal.queuedSubmissionId!==claimed)throw Object.assign(new Error("Thread already has an active or pending turn"),{code:-32602});
       let thread=threadStore.get(params.threadId);if(!thread)throw new Error("Thread not found");const turnGoal=assertGoalBudget(thread.id);
+      const {checkSelection}=internal;
+      checkSelection?.();
+      // An older window must not replace the permission level or take over a submitted Cursor start while it waits.
+      if(thread.runtime==="cursor"&&!checkSelection&&submissions.underWay(thread.id))throw new Error("Cursor already has a pending turn");
       // A concurrent start must not replace a live Native turn's window or change its permissions before the session refuses it.
       if(thread.runtime==="native"&&(thread.status?.type==="active"||waitingSends.get(thread.id)?.size>1))throw new Error("Trebell Native already has a running turn");
       // ACP requests name the session, not the prompt. Once a turn owns it a competing start cannot take its questions.
@@ -3467,9 +3570,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A Muse Code message in a mode its held host cannot take (MuseAgentSession.modeRefusal) is refused before its mode is kept: the
       // thread keeps the mode the host runs, which Trebell's policy answers that work's approvals in.
       const heldMuse=sessions.get(thread.id),heldRefusal=heldMuse instanceof MuseAgentSession?heldMuse.modeRefusal(permissionPatch.permissionProfile||thread.providerMeta?.permissionProfile||"supervised"):null;if(heldRefusal)throw new Error(heldRefusal);
-      if(Object.keys(permissionPatch).length||Object.keys(providerPatch).length)thread=threadStore.update(thread.id,{providerMeta:{...(thread.providerMeta||{}),...permissionPatch,...providerPatch}});
+      if(!checkSelection&&(Object.keys(permissionPatch).length||Object.keys(providerPatch).length))thread=threadStore.update(thread.id,{providerMeta:{...(thread.providerMeta||{}),...permissionPatch,...providerPatch}});
       if(thread.runtime==="native"&&Array.isArray(params.dynamicToolNamespaces)&&params.dynamicToolNamespaces.length)thread=(await ensureNativeToolNamespaces(thread,params.dynamicToolNamespaces)).thread;
-      const session=await sessionUnlessStopped(send,ensureSession(thread,context,{model:params.model||thread.model,freshIfLost:true}));
+      // Pass the requested launch permission without saving it until a submitted Cursor start has passed its checks.
+      const setup=checkSelection?{checkSelection,permissionMode:permissionPatch.permissionProfile}:{};
+      const session=await sessionUnlessStopped(send,ensureSession(thread,context,{model:params.model||thread.model,freshIfLost:true,...setup}));
+      checkSelection?.();
       // A message in a mode Muse Code's host cannot take while Muse's own work holds it (a compaction, its report) is refused before its
       // turn starts, so the person keeps their draft and the work goes on (MuseAgentSession.modeRefusal).
       const museRefusal=session instanceof MuseAgentSession?session.modeRefusal():null;if(museRefusal)throw new Error(museRefusal);
@@ -3501,8 +3607,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         if(Object.prototype.hasOwnProperty.call(params,"serviceTier"))session.setServiceTier(params.serviceTier);
         if(Object.prototype.hasOwnProperty.call(params,"modelOptions"))session.setModelOptions(params.modelOptions);
         // Cursor's Plan mode is the composer's collaboration mode, as Claude Code's is.
-        if(thread.runtime==="cursor")applyCollaborationMode(thread,session,params);
-        if(params.model&&params.model!==thread.model){await session.setModel(params.model);threadStore.update(thread.id,{model:session.model||params.model})}
+        if(thread.runtime==="cursor"&&!checkSelection)applyCollaborationMode(thread,session,params);
+        if(params.model&&params.model!==(checkSelection?session.model:thread.model)){
+          await session.setModel(params.model);checkSelection?.();threadStore.update(thread.id,{model:session.model||params.model});
+        }
       }
       // Muse Code takes the composer's Thinking level as its turn's level and the thread's model before the turn; a model it
       // refuses fails the turn with its reason and leaves the thread's model unchanged.
@@ -3527,6 +3635,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A parent may have stopped while this child was starting its session or looking up its model.
       internal.signal?.throwIfAborted();
       if(send?.stopped)throw stoppedBeforeTurn();
+      if(checkSelection){
+        checkSelection();
+        thread=threadStore.update(thread.id,{providerMeta:{...threadMetadata(thread.id).providerMeta,...permissionPatch}});
+        applyCollaborationMode(thread,session,params);
+      }
       session.__attachedFiles?.addPromptParts(messageParts);
       // An earlier turn that failed and still waits on its harness's recheck ends before this one starts.
       endFailureWait(thread.id);
@@ -3540,8 +3653,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // Native's conversation is the thread itself, which holds the message from here.
       const native=session instanceof NativeAgentSession;
       // A message the submit sent keeps the window's own id for it (internal.clientId, WIRE-SUBMIT-01), which a read gives back.
-      const turn=threadStore.addTurn(thread.id,{inputText:textOfInput(params.input),inputFiles:fileInputs(params.input),status:"inProgress",model:typeof params.model==="string"?params.model:null,modelLabel:typeof params.modelLabel==="string"?params.modelLabel.slice(0,120):null,permissionProfile:permissionPatch.permissionProfile||null,...(native?{}:{delivered:false}),clientId:internal.clientId||null});session.__assistant="";
-      const sender=internal.queuedSubmissionId?queuedWindows.get(internal.queuedSubmissionId)?.sender:context;
+      const turn=threadStore.addTurn(thread.id,{inputText:textOfInput(params.input),inputFiles:fileInputs(params.input),status:"inProgress",model:typeof params.model==="string"?params.model:null,modelLabel:typeof params.modelLabel==="string"?params.modelLabel.slice(0,120):null,permissionProfile:permissionPatch.permissionProfile||null,...(native?{}:{delivered:false}),clientId:internal.clientId||null,submitReceipt:internal.submitReceipt});session.__assistant="";
+      const sender=internal.queuedSubmissionId?queuedWindows.get(internal.queuedSubmissionId)?.sender:internal.sender?.()??context;
       turnWindows.set(thread.id,{turnId:turn.id,sender});
       const delivered=native?null:awaitDelivery(thread.id,turn.id);
       if(session instanceof NativeAgentSession)session.__liveTurnId=turn.id;
@@ -3567,6 +3680,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const selectedAgent=Object.prototype.hasOwnProperty.call(params,"agent")?(params.agent||null):(thread.agent||null);
       if(selectedAgent!==thread.agent)threadStore.update(thread.id,{agent:selectedAgent});
       const promptOptions={messageId:newId(),agent:selectedAgent,...deliveryOptions(handoffDelivery(thread.id,turn.id,pending),delivered)};
+      if(checkSelection)promptOptions.checkSelection=checkSelection;
       if(session instanceof NativeAgentSession&&Array.isArray(params.toolAllowlist)&&params.toolAllowlist.length)promptOptions.toolAllowlist=params.toolAllowlist.map(item=>String(item||"").trim()).filter(Boolean).slice(0,100);
       // The shared per-message ceilings, lowered by what an active goal has left (native-configuration.mjs).
       if(session instanceof NativeAgentSession)Object.assign(promptOptions,nativePromptBudgets(turnGoal));
@@ -3651,11 +3765,19 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const activeTurn=[...(thread.turns||[])].reverse().find(turn=>["inProgress","running","starting"].includes(turn?.status));if(!activeTurn)throw new Error("Trebell Native has no active turn to steer.");
       if(params.expectedTurnId&&String(params.expectedTurnId)!==String(activeTurn.id))throw new Error("The active Native turn changed before steering could be applied.");
       const session=sessions.get(thread.id);if(!(session instanceof NativeAgentSession))throw new Error("The active Native session is unavailable for steering.");
-      const prompt=await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome});session.__attachedFiles?.addPromptParts(prompt);
-      const result=session.steer(prompt),text=textOfInput(params.input||[]);
-      const safeText=redactSecretText(text||"Mid-turn steering input",{environment:threadStore.env||process.env});
-      // A message the submit steered keeps the window's own id for it (internal.clientId, WIRE-SUBMIT-01).
-      const item={type:"userMessage",id:`steer-${newId()}`,clientId:internal.clientId||null,content:[{type:"text",text:safeText},...fileInputs(params.input)]};threadStore.addItem(thread.id,activeTurn.id,item);
+      const prompt=await contextualAgentPrompt(params.input||[],{},{remote:threadRunsRemote(thread),home:documentHome});
+      const text=textOfInput(params.input||[]);
+      let item,result;
+      const storeMessage=()=>{
+        const safeText=redactSecretText(text||"Mid-turn steering input",{environment:threadStore.env||process.env});
+        item={type:"userMessage",id:`steer-${newId()}`,clientId:internal.clientId||null,content:[{type:"text",text:safeText},...fileInputs(params.input)]};
+        const preceding=internal.clientId?openTurnItems(session,thread.id,activeTurn.id,{whole:true}).filter(entry=>entry.kept).map(entry=>entry.item):null;
+        if(!threadStore.addItem(thread.id,activeTurn.id,item,{submitReceipt:internal.submitReceipt,preceding})&&internal.clientId)throw new Error("The turn is no longer available.");
+      };
+      // A submitted message, including a transfer from the queue, is saved before Native takes it. A classic
+      // steer still closes the work it cuts off first, then stores its message.
+      if(internal.clientId)result=session.steer(prompt,{beforeAccept:()=>{storeMessage();session.__attachedFiles?.addPromptParts(prompt)}});
+      else{session.__attachedFiles?.addPromptParts(prompt);result=session.steer(prompt);storeMessage()}
       emit("item/completed",{threadId:thread.id,turnId:activeTurn.id,item,completedAtMs:now()});
       journal?.record?.({runtime:"native",provider:agentProviderIdentity(thread),environmentId:thread.providerMeta?.environmentId??null,threadId:thread.id,turnId:activeTurn.id,category:"turn",name:"native.steering.requested",status:"pending",data:{messageChars:text.length}});
       return {turnId:activeTurn.id,accepted:Boolean(result?.accepted),pending:Number(result?.pending)||0};
@@ -3920,7 +4042,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // The hello is answered in the same step that sets the window's flag, so every frame and answer the window gets before the hello's
         // answer is classic, and every one after it is shaped by the flag (WIRE-HELLO-01).
         if(message.method==="trebell/hello"){
-          const answer=answerHello(context,message.params,{features:AGENT_SOCKET_FEATURES,version,now});
+          const answer=answerHello(context,message.params,{features:AGENT_SOCKET_FEATURES,version,now,segmentedHarnesses,cursorSubmit:cursorSubmit&&readSettings().activeEnvironmentId==null});
           reply({id:message.id,...answer});askAgain();return;
         }
         try{

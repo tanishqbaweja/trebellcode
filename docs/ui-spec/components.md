@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-22 (U2-2): Added the in-thread form card and its field, error and action hooks.
 - 2026-12-22 (M1 review): COMPONENT-PRESS-01 keeps one held press from acting on a different send or turn.
 
 - 2026-12-21 (R1-6): COMPONENT-MENU-01 records which control receives the keyboard when a picker closes. A pointer press must not be undone by a later focus restoration.
@@ -168,6 +169,7 @@ Each part, what it is, the items that describe it and its hooks. A hook with a s
 |---|---|---|---|
 | Approval card | An approval in its turn | REQUEST-APPROVAL-01, REQUEST-ANSWER-01 | `turn.request`, `request.approval`, `request.command`, `request.files`, `request.option` |
 | Question card | A question in its turn | REQUEST-QUESTION-01, REQUEST-ANSWER-01 | `turn.request`, `request.question`, `question.option`, `question.own`, `question.attach`, `question.file`, `question.submit`, `question.cancel` |
+| Form card | A typed form in its turn, with a label and instructions for each field | REQUEST-FORM-01, REQUEST-ANSWER-01 | `turn.request`, `request.form`, `form.field` with `data-tb-field-id`, `form.error`, `form.submit`, `form.decline`, `form.cancel` |
 | A card's notes | Where it waits, how many more, an answer not sent, a request now in another window | REQUEST-PLACE-01, REQUEST-ANSWER-01 | `request.waitingIn`, `request.more`, `request.notSent`, `request.sendAgain`, `request.moved` |
 | Palette | The command palette | PALETTE-OPEN-01, PALETTE-LIST-01, PALETTE-RUN-01 | `palette`, `palette.field`, `palette.group`, `palette.item`, `palette.none`, `palette.projectsFailed`, `palette.retry` |
 | Tooltip | A part's whole text or name, and its key | COMPONENT-TIP-01 | `tooltip` |

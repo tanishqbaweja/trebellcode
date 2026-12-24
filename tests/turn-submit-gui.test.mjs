@@ -1,7 +1,8 @@
 // A submit through the GUI server's own relay and services, with its offline Native provider. The home and projects belong to this test.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { CheckpointService } from "../src/checkpoint-service.mjs";
@@ -31,7 +32,7 @@ async function fixture(t,configure=()=>{}){
     return {open,get,window,classic};
   }
   const file=async name=>{const path=join(root,name);await writeFile(path,"Notes\n");return {path,name,mime:"text/plain",size:6}};
-  return {start,stop,file,project:{project:{path,environmentId:null}},blocked:{project:{path:blocked,environmentId:null}},general:join(env.TREBELL_HOME,"general")};
+  return {start,stop,file,project:{project:{path,environmentId:null}},blocked:{project:{path:blocked,environmentId:null}},general:join(env.TREBELL_HOME,"general"),database:join(env.TREBELL_HOME,"trebell.sqlite")};
 }
 const submit=(window,params)=>window.request("trebell/turn/submit",submitOf({provider:"openai",model:"test/coding-fast",...params}));
 async function sent({window,classic},params){
@@ -167,6 +168,92 @@ test("the GUI refuses a failed clone, deleted attachment and non-file before sta
   assert.deepEqual((await window.request("thread/list",{limit:20})).data,[]);
 });
 
+for(const where of ["project","General"])test(`after a GUI restart a lost ${where} assignment comes back without preparing another send`,{timeout:60_000},async t=>{
+  const f=await fixture(t),before=await f.start(),project=where==="project";
+  const prompt=t.mock.method(NativeAgentSession.prototype,"prompt"),capture=t.mock.method(CheckpointService.prototype,"create");
+  const params={target:project?f.project:{general:true},clientMessageId:"lost-first",text:"Check parser.js",attachments:project?[await f.file("lost.txt")]:[]};
+  // Ignore the sender's answer and all its events. Observe the one take from a classic window instead.
+  void submit(before.window,params);
+  const {params:{threadId,turn}}=await before.classic.waitFor(frame=>frame.method==="turn/completed"&&frame.params.turn.items.some(item=>item.clientId===params.clientMessageId));
+  assert.equal(turn.status,"completed");await f.stop();
+  if(project)await rm(params.attachments[0].path);else await rm(f.general,{recursive:true});
+  const {window,classic}=await f.start();
+  const [accepted,again]=await Promise.all([submit(window,params),submit(window,params)]);
+  assert.deepEqual(again,accepted);
+  const end=await submissionEnd(window,accepted.submissionId);
+  assert.deepEqual([end.params.step,end.params.state,end.params.threadId,end.params.turnId],["turn","done",threadId,turn.id]);
+  assert.deepEqual(await window.request("trebell/submission/read",accepted),{...accepted,state:"done",threadId,turnId:turn.id,steps:[{step:"turn",state:"done"}]});
+  assert.deepEqual(await window.request("trebell/submission/cancel",accepted),{cancelled:false,turnId:turn.id});
+  assert.deepEqual((await classic.request("thread/list",{limit:10})).data.map(row=>row.id),[threadId]);
+  assert.deepEqual((await window.request("thread/read",{threadId})).thread.turns.map(row=>row.id),[turn.id]);
+  assert.deepEqual((await window.request("thread/queue/list",{threadId})).data,[]);
+  assert.equal(classic.frames.some(frame=>["thread/started","turn/started","thread/queue/changed"].includes(frame.method)),false);
+  assert.equal(prompt.mock.callCount(),1);assert.equal(capture.mock.callCount(),project?1:0);
+  if(!project)await assert.rejects(access(f.general),{code:"ENOENT"});
+});
+
+test("after restart a taken id cannot change draft, project, environment, General or existing thread",{timeout:60_000},async t=>{
+  const f=await fixture(t),before=await f.start(),file=await f.file("notes.txt");
+  const params={target:f.project,clientMessageId:"opening",text:"Look here",attachments:[file],contextChips:[{type:"mention",path:"parser.js"}]};
+  const {threadId,turnId}=await sent(before,params),later={...params,target:{threadId},clientMessageId:"later"};
+  await sent(before,later);
+  const other=await sent(before,{target:{general:true},clientMessageId:"different"});
+  await before.window.request("thread/archive",{threadId});await f.stop();
+  const {window}=await f.start();
+  for(const patch of [
+    {text:"Look there"},{attachments:[{...file,name:"another.txt"}]},{contextChips:[]},
+    {target:f.blocked},{target:{project:{...f.project.project,environmentId:"elsewhere"}}},{target:{general:true}},
+    {target:{threadId}},{target:{threadId:other.threadId}},{clientMessageId:later.clientMessageId},
+  ])await assert.rejects(submit(window,{...params,...patch}),{code:-32602},JSON.stringify(patch));
+  const accepted=await submit(window,params),end=await submissionEnd(window,accepted.submissionId);
+  assert.deepEqual([end.params.threadId,end.params.turnId],[threadId,turnId]);
+  assert.equal((await window.request("thread/read",{threadId})).thread.archived,true);
+  assert.deepEqual(window.frames.filter(frame=>frame.method==="turn/started"),[]);
+});
+
+test("the private submit receipt holds only hashes and assigned ids, never part of a thread, frame or prompt",{timeout:20_000},async t=>{
+  const f=await fixture(t),gui=await f.start(),prompt=t.mock.method(NativeAgentSession.prototype,"prompt");
+  const first=await sent(gui,{target:f.project,clientMessageId:"private-id",text:"Private text",attachments:[await f.file("private-file.txt")],contextChips:[{type:"mention",path:"private-path"}]});
+  const meta=await gui.get("/api/thread-meta?threadId="+first.threadId);
+  const db=new DatabaseSync(f.database,{readOnly:true});
+  try{
+    const rows=db.prepare("SELECT * FROM agent_submit_receipts").all();assert.equal(rows.length,1);
+    const {client_hash,send_hash,...ids}=rows[0];assert.deepEqual(ids,{thread_id:first.threadId,turn_id:first.turnId});
+    const exposed=JSON.stringify([first.thread,meta,gui.window.order,gui.classic.order,prompt.mock.calls.map(call=>call.arguments)]);
+    for(const hash of [client_hash,send_hash]){assert.match(hash,/^[a-f0-9]{64}$/);assert.equal(exposed.includes(hash),false)}
+  }finally{db.close()}
+});
+
+test("a restart distinguishes two opening ids with the same redacted form and stores neither raw id",{timeout:20_000},async t=>{
+  const f=await fixture(t),before=await f.start(),saved=[];
+  for(const suffix of ["one","two"]){
+    const params={target:{general:true},clientMessageId:"secret=synthetic-message-"+suffix};
+    const {thread,threadId,turnId}=await sent(before,params);
+    assert.equal(thread.turns[0].items[0].clientId,"secret=[redacted]");saved.push({params,threadId,turnId});
+  }
+  await f.stop();const db=new DatabaseSync(f.database,{readOnly:true});
+  try{
+    const rows=[...db.prepare("SELECT * FROM agent_submit_receipts").all(),...db.prepare("SELECT payload_json FROM agent_turns").all()];
+    for(const {params} of saved)assert.equal(JSON.stringify(rows).includes(params.clientMessageId),false);
+  }finally{db.close()}
+  const {window}=await f.start();
+  for(const {params,threadId,turnId} of saved){
+    const end=await submissionEnd(window,(await submit(window,params)).submissionId);
+    assert.deepEqual([end.params.threadId,end.params.turnId],[threadId,turnId]);
+  }
+  assert.deepEqual(window.frames.filter(frame=>frame.method==="turn/started"),[]);
+});
+
+test("a failed receipt write leaves no saved message and sends no prompt",{timeout:20_000},async t=>{
+  const f=await fixture(t),{window}=await f.start(),prompt=t.mock.method(NativeAgentSession.prototype,"prompt");
+  const db=new DatabaseSync(f.database);
+  try{db.exec("CREATE TRIGGER refuse_receipt BEFORE INSERT ON agent_submit_receipts BEGIN SELECT RAISE(ABORT,'Write failed'); END")}finally{db.close()}
+  const accepted=await submit(window,{target:{general:true},clientMessageId:"not-saved"});
+  const {params}=await submissionEnd(window,accepted.submissionId);
+  assert.equal(params.error?.code,"turn-not-started");assert.equal(prompt.mock.callCount(),0);
+  assert.deepEqual((await window.request("thread/read",{threadId:params.threadId})).thread.turns,[]);
+});
+
 test("after restart a resend of a stopped thread's queued message leaves its one entry for Send now",{timeout:20_000},async t=>{
   const f=await fixture(t),before=await f.start(),hold=Promise.withResolvers();
   const prompt=NativeAgentSession.prototype.prompt;let calls=0;
@@ -182,6 +269,7 @@ test("after restart a resend of a stopped thread's queued message leaves its one
   await f.stop();const {window}=await f.start(),{queuedSubmissionId}=queued.detail;
   const pending=async()=>(await window.request("thread/queue/list",params.target)).data.map(item=>item.id);
   assert.deepEqual(await pending(),[queuedSubmissionId]);
+  await assert.rejects(submit(window,{...params,target:{general:true}}),{code:-32602});
   const again=await send(window,params);
   assert.deepEqual([again.step,again.state,again.detail?.queuedSubmissionId],["queue","done",queuedSubmissionId]);
   assert.deepEqual(await pending(),[queuedSubmissionId]);assert.equal(calls,1);

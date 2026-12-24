@@ -2,7 +2,8 @@ import { underSecond } from "../format/durations";
 import { ACCESS_NAMES, nameOf, PROVIDER_NAMES } from "../format/names";
 import type { TurnPhaseValue } from "../protocol/wire";
 import type { ItemRecord, ItemTimes, SendRecord, TurnRecord } from "../store/records";
-import { itemAt, itemTimesAt, turnItems, turnKey, type TrebellState } from "../store/store";
+import { itemAt, itemTimesAt, threadOwner, turnItems, turnKey, type TrebellState } from "../store/store";
+import { harnessName } from "../sidebar/rows";
 import { t, type StringId } from "../strings/strings";
 import { stepOpen, stepStatus, stepWords, TOOL_KINDS, wordsText, type StepStatus, type ToolItem } from "./steps";
 
@@ -54,18 +55,11 @@ export interface LiveLine {
 type ModelCall = Extract<TurnPhaseValue, { kind: "model-call" }>;
 type RetryWait = Extract<TurnPhaseValue, { kind: "retry-wait" }>;
 
-// The harnesses by the runtime a thread names, as Trebell names them (ui/src/App.jsx AGENT_RUNTIME_LABELS). In M1 the conversation runs
-// Trebell Native threads, which a thread the window has not read yet is taken for.
-const HARNESSES: Readonly<Record<string, StringId>> = {
-  native: "harness.native",
-  codex: "harness.codex",
-  claude: "harness.claude",
-  cursor: "harness.cursor",
-  grok: "harness.grok",
-  opencode: "harness.opencode",
-  antigravity: "harness.antigravity",
-  muse: "harness.muse",
-};
+function harnessLabel(runtime: string | null): string {
+  const name = harnessName(runtime ?? "");
+  return "data" in name ? name.data : t(name.id);
+}
+
 /**
  * A provider by Trebell's short name for it, as the provider id a call's phase names it, so that a wait says who it waits on; "Your model
  * provider" for an id Trebell has no name for, or none (CONV-RETRY-01).
@@ -80,18 +74,18 @@ const lastPart = (model: string | null | undefined): string => String(model ?? "
 export const turnModel = (turn: Pick<TurnRecord, "model" | "modelLabel">): string => turn.modelLabel || lastPart(turn.model);
 
 /** The harness a thread runs on, by Trebell's name for it. */
-export const harnessOf = (state: Pick<TrebellState, "threads">, threadId: string): string => t(HARNESSES[state.threads.byId[threadId]?.runtime ?? "native"] ?? "harness.native");
+export const harnessOf = (state: Pick<TrebellState, "threads" | "feed">, threadId: string): string => harnessLabel(threadOwner(state, threadId));
 
 /**
  * A turn's meta (CONV-LIVE-01): its harness, model and access level, a fact the turn does not carry left out, never guessed. harness: the
  * harness a send names, else the thread's.
  */
-export function turnMeta(state: Pick<TrebellState, "threads">, threadId: string, turn: Pick<TurnRecord, "model" | "modelLabel" | "permissionProfile">, harness = harnessOf(state, threadId)): string {
+export function turnMeta(state: Pick<TrebellState, "threads" | "feed">, threadId: string, turn: Pick<TurnRecord, "model" | "modelLabel" | "permissionProfile">, harness = harnessOf(state, threadId)): string {
   const model = turnModel(turn);
   const access = nameOf(ACCESS_NAMES, turn.permissionProfile);
   // With neither model nor access level the meta is the harness's name alone (strings.md's conv.turn.metaHarness, "{harness}"), which
   // the module does not hold as a string of its own: a string that is only a placeholder would pass any text in the strings check.
-  if (!model) return harness;
+  if (!model) return access ? t("conv.turn.metaNoModel", { harness, access: t(access) }) : harness;
   if (!access) return t("conv.turn.metaNoAccess", { harness, model });
   return t("conv.turn.meta", { harness, model, access: t(access) });
 }
@@ -165,12 +159,12 @@ const SEND_STEPS: Readonly<Record<string, StringId>> = {
  * steps the one named last. Every step it names is one the server sent. It has no clock before the turn exists; its meta is what the
  * send names.
  */
-export function sendLine(state: Pick<TrebellState, "threads" | "submissions">, threadId: string, send: SendRecord): WorkingLine {
+export function sendLine(state: Pick<TrebellState, "threads" | "feed" | "submissions">, threadId: string, send: SendRecord): WorkingLine {
   const submission = send.submissionId === null ? undefined : state.submissions.byId[send.submissionId];
   const steps = (submission?.steps ?? []).filter(step => Object.hasOwn(SEND_STEPS, step.step));
   const named = steps.find(step => step.state === "running") ?? steps.at(-1);
   const words = named ? SEND_STEPS[named.step] : undefined;
-  const harness = t(HARNESSES[send.harness] ?? "harness.native");
+  const harness = harnessLabel(send.harness);
   const meta = turnMeta(state, threadId, { model: send.model, modelLabel: send.modelLabel, permissionProfile: send.permissionMode }, harness);
   if (!named || !words) return { state: "sending", step: null, outcome: null, words: t("conv.working.sending"), clockFrom: null, pulsing: true, meta };
   return { state: "preparing", step: named.step, outcome: null, words: t(words), clockFrom: null, pulsing: true, meta };
@@ -246,25 +240,32 @@ function callLine(times: Times, turn: TurnRecord, keys: readonly string[], items
  * to the phase when it started at or after the phase's start, or, its start not known (a resume), when it comes after the turn's last
  * text or thought. Null while no step of the phase has started: the line keeps the call's words until one does.
  */
-function stepLine(times: Times, keys: readonly string[], items: readonly ItemRecord[], from: number): Omit<LiveLine, "pulsing"> | null {
+function stepLine(times: Times, keys: readonly string[], items: readonly ItemRecord[], from: number | null): Omit<LiveLine, "pulsing"> | null {
   let lastWords = -1;
   items.forEach((item, index) => {
     if (item.type === "textSegment" || item.type === "agentMessage" || item.type === "reasoning") lastWords = index;
   });
-  const steps: { readonly item: ToolItem; readonly key: string; readonly index: number; readonly status: StepStatus }[] = [];
+  const steps: { readonly item: ToolItem; readonly key: string; readonly status: StepStatus }[] = [];
   items.forEach((item, index) => {
     if (!TOOL_KINDS.has(item.type)) return;
     const key = keys[index] ?? "";
     const started = startOf(times, key);
-    if (started === null ? index < lastWords : started < from) return;
     const tool = item as unknown as ToolItem;
-    steps.push({ item: tool, key, index, status: stepStatus(tool, false) });
+    const status = stepStatus(tool, false);
+    // An external tool can still be running while the harness writes more text. Only a finished step
+    // gives way to the next stretch. No provider clock is inferred from the step's position.
+    if (from === null) {
+      if (!stepOpen(status) && index < lastWords) return;
+    } else if (started === null ? index < lastWords : started < from) return;
+    steps.push({ item: tool, key, status });
   });
   if (steps.length === 0) return null;
   const open = steps.filter(step => stepOpen(step.status));
-  // The latest by a time the window has, else by its place in the turn, the order the steps started in.
-  const latest = (list: typeof steps, at: (step: (typeof steps)[number]) => number) => list.reduce((best, step) => (at(step) >= at(best) ? step : best));
-  const named = open.length > 0 ? latest(open, step => startOf(times, step.key) ?? step.index) : latest(steps, step => times[step.key]?.completedAtMs ?? step.index);
+  // A list position cannot be compared to a timestamp. Use the server's order if any time is missing.
+  const choices = open.length > 0 ? open : steps;
+  const at = (step: (typeof steps)[number]) => open.length > 0 ? startOf(times, step.key) : times[step.key]?.completedAtMs;
+  const timed = choices.every(step => at(step) != null);
+  const named = choices.reduce((best, step) => !timed || Number(at(step)) >= Number(at(best)) ? step : best);
   const words = stepWords(named.item);
   return {
     ...EMPTY_LIVE,
@@ -303,8 +304,9 @@ export function liveLine(state: TrebellState, threadId: string, turn: TurnRecord
     return { ...EMPTY_LIVE, state: "retry", words: "", provider, reason: work.reason, attempt: work.attempt, maxAttempts: work.maxAttempts, retryAtMs: work.retryAtMs, pulsing };
   }
   const { times } = turnItems(state, turnKey(threadId, turn.id));
-  if (work?.kind === "working") {
-    const step = stepLine(times, keys, items, work.startedAtMs);
+  const owner = threadOwner(state, threadId);
+  if (work?.kind === "working" || (!work && owner !== null && owner !== "native")) {
+    const step = stepLine(times, keys, items, work?.startedAtMs ?? null);
     if (step) return { ...step, pulsing };
   }
   const call = work?.kind === "model-call" ? work : turn.callPhase?.kind === "model-call" ? turn.callPhase : null;

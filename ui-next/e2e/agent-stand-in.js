@@ -13,7 +13,7 @@ export const rpcError=(message,code=-32603,data=undefined)=>Object.assign(new Er
  * Routes the page's agent socket to the stand-in. answer(method, params, sent) gives each request's result; undefined is a method the
  * stand-in does not answer (-32601). serverNowMs: the server's clock as the hello gives it, by default the test's own.
  */
-export async function agentStandIn(page,{features=WITH_FEED,answer=()=>undefined,serverNowMs=()=>Date.now(),outgoing}={}){
+export async function agentStandIn(page,{features=WITH_FEED,answer=()=>undefined,serverNowMs=()=>Date.now(),outgoing,relayThreads}={}){
   const sockets=[],sent=[];
   await page.routeWebSocket(/\/api\/agent\/ws$/,ws=>{
     sockets.push(ws);
@@ -27,7 +27,7 @@ export async function agentStandIn(page,{features=WITH_FEED,answer=()=>undefined
       try{
         let result;
         if(message.method==="initialize")result={userAgent:"trebell-agent-relay",capabilities:{experimentalApi:true}};
-        else if(message.method==="trebell/hello")result={protocol:1,features,server:{version:"0.0.0-e2e"},serverNowMs:serverNowMs()};
+        else if(message.method==="trebell/hello")result={protocol:1,features,server:{version:"0.0.0-e2e"},serverNowMs:serverNowMs(),relayThreads:await relayThreads?.()};
         else{
           result=await answer(message.method,message.params??{},sent);
           if(result===undefined)throw rpcError(`The stand-in does not answer ${message.method}.`,-32601);

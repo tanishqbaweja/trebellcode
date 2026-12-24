@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT } from "../model-options.mjs";
 
 // What the new UI shares with the classic UI beside the sockets (WIRE-COEXIST-01, WIRE-COEXIST-02, WIRE-COEXIST-04): the values it
 // keeps in the browser's storage under its own keys, the settings patch it posts, and the part of /api/bootstrap it reads.
@@ -19,11 +20,15 @@ const sharedSettings=z.object({
 
 // The composer saves one map at a time. Its changed-model header can also name a reset, so an empty map is valid.
 // A map may include picks from other harnesses. The settings service validates each edited level against its runtime.
-const modelPicks=z.record(z.string().min(1).max(500),z.string().min(1));
+const modelKey=z.string().min(1).max(500);
+const modelPicks=z.record(modelKey,z.string().min(1));
+const optionId=z.string().refine(editableModelOption);
+const optionPicks=z.record(optionId,z.string().trim().min(1).max(MODEL_OPTION_VALUE_LIMIT)).refine(values=>Object.keys(values).length<=MODEL_OPTION_LIMIT);
 export const settingsPatch=z.union([
   sharedSettings,
   z.object({modelReasoningEfforts:modelPicks}).strict(),
   z.object({modelServiceTiers:modelPicks}).strict(),
+  z.object({modelOptionValues:z.record(modelKey,optionPicks)}).strict(),
 ]);
 
 // The work the server runs itself from S2-7, which a classic window then leaves alone.

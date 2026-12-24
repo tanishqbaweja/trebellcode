@@ -6,9 +6,10 @@ import { desktopPicker, fileSource } from "../composer/browser-files";
 import { MAX_FILES } from "../composer/limits";
 import { pressOnce } from "../press/press-once";
 import { harnessName } from "../sidebar/rows";
-import { useTrebell } from "../store/store";
+import { threadOwner, useTrebell } from "../store/store";
 import { t } from "../strings/strings";
 import type { Approval, Question } from "./answers";
+import type { FormSheet } from "./form-sheet";
 import type { RequestSession } from "./inbox";
 import { questionKey, requestPress } from "./press";
 import type { QuestionSheet } from "./question-sheet";
@@ -70,20 +71,21 @@ interface WaitingProps {
 
 function Waiting({ session, id, threadId, thread, more }: WaitingProps) {
   const { busy, retry } = useStore(session.sending);
-  const runtime = useTrebell(state => state.feed.records[threadId]?.harness ?? state.threads.byId[threadId]?.runtime ?? "native");
-  const harness = harnessName(runtime);
-  const { prompt, sheet } = session;
+  const runtime = useTrebell(state => threadOwner(state, threadId));
+  const harness = harnessName(runtime ?? "");
+  const { prompt, sheet, form } = session;
   const heading = useId();
   const card = useRef<HTMLElement>(null);
   useLayoutEffect(() => {
     // Show a failed send inside a long question without moving the conversation itself.
     if (retry && card.current) card.current.scrollTop = card.current.scrollHeight;
   }, [retry]);
-  const title = prompt.kind === "approval" ? prompt.title : t("request.question.title", { harness: "data" in harness ? harness.data : t(harness.id) });
+  const title = prompt.kind === "approval" ? prompt.title : form ? t("request.form.title", { server: form.server })
+    : t("request.question.title", { harness: "data" in harness ? harness.data : t(harness.id) });
   const cancel = () => void session.answer("cancel");
   return (
-    <section ref={card} className={styles.card} data-tb={sheet ? "request.question" : "request.approval"} data-tb-request-id={id}
-      aria-labelledby={heading} aria-busy={busy} onKeyDown={sheet ? event => questionKey(event, cancel) : undefined}>
+    <section ref={card} className={styles.card} data-tb={`request.${prompt.kind}`} data-tb-request-id={id}
+      aria-labelledby={heading} aria-busy={busy} onKeyDown={sheet || form ? event => questionKey(event, cancel) : undefined}>
       <header className={styles.header}>
         <h3 id={heading} data-tb-data="">{title}</h3>
         {thread && <span data-tb="request.waitingIn">{t("request.waitingIn", { thread })}</span>}
@@ -91,6 +93,7 @@ function Waiting({ session, id, threadId, thread, more }: WaitingProps) {
       </header>
       {prompt.kind === "approval" && <ApprovalBody approval={prompt} session={session} />}
       {sheet && <QuestionBody sheet={sheet} session={session} busy={busy} />}
+      {form && <FormBody form={form} session={session} busy={busy} />}
       {retry && (
         <div className={styles.retry} data-tb="request.notSent" role="alert">
           <span>{t("request.notSent")}</span><span data-tb-data="">{retry.reason}</span>
@@ -117,6 +120,75 @@ function ApprovalBody({ approval, session }: { readonly approval: Approval; read
             {label}
           </button>
         ))}
+      </div>
+    </>
+  );
+}
+
+function FormBody({ form, session, busy }: { readonly form: FormSheet; readonly session: RequestSession; readonly busy: boolean }) {
+  const { values, problem } = useStore(form.draft);
+  const prefix = useId();
+  const error = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    // A long card has its own scroll port. Reveal the first problem without taking the keyboard on arrival or remount.
+    const note = error.current;
+    if (note?.closest("section")?.contains(document.activeElement)) note.scrollIntoView({ block: "nearest" });
+  }, [problem]);
+  return (
+    <>
+      {form.message && <p className={styles.reason} data-tb-data="">{form.message}</p>}
+      {form.fields.map(({ id, label, description, required, type, format, multiline, options, min, max }, index) => {
+        const name = `${prefix}-${index}`;
+        const value = values[id];
+        const selected = Array.isArray(value) ? value : [];
+        const invalid = problem?.id === id;
+        const numeric = type === "number" || type === "integer";
+        const control = {
+          id: name, disabled: busy, "aria-invalid": invalid || undefined,
+          "aria-describedby": [description && `${name}-hint`, invalid && `${name}-error`].filter(Boolean).join(" ") || undefined,
+        };
+        const title = <><span data-tb-data="">{label}</span>{required && <small className={styles.required}>{t("request.form.required")}</small>}</>;
+        return (
+          <div className={styles.part} data-tb="form.field" data-tb-field-id={id} key={id}>
+            {type === "multiselect" ? <div className={styles.fieldTitle} id={`${name}-label`}>{title}</div> : (
+              <label className={styles.fieldTitle} htmlFor={name}>
+                {type === "boolean" && <input {...control} type="checkbox" checked={value === true} onChange={event => form.write(id, event.target.checked)} />}
+                {title}
+              </label>
+            )}
+            {description && <small id={`${name}-hint`} data-tb-data="">{description}</small>}
+            {type === "multiselect" ? (
+              <fieldset {...control} className={styles.part} aria-labelledby={`${name}-label`}>
+                {options.map(option => (
+                  <label className={styles.check} key={option.value}>
+                    <input type="checkbox" checked={selected.includes(option.value)} onChange={event => form.write(id, event.target.checked
+                      ? [...selected, option.value] : selected.filter(choice => choice !== option.value))} />
+                    <span data-tb-data="">{option.label}</span>
+                  </label>
+                ))}
+              </fieldset>
+            ) : type === "select" ? (
+              <select {...control} required={required} className={styles.own} value={String(value ?? "")} onChange={event => form.write(id, event.target.value)}>
+                <option value="">{t("request.form.choose")}</option>
+                {options.map(option => <option key={option.value} value={option.value} data-tb-data="">{option.label}</option>)}
+              </select>
+            ) : multiline ? (
+              <textarea {...control} required={required} className={styles.own} autoComplete="off" rows={3}
+                value={String(value ?? "")} onChange={event => form.write(id, event.target.value)} />
+            ) : type !== "boolean" && (
+              <input {...control} required={required} className={styles.own} autoComplete="off" value={Number.isNaN(value) ? "" : String(value ?? "")}
+                type={numeric ? "number" : format === "email" || format === "date" ? format : "text"}
+                step={type === "integer" ? 1 : numeric ? "any" : undefined} min={numeric ? min : undefined} max={numeric ? max : undefined}
+                onChange={event => form.write(id, event.target.validity.badInput ? NaN : event.target.value)} />
+            )}
+            {invalid && <div ref={error} id={`${name}-error`} className={styles.note} role="alert" data-tb="form.error">{problem.message}</div>}
+          </div>
+        );
+      })}
+      <div className={styles.actions}>
+        <button type="button" data-tb="form.cancel" disabled={busy} onClick={requestPress(() => void session.answer("cancel"))}>{t("action.cancel")}</button>
+        <button type="button" data-tb="form.decline" disabled={busy} onClick={requestPress(() => void session.answer("decline"))}>{t("request.form.decline")}</button>
+        <button type="button" data-tb="form.submit" className={styles.main} disabled={busy} onClick={requestPress(() => void session.answer("submit"))}>{t("request.question.submit")}</button>
       </div>
     </>
   );

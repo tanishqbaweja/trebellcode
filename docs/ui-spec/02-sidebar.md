@@ -6,7 +6,10 @@ In M1 the sidebar lists the threads of every harness, as the feed does, and open
 
 Lines in this chapter's data and sources lines are as of `land-218` at `d6177073`.
 
-**Changelog.** None yet: first written for `spec-M1-3` (R1-4).
+**Changelog.**
+
+- 2026-12-21 (U2-1): SIDEBAR-OPEN-01 opens supported relay conversations without starting a session. The note alone is still right for an unsupported owner.
+- First written for `spec-M1-3` (R1-4).
 
 ```
 +----------------------------------+
@@ -166,12 +169,13 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 ### SIDEBAR-OPEN-01 Opening a thread from the list
 
 - **Milestone:** M1 (Trebell Native's threads), M2 (every harness's).
-- **What the person sees:** a press on a row (a click, or Enter or Space with the keyboard on it) shows that thread: the address becomes `/next/thread/<thread id>`, the row is the current one at once, the header names the thread, and the lane shows it at once from the cache or as LAYOUT-LOADING-01 says, with the keyboard in its composer (LAYOUT-FOCUS-01). A press on another row while a thread opens shows that one instead: the thread asked for last is the one shown, whichever answer comes first. A press on the row of the thread already opening or shown reads nothing again. A thread that fails to open says so in the lane with Retry, and its row keeps its place. A thread of another harness shows the lane's note that it opens in the classic UI, with "Back to classic", and nothing is read for it (PRIN-NATIVE-01). The pointer resting on a row reads its thread ahead (CONV-HISTORY-02).
+- **What the person sees:** a press on a row (a click, or Enter or Space with the keyboard on it) shows that thread: the address becomes `/next/thread/<thread id>`, the row is the current one at once, the header names the thread, and the lane shows it at once from the cache or as LAYOUT-LOADING-01 says, with the keyboard in its composer (LAYOUT-FOCUS-01). A press on another row while a thread opens shows that one instead: the thread asked for last is the one shown, whichever answer comes first. A press on the row of the thread already opening or shown reads nothing again. A thread that fails to open says so in the lane with Retry, and its row keeps its place. A supported relay thread shows its live conversation with a small strip naming the harness and offering "Back to classic". An unsupported owner shows only the classic note and any waiting cards (PRIN-NATIVE-01). The pointer resting on a row reads its thread ahead (CONV-HISTORY-02).
 - **States:** shown / opening / failed to open / another harness's.
-- **Data:** the open: `thread/resume` and the first page (WIRE-RESUME-01, WIRE-HISTORY-01), the cache of recent timelines (CONV-HISTORY-02); the record's `harness` (WIRE-FEED-03); the seen mark, sent when a thread with an `unseen` mark shows in a visible, focused window (WIRE-FEED-04); the classic's open, which makes the thread the selected one at once and lets the last open asked for win (`openThread`, `ui/src/App.jsx:3917-3939`; LEDGER-THREAD-21, LEDGER-THREAD-23).
+- **Data:** the open: Native's `thread/resume` or the relay's `trebell/thread/view`, and the first page (WIRE-RESUME-01, WIRE-HISTORY-01), the cache of recent timelines (CONV-HISTORY-02); the record's `harness` (WIRE-FEED-03); the seen mark, sent when a thread with an `unseen` mark shows in a visible, focused window (WIRE-FEED-04); the classic's open, which makes the thread the selected one at once and lets the last open asked for win (`openThread`, `ui/src/App.jsx:3917-3939`; LEDGER-THREAD-21, LEDGER-THREAD-23).
 - **Rules:**
   - One open at a time in a window: a newer open drops the older one's answer, so the lane never shows a thread the person left.
   - Opening a thread is not activity: its row keeps its place (SIDEBAR-LIST-01).
+  - For an owner in this socket's `relayThreads`, the lane reads the live conversation without a session start (WIRE-RESUME-01). Its cards, folds, clocks, scroll position, paging and Retry work as in a Native conversation. Only Native gets a composer or a read ahead on hover.
   - The thread left keeps its draft (COMPOSER-DRAFT-01), its place and its folds (CONV-SCROLL-04) and its waiting requests (REQUEST-PLACE-01) for when it shows again; nothing of it acts on the thread opened.
   - The thread commands act on the thread the header names, which is the one asked for last, also while it opens (KEYS-TABLE-01).
   - A thread listed only from Trebell's catalog opens with its whole stored record: the lane reads the thread itself, never only its feed record.
@@ -181,7 +185,9 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given a thread whose open fails, then the lane says so with the reason and Retry, its row stays where it was, and Retry asks again once.
   - d. Given M1 and a Claude Code thread, when the person clicks its row, then the lane names Claude Code with "Back to classic", and no `thread/resume` is sent.
   - e. Given a thread with `unseen` `finished`, when the person opens it in a visible, focused window, then one `trebell/thread/seen` is sent.
-  - f. Given the keyboard on a row, when the person presses Enter, then the thread shows and its composer has the keyboard.
+  - f. Given the keyboard on a Native row, when the person presses Enter, then the thread shows and its composer has the keyboard.
+  - g. Given a supported relay row, Enter opens the conversation with focus in the lane, not on a choice or a link. A pending card appears there once. Back returns to the Native draft. A late page or Retry for the relay thread cannot take focus or change that draft.
+  - h. Only a visible, focused view that has read the relay thread reports it seen. A note or a failed first read leaves its mark alone.
 - **Test hooks:** `data-tb="sidebar.row"` with `aria-current`; `data-tb="lane.opening"`, `data-tb="lane.openFailed"`, `data-tb="lane.retry"` (LAYOUT-LOADING-01); `data-tb="empty"` with `data-tb-kind="other-harness"` (LAYOUT-EMPTY-01).
 - **Sources:** `ui/src/App.jsx:3917-3939`; LAYOUT-LOADING-01; CONV-HISTORY-02; WIRE-RESUME-01; WIRE-FEED-04; PRIN-NATIVE-01; LEDGER-THREAD-4, LEDGER-THREAD-20, LEDGER-THREAD-21, LEDGER-THREAD-22, LEDGER-THREAD-23, LEDGER-THREAD-26, LEDGER-THREAD-28.
 

@@ -712,7 +712,7 @@ export class AcpAgentSession{
   // onDelivered: told once the harness has taken the prompt, with the Trebell context beside it, into its conversation: with the
   // first update the prompt brings (a reply, a thought, a tool call) or with the harness's answer. A request the harness refuses
   // outright (a rate or plan limit) never reached the conversation, and a slash command goes without that context, so neither tells.
-  async prompt(content,{messageId=null,agent=undefined,onDelivered=null}={}){
+  async prompt(content,{messageId=null,agent=undefined,onDelivered=null,checkSelection=null}={}){
     if(!this.client||!this.sessionId)throw new SessionRefusalError("ACP session is not started");
     if(this.dead)throw this.deadError||new Error(`${this.label} stopped`);
     this.#finishWake("end_turn");
@@ -724,9 +724,11 @@ export class AcpAgentSession{
     this.preparing=active;
     try{
       let prepared;
-      try{prepared=await this.#preparePrompt(content,agent)}
+      try{checkSelection?.();prepared=await this.#preparePrompt(content,agent)}
       catch(error){if(active.cancelled)return {stopReason:"cancelled"};throw error}
       if(active.cancelled)return {stopReason:"cancelled"};
+      // Cursor's option changes can outlast a profile switch. Check again at the last point before the prompt goes out.
+      checkSelection?.();
       const {parts,command,compacting,model}=prepared;
       active.taken=!command&&typeof onDelivered==="function"?onDelivered:null;
       this.preparing=null;this.activePrompt=active;

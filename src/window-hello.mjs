@@ -1,4 +1,5 @@
 import { PROTOCOL_VERSION, helloParams } from "./ui-protocol/hello.mjs";
+import { RELAY_THREAD_OWNERS, canViewRelayThreads } from "./relay-thread-view.mjs";
 
 // What a window gets from the server by what it says in its hello (docs/ui-spec/15-wire.md WIRE-HELLO-01, WIRE-HELLO-02): the hello's
 // answer, the flag the server keeps with the window's socket, and what that flag decides: the frames the window gets, the shape of its
@@ -38,7 +39,7 @@ const UNREADABLE="A hello names the highest protocol version the window speaks (
  * classic one.
  * features: the socket's own; version: the server's; now: its clock, in milliseconds.
  */
-export function answerHello(window,params,{features,version,now=Date.now}){
+export function answerHello(window,params,{features,version,now=Date.now,segmentedHarnesses=null,cursorSubmit=false}){
   if(window.helloAnswer)return window.helloAnswer;
   const asked=helloParams.safeParse(params);
   const protocol=asked.success?Math.max(0,...SERVER_PROTOCOLS.filter(spoken=>spoken<=asked.data.protocol)):0;
@@ -49,8 +50,13 @@ export function answerHello(window,params,{features,version,now=Date.now}){
     return window.helloAnswer;
   }
   const accepted=new Set(asked.data.accepts),on=features.filter(feature=>accepted.has(feature));
-  window.hello=Object.freeze({protocol,features:new Set(on),answers});
-  window.helloAnswer={result:{protocol,features:on,server:{version:String(version)},serverNowMs:now()}};
+  // Advertise only streams the relay actually segments. A second hello cannot widen the saved answer.
+  const owners=segmentedHarnesses&&canViewRelayThreads(protocol,on)?RELAY_THREAD_OWNERS.filter(owner=>segmentedHarnesses.has(owner)):[];
+  const view=owners.length?{relayThreads:Object.freeze(owners)}:{};
+  // Reading even a fully segmented thread gives no right to send to it.
+  if(cursorSubmit===true&&on.includes("submit")&&owners.includes("cursor"))view.relaySubmit=Object.freeze(["cursor"]);
+  window.hello=Object.freeze({protocol,features:new Set(on),answers,...view});
+  window.helloAnswer={result:{protocol,features:on,server:{version:String(version)},serverNowMs:now(),...view}};
   return window.helloAnswer;
 }
 
@@ -99,7 +105,7 @@ function timelineThread(thread){
  */
 export function timelineRead(method,result){
   if(!result||typeof result!=="object")return result;
-  if(method==="thread/read"||method==="thread/resume"||method==="thread/name/set"){const thread=timelineThread(result.thread);return thread===result.thread?result:{...result,thread}}
+  if(method==="thread/read"||method==="thread/resume"||method==="trebell/thread/view"||method==="thread/name/set"){const thread=timelineThread(result.thread);return thread===result.thread?result:{...result,thread}}
   if(method==="thread/turns/list"){const data=timelineTurns(result.data);return data===result.data?result:{...result,data}}
   return result;
 }

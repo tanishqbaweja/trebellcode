@@ -752,14 +752,17 @@ export class NativeAgentSession{
       end:()=>{live=false;end()},
     };
   }
-  steer(prompt){
+  steer(prompt,{beforeAccept}={}){
     if(this.closed)throw new Error("Native session is closed");
     if(!this.turnActive||!this.controller)throw new Error("Trebell Native has no active turn to steer.");
     const message=promptMessage(prompt);const hasContent=typeof message.content==="string"?Boolean(message.content.trim()):Array.isArray(message.content)&&message.content.length>0;
     if(!hasContent)throw new Error("Steering input is empty.");
+    // A submit saves the message and receipt synchronously after validation. A failed write must not queue
+    // the input, close the live segment or interrupt the call that is still answering.
+    beforeAccept?.();
     this.pendingSteering.push(message);
-    // The text of the call this steering cuts off, or of an answer still waiting for the loop, is not the turn's: its segment closes
-    // now, before the relay stores the steered message, so the turn keeps its items in the order they started.
+    // The text of the call this steering cuts off, or of an answer still waiting for the loop, is not the turn's:
+    // its segment closes before the relay tells the window about the steered message.
     if(this.segment){this.segmentCall?.steered();this.#closeSegment(this.segment,{reason:"steer"})}
     // So does the run of thought of the call it cuts off, which stays as it streamed; nothing more of that attempt is read.
     this.reasoningCall?.end();

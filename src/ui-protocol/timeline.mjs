@@ -69,6 +69,8 @@ export const timelineThread=z.object({
 export const threadReadParams=z.object({threadId:id,includeTurns:z.boolean().optional()});
 export const threadReadResult=z.object({thread:timelineThread});
 export const resumeParams=z.object({threadId:id,excludeTurns:z.boolean().optional()});
+// A view always pages the thread. It takes no options that could start or configure a session.
+export const threadViewParams=z.strictObject({threadId:id.regex(/\S/)});
 export const resumeResult=z.object({
   thread:timelineThread,
   turnsBackwardsCursor:cursor.optional(),

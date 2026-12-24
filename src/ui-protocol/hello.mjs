@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { rpcErrorBody } from "./rpc.mjs";
+import { RELAY_THREAD_OWNERS, canViewRelayThreads } from "../relay-thread-view.mjs";
 
 // The hello (WIRE-HELLO-01, WIRE-HELLO-02): once per socket, after initialize is answered and before initialized, the window names the
 // protocol version it speaks and the features it takes, and the server switches on, for that socket alone, those it has.
@@ -19,7 +20,10 @@ export const helloResult=z.object({
   features:z.array(helloFeature),
   server:z.object({version:z.string().min(1)}),
   serverNowMs:z.number(),
-});
+  relayThreads:z.array(z.enum(RELAY_THREAD_OWNERS)).min(1).optional(),
+  relaySubmit:z.tuple([z.literal("cursor")]).optional(),
+}).refine(({protocol,features,relayThreads})=>!relayThreads||(canViewRelayThreads(protocol,features)&&new Set(relayThreads).size===relayThreads.length),{path:["relayThreads"]})
+  .refine(({features,relayThreads,relaySubmit})=>!relaySubmit||(features.includes("submit")&&relayThreads?.includes("cursor")),{path:["relaySubmit"]});
 // A server older than the hello answers -32601; one that speaks none of the window's versions answers -32602 with the versions it
 // speaks, which the window's version notice names.
 export const helloError=z.union([

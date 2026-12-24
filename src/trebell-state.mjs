@@ -11,7 +11,8 @@ import { normalizeProjectHooks } from "./project-hooks.mjs";
 import { CHECKPOINTS_KEPT,SqliteStateCollections,threadMetaCatalogProjection } from "./sqlite-state-collections.mjs";
 import { normalizeRuntimeReasoningEffort } from "./model-reasoning-effort.mjs";
 import { normalizeRuntimeModelServiceTier } from "./model-service-tier.mjs";
-import { normalizeModelOptionSettings } from "./model-options.mjs";
+import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT, normalizeModelOptionSettings } from "./model-options.mjs";
+import { harnessTurnOptions } from "./turn-start-params.mjs";
 import { DEFAULT_MODEL_PROVIDER, normalizeProviderId } from "./provider-manager.mjs";
 import { isRetiredProviderSelection, migrateLegacyProjectSettings, migrateLegacyProviderSettings, migrateLegacyQueueItems } from "./legacy-provider-migration.mjs";
 
@@ -341,14 +342,39 @@ export class TrebellStateStore {
     const record=value=>value&&typeof value==="object"&&!Array.isArray(value);
     const names=record(patch)?Object.keys(patch):[],name=names[0];
     const normalize=name==="modelReasoningEfforts"?normalizeRuntimeReasoningEffort:name==="modelServiceTiers"?normalizeRuntimeModelServiceTier:null;
-    if(names.length!==1||!normalize||!record(patch[name])||!Array.isArray(keys)||!keys.length||keys.length>500)throw new Error("Invalid model settings patch");
-    const next={...this.state.settings[name]};
-    for(const key of keys){
-      if(typeof key!=="string"||key.length>500||!/^native:[^:]*:.+$/.test(key))throw new Error("Invalid model key");
+    const nested=name==="modelOptionValues";
+    if(names.length!==1||(!normalize&&!nested)||!record(patch[name])||!Array.isArray(keys)||!keys.length||keys.length>500)throw new Error("Invalid model settings patch");
+    const next={...this.state.settings[name]},edited=new Set();
+    for(const edit of keys){
+      const key=nested?edit?.model:edit;
+      const runtime=typeof key==="string"&&key.length<=500?/^([^:]+):[^:]*:.+$/.exec(key)?.[1]:null;
+      if(!runtime)throw new Error("Invalid model key");
+      const choices=harnessTurnOptions(runtime);
+      if(nested){
+        // Context and thinking can change in different windows for the very same model. Only an explicitly
+        // named option is an edit. Clone the row before the first change so a later refusal leaves it intact.
+        const option=edit.option;
+        if(!Object.hasOwn(choices,"modelOptions")||!record(edit)||Object.keys(edit).length!==2||!editableModelOption(option))throw new Error("Invalid model option");
+        const row=Object.hasOwn(patch[name],key)?patch[name][key]:{};
+        if(!record(row))throw new Error("Invalid model options");
+        if(!edited.has(key)){next[key]={...next[key]};edited.add(key)}
+        if(!Object.hasOwn(row,option)){delete next[key][option];continue}
+        const value=row[option];
+        if(typeof value!=="string"||!value.trim()||value.trim().length>MODEL_OPTION_VALUE_LIMIT)throw new Error("Invalid model option value");
+        next[key][option]=value.trim();
+        continue;
+      }
+      const field=name==="modelReasoningEfforts"?"reasoningEffort":"serviceTier";
+      if(runtime!=="native"&&!Object.hasOwn(choices,field))throw new Error("Invalid model key");
       if(!Object.hasOwn(patch[name],key)){delete next[key];continue}
       const value=patch[name][key];
-      if(typeof value!=="string"||!normalize("native",value))throw new Error("Invalid model choice");
+      if(typeof value!=="string"||!normalize(runtime,value))throw new Error("Invalid model choice");
       next[key]=value;
+    }
+    for(const key of edited){
+      const count=Object.keys(next[key]).length;
+      if(count>MODEL_OPTION_LIMIT)throw new Error(`A model can hold at most ${MODEL_OPTION_LIMIT} options`);
+      if(!count)delete next[key];
     }
     // A scoped save cannot use the whole-map trim to discard a choice outside the batch.
     if(Object.keys(next).length>500)throw new Error("A model settings map can hold at most 500 choices");
@@ -511,9 +537,9 @@ export class TrebellStateStore {
   }
   #forgetThreadMeta(key){const text=this.#threadMetaText.get(key);if(text===undefined)return;this.#threadMetaText.delete(key);this.#threadMetaChars-=text.length}
   // The entry is dropped before the write, so a write that fails leaves the next read to sqlite.
-  #putThreadMeta(threadId,item){
+  #putThreadMeta(threadId,item,submitReceipt=null){
     const key=String(threadId),text=JSON.stringify(item);this.#forgetThreadMeta(key);
-    this.collections.putThreadMeta(key,item,text);this.#rememberThreadMeta(key,text);return JSON.parse(text);
+    this.collections.putThreadMeta(key,item,text,submitReceipt);this.#rememberThreadMeta(key,text);return JSON.parse(text);
   }
   threadMeta(threadId){
     const stored=this.#storedThreadMeta(threadId)||{};
@@ -524,14 +550,16 @@ export class TrebellStateStore {
     this.state.threadMeta[threadId]=next;this.#save();
     return clone(next);
   }
-  updateThreadMeta(threadId,patch={}){
+  updateThreadMeta(threadId,patch={},submitReceipt=null){
+    // A JSON write cannot commit a queued message and its SQLite receipt together.
+    if(submitReceipt&&!this.collections)throw new Error("The queue cannot save this message safely right now.");
     const stored=this.#storedThreadMeta(threadId),current=stored||{};
     const next=redactSecretValue({...current,...patch,updatedAt:Date.now()},{environment:this.env,maxDepth:20,maxArray:10000,maxFields:5000});
     for(const [key,value] of Object.entries(next)) if(value===undefined) delete next[key];
     // A patch that changes nothing but the time is not written, and the thread keeps its updatedAt and so its place in the catalog
     // order. The page posts the catalog fields of every thread it lists on each load, which was a write per thread.
     if(stored&&unchangedThreadMeta(stored,next,patch))return this.collections?stored:clone(stored);
-    if(this.collections){const written=this.#putThreadMeta(threadId,next);this.#threadMetaChanged(threadId);return written}
+    if(this.collections){const written=this.#putThreadMeta(threadId,next,submitReceipt);this.#threadMetaChanged(threadId);return written}
     this.state.threadMeta[threadId]=next;
     this.#save();this.#threadMetaChanged(threadId);
     return clone(next);

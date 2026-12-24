@@ -5,15 +5,14 @@ import { currentRoute, navigate, useRoute, watchRoute } from "../router/router";
 import { HOME } from "../router/routes";
 import { NARROW_NARROW } from "../shell/sizes";
 import { appTimeline } from "../socket/connection";
-import { trebellStore, type TrebellState, type TrebellStore } from "../store/store";
+import { readsThread, trebellStore, type TrebellState, type TrebellStore } from "../store/store";
 import { AgeClock } from "./age-clock";
 import { followSeen } from "./seen";
 import type { SidebarSource } from "./source";
 
 // The app's sidebar source: the app's store and clock, the route for the current row, and the app's timeline adapter for the presses.
-// A row opens its thread with the adapter's openThread, which reads the thread's resume each time (CONV-HISTORY-02), and its pointer
-// reads Trebell Native's threads ahead (DECISIONS, U1-9 question 2). In M1 a thread of another harness opens to the lane's note that it
-// runs in the classic UI, and nothing is read for it (PRIN-NATIVE-01).
+// The adapter opens the chosen thread with its own read method (WIRE-RESUME-01). Only Native reads ahead on hover.
+// A thread this socket cannot open shows the note about the classic UI and is never resumed.
 
 /** Whether a turn runs in a thread: its record says it works, starts or stops, or the window holds one of its turns as running. */
 export function turnRunsIn(state: Pick<TrebellState, "feed" | "turns">, threadId: string | null): boolean {
@@ -73,9 +72,10 @@ function createAppSource(store: TrebellStore): SidebarSource {
       const input = shownThread() === threadId ? document.querySelector<HTMLTextAreaElement>('[data-tb="composer.input"]') : null;
       showMain(store, input ? () => input.focus({ preventScroll: true }) : undefined);
       navigate({ name: "thread", threadId });
-      const record = store.getState().feed.records[threadId];
       const adapter = appTimeline();
-      if (record?.harness === "native") adapter?.openThread(threadId);
+      // A second press during a drop must not clear the conversation the next hello will recheck.
+      if (adapter?.shownThread === threadId) return;
+      if (readsThread(store.getState(), threadId)) adapter?.openThread(threadId);
       else adapter?.showThread(null);
     },
     readAhead: record => {

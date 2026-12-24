@@ -55,7 +55,8 @@ export function listedThreadOf(value: unknown): ListedThread | null {
   const section = asRecord(thread["section"]);
   return {
     id,
-    harness: text(thread["runtime"]) ?? "native",
+    // An older list can omit the owner. Leave it for a safe thread/read rather than assuming Native.
+    harness: text(thread["runtime"]) ?? "",
     runtimeInstanceId: text(thread["runtimeInstanceId"]) ?? text(meta?.["runtimeInstanceId"]),
     name: text(thread["name"]),
     preview: text(thread["preview"]),

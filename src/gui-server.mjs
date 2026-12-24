@@ -37,7 +37,7 @@ import { HARNESS_KEY_VARIABLES, harnessAuthMethod } from "./harness-auth.mjs";
 import { migrateHarnessSecrets } from "./legacy-harness-key-migration.mjs";
 import { AgentThreadStore } from "./agent-thread-store.mjs";
 import { importClaudeHistory, publicHistoryCandidate, scanLocalAgentHistory } from "./agent-history-import.mjs";
-import { agentPermissionModeFromStart, attachAgentRelay, retryStallMessage, stopUnansweredMessage } from "./agent-relay.mjs";
+import { agentPermissionModeFromStart, attachAgentRelay, GUI_RELAY_TEXT_SEGMENTS, retryStallMessage, stopUnansweredMessage } from "./agent-relay.mjs";
 import { keptModelCatalog } from "./turn-submit.mjs";
 import { nativeProviderTurn as sharedNativeProviderTurn } from "./native-provider-turn.mjs";
 import { nativeDefaultModel } from "./native-configuration.mjs";
@@ -2307,7 +2307,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // provider picked: the classic window checks against the list it loaded, while a provider's model list is a request to the provider
   // each time, so a send is given the kept one at once and an old one is read again behind it. The list a window loads (/api/models)
   // is kept for the next send too. The submit asks for a fresh read when the model is not in the kept list.
-  const submitScope=(runtime,provider)=>runtime+"\0"+provider;
+  // A Cursor list belongs to one profile and environment, even when the next profile offers a model of the same name.
+  const submitScope=(runtime,provider)=>{
+    if(runtime!=="cursor")return runtime+"\0"+provider;
+    const selected=state.settings();
+    return JSON.stringify([runtime,provider,selected.agentRuntimeInstanceId,selected.activeEnvironmentId??null]);
+  };
   const submitCatalog=keptModelCatalog({
     read:selectedModelsPayload,scope:()=>submitScope(selectedAgentRuntime,selectedProvider),
     log:message=>{relayLog.push({at:Date.now(),stream:"Trebell Code",text:safeLogText(String(message)+"\n")});if(relayLog.length>250)relayLog.splice(0,relayLog.length-250)},
@@ -3829,10 +3834,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }catch(error){return json(res,400,{error:error.message,...(error.missingPaths?{missing:error.missingPaths,...(error.missingIn?{missingIn:error.missingIn}:{})}:{})});}
     }
     if(url.pathname==="/api/models"){
-      const runtime=selectedAgentRuntime,provider=selectedProvider;
+      const runtime=selectedAgentRuntime,provider=selectedProvider,scope=submitScope(runtime,provider);
       try{
-        // The list the window loads is the one its next send is checked against, as the classic window checks a send's model.
-        const payload=await selectedModelsPayload();submitCatalog.keep(submitScope(runtime,provider),payload);
+        // The list belongs to the selection at the start of the read, not to a profile picked while it loaded.
+        const payload=await selectedModelsPayload();submitCatalog.keep(scope,payload);
         return json(res,200,payload);
       }catch(error){
         return json(res,503,{...(runtime==="native"?{provider}:{}),agentRuntime:runtime,ready:false,models:[],defaultModel:null,error:error instanceof Error?error.message:String(error)});
@@ -4212,6 +4217,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   });
   const agentRelay=mock&&!mockAgentRelay?null:attachAgentRelay(upgrades,{
     runtimeManager:agentRuntimes,
+    harnessTextSegments:GUI_RELAY_TEXT_SEGMENTS,
+    relaySubmit:["cursor"],
     threadStore:agentThreads,
     terminals,
     state,

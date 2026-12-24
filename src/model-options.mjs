@@ -4,6 +4,9 @@
 // picked stays as the harness has it.
 const OPTION_ID=/^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const MAX_OPTIONS=16,MAX_CHOICES=64,MAX_VALUE=128;
+export { MAX_OPTIONS as MODEL_OPTION_LIMIT, MAX_VALUE as MODEL_OPTION_VALUE_LIMIT };
+// A scoped edit names a property to set or remove. It must not name an inherited property of a settings map.
+export const editableModelOption=id=>typeof id==="string"&&OPTION_ID.test(id)&&id!=="prototype"&&!Object.hasOwn(Object.prototype,id);
 const SWITCH_CHOICES=Object.freeze([Object.freeze({value:"true",label:"On"}),Object.freeze({value:"false",label:"Off"})]);
 
 function text(value){return String(value??"").trim()}

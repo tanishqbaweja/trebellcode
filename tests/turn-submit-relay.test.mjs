@@ -13,11 +13,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { attachAgentRelay } from "../src/agent-relay.mjs";
 import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { ContextEngine } from "../src/context-engine.mjs";
-import { NativeAgentSession } from "../src/native-agent-session.mjs";
+import { NativeAgentSession, NATIVE_REPLY_STREAM } from "../src/native-agent-session.mjs";
+import { SqliteStateCollections } from "../src/sqlite-state-collections.mjs";
 import { NativeMcpBroker } from "../src/native-mcp-broker.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
@@ -631,6 +633,104 @@ test("a follow-up with followUp queue whose turn has ended starts a turn at once
   assert.ok(!steps(next,submissionId).some(step=>step.startsWith("queue ")),"no queue step");
   await turnEnd(next,end.params.turnId);
   assert.equal(relay.turnStarts().length,2);
+});
+
+// Keep the first model call open while submissions expire. Steering interrupts the call and starts the next one.
+async function runningSubmit(t){
+  const reached=gate(),held=gate(),calls=[];
+  const relay=await relayOf(t,{options:{submissionKeepMs:5},provider:async request=>{
+    calls.push({signal:request.signal,messages:JSON.stringify(request.messages)});
+    if(calls.length===1){
+      request[NATIVE_REPLY_STREAM]({type:"text",delta:"Checking the inputs"});
+      request[NATIVE_REPLY_STREAM]({type:"reasoning",delta:"Checking the types"});
+      return heldCall(reached,held)(request);
+    }
+    return {id:"answer",provider:request.provider,model:request.model,text:REPLY,toolCalls:[],finishReason:"stop",usage:{}};
+  }}),window=await relay.open();
+  const send=async params=>submissionEnd(window,(await window.request("trebell/turn/submit",params)).submissionId);
+  const {params:{threadId,turnId}}=await send(submitOf({target:relay.project,clientMessageId:"first-live"}));await reached.opened;
+  return {relay,window,threadId,turnId,send,held,calls};
+}
+
+test("a failed steering receipt leaves the live call untouched and a later retry steers just once",{timeout:20_000},async t=>{
+  const {relay,window,threadId,turnId,send,held,calls}=await runningSubmit(t),db=new DatabaseSync(relay.threadStore.path);
+  const params=submitOf({clientMessageId:"steering",target:{threadId},text:"Include the aligned offsets",followUp:"steer"});
+  try{
+    db.exec("CREATE TRIGGER refuse_steer BEFORE INSERT ON agent_submit_receipts BEGIN SELECT RAISE(ABORT,'Write failed'); END");
+    const failed=await send(params);assert.equal(failed.params.error?.code,"not-steered");
+    assert.equal(calls[0].signal.aborted,false);assert.equal(calls.length,1);
+    assert.equal(window.frames.some(frame=>frame.params?.item?.superseded?.reason==="steer"),false);
+    assert.equal(relay.threadStore.get(threadId).turns[0].items.some(item=>item.clientId===params.clientMessageId),false);
+    db.exec("DROP TRIGGER refuse_steer");await sleep(25);
+    const retry=await send(params);assert.deepEqual([retry.params.step,retry.params.turnId],["steer",turnId]);
+    await turnEnd(window,turnId);assert.equal(calls[0].signal.aborted,true);
+    assert.equal(calls.filter(call=>call.messages.includes(params.draft.text)).length,1);
+    const items=relay.threadStore.get(threadId).turns[0].items;
+    assert.deepEqual(items.filter(item=>item.type==="userMessage").map(item=>item.clientId),["first-live","steering"]);
+    assert.deepEqual(items.filter(item=>["textSegment","reasoning","userMessage"].includes(item.type)).map(item=>item.type).slice(0,4),["userMessage","textSegment","reasoning","userMessage"]);
+  }finally{db.close();held.open()}
+});
+
+for(const forSteer of [true,false])test(`an expired submit cannot revive a queued message ${forSteer?"held for Send now":"removed by the person"}`,{timeout:20_000},async t=>{
+  const {relay,window,threadId,turnId,send,held,calls}=await runningSubmit(t),other=await relay.open();
+  const params=submitOf({clientMessageId:"queued-once",target:{threadId},text:"Include the aligned offsets",followUp:"queue"});
+  try{
+    const queued=await send(params),{queuedSubmissionId}=queued.params.detail;
+    await window.request("thread/queue/delete",{threadId,queuedSubmissionId,forSteer});
+    if(!forSteer){held.open();await turnEnd(window,turnId)}
+    await sleep(25);await assert.rejects(window.request("trebell/submission/read",{submissionId:queued.params.submissionId}),error=>error.data?.reason==="no-submission");
+    await assert.rejects(other.request("trebell/turn/submit",params),{code:-32602});
+    assert.deepEqual((await window.request("thread/queue/list",{threadId})).data,[]);
+    if(forSteer){
+      const transfer={threadId,expectedTurnId:turnId,fromQueuedSubmissionId:queuedSubmissionId};
+      assert.equal((await window.request("turn/steer",transfer)).accepted,true);
+      await assert.rejects(window.request("turn/steer",transfer),/no longer available/);
+      await turnEnd(window,turnId);assert.equal((await send(params)).params.turnId,turnId);
+    }
+    assert.equal(calls.filter(call=>call.messages.includes(params.draft.text)).length,forSteer?1:0);
+    assert.equal(relay.turnStarts().length,1);assert.equal(relay.asked.filter(row=>row.method==="thread/queue/add").length,1);
+  }finally{held.open()}
+});
+
+test("a queue submit fails without adding a row when the state store fell back to JSON",{timeout:20_000},async t=>{
+  t.mock.method(SqliteStateCollections.prototype,"importLegacy",function(){this.close();throw new Error("Import failed")});
+  const {relay,window,threadId,send,held}=await runningSubmit(t);
+  try{
+    assert.equal(relay.state.collections,null);
+    const params=submitOf({clientMessageId:"no-receipt",target:{threadId},followUp:"queue"}),end=await send(params);
+    assert.deepEqual((await window.request("thread/queue/list",{threadId})).data,[]);
+    assert.equal(end.params.error?.code,"not-queued");assert.deepEqual(end.params.draft,params.draft);
+    assert.equal(window.frames.some(frame=>frame.method==="thread/queue/changed"),false);
+  }finally{held.open()}
+});
+
+test("expiry recovers the opening turn from the submitted project, not the current folder or a copy of its history",{timeout:20_000},async t=>{
+  const calls=[],relay=await relayOf(t,{options:{submissionKeepMs:5,submitServices:{
+    models:()=>{calls.push("models");return {models:["gpt-5.6"]}},checkpoint:()=>{calls.push("checkpoint");return null},
+  }}}),window=await relay.open(),path=join(relay.project.project.path,"file.txt");
+  await writeFile(path,"Notes\n");
+  const params=submitOf({target:relay.project,clientMessageId:"lost",text:"",attachments:[{path,name:"file.txt",mime:"text/plain",size:6}]});
+  const accepted=await window.request("trebell/turn/submit",params),{params:{threadId,turnId}}=await submissionEnd(window,accepted.submissionId);
+  await turnEnd(window,turnId);await sleep(25);
+  await assert.rejects(window.request("trebell/submission/read",accepted),error=>error.data?.reason==="no-submission");
+  const moved=path+"-moved",original=relay.threadStore.update(threadId,{cwd:moved});
+  const copy=relay.threadStore.create({runtime:"native",cwd:relay.project.project.path});relay.threadStore.update(copy.id,{turns:original.turns});
+  await assert.rejects(window.request("trebell/turn/submit",{...params,target:{project:{path:moved,environmentId:null}}}),{code:-32602});
+  const retry=await window.request("trebell/turn/submit",params),end=await submissionEnd(window,retry.submissionId);
+  assert.deepEqual([end.params.threadId,end.params.turnId],[threadId,turnId]);
+  assert.deepEqual(steps(window,retry.submissionId),["turn done"]);assert.deepEqual(calls,["models","checkpoint"]);assert.equal(relay.turnStarts().length,1);
+});
+
+test("a lost assignment cannot fall back to a later message after a rewind or a deleted thread",{timeout:20_000},async t=>{
+  const relay=await relayOf(t,{options:{submissionKeepMs:5}}),window=await relay.open(),store=relay.threadStore;
+  const params=submitOf({target:relay.project,clientMessageId:"gone"}),accepted=await window.request("trebell/turn/submit",params);
+  const {params:{threadId,turnId}}=await submissionEnd(window,accepted.submissionId);await turnEnd(window,turnId);await sleep(25);
+  store.update(threadId,{turns:[]});
+  const later=store.addTurn(threadId,{inputText:params.draft.text,clientId:params.clientMessageId});store.finishTurn(threadId,later.id);
+  await assert.rejects(window.request("trebell/turn/submit",params),{code:-32602});
+  store.delete(threadId);
+  await assert.rejects(window.request("trebell/turn/submit",params),{code:-32602});
+  assert.equal(relay.turnStarts().length,1);assert.deepEqual(store.list(),[]);
 });
 
 test("once a submission expires an attachment alone still has a stored client id, and resending it starts nothing",{timeout:60_000},async t=>{

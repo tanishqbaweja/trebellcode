@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { trebellHome } from "./paths.mjs";
-import { redactSecretValue } from "./secret-redactor.mjs";
+import { redactSecretText, redactSecretValue } from "./secret-redactor.mjs";
 import { withoutTextSegments } from "./text-segments.mjs";
 
 const require=createRequire(import.meta.url);
@@ -41,6 +41,14 @@ export function threadFromRow(row,turns=[]){
   return {...payload,id:row.id,runtime:row.runtime||payload.runtime||"external",providerSessionId:row.provider_session_id??payload.providerSessionId??"",updatedAt:Number(row.updated_at)||Number(payload.updatedAt)||0,archived:Boolean(row.archived),turns};
 }
 
+// The message (or queue entry) and its receipt commit together. This is outside both payloads, so a fork cannot
+// inherit the assignment and a thread read, a tool or a model never sees it. An id cannot change hands.
+export function writeSubmitReceipt(db,{clientHash,sendHash},threadId,turnId=null){
+  db.prepare("INSERT INTO agent_submit_receipts(client_hash,send_hash,thread_id,turn_id) VALUES(?,?,?,?)").run(clientHash,sendHash,threadId,turnId);
+}
+// After removal only the id hash remains, so a delayed retry cannot recreate the deleted work.
+const RETIRE_RECEIPTS="UPDATE agent_submit_receipts SET send_hash=NULL,thread_id=NULL,turn_id=NULL WHERE thread_id=?";
+
 export class SqliteAgentThreadStore{
   constructor(env=process.env,{keepConnection=false}={}){
     const DatabaseSync=databaseSync();if(!DatabaseSync)throw new Error("node:sqlite is unavailable");
@@ -59,6 +67,8 @@ export class SqliteAgentThreadStore{
         // sorts every payload in a temporary B-tree, which spills to a TEMP file once a thread passes about 2 MB of history.
         "CREATE INDEX IF NOT EXISTS agent_turns_thread_order_idx ON agent_turns(thread_id,COALESCE(started_at,0));",
         "CREATE INDEX IF NOT EXISTS agent_turns_status_idx ON agent_turns(status,started_at DESC);",
+        "CREATE TABLE IF NOT EXISTS agent_submit_receipts (client_hash TEXT PRIMARY KEY,send_hash TEXT,thread_id TEXT,turn_id TEXT) WITHOUT ROWID;",
+        "CREATE INDEX IF NOT EXISTS agent_submit_thread_idx ON agent_submit_receipts(thread_id) WHERE thread_id IS NOT NULL;",
       ].join("\n"));
       const columns=new Set(db.prepare("PRAGMA table_info(agent_threads)").all().map(row=>String(row.name)));
       if(!columns.has("search_title"))db.exec("ALTER TABLE agent_threads ADD COLUMN search_title TEXT NOT NULL DEFAULT ''");
@@ -188,6 +198,23 @@ export class SqliteAgentThreadStore{
       return out;
     });
   }
+  // Recovery needs the original send's checks. A copied turn in a fork does not inherit the source's receipt.
+  hasSubmittedTurn(threadId,turnId){
+    return this.#withDb(db=>Boolean(db.prepare("SELECT 1 FROM agent_submit_receipts WHERE thread_id=? AND turn_id=? LIMIT 1").get(threadId,turnId)));
+  }
+  // A fresh submit reads just its key. A lost assignment also checks the one recorded turn, not the rest of
+  // the thread, its later messages or another thread that copied the same turn.
+  submitReceipt(clientHash,openingClientId){
+    return this.#withDb(db=>{
+      const receipt=db.prepare("SELECT send_hash AS sendHash,thread_id AS threadId,turn_id AS turnId FROM agent_submit_receipts WHERE client_hash=?").get(clientHash);
+      if(!openingClientId||!receipt?.turnId)return receipt;
+      const turn=turnFromRow(db.prepare("SELECT t.payload_json FROM agent_turns t JOIN agent_threads h ON h.id=t.thread_id WHERE t.thread_id=? AND t.id=? AND h.runtime='native'").get(receipt.threadId,receipt.turnId));
+      // The receipt key and send hash distinguish raw ids even when both messages show the same redaction.
+      const storedId=redactSecretText(openingClientId,{environment:this.env});
+      if(turn?.id!==receipt.turnId||!turn.items?.some(item=>item?.type==="userMessage"&&item.id===`user-${turn.id}`&&item.clientId===storedId))receipt.turnId=null;
+      return receipt;
+    });
+  }
   get(id){return this.read(id)?.thread??null}
   // A thread as get() gives it, with each turn's id, its place in the turn order (COALESCE(started_at,0), then rowid) and the size
   // of its stored JSON, and whether every turn parsed (one that does not is left out of the thread).
@@ -250,12 +277,28 @@ export class SqliteAgentThreadStore{
   putThread(thread,{replaceTurns=false}={}){
     return this.#withDb(db=>{
       const row=this.#writeThreadMeta(db,thread);
-      if(replaceTurns){db.prepare("DELETE FROM agent_search_fts WHERE thread_id=?").run(String(thread.id));db.prepare("DELETE FROM agent_turns WHERE thread_id=?").run(String(thread.id));for(const turn of Array.isArray(thread.turns)?thread.turns:[])if(turn?.id)this.#writeTurn(db,thread.id,turn)}
+      if(replaceTurns){
+        db.prepare("DELETE FROM agent_search_fts WHERE thread_id=?").run(String(thread.id));
+        const removed=db.prepare("DELETE FROM agent_turns WHERE thread_id=?").run(String(thread.id));
+        for(const turn of Array.isArray(thread.turns)?thread.turns:[])if(turn?.id)this.#writeTurn(db,thread.id,turn);
+        // A restart replaces even the turns it keeps. Retire only the ones actually removed, after the replacement.
+        if(removed.changes)db.prepare(RETIRE_RECEIPTS+" AND turn_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM agent_turns t WHERE t.thread_id=agent_submit_receipts.thread_id AND t.id=agent_submit_receipts.turn_id)").run(String(thread.id));
+      }
       return row;
     },{write:true});
   }
-  putThreadAndTurn(thread,turn,{searchUnchanged=false}={}){return this.#withDb(db=>({thread:this.#writeThreadMeta(db,thread),turn:this.#writeTurn(db,thread.id,turn,{searchUnchanged})}),{write:true})}
-  delete(id){return this.#withDb(db=>{db.prepare("DELETE FROM agent_search_fts WHERE thread_id=?").run(String(id));return Number(db.prepare("DELETE FROM agent_threads WHERE id=?").run(String(id))?.changes)||0},{write:true})>0}
+  putThreadAndTurn(thread,turn,{searchUnchanged=false,submitReceipt=null}={}){
+    return this.#withDb(db=>{
+      const written={thread:this.#writeThreadMeta(db,thread),turn:this.#writeTurn(db,thread.id,turn,{searchUnchanged})};
+      if(submitReceipt)writeSubmitReceipt(db,submitReceipt,thread.id,turn.id);
+      return written;
+    },{write:true});
+  }
+  delete(id){return this.#withDb(db=>{
+    db.prepare(RETIRE_RECEIPTS).run(String(id));
+    db.prepare("DELETE FROM agent_search_fts WHERE thread_id=?").run(String(id));
+    return Number(db.prepare("DELETE FROM agent_threads WHERE id=?").run(String(id))?.changes)||0;
+  },{write:true})>0}
 }
 
 export function sqliteAgentThreadStoreAvailable(){return Boolean(databaseSync())}

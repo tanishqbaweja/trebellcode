@@ -464,3 +464,187 @@ test("a card while the first read waits gets its step when it comes, and keeps t
   assert.equal(folded.turnId, "turn");
   assert.equal(folded.key, first?.key);
 });
+
+const board = { type: "string", title: "Board", enum: ["review", "ship"], default: "review" };
+const boardSchema = { type: "object", properties: { board }, required: ["board"] };
+const formRequest = (id: string, extra: Record<string, unknown> = {}) => ({
+  id, method: "mcpServer/elicitation/request",
+  params: { threadId: "east", serverName: "Tracker", message: "Choose a board.", requestedSchema: boardSchema, ...extra },
+});
+
+test("REQUEST-FORM-01: accept carries only requested values, and only ACP omits content on decline and cancel", async () => {
+  for (const source of ["native", "claude", "acp"]) {
+    const { inbox, session, replies, refused, cards, store } = inboxFor();
+    for (const press of ["submit", "decline", "cancel"] as const) {
+      const request = formRequest(press, { ...(source === "native" ? {} : { mode: "form" }), _meta: { trebell_source: source } });
+      inbox.receive(request);
+      const ticket = session(press);
+      assert.equal(ticket.prompt.kind, "form");
+      assert.equal(store.getState().requests.byId[press]?.threadId, "east");
+      ticket.form!.write("notRequested", "private-note");
+      await Promise.all([ticket.answer(press), ticket.answer("submit")]);
+      assert.equal(replies.at(-1)?.request, request);
+      assert.deepEqual(replies.at(-1)?.result, press === "submit"
+        ? { action: "accept", content: { board: "review" }, _meta: null }
+        : { action: press, ...(source === "acp" ? {} : { content: null }), _meta: null });
+    }
+    assert.equal(replies.length, 3);
+    assert.deepEqual(refused, []);
+    assert.deepEqual(store.getState().requests.byId, {});
+    assert.deepEqual(cards().map(card => card.state === "answered" && card.line), ["Answered", "Declined", "Cancelled"]);
+    assert.doesNotMatch(JSON.stringify(cards()), /private-note|review/);
+  }
+});
+
+test("REQUEST-FORM-01: a usable field never turns an unowned, mixed or partly unreadable request into a form", () => {
+  const { inbox, refused, replies, cards, store } = inboxFor();
+  const bad: Record<string, unknown>[] = [
+    { threadId: undefined, sessionId: "east" }, { threadId: "   " }, { serverName: "" }, { message: {} },
+    { mode: "url" }, { mode: "openai/userVerification" }, { mode: "other" }, { url: "about:blank" }, { challenge: "sample" },
+    { approvalOptions: [{ label: "Allow", decision: "accept" }] }, { _meta: { codex_approval_kind: "mcp_tool_call" } },
+    { _meta: { codex_request_type: "approval_request" } }, { _meta: { trebell_source: "codex" } },
+    ...[
+      { type: "array" }, { required: "board" }, { required: ["missing"] }, { required: ["board", 3] },
+      { properties: { board, nested: { type: "object", properties: { board } } } },
+      { properties: { board, tags: { type: "array", items: { type: "string" } } } },
+      { properties: { board, choice: { type: "string", oneOf: [{ const: "a" }, { title: "No value" }] } } },
+      { properties: { board: { ...board, default: "not-offered" } } },
+      ...["", "  ", "__proto__", "constructor", "prototype"].map(key => ({ properties: { board, [key]: board }, required: [key] })),
+    ].map(change => ({ requestedSchema: { ...boardSchema, ...change } })),
+  ];
+  for (const [index, params] of bad.entries()) {
+    const request = formRequest(String(index), { mode: "form", ...params });
+    inbox.receive(request);
+    assert.equal(refused.at(-1)?.request, request, JSON.stringify(params));
+    assert.equal(refused.at(-1)?.code, -32601);
+  }
+  assert.equal(refused.length, bad.length);
+  assert.deepEqual(replies, []);
+  assert.deepEqual(store.getState().requests.byId, {});
+  assert.ok(cards().every(card => card.state === "refused"));
+  assert.equal(cards("").length + cards("   ").length, 0);
+  inbox.receive(formRequest("valid", { mode: "form" }));
+  assert.equal(cards().at(-1)?.state, "waiting");
+});
+
+test("REQUEST-FORM-01: each constraint blocks submission until corrected, without dropping zero, false or a required selection", async () => {
+  const { inbox, session, replies } = inboxFor();
+  const choices = { type: "array", items: { type: "string", enum: ["one", "two", "three"] } };
+  const properties = {
+    title: { type: "string", minLength: 2, maxLength: 5, default: "Draft" },
+    contact: { type: "string", format: "email" }, count: { type: "integer", minimum: 0, maximum: 4, default: 1 },
+    ratio: { type: "number", minimum: 0, maximum: 1, default: 0.5 }, notify: { type: "boolean", default: false },
+    board, targets: { ...choices, default: ["one"] }, pair: { ...choices, minItems: 2, maxItems: 2, default: ["one", "two"] },
+    tags: choices, note: { type: "string" },
+  };
+  inbox.receive(formRequest("edit", { requestedSchema: { type: "object", properties, required: ["title", "count", "notify", "board", "targets", "pair"] } }));
+  const ticket = session("edit"), sheet = ticket.form!;
+  const edits: [string, (string | string[])[], string | string[]][] = [
+    ["title", ["", "x", "too long"], "Ready"], ["contact", ["not-an-address"], ""],
+    ["count", ["", "-1", "1.5", "5"], "0"], ["ratio", ["1e500", "1.1"], "0.25"],
+    ["board", ["", "unknown"], "ship"], ["targets", [[], ["other"]], ["two"]],
+    ["pair", [["one"], ["one", "one"], ["one", "two", "three"]], ["two", "three"]],
+  ];
+  for (const [key, invalid, valid] of edits) {
+    for (const value of invalid) {
+      sheet.write(key, value);
+      await ticket.answer("submit");
+      assert.equal(replies.length, 0, `${key}: ${JSON.stringify(value)}`);
+      assert.equal(ticket.sending.getState().retry, null);
+    }
+    sheet.write(key, valid);
+  }
+  sheet.write("tags", []);
+  await ticket.answer("submit");
+  assert.deepEqual(replies.map(reply => reply.result), [{ action: "accept", content: {
+    title: "Ready", count: 0, ratio: 0.25, notify: false, board: "ship", targets: ["two"], pair: ["two", "three"],
+  }, _meta: null }]);
+});
+
+test("REQUEST-ANSWER-01: a replacement form cannot inherit a choice or a retry even if the same field and id return", async () => {
+  const { inbox, drop, session, writable, replies, cards, adapter } = inboxFor();
+  const request = formRequest("edit");
+  inbox.receive(request);
+  const old = session("edit");
+  old.form!.write("board", "ship");
+  writable(false);
+  await old.answer("submit");
+  assert.equal(old.sending.getState().retry?.press, "submit");
+  drop();
+  writable(true);
+  const replacement = formRequest("edit", { message: "Choose a different board." });
+  inbox.receive(replacement);
+  inbox.firstAnswer();
+  const fresh = session("edit");
+  assert.notEqual(fresh, old);
+  assert.equal(fresh.sending.getState().retry, null);
+  await old.answer("submit");
+  assert.equal(replies.length, 0);
+  await fresh.answer("submit");
+  assert.deepEqual(replies, [{ request: replacement, result: { action: "accept", content: { board: "review" }, _meta: null } }]);
+  inbox.receive(formRequest("withdrawn"));
+  const withdrawn = session("withdrawn");
+  adapter.receive({ method: "serverRequest/resolved", params: { threadId: "east", requestId: "withdrawn" } });
+  await withdrawn.answer("submit");
+  assert.deepEqual(cards().map(card => card.state), ["answered", "settled"]);
+  assert.equal(replies.length, 1);
+});
+
+test("REQUEST-PLACE-01: a form between a pushed step and its approval keeps that order when the turn folds", async () => {
+  const { adapter, store, inbox, session, replies } = inboxFor();
+  const turn = { id: "edit", status: "inProgress", items: [write] };
+  const next = { ...write, id: "next", awaitingApproval: false };
+  const send = (method: string, params: object) => adapter.receive({ method, params: { threadId: "east", ...params } });
+  send("turn/started", { turn });
+  inbox.receive(formRequest("board"));
+  inbox.receive(writeRequest);
+  send("item/started", { turnId: turn.id, item: next });
+  const rows = threadRowsSelector("east");
+  const order = () => rows(store.getState()).map(row => row.kind === "request" ? `${row.card.id}/${row.card.state}` : row.kind);
+  assert.deepEqual(order(), ["turnLine", "step", "board/waiting", "agent-14/waiting", "step"]);
+  await session("board").answer("submit");
+  assert.deepEqual(order(), ["turnLine", "step", "board/answered", "agent-14/waiting", "step"]);
+  assert.equal(replies.length, 1);
+  await session().answer({ decision: "decline" });
+  send("turn/completed", { turn: { ...turn, status: "completed", items: [
+    ...[write, next].map(item => ({ ...item, status: "completed", awaitingApproval: false })),
+    { type: "agentMessage", id: "reply", text: "Done" },
+  ] } });
+  assert.deepEqual(order(), ["turnLine", "board/answered", "agent-14/answered", "text"]);
+});
+
+for (const [reason, field] of Object.entries({
+  "a password field": { type: "string", format: "password" },
+  "a default whose carriage return would be lost": { type: "string", default: "first\rsecond" },
+  "a required choice with no value long enough": { type: "string", minLength: 3, enum: ["a", "bb"] },
+  "a required group that allows no selections": { type: "array", maxItems: 0, items: { type: "string", enum: ["a"] } },
+})) test(`REQUEST-FORM-01: refuse the whole form for ${reason}`, () => {
+  const { inbox, refused, replies, store, cards } = inboxFor();
+  const request = formRequest("invalid", { requestedSchema: {
+    type: "object", properties: { board, extra: field }, required: "format" in field ? ["board"] : ["board", "extra"],
+  } });
+  inbox.receive(request);
+  assert.deepEqual(refused.map(({ request, code }) => [request.id, code]), [["invalid", -32601]]);
+  assert.equal(cards()[0]?.state, "refused");
+  assert.deepEqual(store.getState().requests.byId, {});
+  assert.deepEqual(replies, []);
+});
+
+test("REQUEST-FORM-01: accept an escaped URI but never let the address parser silently repair a space", async () => {
+  const { inbox, session, replies } = inboxFor();
+  const address = { type: "string", format: "uri", title: "Address" };
+  const target = { type: "string", minLength: 3, oneOf: [{ const: "x" }, { const: "ship" }] };
+  inbox.receive(formRequest("uri", { requestedSchema: { type: "object", properties: { address, target }, required: ["address", "target"] } }));
+  const ticket = session("uri");
+  ticket.form!.write("target", "ship");
+  for (const value of ["https://example.test/a b", " https://example.test/a", "https://example.test/a\tb"]) {
+    ticket.form!.write("address", value);
+    await ticket.answer("submit");
+    assert.equal(replies.length, 0);
+    assert.equal(ticket.form!.draft.getState().problem?.id, "address");
+  }
+  const valid = "https://example.test/a%20b";
+  ticket.form!.write("address", valid);
+  await ticket.answer("submit");
+  assert.deepEqual(replies.map(reply => reply.result), [{ action: "accept", content: { address: valid, target: "ship" }, _meta: null }]);
+});

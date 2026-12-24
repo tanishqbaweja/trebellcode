@@ -57,6 +57,7 @@ function seenWindow(records: readonly ThreadFeedRecord[]) {
     },
   });
   return {
+    store,
     sent,
     stop,
     show: (threadId: string | null) => {
@@ -120,6 +121,20 @@ test("WIRE-FEED-04: a seen mark the server did not take is sent again when the t
   window.take(true);
   window.change("th-b", { title: "Another change" });
   assert.deepEqual(window.sent, ["th-a", "th-a", "th-a"]);
+  window.stop();
+});
+
+test("WIRE-FEED-04: a relay view waits for an actual read and never reports the classic note as seen", () => {
+  const window = seenWindow([feedRecord("work", { harness: "muse", unseen: "finished" })]);
+  window.store.getState().patchConnection({ relayThreads: ["muse"] });
+  window.show("work");
+  window.store.setState({ sync: { byThread: { work: "outOfDate" } } });
+  assert.deepEqual(window.sent, []);
+  window.store.setState({ sync: { byThread: { work: "current" } } });
+  assert.deepEqual(window.sent, ["work"]);
+  window.store.getState().patchConnection({ relayThreads: [] });
+  window.change("work", { unseen: "failed" });
+  assert.deepEqual(window.sent, ["work"]);
   window.stop();
 });
 

@@ -2,11 +2,15 @@
 
 What the agent asks of the person, and how the new UI asks it: approvals, questions and forms, where each one shows, how it is answered, and which of the server's requests the new UI's hello says it answers. Stop and Force stop are 03-conversation's (CONV-STOP-01); what the conversation shows of a request in its turn is CONV-REQ-01; the agent's calls of the app's browser and computer tools are 12-desktop's (DESKTOP-TOOLS-01). Its words are in `strings.md` under `request.*`.
 
-In M1 the new UI answers Trebell Native's approvals, the questions and approvals of other harnesses' threads that reach it, and refuses forms with a reason the turn can read. Which window a request goes to is the server's (WIRE-REQUEST-01): a request goes only to a window whose hello names its method.
+The new UI answers approvals and questions on the agent socket. From M2 it also answers typed forms there, including on a thread it can watch but cannot start. A request goes only to a window whose hello names its method (WIRE-REQUEST-01).
 
 Lines in this chapter's data and sources lines are as of `land-218` at `d6177073`.
 
 **Changelog.**
+
+- 2026-12-22 (M2 integration): REQUEST-APPROVAL-01 preserves the original choices and warnings through a handoff in Cursor, Grok Build and Antigravity.
+- 2026-12-22 (U2-2 review): REQUEST-FORM-01 keeps line breaks visible, refuses password fields and impossible choices, and rejects spaces in an address rather than sending a value the browser silently changed.
+- 2026-12-22 (U2-2): REQUEST-FORM-01 replaces the blanket refusal with typed agent-socket forms. REQUEST-METHODS-01, REQUEST-PLACE-01 and REQUEST-ANSWER-01 keep routing, focus, order and retries with the original request.
 
 - 2026-12-21 (M1 integration): REQUEST-QUESTION-01 keeps the card available before the upload helper loads, and keeps the most recent picker error visible.
 
@@ -42,7 +46,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Data:** the methods the relay sends (`serverRequest`, `src/agent-relay.mjs:3014-3030`; `PERSON_REQUESTS`, `:102`); the hello's `answers` (`helloParams`, `src/ui-protocol/hello.mjs:16`) and the routing by method (`takesRequest`, `src/window-hello.mjs:44`; `takes` and `holderFor`, `src/agent-relay.mjs:944-947`); the new UI's list, empty until the cards are built (`ANSWERED_REQUESTS`, `ui-next/src/socket/agent-socket.ts:23`); a request no window takes waits for one (WIRE-REQUEST-01).
 - **Rules:**
   - A method joins `answers` in the same change that builds what answers it, never before: a hello never names a method the window would refuse.
-  - The form is named in M1 although M1 refuses it: the refusal is an answer, with its reason, so a form of a turn the new UI sent never waits for a window that will not come. Naming it also means that a form handed over from a classic window that closed or reloaded while the form waited can come to the new UI, which refuses it too (REQUEST-FORM-01): the cost M1 pays until the form card, M2.
+  - The form method stays in the hello. In M1 the answer was always a refusal. In M2 the window shows a supported form, even one handed over from another window, and still refuses one it cannot show (REQUEST-FORM-01).
   - A request of a method the window did not name, if one ever comes, is refused at once with -32601 (WW-REQ-10).
   - Each request is answered on the socket it came on, under its id.
 - **Example:** the hello of M1 once the approval card, the question card, the form refusal and the tool answers are built:
@@ -54,7 +58,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Checks:**
   - a. Given M1 with this chapter's items built, then the new UI's hello on the agent socket names exactly the four methods of the table.
   - b. Given a classic window and the new UI open, and a Native turn the classic window sent, then that turn's approval goes to the classic window (WIRE-REQUEST-01).
-  - c. Given only the new UI open and a Native turn it sent that asks an MCP form, then the new UI refuses it at once (REQUEST-FORM-01), and the turn goes on.
+  - c. Given only the new UI open and a Native turn it sent that asks for a form with no fields, then the new UI refuses it at once (REQUEST-FORM-01), and the turn goes on.
 - **Test hooks:** schema `helloParams`; the e2e suite's record of the socket's outgoing frames.
 - **Sources:** `src/agent-relay.mjs:102`, `:944-959`, `:1489-1491`, `:1541`, `:1556`, `:3014-3030`, `:3062`, `:3088`; `src/window-hello.mjs:44`; `ui-next/src/socket/agent-socket.ts:18-23`; WIRE-HELLO-01; WIRE-REQUEST-01; WW-REQ-1, WW-REQ-3, WW-REQ-8, WW-REQ-10.
 
@@ -71,6 +75,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A card is part of the app's first code, inside PERF-BUDGET-01's first load: it shows and is answered with no code left to load (LEDGER-PERF-6).
   - A card never folds and no visibility setting hides it (CONV-REQ-01).
   - A request asked again under the same id (the server asks again on a new socket's `initialized`) takes the place of the card it was: one card per id.
+  - A typed form stays in the order it came, even beside an approval after the same step. It can be answered in an open relay viewer without starting or resuming the harness. Its controls fit a narrow lane, and expanding or closing it keeps a view following the end at the end.
 - **Checks:**
   - a. Given a Native write waiting on its approval in the thread shown, then its card shows after the write's step, and the working line reads "Waiting for you".
   - b. Given an approval of thread B while thread A shows, then no card shows in A, B's row shows the needs-you mark and the title reads "(1) Trebell Code"; when B opens, its card shows in its turn.
@@ -92,7 +97,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - The title, the words and the command come from the request as the server sends them; the card adds no words of its own about what the call does.
   - The command shows whole; a command of several lines keeps its lines.
-  - An option the harness sent answers with its own decision, and its label is shown as sent.
+  - An option the harness sent answers with its own decision, and its label is shown as sent. When a card moves to another window, keep its option order and show the warning with the choice it names. Never add an unavailable session choice. Cancel this request is not Stop.
   - Allow session is Trebell Native's session grant: the same kind of call does not ask again in that session (`acceptForSession`, `src/agent-relay.mjs:1545`, `:1562`).
 - **Checks:**
   - a. Given a Native write of `src/parser.mjs` at Supervised, then the card reads "File write needs approval", then the action and why Supervised asks, and offers Deny, Allow session and Allow once.
@@ -127,12 +132,12 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 ### REQUEST-ANSWER-01 Answering a card
 
 - **Milestone:** M1.
-- **What the person sees:** a press on a card's button answers that card, once: the buttons go quiet while the answer is on its way, and the card then becomes its line, which says what was answered ("Allowed once", "Allowed for this session", "Denied", the option chosen, "Answered", "Cancelled"). With the keyboard in a question card, Escape is its Cancel; no Escape answers an approval card. An answer that cannot reach the server keeps the card as it was, with the person's choice, answers and files, says the answer was not sent, with the reason, and offers Send again. Once the connection is back, the server asks the request again on it, under the same id, if it still waits for this window, and Send again answers it. If the server gave the request to another window while this one was away (a classic window open beside it), the card offers nothing more to press and reads "Waiting for an answer in another window" until that window answers it or it ends, and then "No longer waiting for an answer".
+- **What the person sees:** a press on a card's button answers that card, once: the buttons go quiet while the answer is on its way, and the card then becomes its line, which says what was answered ("Allowed once", "Allowed for this session", "Denied", the option chosen, "Answered", "Cancelled"). With the keyboard in a question or form card, Escape is its Cancel; no Escape answers an approval card. An answer that cannot reach the server keeps the card as it was, with the person's choice, answers and files, says the answer was not sent, with the reason, and offers Send again. Once the connection is back, the server asks the request again on it, under the same id, if it still waits for this window, and Send again answers it. If the server gave the request to another window while this one was away (a classic window open beside it), the card offers nothing more to press and reads "Waiting for an answer in another window" until that window answers it or it ends, and then "No longer waiting for an answer".
 - **States:** waiting / answering / answered / not sent / waiting in another window.
 - **Data:** the answer, sent on the socket the request came on under its id (WIRE-SOCKET-01; WW-REQ-1, WW-REQ-8); a socket that closes hands each request it held at once to the newest open window that answers its method, and a request no open window answers waits, to be asked of the next window whose `initialized` comes, under the same id (the close, `src/agent-relay.mjs:3130-3138`; `askAgain` and `holderFor`, `:947-959`; WIRE-REQUEST-01); a window is asked every request that waits for it as its `initialized` comes, before the server answers anything the window asks after that (`:3111`); an answer from a window that no longer holds its request is dropped (`:3107`), and `serverRequest/resolved` goes to the request's holder only (`:978`, `:990`); whether the thread still waits on the person, its record's `pending` (WIRE-FEED-03); the classic answers a card once, only to a press aimed at it (`answeringClick` and `ignorePressRest`, `ui/src/App.jsx:715-719`; `ui/src/components/ThreadSidebar.jsx:38-46`).
 - **Rules:**
   - One answer per card: the second click of a double click, even one that moved a few pixels, or a held Enter, answers nothing more, never lands on the next card that comes up under the pointer, and selects nothing on the page behind (COMPONENT-PRESS-01).
-  - An Escape that answers a question does nothing else: no command bound to Escape runs, so the turn that asked keeps running (KEYS-LAYER-01).
+  - An Escape that answers a question or form does nothing else: no command bound to Escape runs, so the turn that asked keeps running (KEYS-LAYER-01).
   - Only a press of its own answers: an Escape already held down as the card comes up, or pressed while the keyboard is outside the card, answers nothing.
   - A card's answer goes on the connection the request came on. A card of a connection that has since dropped waits for the new one. The server asks again on it, under the same id, every request that still waits for this window, before it answers anything the window asks after its `initialized`: such a request takes its card's place (one card per id, REQUEST-PLACE-01). A card whose request has not come again by the first such answer went to another window meanwhile, or was settled (WIRE-REQUEST-01): it offers nothing more to press, and reads "Waiting for an answer in another window" while its thread's record still has `pending` of the card's kind, else "No longer waiting for an answer".
 - **Checks:**
@@ -143,27 +148,33 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Test hooks:** `data-tb="request.notSent"` with `data-tb="request.sendAgain"`; `data-tb="request.moved"`; `data-tb="turn.request"` with `data-tb-state` (`moved` while the request waits in another window).
 - **Sources:** `src/agent-relay.mjs:947-959`, `:978`, `:990`, `:3106-3107`, `:3111`, `:3130-3138`; WIRE-REQUEST-01; WIRE-FEED-03; `ui/src/App.jsx:715-719`; `ui/src/components/ThreadSidebar.jsx:38-46`; LEDGER-REQ-2, LEDGER-REQ-5, LEDGER-REQ-6, LEDGER-REQ-8, LEDGER-REQ-13, LEDGER-REQ-55, LEDGER-REQ-57.
 
-### REQUEST-FORM-01 A form, refused in M1
+### REQUEST-FORM-01 Typed forms on the agent socket
 
-- **Milestone:** M1 (refused, with the turn told why and a warning in the turn), M2 (the form card, before the Labs preview).
-- **What the person sees:** when an MCP server asks, through a turn, for a form the person should fill in, M1's new UI does not show the form: it refuses it at once, and the turn shows a warning, one line: "{server} asked for a form, which this version of the new UI cannot show. It was refused, and the turn was told why." The turn goes on with that answer. The warning stays in view after the turn folds, in its place (CONV-REQ-01), in the window that refused it. A form can also be handed over to the new UI from another window: when the window that held it closes or reloads while it waits, the server gives it to the newest open window that answers forms (WIRE-REQUEST-01), which may be the new UI. The new UI refuses such a form too, in the same words, and its warning shows where that thread's requests show (REQUEST-PLACE-01).
-- **States:** refused (the warning shown).
-- **Data:** the form request, `mcpServer/elicitation/request` with `threadId`, `serverName`, `message` and `requestedSchema` (WIRE-REQUEST-01; Trebell Native's, `src/agent-relay.mjs:1489-1491`); a form whose window closed, handed to the newest open window that answers its method (the close, `src/agent-relay.mjs:3130-3138`; `holderFor` and `askAgain`, `:947-959`); the refusal, an error answer whose message the turn reads: the server rejects the request with it (`src/agent-relay.mjs:3106-3107`), so the MCP server's call fails with that reason; the warning is the turn's notice of kind `form` (CONV-NOTICE-01).
+- **Milestone:** M1 (refusal), M2 (form card for Native, Claude Code and ACP).
+- **What the person sees:** a card in the turn, headed "{server} asks", with the instructions, labelled fields in the supplied order and Cancel, Decline and Submit. Each field shows its hint, any default and, where needed, Required. A long card scrolls inside itself with the actions in reach. A failed check shows the first problem inside the card, keeping all the entries. After a successful send only "Answered", "Declined" or "Cancelled" remains, even after the turn folds.
+- **States:** waiting / invalid / answer not sent / answered / moved / settled / refused.
+- **Data:** `mcpServer/elicitation/request`, its `threadId`, `serverName`, `message`, `requestedSchema` and `_meta.trebell_source` (WIRE-REQUEST-01). The relay supplies the owning thread even when a harness uses another id. Native can omit `mode`; otherwise it is `form`.
 - **Rules:**
-  - The window answers the form at once, never leaving it waiting: the answer is the error -32601 with the message "The new UI of Trebell Code cannot show forms yet, so this form was not filled in." This message is sent, not shown, so it is not a string of the UI's.
-  - A form is refused whichever window's turn it is of: a turn this window sent, or a turn whose window closed or reloaded and whose form was handed over, since this window cannot show a form and must never keep one waiting. So in M1, a classic window that reloads while its turn's form waits is not asked that form again when the new UI is the newest other window open: the MCP server's call fails with the refusal's reason. The form card of M2 ends this.
-  - The warning names the MCP server as the request does; it is kept with its turn in the window's store, and does not come back after a reload.
-  - The form card of M2 takes the refusal's place in the same item that builds it.
+  - Take only a flat object with at least one usable property. Every required key must name a field. If even one property, choice, default or rule cannot be represented safely, refuse the whole request. Never turn a permission, a link, a device challenge or a request with no fields into an answerable form. The card offers no session grant.
+  - Show strings as text fields, numbers and integers as number fields, booleans as checkboxes, a single choice as a list and several choices as a labelled group of checkboxes. Titles and instructions are plain text, never markup. If there is no field title, use its key. Show option titles but send their values.
+  - Use a multiline field for a string default with line feeds. Refuse a default with a carriage return that the field would change. A password field is never collected here, even if optional. Reject a required choice if none of its values can pass the string checks, and a required group if its limit is zero.
+  - Check required entries, string lengths and formats, finite numbers, whole numbers, lower and upper bounds, offered choices and selection counts. An address is only text: reject unescaped whitespace, never open or repair it. An empty required selection is missing. Omit empty optional fields. Keep false and zero. Editing clears the problem and the next Submit checks the whole form again.
+  - Submit gives `action:"accept"`, the typed `content` of just these fields and `_meta:null`. Decline and Cancel give their own actions with `_meta:null` and no values: omit `content` for ACP, use `content:null` otherwise. Each action, including a local Escape for Cancel, follows REQUEST-ANSWER-01.
+  - The draft stays with the waiting request, not the composer. Switching threads, scrolling a row away or getting the same request back after a drop does not lose it. A changed request, a handoff or a withdrawal ends that draft. Never repeat an entry in the result line, a log, saved data or another thread.
+  - A request the window cannot show gets the existing error -32601 at once: "The new UI of Trebell Code cannot show forms yet, so this form was not filled in." This is sent, not shown. Only a known thread gets the named server's warning (`request.form.refused`), kept through folding but not reload. Never guess a thread from a session id.
 - **Checks:**
-  - a. Given a Native turn the new UI sent whose MCP server asks for a form, then the new UI answers at once with -32601 and the message, and the turn shows the warning naming the server, as a warning.
-  - b. Given that turn finished and folded, then the warning is still in view.
-  - c. Given a classic window holding a form of a turn it sent, and the new UI open, when the classic window reloads, then the new UI is given the form and answers it at once with -32601 and the message, and the reloaded classic window is not asked it.
-- **Test hooks:** `data-tb="turn.notice"` with `data-tb-kind="form"` and `data-tb-tone="warning"` (CONV-NOTICE-01); `data-tb="turn.request"` with `data-tb-kind="form"` and `data-tb-state="refused"`.
-- **Sources:** `src/agent-relay.mjs:947-959`, `:1489-1491`, `:3106-3107`, `:3130-3138`; WIRE-REQUEST-01; CONV-REQ-01; CONV-NOTICE-01; WW-REQ-3, WW-REQ-10.
+  - a. Given a usable schema but no owner, a conflicting mode or approval marker, or even one unreadable required key, then the request is refused and no pending card is left.
+  - b. Given a long form on a narrow screen, when the person submits with a required group empty, then the visible error names that group. Once corrected a double click sends one typed answer, without empty optional entries.
+  - c. Given an ACP form held by a classic window, when that window closes, then the viewer shows the same request in the relay's thread. The answer reaches the harness without starting another session or turn.
+  - d. Given a draft in another thread, when the person declines or cancels, then the answer contains none of the draft, and the next request has only its own defaults.
+  - e. Given a lost reply, then only a fresh press after redelivery resends it. A changed request under the same id cannot inherit the old selection or retry.
+  - f. Given two lines of default text, then the field shows the same two lines that Submit sends. A form with a password field or impossible required choices is refused instead. A space in an address blocks Submit until corrected.
+- **Test hooks:** `turn.request` with `data-tb-kind="form"` and the state of REQUEST-PLACE-01; `request.form`, `form.field` with `data-tb-field-id`, `form.error`, `form.submit`, `form.decline`, `form.cancel`; `turn.notice` with `data-tb-kind="form"` and `data-tb-tone="warning"` for a refusal.
+- **Sources:** `src/agent-relay.mjs:1603-1605`, `:1763-1765`, `:3951-3960` as of `629755d5`; WIRE-REQUEST-01; CONV-REQ-01; CONV-NOTICE-01; LEDGER-REQ-18 (typed forms only), LEDGER-REQ-61, LEDGER-REQ-62.
 
 ## Later
 
-- **M2:** the form card for MCP servers and the ACP harnesses' forms; Codex's approvals, questions, forms and auto review denials (a request row with Allow anyway and Dismiss) on the Codex socket; the digit keys that pick a question's option; user verification.
+- **M2:** permission-only MCP requests and session grants (the rest of LEDGER-REQ-18); Codex's approvals, questions, forms and auto review denials (a request row with Allow anyway and Dismiss) on the Codex socket; the digit keys that pick a question's option; user verification.
 - **M4:** an app request's own approval and its close button (LEDGER-REQ-37 to LEDGER-REQ-41).
 
 ## The ledger's request rows of M1

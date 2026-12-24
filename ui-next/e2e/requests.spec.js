@@ -379,3 +379,172 @@ test("COMPONENT-PRESS-01: a nearby second click with a fresh click count cannot 
   await hook(page,"question.submit").press("Enter");
   await expect(card(page,"two")).toHaveText("Answered");
 });
+
+const typedForm=(id,extra={})=>ask(id,form,{
+  serverName:"Tracker",message:"Name this board.",_meta:{trebell_source:"native"},
+  requestedSchema:{type:"object",required:["board"],properties:{board:{type:"string",title:"Board name"}}},...extra,
+});
+const field=(view,id)=>view.locator(`[data-tb="form.field"][data-tb-field-id="${id}"]`);
+
+test("REQUEST-FORM-01: a narrow card shows instructions and errors as text, keeps focus and sends typed values just once",async({page})=>{
+  await page.setViewportSize({width:400,height:980});
+  const marker="board-draft-482",logs=[];
+  page.on("console",entry=>logs.push(entry.text()));
+  page.on("pageerror",error=>logs.push(error.message));
+  const {send,socket,replies}=await openScript(page);
+  for(let n=0;n<20;n++)send({method:"turn/completed",params:{threadId:"east",turn:{id:`past-${n}`,status:"completed",items:[
+    {type:"agentMessage",id:`note-${n}`,text:`Review note ${n}.`},
+  ]}}});
+  const scroller=hook(page,"conv.scroller");
+  await expect(page.locator('[data-tb="turn.working"][data-tb-turn-id="past-19"]')).toBeInViewport();
+  await expect(scroller).toHaveAttribute("data-tb-follow","true");
+  expect(await scroller.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  const input=hook(page,"composer.input");
+  await input.fill("Keep writing");
+  const message="Choose <b>one board</b> for this review.";
+  const properties={
+    board:{type:"string",title:"Board name",description:"Use a short <i>label</i>.",minLength:2},
+    notify:{type:"boolean",title:"Notify team",default:true},copies:{type:"integer",title:"Copies",default:2,minimum:1},
+    share:{type:"number",title:"Share",default:0.5},
+    timing:{type:"string",title:"When",oneOf:[{const:"now",title:"Right away"},{const:"later",title:"After review"}],default:"now"},
+    teams:{type:"array",title:"Teams",items:{anyOf:[{const:"ui",title:"Interface"},{const:"api",title:"Services"}]}},
+    tags:{type:"array",title:"Tags",items:{type:"string",enum:["later","long".repeat(70)]}},
+  };
+  send(typedForm("details",{message,requestedSchema:{type:"object",required:["board","teams"],properties}}));
+  const view=card(page,"details"),body=hook(view,"request.form"),submit=hook(view,"form.submit");
+  await expect(view).toHaveAttribute("data-tb-state","waiting");
+  await expect(input).toBeFocused();
+  await input.press("Escape");
+  await expect(body).toContainText("Tracker");
+  await expect(body).toContainText(message);
+  await expect(field(body,"board")).toContainText("Use a short <i>label</i>.");
+  await expect(body.locator("b,i")).toHaveCount(0);
+  await expect(submit).toBeInViewport({ratio:1});
+  expect(await body.evaluate(el=>el.scrollWidth<=el.clientWidth)).toBe(true);
+  expect(await pageScrolls(page)).toBe(false);
+  const board=field(body,"board").getByRole("textbox"),notify=field(body,"notify").getByRole("checkbox");
+  const copies=field(body,"copies").getByRole("spinbutton"),share=field(body,"share").getByRole("spinbutton");
+  const timing=field(body,"timing").getByRole("combobox"),teams=field(body,"teams").getByRole("checkbox");
+  await expect(board).toHaveAccessibleName(/Board name/);
+  await expect(notify).toHaveAccessibleName(/Notify team/);
+  await expect(notify).toBeChecked();
+  await expect(copies).toHaveValue("2");
+  await expect(share).toHaveValue("0.5");
+  await expect(timing).toHaveValue("now");
+  await expect(timing.getByRole("option").last()).toHaveText("After review");
+  await expect(teams.last()).toHaveAccessibleName("Services");
+  await submit.press("Enter");
+  await expect(hook(body,"form.error")).toContainText(/Board name.*required/i);
+  await expect(hook(body,"form.error")).toBeInViewport();
+  await expect(board).toHaveAttribute("aria-invalid","true");
+  await board.fill(marker);
+  await board.press("Tab");
+  await expect(notify).toBeFocused();
+  await notify.press("Space");
+  await copies.fill("3");
+  await share.fill("0.25");
+  await timing.selectOption("later");
+  await submit.press("Enter");
+  await expect(hook(body,"form.error")).toContainText(/Teams.*required/i);
+  expect(replies).toEqual([]);
+  await teams.last().press("Space");
+  await expect(hook(body,"form.error")).toHaveCount(0);
+  const persisted=()=>page.evaluate(value=>JSON.stringify([localStorage,sessionStorage]).includes(value),marker);
+  expect(await persisted()).toBe(false);
+  await submit.dblclick();
+  await expect.poll(()=>replies).toEqual([{id:"details",connection:0,result:{action:"accept",_meta:null,
+    content:{board:marker,notify:false,copies:3,share:0.25,timing:"later",teams:["api"]}}}]);
+  await expect(view).toHaveText("Answered");
+  await expect(view).toBeInViewport({ratio:1});
+  await expect.poll(()=>scroller.evaluate(el=>el.scrollHeight-el.clientHeight-el.scrollTop)).toBeLessThanOrEqual(1);
+  await expect(input).toHaveValue("Keep writing");
+  await expect(hook(page,"layout.shell")).not.toContainText(marker);
+  expect(await persisted()).toBe(false);
+  expect(JSON.stringify([logs,socket.sent()])).not.toContain(marker);
+});
+
+test("REQUEST-PLACE-01: a background form waits in its own thread and neither Decline nor a local Escape sends its draft",async({page})=>{
+  const {send,feed,socket,replies}=await openScript(page);
+  const askWest=id=>send(typedForm(id,{threadId:"west",mode:"form",_meta:{trebell_source:"claude"}}));
+  const composer=hook(page,"composer.input");
+  await composer.focus();
+  askWest("west-a");
+  send({method:"trebell/threads/changed",params:feed.change("west",{pending:"form"})});
+  await expect(row(page,"west")).toHaveAttribute("data-tb-state","form");
+  await expect(composer).toBeFocused();
+  await expect(hook(page,"turn.request")).toHaveCount(0);
+  await row(page,"west").click();
+  const first=card(page,"west-a"),firstInput=field(first,"board").getByRole("textbox");
+  await expect(hook(first,"request.waitingIn")).toHaveText("Waiting in Port parser");
+  await firstInput.fill("West draft");
+  await row(page,"east").click();
+  await expect(hook(page,"request.form")).toHaveCount(0);
+  await expect(composer).toHaveValue("");
+  await row(page,"west").click();
+  await expect(firstInput).toHaveValue("West draft");
+  await hook(first,"form.decline").press("Enter");
+  await expect(first).toHaveText("Declined");
+  askWest("west-b");
+  const second=card(page,"west-b"),input=field(second,"board").getByRole("textbox");
+  await expect(input).toHaveValue("");
+  await expect(hook(second,"form.cancel")).toBeEnabled();
+  await input.fill("Discard this");
+  await input.dispatchEvent("keydown",{key:"Escape",repeat:true,bubbles:true,cancelable:true});
+  await expect(second).toHaveAttribute("data-tb-state","waiting");
+  await input.press("Escape");
+  await page.keyboard.press("Escape");
+  await expect(second).toHaveText("Cancelled");
+  await expect.poll(()=>replies).toEqual([
+    {id:"west-a",connection:0,result:{action:"decline",content:null,_meta:null}},
+    {id:"west-b",connection:0,result:{action:"cancel",content:null,_meta:null}},
+  ]);
+  expect(socket.sent("thread/resume").some(call=>call.params.threadId==="west")).toBe(false);
+  for(const method of ["thread/start","turn/start","turn/interrupt","trebell/turn/submit"])expect(socket.sent(method)).toEqual([]);
+});
+
+test("REQUEST-ANSWER-01: a form retries only on a fresh press after redelivery, and a handoff clears its private draft",async({page})=>{
+  const now=Date.now();
+  await page.clock.install({time:now});
+  const {send,socket,again,replies,feed}=await openScript(page);
+  const request=typedForm("retry"),view=card(page,"retry"),input=field(view,"board").getByRole("textbox");
+  send(request);
+  await input.fill("Review");
+  again.push(request);
+  // Hold the reconnect timer so the press really is on the dropped connection.
+  await page.clock.pauseAt(new Date(now+60000));
+  await socket.sockets[0].close();
+  await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","dropped");
+  await hook(view,"form.submit").press("Enter");
+  await expect(hook(view,"request.notSent")).toContainText("Your answer was not sent.");
+  await page.clock.resume();
+  await expect.poll(()=>socket.sent("trebell/threads/list").length).toBe(2);
+  await expect(view).toHaveCount(1);
+  await expect(input).toHaveValue("Review");
+  expect(replies).toEqual([]);
+  await hook(view,"request.sendAgain").dblclick();
+  await expect.poll(()=>replies).toEqual([{id:"retry",connection:1,result:{action:"accept",content:{board:"Review"},_meta:null}}]);
+  again.length=0;
+  const moved=typedForm("move"),other=card(page,"move"),draft=field(other,"board").getByRole("textbox");
+  send(moved);
+  await draft.fill("Do not carry this over");
+  feed.change("east",{pending:"form"});
+  await socket.sockets[1].close();
+  await expect(hook(other,"request.moved")).toBeVisible();
+  await expect(other.getByRole("button")).toHaveCount(0);
+  send(moved);
+  await expect(draft).toHaveValue("");
+  await hook(other,"form.cancel").press("Enter");
+  await expect.poll(()=>replies.slice(1)).toEqual([{id:"move",connection:2,result:{action:"cancel",content:null,_meta:null}}]);
+});
+
+test("REQUEST-FORM-01: every line of a string default is visible before the exact answer goes out",async({page})=>{
+  const {send,replies}=await openScript(page);
+  const value="First line\nSecond line";
+  send(typedForm("lines",{requestedSchema:{type:"object",properties:{note:{type:"string",title:"Note",default:value}}}}));
+  const view=card(page,"lines"),note=field(view,"note").getByRole("textbox");
+  await expect(note).toHaveValue(value);
+  expect(replies).toEqual([]);
+  await hook(view,"form.submit").press("Enter");
+  await expect.poll(()=>replies).toEqual([{id:"lines",connection:0,result:{action:"accept",content:{note:value},_meta:null}}]);
+  await expect(view).toHaveText("Answered");
+});

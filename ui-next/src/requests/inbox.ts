@@ -4,13 +4,14 @@ import { METHOD_NOT_FOUND, type AgentSocket, type RpcServerRequest } from "../so
 import { itemKey, turnItems, type TrebellState, type TrebellStore } from "../store/store";
 import { t } from "../strings/strings";
 import { approvalOf, fields, questionsOf, text, type Prompt } from "./answers";
+import { formOf, type FormSheet } from "./form-sheet";
 import { QuestionSheet, validateFiles, type ValidateFiles } from "./question-sheet";
 
 const FORM_REFUSAL = "The new UI of Trebell Code cannot show forms yet, so this form was not filled in.";
 
 type Wire = Pick<AgentSocket, "answer" | "refuse">;
 type Finish = (request: RpcServerRequest, result: unknown, line: string) => boolean;
-type Press = { readonly decision: string } | "submit" | "cancel";
+type Press = { readonly decision: string } | "submit" | "decline" | "cancel";
 interface Sending {
   readonly busy: boolean;
   readonly retry: { readonly press: Press; readonly reason: string } | null;
@@ -21,6 +22,7 @@ interface Sending {
 export class RequestSession {
   readonly prompt: Prompt;
   readonly sheet: QuestionSheet | null;
+  readonly form: FormSheet | null;
   readonly sending = createStore<Sending>(() => ({ busy: false, retry: null }));
   readonly #finish: Finish;
   readonly #environment: () => string | null;
@@ -32,6 +34,7 @@ export class RequestSession {
     this.request = request;
     this.prompt = prompt;
     this.sheet = prompt.kind === "question" ? new QuestionSheet(prompt.questions) : null;
+    this.form = prompt.kind === "form" ? prompt : null;
     this.#environment = environment;
     this.#validate = validate;
     this.#finish = finish;
@@ -51,6 +54,7 @@ export class RequestSession {
     this.request = null;
     this.#attempt.abort();
     this.sheet?.close();
+    this.form?.close();
   }
 
   async answer(press: Press): Promise<void> {
@@ -65,6 +69,16 @@ export class RequestSession {
       if (!offered) return;
       result = { decision: offered.decision };
       line = offered.answered;
+    } else if (this.form && typeof press === "string") {
+      if (press === "submit") {
+        const content = this.form.content();
+        if (!content) return;
+        result = { action: "accept", content, _meta: null };
+        line = t("request.answered.question");
+      } else {
+        result = this.form.acp ? { action: press, _meta: null } : { action: press, content: null, _meta: null };
+        line = t(press === "decline" ? "request.answered.declined" : "request.answered.cancelled");
+      }
     } else if (press === "cancel" && this.sheet) {
       result = { answers: {} };
       line = t("request.answered.cancelled");
@@ -159,10 +173,12 @@ export class RequestInbox {
   receive(request: RpcServerRequest): boolean {
     const { method } = request;
     const params = fields(request.params);
-    const threadId = text(params.threadId);
     const form = method === "mcpServer/elicitation/request";
+    const owner = text(params.threadId);
+    const threadId = form && (owner.trim() !== owner || Object.hasOwn(Object.prototype, owner)) ? "" : owner;
     if (!threadId && !form) return false;
-    const prompt = method === "item/tool/requestApproval" ? approvalOf(params) : method === "item/tool/requestUserInput" ? questionsOf(params) : null;
+    const prompt = method === "item/tool/requestApproval" ? approvalOf(params) : method === "item/tool/requestUserInput" ? questionsOf(params)
+      : form && threadId ? formOf(params) : null;
     if (!form && !prompt) return false;
     const id = String(request.id);
     if (this.#seen.has(id)) return true;
@@ -184,7 +200,7 @@ export class RequestInbox {
       after: text(fields(params.toolCall).toolCallId) || text(params.itemId) || null,
     });
     this.#unplaced.delete(id);
-    if (threadId && !place.turnId && state.sync.byThread[threadId] !== "current" && (state.feed.records[threadId]?.harness ?? "native") === "native") {
+    if (threadId && !place.turnId && state.sync.byThread[threadId] !== "current") {
       const deferred = this.#adapter.deferRequestPlace(threadId, () => this.#locate(this.#store.getState(), place));
       if (!deferred) this.#unplaced.set(id, place);
     }

@@ -598,9 +598,25 @@ export function redactSecretText(text,options={}){
   return steps.reduce((shown,step)=>step?step(shown):shown,String(text??""));
 }
 
-// Reply deltas only append. Hold any still ambiguous suffix of the masked stretch until more text arrives or it closes.
-export function stableReplyPrefix(text,{environment=process.env}={}){
-  return text.slice(0,pendingSecretAt(text,secretValuesIn(environment)));
+// A header may still be a plain word, or may take a value after the next chunk or tool. The model rules above
+// normalize its case and spaces only when the value appears. Send the part both spellings already agree on.
+function pendingHeaderAt(text){
+  const header=/\b(?:bearer\s*|x-api-key:\s*|authorization:\s*(?:b(?:a(?:s(?:i(?:c\s*)?)?)?)?)?)$/i.exec(text);
+  const suffix=header??/\b[a-z-]{1,13}$/i.exec(text);
+  if(!suffix)return text.length;
+  const word=suffix[0].toLowerCase();
+  const target=["Bearer ","Authorization: Basic ","x-api-key: "].find(name=>header?word[0]===name[0].toLowerCase():name.toLowerCase().startsWith(word));
+  if(!target)return text.length;
+  let kept=0;
+  while(kept<suffix[0].length&&suffix[0][kept]===target[kept])kept++;
+  return suffix.index+kept;
+}
+
+// A live snapshot can keep the original spelling of an incomplete header. The append-only stream also waits
+// for its spelling to settle. Neither publishes a partial secret. This changes no text passed to the model.
+export function stableReplyPrefix(text,{environment=process.env,snapshot=false}={}){
+  const end=pendingSecretAt(text,secretValuesIn(environment));
+  return text.slice(0,snapshot?end:Math.min(end,pendingHeaderAt(text)));
 }
 
 // Redact the merged reply exactly as the thread store does, carrying the stretches' starts and ends through the same passes.

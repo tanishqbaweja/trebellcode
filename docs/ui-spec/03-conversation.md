@@ -8,6 +8,10 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-22 (M2 integration): CONV-LIVE-01 keeps the access level without a model name. CONV-LIVE-02 shows a relay's current tools even if the harness reports no model phase.
+
+- 2026-12-22 (U2-2): CONV-REQ-01 and CONV-FOLD-02 keep a form with the step that asked. Its line says what the person did, never what they entered.
+
 - 2026-12-21 (M1 integration): CONV-HISTORY-01, CONV-REPLACED-01 and CONV-REPLY-01 cover long disconnects, keeping a reading position through a fold, and leaving an answer open overnight.
 
 - 2026-12-21 (R1-6): CONV-REASON-01, CONV-STEP-01 and CONV-SYNC-03 now cover live Native reasoning and the original start time of an open tool on a fresh page. A reconnect must neither invent a clock nor reset one already shown.
@@ -367,7 +371,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - Every step it names is one the server sent; a step not sent (a General chat has no checkpoint) is never named.
   - The clock counts from the turn's `startedAtMs` and never from the press: before the turn exists there is no clock. It reads in the running form (PRIN-VOICE-02).
   - The working mark pulses while the turn works, stepped and paused off screen (PRIN-MOTION-01); it rests while the person is waited on.
-  - The model reads as the turn's `modelLabel`, else the last part of its `model`; the access level by its name ("Supervised", "Auto-accept edits", "Auto", "Full access", "Read only"); a fact the turn does not carry is left out, never guessed.
+  - The model reads as the turn's `modelLabel`, else the last part of its `model`; the access level by its name ("Supervised", "Auto-accept edits", "Auto", "Full access", "Read only"); a fact the turn does not carry is left out, never guessed. A turn with a known access level but no model name still shows the harness and access level.
   - A follow-up queued behind the running turn has no working line until its own turn starts; a message steered into the running turn joins that turn (CONV-MSG-01).
   - A new send's line is its own: it never takes an earlier turn's line, fold or state.
   - A press on the line folds or opens the turn's work whatever the turn's state; a choice made while the send waits for its turn holds once the turn starts, and the turn's end keeps it (CONV-FOLD-01).
@@ -396,6 +400,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 - **Data:** the phases `model-call {model, provider, call, startedAtMs}`, `retry-wait`, `working {startedAtMs}`, `stopping` and `stop-unanswered` (WIRE-PHASE-01, WIRE-PHASE-02; S1-7b), from Native's loop (`native.model.requested`, `src/native-agent-loop.mjs:2209`); the turn's items as they start and end (`item/started`, `item/completed`, `src/agent-relay.mjs:2125-2145`; WIRE-SEGMENT-01 for a call's text), with each step's words and status (CONV-STEP-01, CONV-STEP-03); Native runs the read calls that are safe side by side together, 8 at once by default (`parallelLimit`, `src/native-agent-loop.mjs:1524-1525`; `platformToolParallelSafe`, `src/platform-tool-catalog.mjs:60-66`); the `liveTurn` of a thread opened while its turn runs, with its phase and its open items (WIRE-RESUME-01); today a Native call shows only once it has waited 30 s, as a row (`src/agent-relay.mjs:1729-1741`).
 - **Rules:**
   - The line is one row for the whole turn: its key is its turn's, from the turn's first phase to its end, and it stays the turn's last row; its words change, its place does not, and it never collapses to nothing while the turn runs (PRIN-CALM-01).
+  - For a relay turn with no reported model phase the first tool item gives the line its place. Keep the latest open step and the number of other open steps visible, even when later words arrive, the person folds the work, or the page reloads. Use item order when an original time is missing. A completed step gives way to later text or thought. Do not invent a model call or clock.
   - It is one line high: words that do not fit end with an ellipsis and show whole in its tooltip, as a step's line does (CONV-STEP-01). Only the unanswered note, which comes once and stays until the turn ends, may take more lines.
   - Its words come from the last phase the server sent and the turn's items: during `model-call`, the call, until an item of the turn that started after that phase (a text segment or a reasoning item) is open, then the call answering; during `working`, the steps as above; during `stopping`, what it named before; during `stop-unanswered`, the note. A `working` phase that comes before its first step's `item/started` keeps the words it had until that step starts.
   - The call's clock counts from the phase's `startedAtMs` and goes on while the call answers. During `working` the line has no clock of its own: each running step's row has its own (CONV-STEP-01).
@@ -562,7 +567,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-FOLD-02 What stays in view after the fold
 
 - **Milestone:** M1.
-- **What the person sees:** under a folded turn's line these stay in view, each in its place in the turn: every message the person sent in the turn (the first above the line, any steered in below it); its notices: the context line, warnings and a handoff (CONV-NOTICE-01); its requests: an answered request's line, and the warning for a form refused in M1 (CONV-REQ-01); its failed steps, each on its own line (CONV-STEP-03); the final reply; and the turn's error or end line (CONV-ERROR-01). Everything else folds: commentary (a reply a restart cut off with it), reasoning, the steps that did not fail, and replaced attempts. A turn with no reply shows its error or end line where the reply would be. A running turn the person folded also keeps its live tool line and any request still waiting in view.
+- **What the person sees:** under a folded turn's line these stay in view, each in its place in the turn: every message the person sent in the turn (the first above the line, any steered in below it); its notices: the context line, warnings and a handoff (CONV-NOTICE-01); its requests: an answered request's line, and the warning for a form that cannot be shown (CONV-REQ-01); its failed steps, each on its own line (CONV-STEP-03); the final reply; and the turn's error or end line (CONV-ERROR-01). Everything else folds: commentary (a reply a restart cut off with it), reasoning, the steps that did not fail, and replaced attempts. A turn with no reply shows its error or end line where the reply would be. A running turn the person folded also keeps its live tool line and any request still waiting in view.
 - **States:** as CONV-FOLD-01.
 - **Data:** the items' kinds, phases and statuses (WIRE-SHAPE-02, WIRE-SEGMENT-01; CONV-STEP-03); the turn's answer, its one final segment that is not superseded, or its `agentMessage` reply for a turn without segments (WIRE-SEGMENT-03); an answered request's line (CONV-REQ-01).
 - **Rules:**
@@ -755,20 +760,21 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 
 ## Requests
 
-### CONV-REQ-01 Approvals and questions in the conversation
+### CONV-REQ-01 Approvals, questions and forms in the conversation
 
 - **Milestone:** M1 (approvals and questions, with 05-requests' cards), M2 (forms).
-- **What the person sees:** an approval or a question the turn asks of the person shows in the turn at its place, after the step that waits on it, as a card that never folds and that no visibility setting hides; the waiting step reads "waiting for approval", and the working line reads "Waiting for you" with its mark at rest (CONV-LIVE-01). Once answered, the card becomes one line saying what the person answered, which stays in view in its place after the turn folds (CONV-FOLD-02). The card itself, its answers and its keys are 05-requests'. In M1 a form an MCP server asks for is refused, and the turn shows a warning saying so, which 05-requests words and which also stays in view after the fold.
-- **States:** waiting / answered / refused (an M1 form).
-- **Data:** the server's requests and their end (WIRE-REQUEST-01; `serverRequest/resolved`, WW-NOTE-4); the thread record's `pending` (WIRE-FEED-03); a form refused in M1 with a reason the turn can read, as a window refuses a request it does not answer (WIRE-REQUEST-01, WW-REQ-10), its warning worded in 05-requests.
+- **What the person sees:** a request shows in its turn, after the step that waits on it, as a card that never folds and that no visibility setting hides. An approval's step reads "waiting for approval". For any request the working line reads "Waiting for you" with its mark at rest (CONV-LIVE-01). Once answered, the card becomes one line in its place, even after the turn folds (CONV-FOLD-02). A form's line says "Answered", "Declined" or "Cancelled", never what the person entered. A form the window cannot show gets a warning instead. The cards, answers, warnings and keys are 05-requests'.
+- **States:** waiting / answered / settled / moved / refused.
+- **Data:** the server's requests and their end (WIRE-REQUEST-01; `serverRequest/resolved`, WW-NOTE-4); the thread record's `pending` (WIRE-FEED-03); the form card and refusal (REQUEST-FORM-01).
 - **Rules:**
   - A waiting request is never folded, never hidden and never counted as a step.
   - An answered request's line and a refused form's warning are never folded either, and every value of the visibility setting shows them (CONV-VIS-01).
-  - Until 05-requests' cards are built, the new UI refuses at once every request it cannot answer (WIRE-REQUEST-01, WW-REQ-10).
+  - Requests after the same step stay in arrival order. Answering a form never answers or displaces a neighbouring approval. The new UI refuses at once every request it cannot answer (WIRE-REQUEST-01, WW-REQ-10).
 - **Checks:**
   - a. Given a Native write waiting on its approval, then its card shows after the write's step, the step reads "waiting for approval", and the working line reads "Waiting for you".
   - b. Given that approval answered, then the card becomes one line, the turn goes on, and after the turn ends and folds that line is still in view, in its place, while the write's step is folded.
-- **Test hooks:** `data-tb="turn.request"` with `data-tb-kind="approval|question|form"` and `data-tb-state="waiting|answered|refused"`.
+  - c. Given a form and approval after the same step, when the person submits the form, then its line stays before the still waiting approval and both lines keep their order after folding.
+- **Test hooks:** `data-tb="turn.request"` with `data-tb-kind="approval|question|form"` and `data-tb-state="waiting|answered|settled|moved|refused"`.
 - **Sources:** WIRE-REQUEST-01; WW-REQ-1, WW-REQ-8, WW-REQ-10, WW-NOTE-4; LEDGER-CONV-42, LEDGER-CONV-174.
 
 ## The ledger's conversation rows of M1

@@ -45,9 +45,10 @@ function keepLiveItems(turn,{items,reply,stretch}){
     ids.add(item.id);
     if(!isTextSegment(item)||item.phase!=null){stored.push(item);continue}
     // The ordinary first stretch is the whole live reply after the user message. Native's open draft has no live reply.
-    const whole=text&&text===item.text.trim(),position=stretch??(whole?{at:1,offset:0}:null);
+    const {position:waiting,...segment}=item;
+    const whole=text&&text===item.text.trim(),position=waiting??stretch??(whole?{at:1,offset:0}:null);
     const link=position&&text?{itemId:`assistant-${turn.id}`,offset:position.offset}:null;
-    stored.splice(position?.at??stored.length,0,{...item,phase:"commentary",reply:link,superseded:null});
+    stored.splice(position?.at??stored.length,0,{...segment,phase:"commentary",reply:link,superseded:null});
   }
   turn.items=stored;
 }
@@ -346,6 +347,8 @@ export class AgentThreadStore{
   turnEndMs(threadId,turnId){return this.storage.turnEndMs(threadId,turnId)}
   searchCandidates(runtime,searchTerm,{archived=false}={}){return clone(this.storage.searchCandidates({runtime,term:searchTerm,archived}))}
   get(id){const thread=this.peek(id);return thread?clone(thread):null}
+  submitReceipt(clientHash,openingClientId){return this.storage.submitReceipt(clientHash,openingClientId)}
+  hasSubmittedTurn(threadId,turnId){return this.storage.hasSubmittedTurn(threadId,turnId)}
   findProviderSession(runtime,providerSessionId){
     const id=String(providerSessionId||"");if(!id)return null;
     return clone(this.storage.findProviderSession(runtime,id));
@@ -388,14 +391,14 @@ export class AgentThreadStore{
   // again as stored here (its text redacted, and its files) rather than asking the harness to go on with a message it never had.
   // clientId: the window's own id for the message, which a window that sent it through the submit (docs/ui-spec/15-wire.md
   // WIRE-SUBMIT-01) keeps its row under; every other message has none, as before.
-  addTurn(threadId,{id=randomUUID(),inputText="",inputFiles=[],items=[],status="inProgress",startedAtMs=Date.now(),startedAt=Math.floor(startedAtMs/1000),model=null,modelLabel=null,permissionProfile=null,delivered=null,clientId=null}={}){
+  addTurn(threadId,{id=randomUUID(),inputText="",inputFiles=[],items=[],status="inProgress",startedAtMs=Date.now(),startedAt=Math.floor(startedAtMs/1000),model=null,modelLabel=null,permissionProfile=null,delivered=null,clientId=null,submitReceipt=null}={}){
     const current=this.peek(threadId);if(!current)return null;
     const turn={id,status,startedAt,startedAtMs,...(model?{model:String(model)}:{}),...(modelLabel?{modelLabel:String(modelLabel)}:{}),...(permissionProfile?{permissionProfile:String(permissionProfile)}:{}),...(delivered===false?{delivered:false}:{}),completedAt:null,durationMs:null,error:null,items:[
       // A submit can carry files alone. Its user message still identifies a resend after a restart.
       ...(inputText||(clientId&&inputFiles.length)?[{type:"userMessage",id:`user-${id}`,clientId:clientId?String(clientId):null,content:[{type:"text",text:redactSecretText(inputText,{environment:this.env})},...inputFiles]}]:[]),
       ...items,
     ]};
-    const thread={...current,status:{type:"active",activeFlags:[]},updatedAt:Math.floor(Date.now()/1000)};this.#persistTurn(thread,turn);this.#cacheMetadata(thread);return clone(turn);
+    const thread={...current,status:{type:"active",activeFlags:[]},updatedAt:Math.floor(Date.now()/1000)};this.#persistTurn(thread,turn,{submitReceipt});this.#cacheMetadata(thread);return clone(turn);
   }
   updateTurn(threadId,turnId,patch={}){
     const found=this.#turnOf(threadId,turnId);if(!found)return null;
@@ -429,13 +432,16 @@ export class AgentThreadStore{
   liveTurn(threadId){try{return JSON.parse(readFileSync(this.#liveTurnPath(threadId),"utf8"))}catch{return null}}
   dropLiveTurn(threadId){try{rmSync(this.#liveTurnPath(threadId),{force:true})}catch{}}
   // A relay stretch is stored when it closes, at the position it had when it started. Later revisions keep that place.
-  addItem(threadId,turnId,item,{at=null}={}){
+  addItem(threadId,turnId,item,{at=null,submitReceipt=null,preceding=null}={}){
     const found=this.#turnOf(threadId,turnId);if(!found)return null;
     const index=found.turn.items.findIndex(entry=>entry.id===item.id),previous=index>=0?found.turn.items[index]:null;
     const stored=persistedItem(previous?{...previous,...item}:item,this.env),items=found.turn.items.slice();
+    // A submitted steer must be durable before it interrupts the call. Keep the open work ahead of it in
+    // start order, as on restart. Its close events will update those same items in place.
+    if(preceding?.length)keepLiveItems({items},{items:preceding.map(part=>persistedItem(part,this.env))});
     if(index>=0)items[index]=stored;else if(isTextSegment(stored)&&Number.isInteger(at))items.splice(at,0,stored);else items.push(stored);
     // A tool's item, or a segment, leaves the turn's searched items where they were, so its search rows are not rewritten.
-    const thread={...found.thread,updatedAt:Math.floor(Date.now()/1000)};this.#persistTurn(thread,{...found.turn,items},{searchUnchanged:!searchedItem(previous)&&!searchedItem(stored)});this.#cacheMetadata(thread);return clone(stored);
+    const thread={...found.thread,updatedAt:Math.floor(Date.now()/1000)};this.#persistTurn(thread,{...found.turn,items},{submitReceipt,searchUnchanged:!searchedItem(previous)&&!searchedItem(stored)});this.#cacheMetadata(thread);return clone(stored);
   }
   finishTurn(threadId,turnId,{status="completed",error=null}={}){
     const found=this.#turnOf(threadId,turnId);if(!found)return null;

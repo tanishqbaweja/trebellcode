@@ -1,7 +1,7 @@
 import type { ItemKind } from "../protocol/wire";
 import { insertRequests, requestsByTurn, type RequestRow } from "../requests/rows";
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
-import { itemKey, selectChoices, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
+import { itemKey, selectChoices, threadOwner, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
 import { reasoningItemText } from "./reasoning-text";
 import { stepAction, stepStatus, TOOL_KINDS, type StepAction, type ToolItem } from "./steps";
 
@@ -246,6 +246,7 @@ export function turnEnd(turn: TurnRecord, items: readonly ItemRecord[]): EndRow[
 
 /** What a turn's rows are worked out from besides its record and items: where it stands among the thread's turns and sends. */
 interface TurnPlace {
+  readonly relay: boolean;
   readonly requests: readonly RequestRow[];
   /**
    * The client id of the send of this window whose submission names the turn, for a turn whose message carries none (CONV-MSG-01): its
@@ -340,6 +341,8 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
       continue;
     }
     if (item.type === "textSegment" || item.type === "agentMessage") {
+      // A relay may hold the first words across a reconnect. Keep the item for its deltas, without an empty row.
+      if (place.relay && !item.text) continue;
       work.push({ kind: "text", key: own, itemKey: key, turnKey: tKey, turnId: turn.id, restartCut: isRestartCut(item) });
       if (isAnswer(item)) stays.add(own);
       continue;
@@ -383,8 +386,8 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
   rows.push(...place.notices, ...shown);
   const end = turnEnd(turn, items);
   if (end) rows.push({ kind: "end", key: rowKey("end", threadId, turn.id), turnKey: tKey, turnId: turn.id, state: end });
-  // The live tool line shows from the turn's first phase to its end, as its last row, folded or not (CONV-LIVE-02).
-  if (!ended && (turn.phase !== null || place.liveShown)) rows.push({ kind: "live", key: rowKey("live", threadId, turn.id), turnKey: tKey, turnId: turn.id });
+  // A relay may send a real step without a model-call phase. It needs the live line even with the work folded.
+  if (!ended && (turn.phase !== null || place.liveShown || (place.relay && steps > 0))) rows.push({ kind: "live", key: rowKey("live", threadId, turn.id), turnKey: tKey, turnId: turn.id });
   return rows;
 }
 
@@ -548,6 +551,7 @@ const sameList = <T>(a: readonly T[], b: readonly T[]): boolean => a.length === 
 const sameItems = (held: TurnInputs, keys: readonly string[], byKey: Readonly<Record<string, ItemRecord>>): boolean =>
   held.keys === keys && held.items.length === keys.length && keys.every((key, index) => byKey[key] === held.items[index]);
 const samePlace = (held: TurnInputs, place: TurnPlace): boolean =>
+  held.relay === place.relay &&
   held.sentAs === place.sentAs &&
   held.notices === place.notices &&
   held.requests === place.requests &&
@@ -579,6 +583,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
     const sends = waitingSends(threadId, state, turnOfClientId);
     const noticesByTurn = sendNotices(threadId, state, turnOfClientId);
     const requests = requestsByTurn(state, threadId);
+    const owner = threadOwner(state, threadId);
     const waiting = sendWaits(threadId, state, sends);
     const choices = selectChoices(threadId)(state);
     const byTurn = new Map<string, readonly ConversationRow[]>();
@@ -593,6 +598,7 @@ export function threadRowsSelector(threadId: string): (state: TrebellState) => r
       const { keys, byKey } = turnItems(state, tKey);
       const held = turns.get(tKey);
       const place: TurnPlace = {
+        relay: owner !== null && owner !== "native",
         sentAs: turnSends.sentAs.get(turn.id) ?? null,
         notices: kept(held?.notices, noticesByTurn.get(turn.id) ?? NO_NOTICES),
         requests: requests.has(turn.id) ? kept(held?.requests, requests.get(turn.id)!) : NO_REQUESTS,

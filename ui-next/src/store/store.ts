@@ -36,6 +36,8 @@ export interface ConnectionState {
   readonly hello: HelloOutcome;
   readonly protocol: number | null;
   readonly features: readonly string[];
+  /** Owners of existing threads this socket can read without starting their harness. */
+  readonly relayThreads: readonly string[];
   readonly serverProtocols: readonly number[];
   /** The server's version, from /api/bootstrap as the app starts and from the hello's answer, kept for the error screen's report. */
   readonly serverVersion: string | null;
@@ -248,6 +250,7 @@ export const INITIAL_CONNECTION: ConnectionState = Object.freeze({
   hello: "waiting",
   protocol: null,
   features: Object.freeze([]),
+  relayThreads: Object.freeze([]),
   serverProtocols: Object.freeze([]),
   serverVersion: null,
   clockOffsetMs: null,
@@ -402,6 +405,18 @@ export const itemTimesAt = (state: Pick<TrebellState, "turns" | "items">, tKey: 
 export function turnItemList(state: Pick<TrebellState, "turns" | "items">, tKey: string): readonly ItemRecord[] {
   const { keys, byKey } = turnItems(state, tKey);
   return keys.map(key => byKey[key]).filter((item): item is ItemRecord => item !== undefined);
+}
+
+/** A missing list owner needs a record read. The active harness and the model catalog never identify a thread. */
+export function threadOwner(state: Pick<TrebellState, "feed" | "threads">, threadId: string): string | null {
+  const listed = state.feed.records[threadId]?.harness;
+  return typeof listed === "string" && listed ? listed : state.threads.byId[threadId]?.runtime || null;
+}
+
+/** Viewing a relay thread is independent of which harness can accept a send. */
+export function readsThread(state: TrebellState, threadId: string): boolean {
+  const owner = threadOwner(state, threadId);
+  return owner === "native" || (owner !== null && state.connection.relayThreads.includes(owner));
 }
 
 export const selectConnection = (state: TrebellState): ConnectionState => state.connection;

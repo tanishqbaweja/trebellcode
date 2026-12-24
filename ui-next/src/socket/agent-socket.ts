@@ -8,6 +8,7 @@
 // one the app does not take is refused at once (WIRE-REQUEST-01). The client reports its state through onChange, which the app keeps in
 // its store.
 
+import { RELAY_THREAD_OWNERS, canViewRelayThreads } from "../../../src/relay-thread-view.mjs";
 import type { ConnectionState } from "../store/store";
 
 export const CLIENT_NAME = "trebell-code-next";
@@ -17,7 +18,7 @@ export const PROTOCOL_VERSION = 1;
 export const HELLO_FEATURES: readonly string[] = Object.freeze(["timeline", "streamIdentity", "segments", "phases", "submit", "threadFeed", "itemRead", "toolAccess"]);
 /**
  * The server's requests the window answers, by method, which its hello names: the server gives the window only requests of these
- * methods. This list goes with the app's handler, never a bare socket. The third method gets the M1 form refusal.
+ * methods. This list goes with the app's handler, never a bare socket. Unsupported forms get an explicit refusal.
  */
 export const ANSWERED_REQUESTS: readonly string[] = Object.freeze(["item/tool/requestApproval", "item/tool/requestUserInput", "mcpServer/elicitation/request", "item/tool/call"]);
 
@@ -145,14 +146,21 @@ interface Pending {
   reject(error: Error): void;
 }
 
-type HelloPatch = Pick<ConnectionState, "hello" | "protocol" | "features" | "serverProtocols" | "clockOffsetMs"> & { serverVersion?: string };
+type HelloPatch = Pick<ConnectionState, "hello" | "protocol" | "features" | "relayThreads" | "serverProtocols" | "clockOffsetMs"> & { serverVersion?: string };
+
+// This is a grant for this socket only. Never use part of a malformed grant or one with missing stream support.
+function relayReaders(protocol: unknown, features: readonly string[], owners: unknown): readonly string[] {
+  if (!canViewRelayThreads(protocol, features) || !Array.isArray(owners) || new Set(owners).size !== owners.length) return [];
+  return owners.every(owner => RELAY_THREAD_OWNERS.includes(owner)) ? owners : [];
+}
 
 // What a new socket holds of the hello before its own is answered: nothing, as a window that has not said hello (WIRE-HELLO-01). The
 // clock's offset stays, since the server's clock has not moved with the socket.
-const NOT_SAID_HELLO: Pick<ConnectionState, "hello" | "protocol" | "features" | "serverProtocols"> = Object.freeze({
+const NOT_SAID_HELLO: Pick<ConnectionState, "hello" | "protocol" | "features" | "relayThreads" | "serverProtocols"> = Object.freeze({
   hello: "waiting",
   protocol: null,
   features: Object.freeze([]),
+  relayThreads: Object.freeze([]),
   serverProtocols: Object.freeze([]),
 });
 
@@ -202,7 +210,7 @@ export class AgentSocket {
     this.#retry = null;
     const socket = this.#socket;
     if (socket) socket.close();
-    else this.#options.onChange({ status: "stopped" });
+    else this.#options.onChange({ status: "stopped", relayThreads: [] });
   }
 
   /** A request on the connected socket, answered with its result; it fails at once while the socket is not ready. */
@@ -237,7 +245,7 @@ export class AgentSocket {
       this.#write(socket, message);
       return true;
     } catch {
-      // No reply went out. Reconnect for a fresh delivery, also for forms which have no retry button.
+      // No reply went out. Reconnect for a fresh delivery, including requests refused without a card.
       if (socket.readyState === OPEN) socket.close();
       return false;
     }
@@ -297,24 +305,25 @@ export class AgentSocket {
     try {
       const result = await this.#send(socket, "trebell/hello", { protocol: PROTOCOL_VERSION, accepts: [...this.#accepts], answers: [...this.#answers] });
       const answeredAt = this.#now();
-      const answer = (result ?? {}) as { protocol?: unknown; features?: unknown; server?: { version?: unknown } | null; serverNowMs?: unknown };
+      const answer = (result ?? {}) as { protocol?: unknown; features?: unknown; relayThreads?: unknown; server?: { version?: unknown } | null; serverNowMs?: unknown };
       const features = Array.isArray(answer.features) ? answer.features.filter((feature): feature is string => typeof feature === "string" && this.#accepts.includes(feature)) : [];
       const patch: HelloPatch = {
         hello: "answered",
         protocol: typeof answer.protocol === "number" ? answer.protocol : null,
         features,
+        relayThreads: relayReaders(answer.protocol, features, answer.relayThreads),
         serverProtocols: [],
         clockOffsetMs: typeof answer.serverNowMs === "number" && Number.isFinite(answer.serverNowMs) ? answer.serverNowMs - answeredAt : null,
       };
       return typeof answer.server?.version === "string" ? { ...patch, serverVersion: answer.server.version } : patch;
     } catch (error) {
       if (error instanceof RpcAnswerError && error.code === METHOD_NOT_FOUND) {
-        return { hello: "noHello", protocol: null, features: [], serverProtocols: [], clockOffsetMs: null };
+        return { hello: "noHello", protocol: null, features: [], relayThreads: [], serverProtocols: [], clockOffsetMs: null };
       }
       if (error instanceof RpcAnswerError && error.code === INVALID_PARAMS) {
         const spoken = (error.data as { protocols?: unknown } | null | undefined)?.protocols;
         const serverProtocols = Array.isArray(spoken) ? spoken.filter((version): version is number => typeof version === "number") : [];
-        return { hello: "otherVersion", protocol: null, features: [], serverProtocols, clockOffsetMs: null };
+        return { hello: "otherVersion", protocol: null, features: [], relayThreads: [], serverProtocols, clockOffsetMs: null };
       }
       throw error;
     }
@@ -406,11 +415,11 @@ export class AgentSocket {
 
   #failed(error: unknown): void {
     if (this.#stopped) {
-      this.#options.onChange({ status: "stopped" });
+      this.#options.onChange({ status: "stopped", relayThreads: [] });
       return;
     }
     this.#failures += 1;
-    this.#options.onChange({ status: "dropped", attempt: this.#failures, ...(error ? { error: error instanceof Error ? error.message : String(error) } : {}) });
+    this.#options.onChange({ status: "dropped", relayThreads: [], attempt: this.#failures, ...(error ? { error: error instanceof Error ? error.message : String(error) } : {}) });
     this.#retry = this.#setTimer(() => this.#connect(), reconnectDelayMs(this.#failures));
   }
 }

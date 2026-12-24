@@ -139,9 +139,28 @@
   padding: 0;
   border: 0;
 }
-.part legend {
+.part legend,
+.fieldTitle {
   padding: 0;
   font-weight: var(--fw-strong);
+}
+.card .required {
+  display: inline;
+  margin-inline-start: var(--space-2);
+}
+.part input[type="checkbox"] {
+  margin-inline: 0 var(--space-2);
+  vertical-align: middle;
+}
+.part .check {
+  display: flex;
+  align-items: baseline;
+  cursor: pointer;
+  min-height: var(--row-h);
+  font-weight: normal;
+}
+.part [aria-invalid="true"] {
+  border-color: var(--fail);
 }
 .card button.option,
 .own {
@@ -153,6 +172,9 @@
 }
 .own {
   background: var(--canvas);
+}
+textarea.own {
+  resize: vertical;
 }
 .files,
 .note {

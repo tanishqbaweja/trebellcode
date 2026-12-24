@@ -4,6 +4,8 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 **Changelog.**
 
+- 2026-12-21 (U2-1): PRIN-NATIVE-01 separates watching a supported relay thread from choosing a harness or sending a message.
+
 - 2026-12-21 (M1 integration): PRIN-NATIVE-01 distinguishes a listed thread from the active harness. A catalog may outlive the selection that produced it.
 
 - 2026-12-17 (R1-5): PRIN-VOICE-02: money below a cent reads "Under $0.01" where it stands alone, as `strings.md` writes `format.money.underCent` by the strings check's rules. Reason: R1-5's review, finding 2.
@@ -16,7 +18,7 @@ The rules every screen of the new UI follows: what the product puts first, how i
 
 ### PRIN-NATIVE-01 Trebell Native first
 
-- **Milestone:** M1 (the new UI runs Native threads; Native first in the model picker; the missing key notice), M3 (Settings and Welcome start with Native).
+- **Milestone:** M1 (the new UI runs Native threads; Native first in the model picker; the missing key notice), M2 (view supported relay threads), M3 (Settings and Welcome start with Native).
 - **What the person sees:** Trebell Native is the product's own agent, and it comes first wherever a harness or a model is chosen. The model picker lists Native's models first, grouped by provider. When Native has no usable API key, the notices lane says so and how to add one. In M1 the new UI runs Trebell Native threads: when another harness is the active one, the conversation lane says that this version of the new UI runs Trebell Native threads and offers "Switch to Trebell Native" and "Back to classic", and a thread of another harness, picked in the sidebar, says which harness it runs on, that it opens in the classic UI, and offers "Back to classic".
 - **States:** Native active and ready / Native active without a usable key / another harness active / a thread of another harness picked.
 - **Data:** the active harness and whether Native's provider has a key: `agentRuntime` and `providerReady` in `/api/bootstrap` (`src/gui-server.mjs:1499`, `:1505`); a fresh install's active harness is Codex (`src/trebell-state.mjs:53`); Native's providers (`src/provider-manager.mjs:17-125`); the models offered (`GET /api/models`, `src/gui-server.mjs:3759`); a harness made active (`POST /api/agent-runtimes` with `action:"select"`, `src/gui-server.mjs:2398-2408`); the harness of each thread in the feed (WIRE-FEED-03, S1-11).
@@ -24,6 +26,8 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - Native is first in every list of harnesses, models and setup steps.
   - Native is named "Trebell Native", and each harness by the name the classic UI gives it (`ui/src/App.jsx:391`).
   - The new UI never changes the active harness by itself, only on the person's press.
+  - In M2 a thread whose owner the agent socket lists in `relayThreads` opens for viewing, even under a different active harness. Show its saved and live items in the same conversation, with the owner's name and "Back to classic" in place of a composer until sending is supported. A waiting question or approval can be answered in its row. Never offer Stop, a queue, an account action or a harness change for this read.
+  - Use the owner in the feed or the thread's own record. Missing ownership does not mean Native, and missing access does not mean Full access. Do not infer either from a model list.
   - A model list cannot confirm a selection. A Native thread opened while a different harness is active keeps its own draft and offers Switch to Trebell Native. Send stays off until the server confirms the switch. A refresh during selection must be applied before enabling the composer.
   - What the new UI sends for a Native turn is what the classic UI sends for the same input (the shared parameter modules of S1-4a and S1-4b; `tests/native-one-config-parity.test.mjs` keeps the benchmark runner's requests unchanged).
 - **Checks:**
@@ -32,7 +36,8 @@ The rules every screen of the new UI follows: what the product puts first, how i
   - c. Given Native is active and `providerReady` is false, when `/next/` opens, then the notices lane shows the missing key notice.
   - d. Given a Claude Code thread in the sidebar in M1, when the person picks it, then the lane names Claude Code and offers "Back to classic", and no `thread/resume` is sent for it.
   - e. Given providers A and B offering the same model id, if the active provider changes to B during a drop, Enter while the new setup is being read sends nothing. After the read, the next message uses B. A failed read offers Retry, not A.
-- **Test hooks:** `data-tb="harness.notNative"`, `data-tb="harness.switchNative"`, `data-tb="harness.otherThread"`, `data-tb="notice"` with `data-tb-kind="native-key"`.
+  - f. Given a listed relay owner while Native is active, opening the thread shows that owner's work, its name and "Back to classic", with no composer or selection change. With no grant it shows the M1 note instead.
+- **Test hooks:** `data-tb="harness.notNative"`, `data-tb="harness.switchNative"`, `data-tb="harness.otherThread"`, `data-tb="harness.relayThread"`, `data-tb="notice"` with `data-tb-kind="native-key"`.
 - **Sources:** `src/gui-server.mjs:1486-1517`; `src/trebell-state.mjs:53`; `src/runtime-capabilities.mjs:35-37`; LAYOUT-EMPTY-01; LAYOUT-NOTICES-01.
 
 ### PRIN-LIVE-01 The model's work, shown as it happens and in order

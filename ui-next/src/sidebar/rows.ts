@@ -106,7 +106,8 @@ const HARNESS_NAMES: Readonly<Record<string, StringId>> = {
 
 /** A harness by the name the classic gives it (PRIN-NATIVE-01), or as its id says for one Trebell has no name for. */
 export const harnessName = (harness: string): Shown => {
-  const id = HARNESS_NAMES[harness];
+  if (!harness) return { id: "sidebar.harness.agent" };
+  const id = Object.hasOwn(HARNESS_NAMES, harness) ? HARNESS_NAMES[harness] : undefined;
   return id ? { id } : { data: harness };
 };
 

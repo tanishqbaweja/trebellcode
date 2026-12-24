@@ -6,6 +6,10 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-22 (M2 integration): `conv.turn.metaNoModel` keeps a known access level visible when the harness does not name a model.
+
+- 2026-12-22 (U2-2): Added the form card's title, actions and field checks. An answer line never repeats the values sent.
+
 - 2026-12-21 (M1 integration): Record the setup checks and queue messages as shown by the integrated app.
 
 - 2026-12-21 (R1-6): Add the two reasons a send waits for its thread. A failed read has its own Retry rather than looking like an empty model list.
@@ -375,6 +379,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.live.answering` | {model} is answering | The same once the call's text or reasoning starts to come |
 | `conv.live.steps` | one: {step} and 1 more; other: {step} and {count} more | The same while several steps are open, `{step}` the words of the one that started last (CONV-STEP-01) |
 | `conv.turn.meta` | {harness}, {model}, {access} | The right side of the working and fold lines |
+| `conv.turn.metaNoModel` | {harness}, {access} | A turn with a known access level and no model name |
 | `conv.turn.metaNoAccess` | {harness}, {model} | The same, for a turn with no access level. A turn with neither a model nor an access level shows the harness's own name alone (`harness.*`): the module holds no string that is only a placeholder, which the strings check would match with any text |
 | `conv.stop` | Stop | The composer's button while a turn runs or a send is on its way and the draft is empty (CONV-STOP-01) |
 | `conv.stop.tooltip` | Stop the turn | Its tooltip |
@@ -635,8 +640,9 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.answered.allowSession` | Allowed for this session | The same |
 | `request.answered.deny` | Denied | The same |
 | `request.answered.option` | Answered: {option} | The same, for the harness's own choice |
-| `request.answered.question` | Answered | The same, for a question |
-| `request.answered.cancelled` | Cancelled | The same, for a question cancelled |
+| `request.answered.question` | Answered | The same, for a question or form |
+| `request.answered.cancelled` | Cancelled | The same, for a question or form cancelled |
+| `request.answered.declined` | Declined | The same, for a form declined |
 | `request.settled` | No longer waiting for an answer | A card the server settled without this window's answer |
 | `request.moved` | Waiting for an answer in another window | A card whose request the server gave to another window while this one's connection was down (REQUEST-ANSWER-01) |
 | `request.notSent` | Your answer was not sent. | A card whose answer did not go, followed by the reason |
@@ -648,6 +654,22 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.question.needsAnswer` | Answer every question to submit | Submit's tooltip while it is off |
 | `request.question.files` | one: {count} file of 100; other: {count} files of 100 | Its files' count |
 | `request.form.refused` | {server} asked for a form, which this version of the new UI cannot show. It was refused, and the turn was told why. | The turn's warning for a refused form (REQUEST-FORM-01) |
+| `request.form.title` | {server} asks | A form card's title |
+| `request.form.decline` | Decline | Its actions also use `action.cancel` and `request.question.submit` |
+| `request.form.choose` | Choose an option | An unanswered single choice |
+| `request.form.required` | Required | A required field's label |
+| `request.form.requiredField` | {label} is required. | A missing answer |
+| `request.form.invalid` | Check the value for {label}. | An invalid choice or value |
+| `request.form.email` | {label} must be a valid email address. | The email check |
+| `request.form.uri` | {label} must be a full address. | The address check |
+| `request.form.number` | {label} must be a number. | The number check |
+| `request.form.integer` | {label} must be a whole number. | The integer check |
+| `request.form.minimum` | {label} must be at least {limit}. | A number below its minimum |
+| `request.form.maximum` | {label} must be at most {limit}. | A number above its maximum |
+| `request.form.minLength` | one: {label} needs at least {count} character.; other: {label} needs at least {count} characters. | A short answer |
+| `request.form.maxLength` | one: {label} allows at most {count} character.; other: {label} allows at most {count} characters. | A long answer |
+| `request.form.minItems` | one: {label} needs at least {count} selection.; other: {label} needs at least {count} selections. | Too few choices |
+| `request.form.maxItems` | one: {label} allows at most {count} selection.; other: {label} allows at most {count} selections. | Too many choices |
 
 ## The palette (08-palette-and-find)
 

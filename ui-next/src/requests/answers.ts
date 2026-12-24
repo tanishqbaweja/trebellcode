@@ -1,4 +1,5 @@
 import { t } from "../strings/strings";
+import type { FormSheet } from "./form-sheet";
 
 // These are the agent relay's choices, not names of tools or policy rules inferred by the window. Only a choice on the card can
 // become a decision, including when a harness offers fewer choices than Native or gives them ids of its own.
@@ -28,7 +29,7 @@ export interface Question {
   readonly options: readonly { readonly value: string; readonly label: string; readonly description: string }[];
 }
 
-export type Prompt = Approval | { readonly kind: "question"; readonly questions: readonly Question[] };
+export type Prompt = Approval | FormSheet | { readonly kind: "question"; readonly questions: readonly Question[] };
 
 export const fields = (value: unknown): Readonly<Record<string, unknown>> => value !== null && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {};
 export const text = (value: unknown): string => typeof value === "string" ? value : "";

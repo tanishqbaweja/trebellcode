@@ -20,7 +20,11 @@ export const userInputParams=z.object({
 });
 export const userInputResult=z.object({answers:z.record(z.string(),z.object({answers:z.array(z.string())}))});
 export const elicitationParams=z.object({threadId:id,serverName:z.string().min(1),message:z.string(),requestedSchema:z.record(z.string(),z.unknown()),_meta:z.unknown().optional()});
-export const elicitationResult=z.object({action:z.enum(["accept","decline","cancel"]),content:z.record(z.string(),z.unknown()).nullable(),_meta:z.unknown().optional()});
+// A decline or cancellation never carries form values. ACP omits content, while other senders use null.
+export const elicitationResult=z.discriminatedUnion("action",[
+  z.object({action:z.literal("accept"),content:z.record(z.string(),z.unknown()).nullable(),_meta:z.unknown().optional()}),
+  z.object({action:z.enum(["decline","cancel"]),content:z.null().optional(),_meta:z.unknown().optional()}),
+]);
 // toolAccess on: the calling thread's access level comes with the call, from which the window decides whether the computer tools may
 // use the mouse and keyboard.
 export const toolCallParams=z.object({

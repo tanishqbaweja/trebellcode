@@ -57,6 +57,7 @@ test("a stored thread becomes a record of the feed's shape: its title, project, 
   assert.deepEqual(of({ section: { id: "rel", name: "Release" } }).section, { kind: "named", name: "Release" });
   assert.equal(of({ status: { type: "active", activeFlags: [] } }).run, "working");
   assert.equal(of({ runtime: "claude" }).harness, "claude");
+  assert.notEqual(of({ runtime: null }).harness, "native", "a missing owner cannot start a Native session");
   assert.equal(listedThreadOf(stored("th-3", { providerMeta: { threadSource: "trebell-git-text" } })), null, "a one-shot Git text thread is never listed");
   assert.equal(listedThreadOf({ name: "no id" }), null);
 });
@@ -99,6 +100,32 @@ function listing(answer: (method: string, params: Record<string, unknown>) => un
 }
 
 const TIMELINE = ["timeline", "streamIdentity", "segments", "phases", "itemRead"];
+
+test("SIDEBAR-OPEN-01: a safe read fills only a missing list owner and keeps it across events and refresh", async () => {
+  const { adapter, store, sent } = listing((method, params) => {
+    if (method === "thread/list") return { data: [stored("unknown", { runtime: undefined }), stored("known", { runtime: "cursor" })], nextCursor: null };
+    if (method === "thread/read") return { thread: stored(String(params["threadId"]), { name: "Older title" }) };
+    throw new Error(method);
+  });
+  const rows = () => store.getState().feed.records;
+  adapter.connected(["timeline"]);
+  await settle();
+  assert.notEqual(rows()["unknown"]?.harness, "native");
+  adapter.readThreadRecord("unknown");
+  adapter.readThreadRecord("known");
+  adapter.receive({ method: "thread/name/updated", params: { threadId: "unknown", name: "Current title" } });
+  await settle();
+  assert.equal(rows()["known"]?.harness, "cursor", "a read cannot replace an explicit list owner");
+  assert.equal(rows()["unknown"]?.title, "Current title");
+  assert.equal(rows()["unknown"]?.harness, "native");
+  adapter.receive({ method: "thread/status/changed", params: { threadId: "unknown", status: { type: "active" } } });
+  assert.equal(rows()["unknown"]?.run, "working");
+  assert.equal(rows()["unknown"]?.harness, "native");
+  adapter.readThreads();
+  await settle();
+  assert.equal(rows()["unknown"]?.harness, "native");
+  assert.deepEqual(sent.map(r => r.method), ["thread/list", "thread/read", "thread/read", "thread/list"]);
+});
 
 test("SIDEBAR-LIST-01: a page of distinct hidden threads still advances the fallback list", async () => {
   const { adapter, sent, store } = listing((method, params) => {

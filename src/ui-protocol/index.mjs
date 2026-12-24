@@ -4,7 +4,7 @@ import { approvalParams, elicitationParams, elicitationResult, serverRequestReso
 import { initializedParams, initializeParams, initializeResult, notFoundError, rpcAnswer, rpcErrorBody, rpcNotification, rpcRequest } from "./rpc.mjs";
 import { agentMessageDelta, commandOutputDelta, forceStopParams, forceStopResult, itemCompleted, itemReadParams, itemReadResult, itemStarted, reasoningTextDelta, threadStatusChanged, tokenUsageUpdated, toolProgress, turnCompleted, turnInterruptParams, turnInterruptResult, turnPhase, turnStarted } from "./stream.mjs";
 import { cancelParams, cancelResult, queueChanged, submissionFailed, submissionPhase, submissionReadParams, submissionReadResult, submitParams, submitResult } from "./submit.mjs";
-import { itemsListParams, itemsListResult, resumeParams, resumeResult, threadReadParams, threadReadResult, turnsListParams, turnsListResult } from "./timeline.mjs";
+import { itemsListParams, itemsListResult, resumeParams, resumeResult, threadReadParams, threadReadResult, threadViewParams, turnsListParams, turnsListResult } from "./timeline.mjs";
 import { threadNameSetParams, threadNameSetResult, threadNameUpdated, threadSeenParams, threadSeenResult, threadsChanged, threadsListParams, threadsListResult } from "./feed.mjs";
 
 // The new UI's wire contract, version 1 (docs/ui-spec/15-wire.md): every schema, and each method with the schemas of the messages it
@@ -28,6 +28,7 @@ export const WINDOW_REQUESTS=Object.freeze({
   "trebell/hello":{params:helloParams,result:helloResult,error:helloError},
   "thread/read":{params:threadReadParams,result:threadReadResult},
   "thread/resume":{params:resumeParams,result:resumeResult},
+  "trebell/thread/view":{params:threadViewParams,result:resumeResult},
   "thread/turns/list":{params:turnsListParams,result:turnsListResult},
   "thread/items/list":{params:itemsListParams,result:itemsListResult},
   "thread/name/set":{params:threadNameSetParams,result:threadNameSetResult},

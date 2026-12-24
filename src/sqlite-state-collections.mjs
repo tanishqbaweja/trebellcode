@@ -2,6 +2,7 @@ import { createRequire } from "node:module";
 import { mkdirSync } from "node:fs";
 import { dirname,join } from "node:path";
 import { trebellHome } from "./paths.mjs";
+import { writeSubmitReceipt } from "./sqlite-agent-thread-store.mjs";
 import { boundedText, compactThreadSnapshot } from "./thread-snapshot.mjs";
 
 const require=createRequire(import.meta.url);
@@ -134,7 +135,14 @@ export class SqliteStateCollections{
   }
   threadMeta(threadId){return this.#withDb(db=>payload(db.prepare("SELECT payload_json FROM state_thread_meta WHERE thread_id=?").get(String(threadId))))}
   threadMetaText(threadId){return this.#withDb(db=>db.prepare("SELECT payload_json FROM state_thread_meta WHERE thread_id=?").get(String(threadId))?.payload_json??null)}
-  putThreadMeta(threadId,item,payloadJson=JSON.stringify(item||{})){return this.#withDb(db=>{db.prepare("INSERT INTO state_thread_meta(thread_id,runtime,environment_id,updated_at,catalog_json,payload_json) VALUES(?,?,?,?,?,?) ON CONFLICT(thread_id) DO UPDATE SET runtime=excluded.runtime,environment_id=excluded.environment_id,updated_at=excluded.updated_at,catalog_json=excluded.catalog_json,payload_json=excluded.payload_json").run(String(threadId),item?.runtime||null,normalizedEnvironment(item?.environmentId),Number(item?.updatedAt)||Date.now(),JSON.stringify(threadMetaCatalogProjection(item||{})),payloadJson);return item},{write:true})}
+  putThreadMeta(threadId,item,payloadJson=JSON.stringify(item||{}),submitReceipt=null){
+    return this.#withDb(db=>{
+      db.prepare("INSERT INTO state_thread_meta(thread_id,runtime,environment_id,updated_at,catalog_json,payload_json) VALUES(?,?,?,?,?,?) ON CONFLICT(thread_id) DO UPDATE SET runtime=excluded.runtime,environment_id=excluded.environment_id,updated_at=excluded.updated_at,catalog_json=excluded.catalog_json,payload_json=excluded.payload_json").run(String(threadId),item?.runtime||null,normalizedEnvironment(item?.environmentId),Number(item?.updatedAt)||Date.now(),JSON.stringify(threadMetaCatalogProjection(item||{})),payloadJson);
+      // A queued follow-up claims its id here, not when it eventually starts. The queue row itself stays unchanged.
+      if(submitReceipt)writeSubmitReceipt(db,submitReceipt,threadId);
+      return item;
+    },{write:true});
+  }
   removeThreadMeta(threadId){return this.#withDb(db=>Number(db.prepare("DELETE FROM state_thread_meta WHERE thread_id=?").run(String(threadId))?.changes)||0,{write:true})>0}
   threadMetaMap(){return this.#withDb(db=>Object.fromEntries(db.prepare("SELECT thread_id,payload_json FROM state_thread_meta ORDER BY updated_at DESC").all().map(row=>[String(row.thread_id),payload(row)||{}])))}
   threadMetaCatalogMap(){return this.#withDb(db=>Object.fromEntries(db.prepare("SELECT thread_id,catalog_json FROM state_thread_meta ORDER BY updated_at DESC").all().map(row=>{let item={};try{item=JSON.parse(row.catalog_json||"{}")}catch{}return [String(row.thread_id),item]})))}

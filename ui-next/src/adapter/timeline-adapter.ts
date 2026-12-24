@@ -27,7 +27,7 @@ import type {
   TurnStartedParams,
 } from "../protocol/wire";
 import type { ItemRecord, TurnRecord } from "../store/records";
-import { itemKey, turnKey, type TimelineSlices, type TrebellStore } from "../store/store";
+import { itemKey, readsThread, threadOwner, turnKey, type TimelineSlices, type TrebellStore } from "../store/store";
 import {
   cacheAfterOpen,
   cacheAfterTouch,
@@ -412,6 +412,8 @@ export class TimelineAdapter {
     this.#features = new Set(features);
     this.#connected = true;
     const reads: Read[] = [];
+    // The new hello is in the store before the screen sees it. Never resume a viewer left by the old socket.
+    if (this.#shown !== null && !this.#readable(this.#shown)) this.#shown = null;
     if (this.#shown !== null && this.#can("timeline")) reads.push(this.#resumeRead(this.#shown));
     const list = this.#threadsRead();
     if (list) reads.push(list);
@@ -489,6 +491,7 @@ export class TimelineAdapter {
    * out of date, is read now; its own frames wait for the read, and every other frame applies as it comes.
    */
   showThread(threadId: string | null): void {
+    if (this.#connected && threadId !== null && !this.#readable(threadId)) threadId = null;
     this.#shown = threadId;
     if (threadId === null) return;
     this.#open(threadId);
@@ -506,6 +509,7 @@ export class TimelineAdapter {
   openThread(threadId: string): void {
     if (threadId === this.#shown) return;
     this.showThread(threadId);
+    if (this.#shown !== threadId) return;
     const sync = this.#store.getState().sync.byThread[threadId];
     if ((sync === "current" || sync === "reading") && this.#opening.get(threadId)?.kind !== "resume" && this.#can("timeline")) void this.#readAgain([this.#resumeRead(threadId)]);
   }
@@ -546,14 +550,18 @@ export class TimelineAdapter {
     const finish = (thread: TimelineThread | null, reason: string | null): void => {
       if (this.#recordReads.get(threadId) !== listeners) return;
       this.#recordReads.delete(threadId);
-      if (thread) this.#write(state => withThread(state, thread));
-      else if (!this.#store.getState().feed.records[threadId]) this.#write(state => withOpenFailure(state, threadId, reason));
+      if (thread) {
+        this.#write(state => withThread(state, thread));
+        // The header, row actions and shortcuts all use the list. Keep its newer title, status and position.
+        const listed = this.#listing() && this.#listed.get(threadId);
+        if (listed && !listed.harness) this.#putListed(listed);
+      } else if (!this.#store.getState().feed.records[threadId]?.harness) this.#write(state => withOpenFailure(state, threadId, reason));
       for (const listener of listeners) listener(reason);
     };
     void this.#request("thread/read", { threadId, includeTurns: false }).then(
       result => {
         const thread = asRecord(asRecord(result)?.["thread"]);
-        if (thread?.["id"] === threadId && typeof thread["runtime"] === "string") finish(thread as unknown as TimelineThread, null);
+        if (thread?.["id"] === threadId && isId(thread["runtime"])) finish(thread as unknown as TimelineThread, null);
         else finish(null, "");
       },
       error => finish(null, failureText(error) ?? ""),
@@ -570,7 +578,7 @@ export class TimelineAdapter {
    */
   readEarlier(threadId: string): boolean {
     const history = this.#store.getState().history.byThread[threadId];
-    if (!this.#can("timeline") || !history || history.cursor === null || history.state === "loading") return false;
+    if (!this.#can("timeline") || !this.#readable(threadId) || !history || history.cursor === null || history.state === "loading") return false;
     const { cursor } = history;
     // A failed page is read only by a person's Retry. The automatic walk must not start itself again forever.
     if (history.state === "failed") this.#earlier.delete(threadId);
@@ -1008,6 +1016,12 @@ export class TimelineAdapter {
     return this.#connected && this.#features.has(feature);
   }
 
+  // Standalone timeline players can open a supplied id without a list. The app always requires a listed or safely read owner.
+  #readable(threadId: string): boolean {
+    const state = this.#store.getState();
+    return readsThread(state, threadId) || (!this.#threadList && threadOwner(state, threadId) === null);
+  }
+
   /** Whether the window lists the threads itself: it was made to, the server gives no feed, and its frames are the timeline's. */
   #listing(): boolean {
     return this.#threadList && this.#can("timeline") && !this.#features.has("threadFeed");
@@ -1032,11 +1046,19 @@ export class TimelineAdapter {
     this.#write(state => ({ threadList: { listed: state.threadList.listed || !failed, reading: false, failed, reason: failed ? reason : null } }));
   }
 
+  // Older list and section replies can omit the owner. A safe record read fills that gap, never an explicit owner.
+  #rememberListed(thread: ListedThread, seq: number): ThreadFeedRecord {
+    if (!thread.harness) {
+      const harness = this.#store.getState().threads.byId[thread.id]?.runtime;
+      if (harness) thread = { ...thread, harness };
+    }
+    this.#listed.set(thread.id, thread);
+    return listedRecord(thread, seq);
+  }
+
   // A listed thread's record, written into the feed at the list's next position.
   #putListed(thread: ListedThread): void {
-    this.#listed.set(thread.id, thread);
-    this.#listSeq += 1;
-    const record = listedRecord(thread, this.#listSeq);
+    const record = this.#rememberListed(thread, ++this.#listSeq);
     this.#write(state => withFeed(state, [record], [], this.#listSeq));
   }
 
@@ -1678,7 +1700,14 @@ export class TimelineAdapter {
   // the start. Apply the pages together so a failed continuation never strands a partial history above the person's old cursor.
   async #resume(opening: Opening, restart = true): Promise<Resumed> {
     const { threadId } = opening;
-    const resumed = await this.#request("thread/resume", { threadId, excludeTurns: true });
+    // Retry and an expired page cursor return here too. A missing grant is never permission to start a session.
+    if (!this.#readable(threadId)) throw new Error();
+    const owner = threadOwner(this.#store.getState(), threadId);
+    const resumed = owner && owner !== "native"
+      ? await this.#request("trebell/thread/view", { threadId })
+      : await this.#request("thread/resume", { threadId, excludeTurns: true });
+    const thread = asRecord(asRecord(resumed)?.["thread"]);
+    if (owner && (thread?.["id"] !== threadId || thread["runtime"] !== owner)) throw new Error();
     if (this.#opening.get(threadId) !== opening || (!this.#newestTurnsOnOpen && !this.#store.getState().turns.byThread[threadId]?.length)) return { resumed, turns: null, cursor: null };
     const through = this.#beforeDrop.get(threadId);
     const nextPage = pageWalk("history");
@@ -1813,10 +1842,7 @@ export class TimelineAdapter {
         if (!feed) {
           this.#listed.clear();
           seq = ++this.#listSeq;
-          for (const [id, thread] of listed) {
-            this.#listed.set(id, thread);
-            records.set(id, listedRecord(thread, seq));
-          }
+          for (const [id, thread] of listed) records.set(id, this.#rememberListed(thread, seq));
         }
         this.#write(state => withFeed(state, [...records.values()], [], seq, { replace: true }));
         this.#listEnded(false);

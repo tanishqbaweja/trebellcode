@@ -19,31 +19,14 @@ import { openSettings } from "../sidebar/actions";
 import { harnessName } from "../sidebar/rows";
 import { canSendNative, nativeSendBlock, setup } from "../socket/bootstrap";
 import { appTimeline } from "../socket/connection";
-import { trebellStore, useTrebell, type TrebellState } from "../store/store";
+import { readsThread, threadOwner, trebellStore, useTrebell, type TrebellState } from "../store/store";
 import { t } from "../strings/strings";
 import styles from "./Screen.module.css";
 import start from "./Start.module.css";
 import { HarnessActions } from "./Home";
 
-// A thread's screen (/next/thread/<thread id>): its conversation drawn from the app's store, which the app's socket fills through the
-// timeline adapter (03-conversation), with the composer docked under it (LAYOUT-COMPOSER-01, 04-composer). The route's thread is the one
-// the window shows once the window knows it is Trebell Native's: the adapter reads it as it shows, and again after a reconnect
-// (WIRE-RESYNC-02). The composer offers Trebell Native's models and reads the Thinking levels and Speeds saved in the settings, both read
-// as the first thread's composer draws. A send goes as one trebell/turn/submit under a new client id (WIRE-SUBMIT-01), with what the
-// composer's pickers show (thread-send.ts); Stop cancels the send on its way or stops the running turn, and Force stop, Compact and the
-// earlier turns go to the adapter too. A thread of another harness says which harness it runs on and that it opens in the classic UI, as
-// it does in M1 (PRIN-NATIVE-01, LAYOUT-EMPTY-01), and the window shows no thread while it does, so nothing is read for it, nor for a
-// Native thread Back or Forward left for it.
-//
-// A thread's resume starts the session of a harness that does not open its sessions lazily (Claude Code's starts its CLI with the
-// person's sign-in and probes the folder), so nothing of a thread is read before the window knows its harness (DECISIONS, U1-11 review):
-// a thread whose address the page loaded, or Back or Forward brought, waits for the list's first answer, which names the harness of each
-// thread it lists. A thread the list leaves out, or any thread once the list failed, has its own record read without its turns, which
-// starts nothing. Until then the screen shows the thread opening, and the window shows no thread. A Native thread's address costs one
-// round trip this way.
-
-/** The thread's harness, from its feed record or its own record; null until either is known. */
-const harnessOf = (state: TrebellState, threadId: string): string | null => state.feed.records[threadId]?.harness ?? state.threads.byId[threadId]?.runtime ?? null;
+// A thread's address waits for its owner. The list or a safe record read names it, never a session start. Only Native gets a
+// composer. A relay viewer shares the conversation and its request cards, but no send, queue or harness controls.
 
 /** Whether the thread is in a project, whose own folder its composer names: a General chat is not. */
 function inProjectOf(state: TrebellState, threadId: string): boolean {
@@ -57,24 +40,30 @@ function inProjectOf(state: TrebellState, threadId: string): boolean {
  * list has answered, listed or failed, and the socket is ready. It turns true again after each reconnect while the harness stays unknown.
  */
 const readsRecordOf = (state: TrebellState, threadId: string): boolean =>
-  harnessOf(state, threadId) === null && (state.threadList.listed || state.threadList.failed) && state.connection.status === "ready";
+  threadOwner(state, threadId) === null && (state.threadList.listed || state.threadList.failed) && state.connection.status === "ready";
 
 export function ThreadScreen({ threadId }: { readonly threadId: string }) {
-  const harness = useTrebell(state => harnessOf(state, threadId));
-  const otherHarness = harness !== null && harness !== "native";
-  // Once the list or the thread's own record names another harness, the window shows no thread, as a row of another harness's thread has
-  // it do (app-source.ts): neither that thread nor a Native thread Back or Forward left for it is read again by a reconnect or by its copy
-  // turning out of date.
+  const harness = useTrebell(state => threadOwner(state, threadId));
+  const readable = useTrebell(state => readsThread(state, threadId));
+  const ready = useTrebell(state => state.connection.status === "ready");
+  // A drop revokes the socket's grant, not the view already on screen. Keep its scroll anchor until the new hello answers.
+  const shown = readable || (!ready && appTimeline()?.shownThread === threadId);
+  // The sidebar opens a row immediately. The same rule covers an address, Back, Forward and a new hello.
   useEffect(() => {
-    if (otherHarness) appTimeline()?.showThread(null);
-  }, [otherHarness, threadId]);
+    const adapter = appTimeline();
+    if (!shown) adapter?.showThread(null);
+    else if (adapter && adapter.shownThread !== threadId) adapter.openThread(threadId);
+  }, [threadId, shown]);
   // A thread the list leaves out, or any thread once the list failed, is known by its own record, read without its turns.
   const readsRecord = useTrebell(state => readsRecordOf(state, threadId));
   useEffect(() => {
     if (readsRecord) appTimeline()?.readThreadRecord(threadId);
   }, [readsRecord, threadId]);
-  if (otherHarness) {
+  const relayWindow = useTrebell(state => state.connection.relayThreads.length > 0);
+  if (harness === null && relayWindow) return <Viewer threadId={threadId} owner={null} />;
+  if (harness !== null && harness !== "native") {
     const name = harnessName(harness);
+    if (shown) return <Viewer threadId={threadId} owner={"data" in name ? name.data : t(name.id)} />;
     return (
       <section className={styles.screen} data-tb="harness.otherThread">
         <EmptyState kind="other-harness" body={t("harness.otherThread", { harness: "data" in name ? name.data : t(name.id) })} action={<ClassicLink>{t("action.backToClassic")}</ClassicLink>} />
@@ -83,6 +72,28 @@ export function ThreadScreen({ threadId }: { readonly threadId: string }) {
     );
   }
   return <NativeThread threadId={threadId} native={harness === "native"} />;
+}
+
+/** A row press hands the keyboard to the conversation, never to a waiting choice or the link that leaves the app. */
+function Viewer({ threadId, owner }: { readonly threadId: string; readonly owner: string | null }) {
+  useLayoutEffect(() => {
+    if (document.querySelector("[data-tb-layer]") || (appTimeline()?.shownThread !== threadId && document.activeElement !== document.body)) return;
+    document.querySelector<HTMLElement>('[data-tb-area="conversation"]')?.focus({ preventScroll: true });
+  }, [threadId]);
+  return (
+    <section className={styles.thread} data-tb="thread" data-tb-thread-id={threadId}>
+      <Conversation
+        store={trebellStore}
+        threadId={threadId}
+        onRetryOpen={id => { if (owner) appTimeline()?.showThread(id); else appTimeline()?.readThreadRecord(id); }}
+        onReadEarlier={owner ? () => { appTimeline()?.readEarlier(threadId); } : null}
+      />
+      {owner && <div className={styles.viewer} data-tb="harness.relayThread">
+        <span>{owner}</span>
+        <ClassicLink>{t("action.backToClassic")}</ClassicLink>
+      </div>}
+    </section>
+  );
 }
 
 /** A Trebell Native thread's screen, or that of a thread whose harness the window does not know yet (native false), which it waits for. */
@@ -94,14 +105,6 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
     startAppComposer();
     void readAppSettings();
   }, []);
-  // The route's thread is the one the window shows, once its harness is known to be Native; until then the window shows none, so neither
-  // this thread nor one left for it is read. A row of the sidebar opens its thread before the route changes (app-source.ts), so this opens
-  // only a thread the window does not show yet: one the address named as the page loaded, or Back and Forward brought.
-  useEffect(() => {
-    const adapter = appTimeline();
-    if (!native) adapter?.showThread(null);
-    else if (adapter && adapter.shownThread !== threadId) adapter.openThread(threadId);
-  }, [threadId, native]);
   const previousThread = useRef<string | null>(null);
   useLayoutEffect(() => {
     // On a slow first load the person may already be using another part of the window by the time the composer mounts.
