@@ -87,7 +87,7 @@ import { normalizeBrowserVerificationReceipt } from "./browser-verification-evid
 import { delegationContextValue, delegationGoalPatch, delegationPolicies } from "./delegation-state.mjs";
 import { executeDelegation } from "./delegation-executor.mjs";
 import { cleanupDelegationWorktree, createDelegationWorktree } from "./delegation-worktree.mjs";
-import { CODEX_TOOL_CALL_ALLOWED_ONCE, codexApprovalPolicyName, codexFileChanges, isCodexToolCallApproval, resolveCodexApprovalByPolicy, withCodexFullAccessPolicy, withCodexReviewer, withCodexSupervision, workspaceFilePath } from "./codex-policy-adapter.mjs";
+import { CODEX_TOOL_CALL_ALLOWED_ONCE, codexApprovalPolicyName, codexFileChanges, createCodexRequestForms, isCodexToolCallApproval, POLICY_ALLOW, resolveCodexApprovalByPolicy, withCodexAuto, withCodexFullAccessPolicy, withCodexReviewer, withCodexSupervision, workspaceFilePath } from "./codex-policy-adapter.mjs";
 import { allowsSession, approvalThreadId, createCodexSessionApprovals, sessionApprovalKind, sessionApprovalResult } from "./codex-session-approvals.mjs";
 import { CODEX_GOAL_CONTINUATION_GRACE_MS, createCodexGoalContinuations } from "./codex-goal-continuation.mjs";
 import { codexMessageAsTyped } from "./codex-goal-start.mjs";
@@ -2042,6 +2042,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     for(let depth=0;meta&&!meta.permissionProfile&&meta.parentThreadId&&depth<8;depth++)meta=state.threadMeta(meta.parentThreadId);
     return meta?.permissionProfile||null;
   }
+  // In Auto Codex's own reviewer judges Codex's steps, so what still comes here is the person's. On an app-server without it (an account that
+  // has none, an older Codex) Trebell's rules let the routine ones pass.
+  const codexForms=createCodexRequestForms();
+  function codexReviews(threadId){
+    const key=codexThreadServerKeys.get(String(threadId||"")),server=key?codexAppServers.get(key):appServer;
+    return codexForms.reviews(server?.targetUrl);
+  }
   function resolveCodexServerApproval(message){
     const params=message?.params||{},threadId=approvalThreadId(params)||null,meta=threadId?state.threadMeta(threadId):{},profile=codexThreadAccess(threadId)||"supervised";
     const resolved=resolveCodexApprovalByPolicy(message,{
@@ -2059,7 +2066,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     };
     eventJournal.record({...base,name:"permission.requested",status:"pending",data:{method:message.method,action:action.action,kind:action.kind}});
     eventJournal.record({...base,name:"policy.decision",status:resolved.policy.decision.toLowerCase(),data});
-    if(!resolved.handled){
+    const askPerson=resolved.handled&&resolved.policy.decision===POLICY_ALLOW&&profile==="auto"&&codexReviews(threadId);
+    if(!resolved.handled||askPerson){
       // A request the person would be asked: one of a kind "Allow session" allowed in this thread and mode is answered for them, unless
       // a rule of theirs asks about it (resolved.policy.rule), which asks every time.
       const kind=sessionApprovalKind(message.method,params),allowance=kind&&threadId?codexSessionApprovals.allowance(threadId,profile):null;
@@ -2114,11 +2122,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // Every turn Codex starts through the relay, the window's and the server's own (verification, delegation), gets its context
   // here, split last so that Codex, which cuts a long value's middle out, takes each value whole. Each request that names Full access
   // names it with the policy that still lets an app's, an MCP server's and the browser's prompts through (withCodexFullAccessPolicy), and
-  // each that sets how the thread's turns run names the person as the one Codex asks (withCodexReviewer).
+  // each that sets how the thread's turns run names who answers what Codex asks (withCodexReviewer).
   async function transformCodexClientMessage(message){
     // The level is the one the message names, else the thread's: a check or a delegated task that the server starts goes on in it.
     const {_trebellPermissionMode,threadId}=message?.params||{},level=_trebellPermissionMode||(threadId?state.threadMeta(String(threadId))?.permissionProfile:null)||"supervised";
-    return withCodexContextPieces(await withCodexGoalContext(withCodexRepositoryTools(withCodexReviewer(withCodexSupervision(withCodexFullAccessPolicy(message),level)))));
+    return withCodexContextPieces(await withCodexGoalContext(withCodexRepositoryTools(withCodexReviewer(withCodexAuto(withCodexSupervision(withCodexFullAccessPolicy(message),level),level),level))));
   }
   // The Codex turns each thread runs, as the relay sees them pass (turn/started, or a turn-start's answer, until turn/completed, or a
   // read of the thread that finds it idle), and the threads whose files Edit from here is restoring: the restore refuses a thread that
@@ -4069,6 +4077,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     upstreamToken:(url,route)=>codexUpstreamToken(codexAppServers,{key:route?.key,url},appServer),
     retireTarget:route=>retireCodexAppServer(route),
     transformClientMessage:message=>transformCodexClientMessage(message),
+    transformForTarget:codexForms.forTarget,requestAgain:codexForms.again,
     handleServerRequest:async message=>resolveCodexServerRequest(message),
     // A card whose "Allow session" allows its kind for the rest of the thread's session says which (trebellSessionScope, command or
     // fileChange; codex-session-approvals.mjs). A file change's card names the files it touches (trebellFileChanges), which Codex's

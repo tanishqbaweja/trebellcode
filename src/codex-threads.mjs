@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { answerMessage, askedQuestions } from "./asked-questions.mjs";
 import { attachmentName } from "./attachment-line.mjs";
 import { codexThreadSettings } from "./codex-messages.mjs";
+import { codexReviewerFor } from "./codex-policy-adapter.mjs";
 import { ensureRuntimeProject, normalizedPath } from "./codex-projects.mjs";
 import { codexDenial, codexMessageQuestions, codexUnanswered, codexWindowRequest } from "./codex-requests.mjs";
 import { codexItem, codexTurn, createCodexTimeline, withNotices } from "./codex-timeline.mjs";
@@ -390,9 +391,15 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     const names=new Map(files.map(part=>[String(part.path),part.name])),texts=new Map(((await documentTexts?.(files.map(part=>String(part.path))).catch(()=>null))||[]).filter(file=>file?.textPath).map(file=>[String(file.path),String(file.textPath)]));
     return turnInput("codex",words,files.map(part=>part.path),{displayName:path=>attachmentName(names.get(path)||path),textPath:path=>texts.get(String(path))??null});
   }
-  async function steer(threadId,{input,expectedTurnId},{clientId=null}={}){
+  async function steer(threadId,{input,expectedTurnId,permissionProfile=null},{clientId=null}={}){
     const made=await follow(threadId),turnId=text(expectedTurnId)||made.timeline.running();
     if(!turnId||made.timeline.running()!==turnId)throw fault("Codex has no such turn running.",-32602);
+    // The level the message goes with holds at once for who answers what the turn still asks. How much Codex asks by itself changes only
+    // with its next turn.
+    if(permissionProfile&&permissionProfile!==metaOf(threadId).permissionProfile){
+      state.updateThreadMeta(threadId,{permissionProfile});
+      await using(made,()=>call(made,"turn/settings/update",{threadId,turnId,approvalsReviewer:codexReviewerFor(permissionProfile)})).catch(error=>log("Codex kept the reviewer of its running turn: "+plainly(error)));
+    }
     const given=await queuedInput(input),steered=await using(made,()=>call(made,"turn/steer",{threadId,expectedTurnId:turnId,input:given,...(clientId?{clientUserMessageId:clientId}:{})}));
     if(clientId)keepTaken(clientId,threadId,turnId);
     return {turnId:text(steered?.turnId)||turnId};

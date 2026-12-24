@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): WIRE-CODEX-02: Auto names Codex's own reviewer, and a request that a Codex refuses for its `untrusted` goes again in the form OpenAI names in its place.
 - 2026-12-24 (S2-asks): WIRE-CODEX-02: the questions Codex asks without stopping come as requests that hold nothing up.
 - 2026-12-24 (S2-asks): WIRE-SHAPE-02: the `question` item, what an agent asked the person and what they answered. WIRE-REQUEST-01: a question names that item and its turn, and a choice can carry a `preview`.
 - 2026-12-24 (S2-asks): WIRE-REQUEST-01: an approval carries what its card draws, and a refusal can carry a note for the agent or stop the turn.
@@ -729,7 +730,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A device check without its proof is answered as cancelled, never as a yes.
   - A step that Codex's own reviewer refused comes as a card too, "Let Codex do it anyway?", with the step, Leave it refused and Allow anyway. Codex does not wait for it (`trebellOptional`): the turn goes on, and the card goes once the next turn begins. The `notice` above it says what was refused and why, so the card says neither again. A yes goes to Codex as `thread/approveGuardianDeniedAction`.
   - The access level of a message is its own. Codex cannot tell Auto-accept edits from Supervised, so the server keeps the level it was sent with and answers by that. The message names it as `_trebellPermissionMode`, which stays with Trebell.
-  - The person answers what Codex asks: each request that sets how a thread's turns run (`thread/start`, `thread/resume`, `thread/fork`, `turn/start`) names them (`approvalsReviewer: "user"`), from either window. Codex gives its questions to a reviewer model of its own for some accounts, and nobody would be asked.
+  - The person answers what Codex asks: each request that sets how a thread's turns run (`thread/start`, `thread/resume`, `thread/fork`, `turn/start`) names them (`approvalsReviewer: "user"`), from either window. Codex gives its questions to a reviewer model of its own for some accounts, and nobody would be asked. Only Auto names that reviewer (`auto_review`), with `on-request` and a sandbox without the network.
   - Supervised asks before every command and every edit, whichever window sends: Codex is told `untrusted`, which lets only commands pass that it knows to read alone. Auto-accept edits is told the same, and Trebell allows the edits of the project's files, since Codex's `on-request` would run commands in the project's folder too without asking (REQUEST-LEVEL-01). A message that names no level, on a thread that has none, is Supervised.
 - **Example:** none beyond WIRE-REQUEST-01's.
 - **Checks:**

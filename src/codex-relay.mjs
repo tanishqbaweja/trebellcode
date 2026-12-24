@@ -43,6 +43,11 @@ export function attachCodexRelay(httpServer, {
   handleRequest = null,
   handleServerRequest = null,
   transformClientMessage = null,
+  // Synchronous (request, {targetKey, targetUrl}) => request: a request's last form, for the app-server it goes to.
+  transformForTarget = null,
+  // Synchronous (request, answer, {targetKey, targetUrl}) => request | null: how to ask an app-server once more that did not take the request
+  // as it was. It goes again under its id, and only the second answer comes back.
+  requestAgain = null,
   // Synchronous (message, {targetKey, targetUrl, requestUpstream, connected}) => message: rewrites a Codex notification before the
   // renderer gets it, so notifications keep their order. false keeps it from the renderer (a goal Trebell is still writing).
   // connected() says whether the renderer is still there: a request made for it later, once it has gone, opens a connection no one
@@ -195,6 +200,10 @@ export function attachCodexRelay(httpServer, {
       return said;
     };
     const routed=record=>context.primaryKey!==null&&record.key!==context.primaryKey;
+    const forTarget=(message,record)=>{
+      if(!transformForTarget||!message?.method)return message;
+      try{return transformForTarget(message,{targetKey:record.key,targetUrl:record.url})||message}catch(error){log("Codex request hook failed: "+error.message);return message}
+    };
     // What the connection follows, before a hook asks (followersOf): an answer that starts, resumes or forks a thread follows it.
     const noteFollows=(record,message,asked)=>{
       const ended=["thread/closed","thread/deleted"].includes(message.method)?message.params?.threadId:asked?.method==="thread/unsubscribe"&&!message.error?asked.params?.threadId:null;
@@ -222,6 +231,11 @@ export function attachCodexRelay(httpServer, {
         if(isBinary){sendBrowser(data,{binary:true});return}
         let message;try{message=JSON.parse(String(data))}catch{sendBrowser(data);return}
         const pending=record.internalPending.get(message.id);
+        if(!message.method&&requestAgain){
+          const sent=pending??record.forwardedRequests.get(message.id);let next=null;
+          if(sent?.request&&!sent.again)try{next=requestAgain(sent.request,message,{targetKey:record.key,targetUrl:record.url})}catch(error){log("Codex request hook failed: "+error.message)}
+          if(next){sent.again=true;sent.request=next;record.socket.send(JSON.stringify(forCodex(next)));return}
+        }
         if(pending&&!message.method){
           record.internalPending.delete(message.id);clearTimeout(pending.timer);
           if(message.error)pending.reject(Object.assign(new Error(message.error.message||"Codex initialization failed"),{error:message.error}));else pending.resolve(message.result);
@@ -317,6 +331,7 @@ export function attachCodexRelay(httpServer, {
         const transformed=await transformClientMessage(outbound,{request,primaryKey:context.primaryKey,resolveTarget:routeFor,internal:true});
         if(transformed)outbound=transformed;
       }
+      outbound=forTarget(outbound,record);const waits=record.internalPending.get(id);if(waits)waits.request=outbound;
       record.socket.send(JSON.stringify(forCodex(outbound)));
       return {answer:result};
     };
@@ -357,7 +372,7 @@ export function attachCodexRelay(httpServer, {
       }
       const route=await routeFor(message);const record=await ensureUpstream(route);
       if(message?.method==="turn/start"&&message.params?.threadId)keepNewest(turnSenders,String(message.params.threadId),context,500);
-      const forwardedMessage=forCodex(message),forwardedRaw=forwardedMessage===message?raw:JSON.stringify(forwardedMessage);
+      const formed=forTarget(message,record),forwardedMessage=forCodex(formed),forwardedRaw=forwardedMessage===message?raw:JSON.stringify(forwardedMessage);
       if(message?.method==="initialize"){
         context.initializeParams=message.params||{};if(context.primaryKey===null)context.primaryKey=record.key;
       }
@@ -365,7 +380,7 @@ export function attachCodexRelay(httpServer, {
         context.initialized=true;record.initialized=true;
         for(const other of [...context.upstreams.values()])if(other!==record&&!other.initialized)await initializeSecondary(other).catch(error=>{if(routed(other))drop(other,error)});
       }
-      if(message?.method&&Object.prototype.hasOwnProperty.call(message,"id"))record.forwardedRequests.set(message.id,{method:message.method,params:forwardedMessage?.params||{}});
+      if(message?.method&&Object.prototype.hasOwnProperty.call(message,"id"))record.forwardedRequests.set(message.id,{method:message.method,params:formed.params||{},request:formed});
       record.socket.send(forwardedRaw,{binary:false});
     };
 

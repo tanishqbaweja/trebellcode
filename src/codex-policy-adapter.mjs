@@ -109,12 +109,52 @@ export function withCodexSupervision(message,level){
 }
 
 // Who answers what Codex asks before a step. Codex can give that to a reviewer model of its own, and does so by itself for some accounts:
-// then nobody asks the person, whatever their access level says. So each request that sets how a thread's turns run names the person, who
-// is this app, unless it names a reviewer itself.
+// then nobody asks the person, whatever their access level says. So each request that sets how a thread's turns run names who it is, unless
+// it names one itself: Codex's reviewer in Auto, whose doubtful steps come to the person (codexDenial), and in every other level the
+// person, who is this app. level: the message's access level.
 const SETS_REVIEWER=new Set(["thread/start","thread/resume","thread/fork","turn/start"]);
-export function withCodexReviewer(message){
+export const codexReviewerFor=level=>level==="auto"?"auto_review":"user";
+export function withCodexReviewer(message,level=null){
   if(!SETS_REVIEWER.has(message?.method)||message.params?.approvalsReviewer)return message;
-  return {...message,params:{...message.params,approvalsReviewer:"user"}};
+  return {...message,params:{...message.params,approvalsReviewer:codexReviewerFor(level)}};
+}
+// Auto lets Codex work in the project's folder by itself, as OpenAI has its reviewer work: "on-request" asks for what the sandbox refuses,
+// and the sandbox has no network, so that a push, an install or a download is a step that is judged.
+export function withCodexAuto(message,level){
+  const params=message?.params;if(level!=="auto"||params?.approvalPolicy!=="untrusted")return message;
+  return {...message,params:{...params,approvalPolicy:"on-request",...(params.sandboxPolicy?.type==="workspaceWrite"?{sandboxPolicy:{...params.sandboxPolicy,networkAccess:false}}:{}),_trebellPermissionMode:"auto"}};
+}
+
+// ---- What an app-server does not take
+// OpenAI keeps "untrusted" for projects marked untrusted, so a Codex may refuse it on the wire one day. What it names in its place is
+// "on-request" in the read-only sandbox: each edit and each command that writes or needs the network still asks, and only commands that
+// read run without a word.
+function withoutUntrusted(message){
+  const params=message?.params;if(params?.approvalPolicy!=="untrusted")return message;
+  return {...message,params:{...params,approvalPolicy:"on-request",...(params.sandbox?{sandbox:"read-only"}:{}),...(params.sandboxPolicy?{sandboxPolicy:{type:"readOnly"}}:{})}};
+}
+const withoutReviewer=message=>message?.params?.approvalsReviewer==="auto_review"?{...message,params:{...message.params,approvalsReviewer:"user"}}:message;
+/**
+ * The two settings a Codex can turn down, by app-server (its address). forTarget: a request as that app-server takes it. again: how to ask
+ * once more when its answer says that it does not take the request as it was, or null; an answer that names another setting than the one
+ * asked for says so too, for the requests after it. reviews: whether Codex's own reviewer judges there in Auto.
+ */
+export function createCodexRequestForms(){
+  const turnedDown={untrusted:new Set(),reviewer:new Set()},note=(kind,url)=>{const known=turnedDown[kind];known.delete(url);known.add(url);if(known.size>200)known.delete(known.values().next().value)};
+  const forTarget=(message,{targetUrl})=>{
+    const plain=turnedDown.untrusted.has(targetUrl)?withoutUntrusted(message):message;return turnedDown.reviewer.has(targetUrl)?withoutReviewer(plain):plain;
+  };
+  return {
+    forTarget,reviews:targetUrl=>!turnedDown.reviewer.has(targetUrl),
+    again(request,answer,{targetUrl}){
+      const {approvalPolicy,approvalsReviewer}=request?.params??{},error=answer?.error,result=answer?.result,said=error?`${error.message??""} ${JSON.stringify(error.data??"")}`:"";
+      const starts=["thread/start","thread/resume","thread/fork"].includes(request?.method)&&result;
+      if(approvalPolicy==="untrusted"&&(/untrusted/i.test(said)||starts&&result.approvalPolicy!==undefined&&result.approvalPolicy!=="untrusted"))note("untrusted",targetUrl);
+      if(approvalsReviewer==="auto_review"&&(/auto_review|approvals?_?\s?reviewer/i.test(said)||starts&&result.approvalsReviewer!=="auto_review"))note("reviewer",targetUrl);
+      if(!error)return null;
+      const next=forTarget(request,{targetUrl});return next===request?null:next;
+    },
+  };
 }
 
 // Codex's approval policy by the name Trebell reads an access level from (agentPermissionModeFromStart): a granular policy that asks

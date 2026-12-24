@@ -32,7 +32,19 @@ const shelf=name=>({read:()=>existsSync(join(root,name))?JSON.parse(readFileSync
 const sections=shelf("sections.json"),codexProjects=shelf("projects.json");
 const threadView=(thread,turns=[])=>({id:thread.id,name:thread.name??null,preview:thread.preview||"",cwd:thread.cwd,model:thread.model,modelProvider:"openai",createdAt:thread.createdAt,updatedAt:thread.updatedAt,ephemeral:false,source:"appServer",cliVersion:"0.179.0",sessionId:thread.id,projectId:null,section:thread.section??null,
   parentThreadId:thread.parentThreadId??null,section:thread.section??null,projectId:thread.projectId??null,historyMode:"paginated",status:loaded.has(thread.id)?loaded.get(thread.id).turn?{type:"active",activeFlags:[]}:{type:"idle"}:{type:"notLoaded"},turns});
-const settingsView=thread=>({model:thread.model,modelProvider:"openai",reasoningEffort:thread.effort??null,serviceTier:thread.serviceTier??null,collaborationMode:{mode:thread.mode||"default",settings:{model:thread.model,reasoning_effort:thread.effort??null,developer_instructions:null}},approvalPolicy:"on-request",approvalsReviewer:"user",cwd:thread.cwd,sandbox:{type:"workspaceWrite"}});
+const settingsView=thread=>({model:thread.model,modelProvider:"openai",reasoningEffort:thread.effort??null,serviceTier:thread.serviceTier??null,collaborationMode:{mode:thread.mode||"default",settings:{model:thread.model,reasoning_effort:thread.effort??null,developer_instructions:null}},approvalPolicy:scenario.otherPolicy??thread.policy??"on-request",approvalsReviewer:thread.reviewer??"user",cwd:thread.cwd,sandbox:{type:thread.sandbox??"workspaceWrite"}});
+// What a thread's turns run with. scenario.noUntrusted: this Codex takes no "untrusted"; noReviewer: the account has no reviewer model.
+const SANDBOXES={"read-only":"readOnly","workspace-write":"workspaceWrite","danger-full-access":"dangerFullAccess"};
+function told(thread,params){
+  if(scenario.noUntrusted&&params.approvalPolicy==="untrusted")throw refuse("Invalid request: unknown variant `untrusted`, expected one of `on-request`, `never`, `granular`");
+  if(params.approvalPolicy)thread.policy=params.approvalPolicy;if(params.approvalsReviewer)thread.reviewer=scenario.noReviewer?"user":params.approvalsReviewer;
+  const sandbox=params.sandboxPolicy?.type??SANDBOXES[params.sandbox];if(sandbox)thread.sandbox=sandbox;return thread;
+}
+// "untrusted" asks before each edit and each command Codex does not know only to read (trusted). "on-request" asks for what the sandbox
+// refuses: the same in the read-only one, and in the workspace's a command that goes beyond it (beyond). Its own reviewer answers those
+// where it has one, but not a step that always asks (ask).
+const needsYes=(thread,given,edits=false)=>thread.policy==="untrusted"||thread.policy==="on-request"&&thread.sandbox==="readOnly"?edits||!given.trusted:thread.policy==="on-request"&&given.beyond===true;
+const asksPerson=(thread,given,edits)=>given.ask??(needsYes(thread,given,edits)&&thread.reviewer!=="auto_review");
 
 // ---- Connections
 const connections=new Set();
@@ -69,13 +81,13 @@ async function step(thread,turn,given){
     completed({type:"reasoning",id,summary:given.think,content:[]});
   }else if(given.run){
     const id=newId("cmd"),entry={type:"commandExecution",id,command:given.run,cwd:thread.cwd,processId:null,source:"agent",commandActions:[],status:"inProgress",aggregatedOutput:null,exitCode:null,durationMs:null};started(entry);
-    if(given.ask??(thread.policy==="untrusted"&&!given.trusted)){const answer=await ask(thread.id,"item/commandExecution/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),command:given.run,cwd:given.cwd||thread.cwd,reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
+    if(asksPerson(thread,given)){const answer=await ask(thread.id,"item/commandExecution/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),command:given.run,cwd:given.cwd||thread.cwd,reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
     await streamed(turn,given.output||"",delta=>send("item/commandExecution/outputDelta",{itemId:id,delta}));
     if(given.hold)await step(thread,turn,{wait:given.hold});
     completed({...entry,status:given.exit?"failed":"completed",aggregatedOutput:given.output||"",exitCode:given.exit||0,durationMs:12});
   }else if(given.edit){
     const id=newId("edit"),entry={type:"fileChange",id,status:"inProgress",changes:[{path:given.edit,kind:{type:"update",move_path:null},diff:"@@ -1 +1 @@\n-export const offset=1;\n+export const offset=0;"}]};started(entry);
-    if(given.ask??thread.policy==="untrusted"){const answer=await ask(thread.id,"item/fileChange/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
+    if(asksPerson(thread,given,true)){const answer=await ask(thread.id,"item/fileChange/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
     completed({...entry,status:"completed"});
   }else if(given.refuse){
     const action={type:"command",source:"shell",command:given.refuse,cwd:thread.cwd},at=Date.now(),said={turnId:turn.id,reviewId:newId("review"),targetItemId:null,startedAtMs:at,action};
@@ -144,14 +156,14 @@ const METHODS={
   "userVerification/verify":()=>{if(scenario.noProof)throw refuse(scenario.noProof,-32603);return {proof:{credentialId:"device-key",signature:"signed"}}},
   "thread/list":params=>page(readdirSync(folder).filter(name=>name.endsWith(".json")).map(name=>stored(name.slice(0,-5))).filter(thread=>thread&&!thread.archived===!params.archived).sort((a,b)=>a.updatedAt-b.updatedAt).map(thread=>threadView(thread)),params,thread=>thread.id),
   "thread/start":(params,connection)=>{
-    const thread=save({id:newId("thread"),name:null,preview:"",cwd:params.cwd,model:params.model||"gpt-6-astra",createdAt:secondsNow(),updatedAt:secondsNow(),turns:[],projectId:params.projectId??null,effort:null,serviceTier:params.serviceTier??null});hear(connection,thread);
+    const thread=save({...told({},params),id:newId("thread"),name:null,preview:"",cwd:params.cwd,model:params.model||"gpt-6-astra",createdAt:secondsNow(),updatedAt:secondsNow(),turns:[],projectId:params.projectId??null,effort:null,serviceTier:params.serviceTier??null});hear(connection,thread);
     for(const other of connections)if(other.follows.has(thread.id))other.send({method:"thread/started",params:{thread:threadView(thread)}});
     if(scenario.mcpFailure)tell(thread.id,"mcpServer/startupStatus/updated",{name:scenario.mcpFailure,status:"failed",error:"spawn ENOENT",failureReason:null});
     return {thread:threadView(thread),...settingsView(thread)};
   },
   "thread/resume":(params,connection)=>{
     if(scenario.resumeFails)throw refuse(scenario.resumeFails);
-    const live=loaded.get(params.threadId),thread=hear(connection,live?.thread||need(params.threadId));
+    const live=loaded.get(params.threadId),thread=told(hear(connection,live?.thread||need(params.threadId)),params);
     return {thread:threadView(thread,params.excludeTurns?[]:thread.turns.map(turn=>turnView(turn,turn.items))),...settingsView(thread)};
   },
   "thread/read":params=>{const thread=need(params.threadId);return {thread:threadView(thread,params.includeTurns?thread.turns.map(turn=>turnView(turn,turn.items)):[])}},
@@ -165,8 +177,7 @@ const METHODS={
     if(live.turn){live.steer?.(params.input,params.clientUserMessageId);return {turn:turnView(live.turn)}}
     if(scenario.refuses&&text.includes(scenario.refuses.words)){while(scenario.refuses.hold&&!existsSync(join(root,"release-"+scenario.refuses.hold)))await delay(5);throw refuse(scenario.refuses.message,-32603)}
     if(!thread.preview)thread.preview=text.slice(0,200);
-    // As Codex does, "untrusted" asks before an edit and before a command it does not know only to read (trusted), and any other does not.
-    if(params.approvalPolicy)thread.policy=params.approvalPolicy;
+    told(thread,params);
     const mode=params.collaborationMode;Object.assign(thread,{model:params.model||thread.model,effort:mode?.settings?.reasoning_effort??params.effort??thread.effort,mode:mode?.mode??thread.mode});if(params.serviceTier!==undefined&&params.serviceTier!==null)thread.serviceTier=params.serviceTier;
     const turn=begin(thread,params.input,params.clientUserMessageId,scriptFor(text));tell(thread.id,"thread/settings/updated",{threadSettings:{...settingsView(thread),effort:thread.effort??null}});
     // The answer says the turn as it began it, however late it comes.
@@ -175,7 +186,7 @@ const METHODS={
   },
   "turn/settings/update":params=>{
     const live=running(params.threadId);if(scenario.keepsModel)throw refuse("step model switching is disabled");
-    if(live.turn?.id!==params.turnId)return {status:"targetUnavailable"};Object.assign(live.turn,{model:params.model||live.turn.model});return {status:"applied"};
+    if(live.turn?.id!==params.turnId)return {status:"targetUnavailable"};Object.assign(live.turn,{model:params.model||live.turn.model});told(live.thread,params);return {status:"applied"};
   },
   "feedback/upload":params=>{if(scenario.feedbackFails)throw refuse(scenario.feedbackFails,-32603);return {threadId:params.threadId}},
   "thread/approveGuardianDeniedAction":()=>({}),

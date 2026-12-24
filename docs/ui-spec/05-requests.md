@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): REQUEST-LEVEL-01 and REQUEST-LEVEL-02: Auto on Codex leaves the steps that go beyond its sandbox to Codex's own reviewer, and a Codex that takes no `untrusted` is asked to ask in its read-only sandbox.
 - 2026-12-24 (S2-asks): REQUEST-OPEN-01: a question Codex asks without stopping shows as a card that holds nothing up. Its answer goes into the turn that runs, or as the next message.
 - 2026-12-24 (S2-asks): REQUEST-KEPT-01: what an agent asked and what the person answered stays in its turn, with the choices there were, also after a reload.
 - 2026-12-24 (S2-asks): REQUEST-QUESTION-01: a question keeps its lines and its code, a choice can carry a sketch and is picked by its number, an answer of the person's own can run over several lines and take a pasted picture, and what was written for a question that goes away moves to the composer.
@@ -116,7 +117,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   | Harness | Read only | Supervised | Auto-accept edits | Auto | Full access |
   |---|---|---|---|---|---|
   | Trebell Native | Trebell looks at every call before it runs (`authorizePlatformToolCall`, `src/shared-tool-gateway.mjs`) | the same | the same | the same | the same |
-  | Codex | `on-request`, sandbox `read-only` | `untrusted`, sandbox `workspace-write` (`withCodexSupervision`) | the same; Trebell allows the edits | `untrusted`, `workspace-write`; Trebell answers the routine requests | asks for nothing but the prompts of apps and servers, `danger-full-access` |
+  | Codex | `on-request`, sandbox `read-only` | `untrusted`, sandbox `workspace-write` (`withCodexSupervision`) | the same; Trebell allows the edits | `on-request`, sandbox `workspace-write` without the network, its own reviewer (`withCodexAuto`) | asks for nothing but the prompts of apps and servers, `danger-full-access` |
   | Claude Code | `dontAsk`, with only Read, Glob and Grep | `default` | `acceptEdits` | `auto`, its own reviewer | `bypassPermissions` |
   | Cursor | its `ask` mode | `acp` | `acp`; Trebell allows the edits | `--auto-review`, its own reviewer | `--force` |
   | Grok Build | `--permission-mode default`; Trebell refuses what it asks for | `--permission-mode default` | `--permission-mode default`; Trebell allows the edits | `--permission-mode auto`, its own reviewer | `--always-approve` |
@@ -128,10 +129,15 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - A step that does not say what it does, or a file it does not name, asks. No harness's own word that a call does no harm lets it pass.
   - Trebell answers for the person once, for that request alone, never with an "always" that would outlive the level.
+  - Codex is told with every request who answers what it asks (`approvalsReviewer`): its own reviewer in Auto, the person in every other level. Left unsaid, Codex gives it to its reviewer for some accounts, and nobody would be asked.
+  - A Codex that no longer takes `untrusted` is asked once more, in the form OpenAI names in its place: `on-request` in the `read-only` sandbox, where each edit and each command that writes or needs the network still asks. That app-server gets this form from then on (`createCodexRequestForms`), also when it starts a thread under another policy than the one asked for. The thread keeps its access level.
+  - A message sent into a running turn at another level has that level's answers from there on: Trebell's, the person's, and who reviews in Codex. How much Codex asks by itself changes with its next turn.
   - Where a harness cannot ask, what the level would ask about is taken away: the first run of an OpenCode 1 subagent has no commands at Supervised, Auto-accept edits and Auto, since OpenCode reads its rules before Trebell can add to them.
 - **Known differences,** which no setting of the harness closes:
   - Muse Code edits files in the project without asking at Supervised too: its host lets every profile do that.
   - Claude Code and Codex run commands they know only read without asking at Supervised, and Claude Code follows the allow rules of the person's own settings.
+  - In Auto Codex changes and deletes files in the project without a word, since its sandbox allows it. Its reviewer judges only what goes beyond the sandbox.
+  - On Windows without Codex's own sandbox set up, Codex keeps to its `read-only` sandbox wherever it is told `workspace-write`, so it asks more often.
 - **Checks:**
   - a. Given each level and a read, an edit in the project, an edit outside it, an edit with no file, a routine command, a push, a page of the web and an unknown tool, then the answer is the table's.
   - b. Given an edit at Auto-accept edits in Cursor whose request names its file only in the call before it, then it passes; given one whose file nothing names, then its card shows.
@@ -145,8 +151,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **States:** routine, so it runs / not routine or not clear, so it asks.
 - **Data:** `whyAutoAsks` (`src/policy-engine.mjs`) and, for a command, `whyCommandAsks` (`src/routine-command.mjs`), which gives the reason in the person's words; the card's `reason` ends with it.
 - **Rules:**
-  - Claude Code, Cursor, Grok Build and Muse Code review their own steps in Auto and leave the rest to the person: whatever they ask about is a card with their own words, and Trebell never answers it. A Claude Code that offers no auto mode runs in its default one, and Trebell decides as below.
-  - For Trebell Native, Codex, Antigravity and OpenCode, Trebell decides by the call itself:
+  - Claude Code, Codex, Cursor, Grok Build and Muse Code review their own steps in Auto and leave the rest to the person: whatever they ask about is a card with their own words, and Trebell never answers it. A Claude Code that offers no auto mode runs in its default one, and Trebell decides as below. So it does for a Codex whose account has no reviewer. A step Codex's reviewer refused shows in the turn with its reason, and a card asks "Let Codex do it anyway?"
+  - For Trebell Native, Antigravity and OpenCode, Trebell decides by the call itself:
     - Reading, searching and opening a page of the web are routine. A file OpenCode asks about because it can hold keys is not.
     - An edit of a known file in the project is routine, outside Git's own folder.
     - A tool that Trebell's own list describes as harmless is routine. An unknown tool is not.

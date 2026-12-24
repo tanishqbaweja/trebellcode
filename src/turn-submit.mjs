@@ -465,7 +465,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     if(!capabilities.steering)return refuse(record,"cannot-steer",`${harnessName(asked.harness)} cannot take a message into its running turn. Queue it instead.`);
     stepEvent(record,"steer","running");
     let steered;
-    try{steered=await request(record.window,"turn/steer",{threadId:thread.id,expectedTurnId:turnId,input:messageInput(record),...harnessThreadOptions(asked.harness,{permissionMode:asked.permissionMode})},{clientId:record.clientMessageId,submitReceipt:record.receipt,...own(record)})}
+    try{steered=await request(record.window,"turn/steer",{threadId:thread.id,expectedTurnId:turnId,input:messageInput(record),...harnessThreadOptions(asked.harness,{permissionMode:asked.permissionMode}),...(asked.harness==="codex"?{permissionProfile:asked.permissionMode}:{})},{clientId:record.clientMessageId,submitReceipt:record.receipt,...own(record)})}
     catch(error){
       stepEvent(record,"steer","failed");
       const last=lastTurnOf(thread.id);
