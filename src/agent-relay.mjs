@@ -3353,7 +3353,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const session=sessions.get(id),held=session&&sessionHarnesses.get(session);
     return !session||(!session.remoteIo&&(!session.cwd||resolvePath(session.cwd)===resolvePath(cwd))&&matches(held?.instance)&&held.environmentId===null);
   }
-  const newThreadProfile=(harness,requested=null)=>relaySends(harness)?harnessProfile({instances:runtimeManager.instances(),settings:readSettings(),harness,requested})?.id??null:null;
+  const harnessesOff=place=>state?.harnessesOffIn?.(place??{})??[];
+  // place: the folder and environment a new thread is for, or null for a General chat. A harness that is switched off there takes no new thread.
+  const newThreadProfile=(harness,requested=null,place=null)=>relaySends(harness)&&!harnessesOff(place).includes(harness)?harnessProfile({instances:runtimeManager.instances(),settings:readSettings(),harness,requested})?.id??null:null;
   const recovering=id=>recoveryInFlight.has(id)||Boolean(readSettings().continueThreadsAfterRestart&&threadMetadata(id)?.recovery?.pending&&threadMetadata(id)?.providerSessionId);
   async function turnEnd(threadId,turnId,signal){
     for(;;){
@@ -3376,7 +3378,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const kept=threadStore.submitReceipt(hash,null);return kept?.turnId?{...kept,taken:true}:kept;
     },
     settings:readSettings,threadMeta:id=>state?.threadMeta?.(id)||{},updateThreadMeta:(id,patch)=>state?.updateThreadMeta?.(id,patch),
-    harnesses:sendsTo.length?{ready:harnessReady,profile:newThreadProfile,turnEnd,recovering,prepare:id=>codexOwns(id)?codex.prepare(String(id)):null,modes:profile=>codex?.modes(profile)??null}:null,services:submitServices||{},log,now,newId,keepMs:submissionKeepMs,
+    harnesses:sendsTo.length?{ready:harnessReady,profile:newThreadProfile,off:harnessesOff,turnEnd,recovering,prepare:id=>codexOwns(id)?codex.prepare(String(id)):null,modes:profile=>codex?.modes(profile)??null}:null,services:submitServices||{},log,now,newId,keepMs:submissionKeepMs,
   });
   // The thread feed (docs/ui-spec/15-wire.md WIRE-FEED-01 to WIRE-FEED-04), for the windows whose hello switched threadFeed on: every
   // stored thread of every harness, the relay's and Codex's. A relay thread works while its turn runs, reads stopping once a Stop is taken
@@ -4494,6 +4496,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     await Promise.all(closes);return closes.length;
   }
   return {reset:closeSessions,closeRuntimeSessions,
+  // A frame of the server's own for the windows whose hello switched feature on.
+  tell:emitFeature,
   // What the server does with a thread by itself asks these (src/automations.mjs). windows: whether a classic window is open on this socket, and one
   // that sends to Codex; section and running: the thread's; moveThread: into the section of that name, or out of any with null.
   windows(){const open=[...socketContexts].filter(isOpen);return {classic:open.some(context=>!context.hello),codex:open.some(context=>context.hello?.harnessSends?.includes("codex")===true)}},

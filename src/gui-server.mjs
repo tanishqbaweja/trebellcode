@@ -455,7 +455,8 @@ async function appServerReady(instance,appPort){
   return instance?.child ? await probeCodexReady(instance?.appPort||appPort) : false;
 }
 
-async function waitForAppServer(instance,appPort,timeoutMs=15000){
+const APP_SERVER_READY_MS=15_000;
+async function waitForAppServer(instance,appPort,timeoutMs=APP_SERVER_READY_MS){
   if(!instance?.readyUrl) return instance?.child ? await waitForCodexReady(instance?.appPort||appPort,timeoutMs).catch(()=>false) : false;
   const started=Date.now();
   while(Date.now()-started<timeoutMs){
@@ -765,7 +766,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       enabled:profile?.enabled!==false,
     }:{id:null,name:"Local machine",type:"local"},effectiveSettings:state.projectSettings(project.path,project.environmentId).effective};
   }
-  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{})});
+  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{}),nativeState:()=>({ready:providerReady(),provider:selectedProvider})});
   // Settings' Antigravity sign-in that runs, whichever window asked: one at a time (/api/agent-runtime-auth).
   let antigravitySignIn=null;
   const codexThreadModels=new Map();
@@ -1326,7 +1327,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         started.poolKey=key;started.ownerKey=ownerKey;started.runtimeInstanceId=instance.id;started.environmentId=environmentId||null;started.continuationKey=agentRuntimes.continuationKey(instance);
         codexAppServers.set(key,started);
         started.child?.once("exit",(code,signal)=>noteCodexAppServerExit(started,code,signal));
-        if(!mock){const ready=await waitForAppServer(started,targetPort,15000).catch(()=>false);if(!ready&&!started.error)started.error=appServerStartError(started,instance.displayName||instance.id);if(ready)started.readyAt=Date.now()}
+        if(!mock){const ready=await waitForAppServer(started,targetPort,APP_SERVER_READY_MS*agentRuntimes.checkTime()).catch(()=>false);if(!ready&&!started.error)started.error=appServerStartError(started,instance.displayName||instance.id);if(ready)started.readyAt=Date.now()}
         if(started.error)started.failedAt=Date.now();
         return started;
       }finally{release()}
@@ -1614,6 +1615,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       runtimeCapabilities:agentRuntimes.capabilities(activeAgentInstance),
       agentRuntimeReady:mock||runtimeReady,
       agentRuntimeStatus:activeAgentStatus,
+      // What is known of it as Settings lists it, whose state the new UI says in its own words (HARNESS-STATE-01).
+      harnessStatus:agentRuntimes.statusHere(activeAgentInstance),
       provider:selectedProvider,
       providerReady:providerReady(),
       appServerReady:appReady,
@@ -2310,7 +2313,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             if(state.settings().activeEnvironmentId)throw new Error("Codex history import is local-only. Switch the active environment to Local machine first");
             await catalogAppServer().catch(()=>{});
             if(!appServer?.targetUrl||appServer?.environment)throw new Error("Local Codex app-server is not available");
-            if(!await waitForAppServer(appServer,appPort,15_000))throw new Error("Local Codex app-server is not ready");
+            if(!await waitForAppServer(appServer,appPort,APP_SERVER_READY_MS*agentRuntimes.checkTime()))throw new Error("Local Codex app-server is not ready");
             if(!codexClient){codexClient=new CodexAppServerClient(appServer.targetUrl,{clientVersion:TREBELL_VERSION,token:appServer.wsToken});await codexClient.connect()}
             const forked=await codexClient.forkFromRollout({threadId:candidate.providerSessionId,path:candidate.sourcePath,cwd:candidate.cwd});
             const threadId=String(forked?.thread?.id||"").trim();if(!threadId)throw new Error("Codex did not return the imported thread");
@@ -2335,7 +2338,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const server=await (of?codexCatalog(of).catch(error=>({error:error instanceof Error?error.message:String(error)})):catalogUnlessHeld(catalogAppServer()));
     if(!server)throw new Error("Codex is being installed or updated. Its models are listed once that has finished.");
     if(!server?.targetUrl||server.error)throw new Error(server?.error||"Codex app-server is unavailable");
-    if(!mock&&!await waitForAppServer(server,server.appPort||appPort,15_000))throw new Error("Codex app-server is not ready");
+    if(!mock&&!await waitForAppServer(server,server.appPort||appPort,APP_SERVER_READY_MS*agentRuntimes.checkTime()))throw new Error("Codex app-server is not ready");
     const client=new CodexAppServerClient(server.targetUrl,{clientVersion:TREBELL_VERSION,token:server.wsToken});
     try{
       await client.connect();
@@ -2612,6 +2615,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             delete patch.agentRuntime;delete patch.agentRuntimeInstanceId;
           }
           const next=state.updateSettings(patch);
+          if("harnessesOff" in patch||"agentRuntimeInstances" in patch)agentRuntimes.harnessesChanged();
           if("modelProvider" in patch && patch.modelProvider!==previous){
             selectedProvider=patch.modelProvider;
           }
@@ -2633,6 +2637,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(req.method==="GET"){
         // Settings' own listing (its open and Refresh): Muse Code's model lists are read again too, and OpenCode's catalogs on Refresh
         // (its open asks with x-trebell-catalogs: kept, which keeps a complete one).
+        // as=known answers at once with what is known of this computer's harnesses, and the checks that are due go on behind it
+        // (HARNESS-LIST-01): a window that asked for harnesses is told of each as it ends.
+        if(url.searchParams.get("as")==="known")return json(res,200,agentRuntimes.known({refresh:url.searchParams.get("refresh")==="1"}));
         try{return json(res,200,await agentRuntimes.snapshot({refresh:true,keepOpenCode:req.headers["x-trebell-catalogs"]==="kept"}));}
         catch(error){return json(res,500,{error:error.message});}
       }
@@ -2664,6 +2671,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             return json(res,200,{instance,...snapshot,...(active?await runtimeRefreshPayload(req,{agentSnapshot:snapshot}):{})});
           }
           if(body.action==="probe"){
+            if(body.refresh===true)return json(res,200,{status:await agentRuntimes.checkAgain(body.instanceId)});
             const instance=agentRuntimes.instances().find(item=>item.id===String(body.instanceId||""))||body.runtime;
             return json(res,200,{status:await agentRuntimes.probe(instance)});
           }
@@ -3082,13 +3090,16 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(req.method==="POST"){
         try{
           const body=await readJsonBody(req);const projectId=String(body.projectId||"").trim();const patch=body.patch&&typeof body.patch==="object"?body.patch:{};const resetKeys=Array.isArray(body.resetKeys)?body.resetKeys:[];
+          const listed="harnessesOff" in patch||resetKeys.includes("harnessesOff");
           if(projectId){
             const project=state.projects().find(item=>item.id===projectId);if(!project)throw new Error("Project was not found");
             const result=state.updateProjectSettings(project.path,project.environmentId,patch,resetKeys);
+            if(listed)agentRuntimes.harnessesChanged();
             return json(res,200,{scope:"project",environmentId:project.environmentId||null,project:projectWithEnvironment(result.project),defaults:result.defaults,overrides:result.overrides,effective:result.effective});
           }
           const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")?requestedEnvironmentId(body.environmentId,{fallback:false}):requestedEnvironmentId(null);
           state.updateEnvironmentDefaults(environmentId,patch,resetKeys);const defaults=state.environmentDefaults(environmentId);
+          if(listed)agentRuntimes.harnessesChanged();
           return json(res,200,{scope:"environment",environmentId,defaults,overrides:{},effective:defaults});
         }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(error?.code==="setting-not-saved"?{code:error.code}:{})});}
       }
@@ -3953,7 +3964,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         return json(res,200,await validateAttachmentsFor(await readJsonBody(req,512*1024)));
       }catch(error){return json(res,400,{error:error.message,...(error.missingPaths?{missing:error.missingPaths,...(error.missingIn?{missingIn:error.missingIn}:{})}:{})});}
     }
-    if(url.pathname==="/api/harnesses"&&req.method==="GET")return json(res,200,{harnesses:harnessChoices({harnesses:mock?HARNESS_SENDERS.filter(harness=>harness!=="codex"):HARNESS_SENDERS,instances:agentRuntimes.instances(),settings:state.settings(),compatible:item=>agentRuntimes.compatibleInstanceIds(item)})});
+    if(url.pathname==="/api/harnesses"&&req.method==="GET")return json(res,200,{harnesses:harnessChoices({harnesses:mock?HARNESS_SENDERS.filter(harness=>harness!=="codex"):HARNESS_SENDERS,instances:agentRuntimes.instances(),settings:state.settings(),compatible:item=>agentRuntimes.compatibleInstanceIds(item),
+      off:state.harnessesOffIn({path:url.searchParams.get("path"),environmentId:url.searchParams.get("environmentId")})}),
+      // Every profile there is, offered or not, for the rows and headers of the threads that run in one.
+      known:agentRuntimes.instances().filter(item=>item.kind!=="native").map(item=>({id:item.id,harness:item.kind,name:String(item.displayName||item.id),...(agentRuntimes.harnessOff(item)?{off:true}:{})}))});
     // The access levels a harness will not run at for a profile in a folder, each with why. What cannot be read limits nothing: a turn that
     // its harness refuses says so itself.
     if(url.pathname==="/api/access-limits"&&req.method==="GET"){
@@ -3971,12 +3985,14 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         if(!HARNESS_SENDERS.includes(harness))return json(res,400,{error:"This server lists no models for that harness."});
         const destination=harnessDestination({harness,profile:url.searchParams.get("profile"),provider:url.searchParams.get("provider")});
         const none=error=>({agentRuntime:harness,ready:false,models:[],defaultModel:null,error});
+        // Beside the list, or why there is none, stands what the read found of the harness itself (HARNESS-STATE-01).
+        const known=()=>{const status=harness==="native"?null:agentRuntimes.statusHere(destination.instance);return status?{status}:{}};
         if(!destination)return json(res,200,none("This profile is turned off or gone. Choose another one in Settings."));
         try{
           const payload=await selectedModelsPayload(destination);
           harnessCatalog(destination).keep(destinationKey(destination),payload);
-          return json(res,200,payload);
-        }catch(error){return json(res,503,none(error instanceof Error?error.message:String(error)))}
+          return json(res,200,{...payload,...known()});
+        }catch(error){return json(res,503,{...none(error instanceof Error?error.message:String(error)),...known()})}
       }
       const runtime=selectedAgentRuntime,provider=selectedProvider,scope=submitScope(runtime,provider);
       try{
@@ -4428,6 +4444,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       codexSkill:async({text,folder})=>/^[/$]\S/.test(text)?codexSkillIn(text,await harnessSkills("codex",folder)):null,
     },
   });
+  // Each window that asked for harnesses is told of one as what is known of it changes (WIRE-HARNESS-01).
+  if(agentRelay)agentRuntimes.watchHarnesses(change=>agentRelay.tell("harnesses","trebell/harness/changed",change));
 
   // The page, Playwright's request context and Node's keep-alive agent send their next request on a connection they keep open. Node
   // closes one that sat idle for 5 s, so a request sent just then met a closing socket (ECONNRESET): an idle connection is kept

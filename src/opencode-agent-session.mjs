@@ -127,6 +127,8 @@ export function openCodeClientOptions(server,directory){
 // How long `opencode serve` may take to say it listens: Trebell's own 45 s. OpenCode 2 converts the shared database on its first run
 // before it listens, which takes longest on a large database and a slow disk; a start that takes longer is reported as failed.
 const SERVER_START_TIMEOUT_MS=45_000;
+/** A read or a start that ran out of time, with how long it had in seconds. */
+const ranOut=(message,ms)=>Object.assign(new Error(message),{timedOutSeconds:ms/1000});
 // Every `opencode serve` Trebell starts shares OpenCode's database (opencode.db): each thread's, the status check's and model list's,
 // and Git text's. One that finds the database locked by another exits saying so on stderr, and is started again on a new port, at most
 // four more times half a second apart: Trebell's own two seconds in all for the other server to finish its start and let go of the
@@ -137,17 +139,18 @@ const SERVER_LOCK_RETRIES=4,SERVER_LOCK_RETRY_MS=500,DATABASE_CONTENDED=/SQLITE_
 // A server that exited can still have its last words in its pipes, which a process it started may hold open: they get a second,
 // Trebell's own wait for a server's late words, as long as a session's late error gets (LATE_SESSION_ERROR_MS).
 const SERVER_EXIT_DRAIN_MS=1_000;
-async function startServer({command="opencode",cwd,env=process.env,serverUrl=null}={}){
+// slower: how many times as long as usual a check gives it to start (HARNESS-TIME-01). A turn's own start keeps the usual time.
+async function startServer({command="opencode",cwd,env=process.env,serverUrl=null,slower=1}={}){
   if(serverUrl)return {url:serverUrl,headers:{},close(){}};
   for(let retry=0;;retry++){
-    try{return await startServerOnce({command,cwd,env})}
+    try{return await startServerOnce({command,cwd,env,startMs:SERVER_START_TIMEOUT_MS*slower})}
     catch(error){
       if(error?.code!=="OPENCODE_DATABASE_BUSY"||retry>=SERVER_LOCK_RETRIES)throw error;
       await new Promise(resolve=>setTimeout(resolve,SERVER_LOCK_RETRY_MS));
     }
   }
 }
-async function startServerOnce({command,cwd,env}){
+async function startServerOnce({command,cwd,env,startMs}){
   const port=await freePort();const args=["serve","--hostname=127.0.0.1",`--port=${port}`];
   const child=spawn(command,args,{cwd,env,windowsHide:true,stdio:["ignore","pipe","pipe"]});
   // Only the recent output is kept: it is just for startup errors, and the server lives as long as the session. Its stderr is kept apart
@@ -155,7 +158,7 @@ async function startServerOnce({command,cwd,env}){
   let output="",errors="";const keep=chunk=>{output=(output+String(chunk)).slice(-8192)};
   try{
     const url=await new Promise((resolve,reject)=>{
-      let settled=false,exited=false;const timer=setTimeout(()=>finish(new Error(`OpenCode server did not start within ${SERVER_START_TIMEOUT_MS/1000} seconds. ${startupLog(output)}`)),SERVER_START_TIMEOUT_MS);
+      let settled=false,exited=false;const timer=setTimeout(()=>finish(ranOut(`OpenCode server did not start within ${startMs/1000} seconds. ${startupLog(output)}`,startMs)),startMs);
       const finish=(error,value)=>{if(settled)return;settled=true;clearTimeout(timer);error?reject(error):resolve(value)};
       child.stdout?.on("data",chunk=>{keep(chunk);const match=output.match(SERVER_LISTENING);if(match&&!exited)finish(null,match[1])});
       child.stderr?.on("data",chunk=>{keep(chunk);errors=(errors+String(chunk)).slice(-8192)});child.once("error",error=>finish(error));
@@ -179,14 +182,14 @@ export const startOpenCodeServer=startServer;
 
 const OPENCODE2_USERNAME="opencode";
 function openCode2Authorization(password=""){return `Basic ${Buffer.from(`${OPENCODE2_USERNAME}:${String(password)}`,"utf8").toString("base64")}`}
-export async function startOpenCode2Server({command="opencode",cwd,env=process.env,serverUrl=null}={}){
+export async function startOpenCode2Server({command="opencode",cwd,env=process.env,serverUrl=null,slower=1}={}){
   if(serverUrl){
     const password=String(env?.OPENCODE_PASSWORD||env?.OPENCODE_SERVER_PASSWORD||"");
     return {url:serverUrl,password,close(){}};
   }
   const password=randomBytes(32).toString("base64url"),serverEnv={...(env||{})};
   delete serverEnv.OPENCODE_SERVER_PASSWORD;serverEnv.OPENCODE_PASSWORD=password;
-  const server=await startServer({command,cwd,env:serverEnv});return {...server,password};
+  const server=await startServer({command,cwd,env:serverEnv,slower});return {...server,password};
 }
 function createOpenCode2Client(OpenCode2,server){
   return OpenCode2.make({baseUrl:server.url,headers:{Authorization:openCode2Authorization(server.password)}});
@@ -367,9 +370,9 @@ async function openCodeInventory(client,v2Client,directory){
 }
 
 // onServerStart(promise): the read's server start, which can take SERVER_START_TIMEOUT_MS (the status check waits for it).
-export async function discoverOpenCodeModelCatalog({command="opencode",cwd=process.cwd(),env=process.env,serverUrl=null,readText,onServerStart=null}={}){
+export async function discoverOpenCodeModelCatalog({command="opencode",cwd=process.cwd(),env=process.env,serverUrl=null,readText,onServerStart=null,slower=1}={}){
   const [{createOpencodeClient},{createOpencodeClient:createOpencodeV2Client}]=await loadOpenCodeClients();
-  const starting=startServer({command,cwd,env,serverUrl});onServerStart?.(starting);
+  const starting=startServer({command,cwd,env,serverUrl,slower});onServerStart?.(starting);
   const server=await starting;
   const client=createOpencodeClient(openCodeClientOptions(server,cwd)),v2Client=createOpencodeV2Client(openCodeClientOptions(server,cwd));
   try{
@@ -484,9 +487,9 @@ export async function waitForOpenCode2Models(client,location,{timeoutMs=15_000,s
   }
 }
 // onServerStart(promise): the read's server start, as for OpenCode 1.x; onNotReady: the model read's (waitForOpenCode2Models).
-export async function discoverOpenCode2ModelCatalog({command="opencode",cwd=process.cwd(),env=process.env,serverUrl=null,onServerStart=null,onNotReady=null}={}){
+export async function discoverOpenCode2ModelCatalog({command="opencode",cwd=process.cwd(),env=process.env,serverUrl=null,onServerStart=null,onNotReady=null,slower=1}={}){
   const {OpenCode:OpenCode2}=await loadOpenCode2Client();
-  const starting=startOpenCode2Server({command,cwd,env,serverUrl});onServerStart?.(starting);
+  const starting=startOpenCode2Server({command,cwd,env,serverUrl,slower});onServerStart?.(starting);
   const server=await starting,client=createOpenCode2Client(OpenCode2,server),location={directory:cwd};
   try{
     await openCode2ServerInfo(client);

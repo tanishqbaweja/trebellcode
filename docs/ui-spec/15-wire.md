@@ -81,7 +81,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 ### WIRE-SOCKET-01 The sockets and their messages
 
 - **Milestone:** M1.
-- **What is sent, and when:** the new UI loads from `/next/` on Trebell's GUI server, the same origin as the server's API, so the server takes its sockets and changes as Trebell's own pages'. It reads `GET /api/bootstrap` (the app's default harness, whether the first run is done, Trebell Native's provider and its key) and `GET /api/state`, then opens the agent socket, `/api/agent/ws`, which carries Trebell Native and every other harness, whatever the active harness is. It opens no other socket: the Codex socket, `/api/codex/ws`, is the classic window's, and the server follows Codex's threads for the new UI (WIRE-CODEX-01). A socket's address is built from the page's own origin: `ws:` for an `http:` page, `wss:` for an `https:` one, then the path.
+- **What is sent, and when:** the new UI loads from `/next/` on Trebell's GUI server, the same origin as the server's API, so the server takes its sockets and changes as Trebell's own pages'. It reads `GET /api/bootstrap` (the app's default harness, what is known of it (`harnessStatus`, HARNESS-STATE-01, null while it runs in another environment), whether the first run is done, Trebell Native's provider and its key) and `GET /api/state`, then opens the agent socket, `/api/agent/ws`, which carries Trebell Native and every other harness, whatever the active harness is. It opens no other socket: the Codex socket, `/api/codex/ws`, is the classic window's, and the server follows Codex's threads for the new UI (WIRE-CODEX-01). A socket's address is built from the page's own origin: `ws:` for an `http:` page, `wss:` for an `https:` one, then the path.
   - Messages: a request `{id, method, params}`, its answer `{id, result}` or `{id, error:{code, message, data}}`, a notification `{method, params}`. The server's own requests to the window (approvals, questions, forms, the agent's calls of Trebell's app tools) are requests with string ids, which the window answers on the same socket.
   - The window's first messages on a socket: `initialize`, with the same params the classic sends; after its answer, `trebell/hello` (WIRE-HELLO-01); after that answer, the `initialized` notification.
 - **States:** connecting / initializing / saying hello / ready / dropped (WIRE-RESYNC-02).
@@ -96,8 +96,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
   ← GET /api/bootstrap {"agentRuntime":"codex","providerReady":true,"onboardingComplete":false,"version":"2.1.7"}
   → {"id":1,"method":"initialize","params":{"clientInfo":{"name":"trebell-code","title":"Trebell Code","version":"2.1.6"},"capabilities":{"experimentalApi":true,"mcpServerOpenaiFormElicitation":true,"extensions":{"openai/form":{},"openai/elicitation":{"form":{}}}}}}
   ← {"id":1,"result":{"userAgent":"trebell-agent-relay","capabilities":{"experimentalApi":true}}}
-  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"]}}
-  ← {"id":2,"result":{"protocol":1,"features":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],"server":{"version":"2.1.6"},"serverNowMs":1765350000123}}
+  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"]}}
+  ← {"id":2,"result":{"protocol":1,"features":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"],"server":{"version":"2.1.6"},"serverNowMs":1765350000123}}
   → {"method":"initialized","params":{}}
   ```
 
@@ -553,8 +553,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
   ```
   → {"id":1,"method":"initialize","params":{"clientInfo":{"name":"trebell-code","title":"Trebell Code","version":"2.1.6"},"capabilities":{"experimentalApi":true,"mcpServerOpenaiFormElicitation":true,"extensions":{"openai/form":{},"openai/elicitation":{"form":{}}}}}}
   ← {"id":1,"result":{"userAgent":"trebell-agent-relay","capabilities":{"experimentalApi":true}}}
-  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],"answers":["item/tool/requestApproval"]}}
-  ← {"id":2,"result":{"protocol":1,"features":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],"server":{"version":"2.1.6"},"serverNowMs":1765350420500}}
+  → {"id":2,"method":"trebell/hello","params":{"protocol":1,"accepts":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"],"answers":["item/tool/requestApproval"]}}
+  ← {"id":2,"result":{"protocol":1,"features":["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses"],"server":{"version":"2.1.6"},"serverNowMs":1765350420500}}
   → {"method":"initialized","params":{}}
   ← {"id":"agent-23","method":"item/tool/requestApproval","params":{"threadId":"th-41","reason":"Run npm test","toolCall":{"toolCallId":"call_b8","title":"npm test"}}}
   → {"id":3,"method":"thread/resume","params":{"threadId":"th-41","excludeTurns":true}}
@@ -927,9 +927,14 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - After `{"list":true}` the window reads the list again when it shows it, and at the latest when it needs it next. After a reconnect it reads it once.
   - Nothing of a sign-in's page, code or key is in either.
   - A window that did not take `harnesses` gets neither.
-- **Example** (a list for now: with its schemas, S3-20 and S3-34, it moves into a block, which the wire test then checks):
-  - `← {"method":"trebell/harness/changed","params":{"status":{"id":"claude-default","kind":"claude","state":"signed-out","why":null,"note":null,"checking":false,"checkedAtMs":1766550004000,"available":false}}}`
-  - `← {"method":"trebell/harness/changed","params":{"list":true}}`
+- **Example:**
+
+  ```
+  ← {"method":"trebell/harness/changed","params":{"status":{"id":"claude-default","kind":"claude","state":"signed-out","why":null,"note":null,"checking":false,"checkedAtMs":1766550004000,"available":false}}}
+  ← {"method":"trebell/harness/changed","params":{"list":true}}
+  ```
+
+  And with S3-34 (a line for now: with its schema it moves into the block):
   - `← {"method":"trebell/codex/said","params":{"profile":"codex-default","method":"configWarning","params":{"summary":"Unknown key in config.toml","path":"~/.codex/config.toml"}}}`
 
 - **Checks:**
@@ -937,7 +942,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - b. Given a status pushed while a read sent before it is on its way, when that read lands with an older `checkedAtMs`, then the pushed one stays shown.
   - c. Given a profile added in a classic window, then a window with `harnesses` gets `{"list":true}`.
   - d. Given a classic window, then it gets no frame of either method.
-- **Test hooks:** schemas to come with S3-20 and S3-34: `harnessChanged`, `codexSaid`.
+- **Test hooks:** schema `harnessChanged`; to come with S3-34, `codexSaid`.
 - **Sources:** HARNESS-LIST-01; HARNESS-STATE-01; HARNESS-CODEX-01; WIRE-HELLO-01; `src/window-hello.mjs:17-42`; `src/gui-server.mjs:1945-1973`.
 
 ### WIRE-CONNECT-01 `trebell/connection/changed`
@@ -1622,7 +1627,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - Outside Native, a Thinking pick is for Claude Code, Cursor, Grok Build, OpenCode or Muse Code, and a Speed pick for Claude Code or Cursor. Validate against the harness that the key names. A saved OpenCode variant keeps its case. These edits cannot change the active profile or select a harness.
   - A Cursor model's other settings use one `modelOptionValues` map. In the same header, name the exact edits as `{model,option}` pairs, where `model` is the full model key. Reset a named option missing from that model's map. Keep every option not named, even one under the same model in an older copy of the map. Check the final result against the existing limit of 16 options per model and 500 models, then apply the whole change or none.
   - `GET /api/harnesses` answers where a new thread can run: each harness the server takes sends for with its profiles that are turned on (`id`, `name`), the one it runs in by itself first. A Claude Code profile also names the others that can go on with its threads (`continues`), which `thread/runtimeInstance/set` then checks before it switches. `native` has no profiles and is always there; a harness with none turned on is left out. It reads the settings alone, so it never starts or checks a harness. From M3 it takes the project, `path` and `environmentId`, and leaves out the harnesses switched off there (`harnessesOff`, S3-21). Each profile has its `colour`, and a Codex profile names `continues` too. `known` names every profile there is or was, for the threads that run in one. A profile whose plan is used up has `usedUp`, the limit, when it resets, and the model it counts for; `first` names the profile a draft would start in, whose limits the server reads again when it has to (S3-62).
-  - `GET /api/models?harness=<harness>` lists one harness's models whichever harness is active, with `profile` for its profile and, for `native`, `provider`. The answer names the profile it read (`agentRuntimeInstanceId`). A profile that is turned off or gone gives no models, `ready:false` and a reason, never another profile's list. A harness the server takes no sends for is an error. A request without `harness` keeps the original contract: the active harness's list. From M3 with `path` and `environmentId` it lists what that project adds (S3-32), and `needsUpdate` names the models that need a newer version of the harness (S3-33).
+  - `GET /api/models?harness=<harness>` lists one harness's models whichever harness is active, with `profile` for its profile and, for `native`, `provider`. The answer names the profile it read (`agentRuntimeInstanceId`), and says beside the list, or beside why there is none, what is known of that profile (`status`, HARNESS-STATE-01). A profile that is turned off or gone gives no models, `ready:false` and a reason, never another profile's list. A harness the server takes no sends for is an error. A request without `harness` keeps the original contract: the active harness's list. From M3 with `path` and `environmentId` it lists what that project adds (S3-32), and `needsUpdate` names the models that need a newer version of the harness (S3-33).
   - An interrupted save is not automatically repeated with a later unrelated edit. A save response acknowledges that edit alone; it can update notification preferences but cannot replace the default access level or a later pick.
 - **Example:**
 
