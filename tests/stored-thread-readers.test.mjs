@@ -28,6 +28,7 @@ import { highestProcessHandle } from "../src/native-background-processes.mjs";
 import { threadHistoryEntries, threadHistoryHandoff } from "../src/thread-history-handoff.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { isTextSegment } from "../src/text-segments.mjs";
+import { timelineItem } from "../src/timeline-items.mjs";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
 import { collectVerificationEvidence } from "../src/verification-evidence-collector.mjs";
 import { activityRow, isCardItem } from "../ui/src/activity-item.js";
@@ -376,7 +377,9 @@ async function assertNewWindowReadsSegments(t,scenario,golden,fixture){
   // The reply items the stored thread's final segments hold (WIRE-SEGMENT-03): a final segment that was not replaced names one.
   const stored=fixture({cwd:"/fixture"}),held=new Set(segmentsOf(stored).filter(item=>item.phase==="final"&&!item.superseded&&item.reply).map(item=>item.reply.itemId));
   assert.ok(held.size>=2,"the fixture's final segments hold replies");
-  const plain=value=>withoutItems(value,isTextSegment),classic=value=>withoutItems(value,item=>item?.type==="agentMessage"&&held.has(item.id));
+  // A step comes in the timeline's own form (WIRE-SHAPE-02, tests/timeline-items.test.mjs), made from the item the classic window reads.
+  const inForm=value=>Array.isArray(value)?value.map(inForm):!value||typeof value!=="object"?value:typeof value.type==="string"&&typeof value.id==="string"?timelineItem(value):Object.fromEntries(Object.entries(value).map(([key,entry])=>[key,inForm(entry)]));
+  const plain=value=>withoutItems(value,isTextSegment),classic=value=>inForm(withoutItems(value,item=>item?.type==="agentMessage"&&held.has(item.id)));
   assert.deepEqual(plain(frames),classic(raw.frames.filter(frame=>frame.method!==undefined)),"the new UI's window gets every frame but the classic window's own answers, with the turns' segments in place of the replies they hold");
   assert.deepEqual(plain(readTurnsAndItems(reads)),classic(readTurnsAndItems(raw.reads)),"the new UI's window reads the turns and items the classic window reads, with the segments in place of the replies they hold");
   // The whole read gives every stored item in its place, segments included, but the replies the final segments hold.

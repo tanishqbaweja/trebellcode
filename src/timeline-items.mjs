@@ -1,3 +1,5 @@
+import { stepChanges } from "./step-changes.mjs";
+
 // The items of a turn as the new UI reads them (docs/ui-spec/15-wire.md WIRE-SHAPE-02), where the stored item says less than what it is.
 // The stored thread and every classic window keep each item as the relay stored it: these are the timeline's own forms of it, made from
 // the stored one as it is sent or read, so a thread recorded by an earlier build reads the same as one recorded today.
@@ -14,11 +16,20 @@ const noticeTone=item=>String(item.id).startsWith("usage-limit:")||["warning","e
 // with the list as its input. A list is no step of its turn, unless the call failed, which then reads as the call it is.
 const isStoredList=item=>item.type==="fileChange"&&Array.isArray(item.rawInput?.todos)&&!item.changes?.length&&!item.rawInput.file_path&&!item.rawInput.notebook_path;
 
+// A step that changed files says which, with what happened to each and its lines (step-changes.mjs). One that went through needs nothing
+// else of its call: the texts it was made from stay with the stored item.
+function withChanges(item){
+  const changes=stepChanges(item);if(!changes)return item;
+  if(item.type!=="fileChange"||item.status!=="completed")return {...item,changes};
+  const {rawInput:_input,rawOutput:_output,...rest}=item;
+  return {...rest,changes};
+}
+
 /** A stored item as the timeline has it: the same object when it needs no other form, or null for one that is no item of the turn. */
 export function timelineItem(item){
   if(!item||typeof item!=="object")return item;
   if(isNotice(item))return {type:"notice",id:item.id,title:String(item.tool||""),tone:noticeTone(item)};
-  if(!isStoredList(item))return item;
+  if(!isStoredList(item))return withChanges(item);
   if(item.status!=="failed")return null;
   return {type:"dynamicToolCall",id:item.id,namespace:"agent",tool:"TodoWrite",arguments:item.rawInput,status:"failed",contentItems:null,success:false,rawOutput:item.rawOutput};
 }

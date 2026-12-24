@@ -14,13 +14,17 @@ export interface DiffLine {
 /** What happened to a file: the words of conv.step.change.*. */
 export type ChangeKind = "added" | "changed" | "deleted" | "moved";
 
-/** A file a change touched: its path, what happened to it (with its new path when moved), its diff's first lines and how many more there are. */
+/**
+ * A file a change touched: its path, what happened to it (with its new path when moved), its diff's first lines and how many more there
+ * are, and how many lines it added and removed when the server knows.
+ */
 export interface FileChangeRow {
   readonly path: string;
   readonly kind: ChangeKind | "";
   readonly movePath: string;
   readonly lines: readonly DiffLine[];
   readonly more: number;
+  readonly counts: { readonly added: number; readonly removed: number } | null;
 }
 
 /** A text cut to its first or last lines, and how many lines were left out. */
@@ -32,7 +36,6 @@ export interface CutText {
 // An opened step shows at most this many lines of a diff or of a tool's text, and the last this many of a command's output.
 export const DIFF_LINE_LIMIT = 400;
 export const TEXT_LINE_LIMIT = 400;
-const CONTEXT_LINES = 2;
 
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 const joined = (value: unknown): string => (Array.isArray(value) ? value.map(String).join(" ") : text(value));
@@ -132,25 +135,6 @@ export function diffLines(diff: unknown, kind: ChangeKind | "" = ""): DiffLine[]
   return all.map(line => ({ text: line, tone: diffTone(line) }));
 }
 
-/** The text before and after an edit, as a harness may send it: the lines that differ, with up to two unchanged lines around them. */
-export function textChangeLines(oldText: unknown, newText: unknown): DiffLine[] {
-  const before = typeof oldText === "string" && oldText.length ? lines(oldText) : [];
-  const after = typeof newText === "string" && newText.length ? lines(newText) : [];
-  let start = 0;
-  while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
-  let end = 0;
-  while (end < before.length - start && end < after.length - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end += 1;
-  if (start === before.length && start === after.length) return [];
-  const from = Math.max(0, start - CONTEXT_LINES);
-  const rows: DiffLine[] = [];
-  if (before.length && from > 0) rows.push({ text: `@@ line ${String(from + 1)} @@`, tone: "hunk" });
-  for (const line of before.slice(from, start)) rows.push({ text: " " + line, tone: "ctx" });
-  for (const line of before.slice(start, before.length - end)) rows.push({ text: "-" + line, tone: "del" });
-  for (const line of after.slice(start, after.length - end)) rows.push({ text: "+" + line, tone: "add" });
-  for (const line of after.slice(after.length - end, after.length - end + CONTEXT_LINES)) rows.push({ text: " " + line, tone: "ctx" });
-  return rows;
-}
-
 const CHANGE_KINDS: Readonly<Record<string, ChangeKind>> = {
   add: "added",
   added: "added",
@@ -181,24 +165,12 @@ export function fileChangeRows(changes: unknown): FileChangeRow[] {
       const kindName = String(typeof change["kind"] === "string" ? change["kind"] : (kind?.["type"] ?? change["type"] ?? "")).toLowerCase();
       const movePath = text(kind?.["move_path"] ?? kind?.["movePath"] ?? change["move_path"] ?? change["movePath"]).trim();
       const said: ChangeKind | "" = movePath ? "moved" : (CHANGE_KINDS[kindName] ?? "");
-      const all = text(change["diff"]).trim() ? diffLines(change["diff"], said) : textChangeLines(change["oldText"], change["newText"]);
-      return { path: text(change["path"]).trim(), kind: said, movePath, lines: all.slice(0, DIFF_LINE_LIMIT), more: Math.max(0, all.length - DIFF_LINE_LIMIT) };
+      const all = diffLines(change["diff"], said);
+      const { added, removed } = change;
+      const counts = typeof added === "number" && typeof removed === "number" ? { added, removed } : null;
+      return { path: text(change["path"]).trim(), kind: said, movePath, lines: all.slice(0, DIFF_LINE_LIMIT), more: Math.max(0, all.length - DIFF_LINE_LIMIT), counts };
     })
     .filter(row => row.path || row.lines.length);
-}
-
-/**
- * A Native exact edit (trebell_workspace/replace_text, one pair or an edits list) that went through, as a file change: the file it changed
- * and the diff Trebell returned for it. An edit that failed, is still running or carries no diff has none (null), and its step keeps
- * showing the call itself.
- */
-export function nativeEditChanges(item: ToolItem): { path: string; kind: "edit"; diff: string }[] | null {
-  if (item.type !== "dynamicToolCall" || item["namespace"] !== "trebell_workspace" || item["tool"] !== "replace_text" || item["status"] === "failed") return null;
-  const output = record(item["rawOutput"]);
-  const diff = text(output?.["diff"]);
-  if (!output || !diff.trim() || output["success"] === false) return null;
-  const path = text(args(item)?.["path"]).trim() || text(output["path"]).trim();
-  return [{ path, kind: "edit", diff }];
 }
 
 /** The text one of Trebell's tools answered with (a repository search's hits grouped by file), or null when it answered with none. */

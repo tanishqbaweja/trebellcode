@@ -242,9 +242,9 @@ test("the drawing check finds words a part holds in a variable, in the sidebar a
   assert.deepEqual([...new Set(drawings.flatMap(drawing=>drawing.unlisted))].sort(),["Unlisted words in the app","Unlisted words in the sidebar"]);
 });
 
-// The brand keeps its maker's capitals and the title starts with its count in brackets. Check their exact wording so no other
-// string can start in lower case or with punctuation.
-const EXACT_OPENINGS=new Map([["provider.xai","xAI"],["app.titleNeedsYou","({count}) Trebell Code"]]);
+// The brand keeps its maker's capitals, the title starts with its count in brackets, and a change's lines are counted with their signs. Check
+// their exact wording so no other string can start in lower case or with punctuation.
+const EXACT_OPENINGS=new Map([["provider.xai","xAI"],["app.titleNeedsYou","({count}) Trebell Code"],["conv.step.linesAdded","+{count}"],["conv.step.linesRemoved","\u2212{count}"]]);
 
 test("the string module's strings follow the voice rules, each is used by the new UI, and placeholders and counts fill in",async()=>{
   const {strings,format,t:text}=await import("../ui-next/src/strings/strings.ts");

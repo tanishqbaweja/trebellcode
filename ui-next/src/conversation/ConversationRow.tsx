@@ -42,8 +42,8 @@ import { planProgress, PlanSteps } from "./Plan";
 import { reasoningItemText, reasoningPreview } from "./reasoning-text";
 import type { CompactionRow, ConversationRow, EndRow, GroupRow, HostNoteRow, LiveRow, MessageRow, NoticeRow, PlanRow, ReasoningRow, RetryRow, SendNoticeRow, StepRow, TextRow, TurnLineRow, UnknownRow } from "./rows";
 import { isAnswer } from "./rows";
-import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, nativeEditChanges, readableText, readPath, refusalText, runningTail, toolText, type ChangeKind, type DiffLine } from "./step-details";
-import { STEP_ACTIONS, stepAction, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
+import { commandFacts, commandOutput, cutEnd, cutStart, fileChangeRows, isCommand, readableText, readPath, refusalText, runningTail, toolText, type ChangeKind, type DiffLine } from "./step-details";
+import { shownPath, STEP_ACTIONS, stepAction, stepLines, stepStatus, stepWords, wordsText, type StepAction, type StepStatus, type ToolItem } from "./steps";
 import styles from "./Conversation.module.css";
 
 // The conversation's rows as they draw (03-conversation): the person's message (CONV-MSG-01), the turn's line, working and then folded
@@ -802,6 +802,23 @@ function OneLine({ text, data, hook }: { readonly text: string; readonly data?: 
   );
 }
 
+/** The lines an edit, or several, added and removed (CONV-STEP-01), quiet beside its words; one of the two is left out when there are none. */
+function LineCounts({ lines }: { readonly lines: { readonly added: number; readonly removed: number } }) {
+  const { added, removed } = lines;
+  return (
+    <span className={styles.counts} data-tb="step.lines" title={t("conv.step.lines", { added, removed })}>
+      {added > 0 && <span>{t("conv.step.linesAdded", { count: added })}</span>}
+      {removed > 0 && <span>{t("conv.step.linesRemoved", { count: removed })}</span>}
+    </span>
+  );
+}
+
+/** The thread's folder, from which the files its steps changed are named. */
+function useFolder(): string | null {
+  const { store, threadId } = useScope();
+  return useTrebellStore(store, state => state.threads.byId[threadId]?.cwd ?? null);
+}
+
 /** How long a command took, when the server reported it. */
 const durationOf = (item: ToolItem): number | null => (isCommand(item) ? commandFacts(item).durationMs : null);
 
@@ -820,7 +837,8 @@ function StepRowView({ row }: { readonly row: StepRow }) {
   const open = useOpened(row.key);
   const tool = (item ?? { type: "dynamicToolCall" }) as unknown as ToolItem;
   const status = stepStatus(tool, !running);
-  const words = stepWords(tool);
+  const words = stepWords(tool, useFolder());
+  const lines = status === "done" ? stepLines(tool) : null;
   const said = wordsText(words);
   const tail = status === "running" ? runningTail(tool, TAIL_LINES) : "";
   return (
@@ -837,6 +855,7 @@ function StepRowView({ row }: { readonly row: StepRow }) {
         >
           <KindMark action={stepAction(tool)} mcp={tool.type === "mcpToolCall"} />
           <OneLine text={said} data={words.kind === "data"} hook="step.label" />
+          {lines && <LineCounts lines={lines} />}
           {status === "running" && startedAtMs !== null ? (
             <Clock from={startedAtMs} rowKey={row.key} hook="step.clock" label={t("conv.status.running")} />
           ) : (
@@ -877,6 +896,7 @@ function Cut({ id, left }: { readonly id: StringId; readonly left: number }) {
  * step did not run; any other step's arguments and result as readable text. Output and diffs show in the code face, never as Markdown.
  */
 function StepBody({ item, status }: { readonly item: ToolItem; readonly status: StepStatus }) {
+  const folder = useFolder();
   const why = status === "declined" || status === "notAllowed" || status === "notRun" ? refusalText(item) : null;
   if (isCommand(item)) {
     const facts = commandFacts(item);
@@ -914,8 +934,7 @@ function StepBody({ item, status }: { readonly item: ToolItem; readonly status: 
     );
   }
   // A change that failed or was declined claims no change: it shows why, or the call itself.
-  const edit = nativeEditChanges(item);
-  const changes = status === "done" ? (item.type === "fileChange" ? fileChangeRows(item["changes"]) : edit ? fileChangeRows(edit) : []) : [];
+  const changes = status === "done" ? fileChangeRows(item["changes"]) : [];
   const answer = changes.length === 0 && !why ? toolText(item) : null;
   const text = answer === null ? null : cutStart(answer);
   const path = readPath(item);
@@ -926,9 +945,10 @@ function StepBody({ item, status }: { readonly item: ToolItem; readonly status: 
         <div key={`${change.path}\n${String(index)}`} className={styles.change} data-tb="step.change" data-tb-change-kind={change.kind || undefined}>
           <p className={styles.facts}>
             <span data-tb-data="" title={change.path}>
-              {change.path}
+              {shownPath(change.path, folder)}
             </span>
-            {change.kind && <span>{t(CHANGE_WORDS[change.kind], { path: change.movePath })}</span>}
+            {change.kind && <span>{t(CHANGE_WORDS[change.kind], { path: shownPath(change.movePath, folder) })}</span>}
+            {changes.length > 1 && change.counts && <LineCounts lines={change.counts} />}
           </p>
           {change.lines.length > 0 && (
             <pre className={styles.output} data-tb="step.diff" data-tb-data="">
@@ -1000,6 +1020,7 @@ function GroupRowView({ row }: { readonly row: GroupRow }) {
         >
           <Caret className={styles.mark} aria-hidden="true" focusable="false" />
           <OneLine text={t(GROUP_LINES[Math.max(0, kinds.length - 1)] ?? "conv.group.line.1", values)} />
+          {row.added + row.removed > 0 && <LineCounts lines={row} />}
           {row.failed > 0 && <span className={styles.failedMark}>{t("conv.group.failed", { count: row.failed })}</span>}
         </button>
       </div>

@@ -483,6 +483,16 @@
   color: var(--del);
 }
 
+/* The lines an edit added and removed, beside its words: untinted, as green is for live work and the diff has the tints. */
+.counts {
+  display: inline-flex;
+  flex: none;
+  gap: var(--space-1);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  font-variant-numeric: tabular-nums;
+}
+
 .cut,
 .why {
   color: var(--text-3);

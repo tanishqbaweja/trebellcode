@@ -18,6 +18,7 @@ import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { retryNotice } from "./retry-notice.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
 import { SessionRefusalError } from "./session-refusal.mjs";
+import { claudeEditChanges } from "./step-changes.mjs";
 import { resolveWindowsCommandShim } from "./windows-command-shim.mjs";
 import { listWindowsProcesses, processTree, treeLeft } from "./windows-process-tree.mjs";
 
@@ -1394,7 +1395,8 @@ export class ClaudeAgentSession{
   // live: the process whose root turn made the call; a subagent's own calls come without it.
   #toolUse(block,live=null){
     if(!block?.id)return;
-    const tool={title:this.#toolTitle(block),kind:toolKind(block.name),rawInput:block.input};
+    const kind=toolKind(block.name),changes=kind==="edit"?this.#editChanges(block.input):null;
+    const tool={title:this.#toolTitle(block),kind,rawInput:block.input,...(changes?{changes}:{})};
     this.tools.set(block.id,tool);
     if(tool.kind==="execute")this.#watchWork(live||this.live);
     if(live&&CLAUDE_SUBAGENT_TOOLS.has(String(block.name))&&block.input?.run_in_background!==true)live.foregroundSubagents.add(block.id);
@@ -1422,6 +1424,8 @@ export class ClaudeAgentSession{
     const inside=relative(resolve(this.cwd),resolve(this.cwd,path));
     return inside&&inside!==".."&&!inside.startsWith(".."+sep)&&!isAbsolute(inside)?inside:path;
   }
+  // The file an edit is for, by its place in the project, with what it asks for or, once it went through, what it did.
+  #editChanges(input,structured=null){return claudeEditChanges(input,structured,path=>this.#shownFile(path))}
   // structured: the tool's structured result (tool_use_result); meta: Claude Code's notes on the message's results (tool_result_meta).
   #toolResult(block,live=null,{structured,meta}={}){
     if(!block?.tool_use_id)return;
@@ -1436,6 +1440,7 @@ export class ClaudeAgentSession{
     // A TodoWrite that failed shows, as the call it is, once it ends. A subagent's row opens to its report as written (textOutput).
     const todo=this.todoCalls.delete(block.tool_use_id),subagent=this.subagentCalls.delete(block.tool_use_id);
     const output=subagent?claudeSubagentReport(structured,toolResultText(block.content)):toolResultText(block.content);
+    if(tool.changes&&!block.is_error)tool.changes=this.#editChanges(tool.rawInput,structured)??tool.changes;
     if(!todo||(block.is_error&&!stopped))this.#emit({sessionUpdate:todo?"tool_call":"tool_call_update",toolCallId:block.tool_use_id,...tool,status:block.is_error?"failed":"completed",rawOutput:output,...(subagent?{textOutput:true}:{}),...(stopped?{stopped:true}:{}),...(notAllowed&&block.is_error?{notAllowed}:{})});
     const ran=!block.is_error&&!unrun;
     // A wake-up Claude scheduled is kept by the process it scheduled it in (#scheduleIdle), until it fires; one that ended the loop

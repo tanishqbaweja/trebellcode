@@ -6,7 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
-- 2026-12-24 (S2-steps): CONV-TEXT-04's for a picture from the web.
+- 2026-12-24 (S2-steps): CONV-TEXT-04's for a picture from the web. CONV-STEP-01's for a file created, deleted or moved, and a change's lines.
 - 2026-12-24 (S2-rows): CONV-RETRY-01's words for a harness's own retry. COMPOSER-QUEUE-01's for a queued message that did not start. CONV-TEXT-03's for a reply's charts.
 - 2026-12-24 (S2-plans): CONV-PLAN-01's words.
 - 2026-12-24 (S2-sends): Every harness's composer: the harness picker, the mode, agent and account pickers and the / menu's words for another harness. The strings of a harness switch, of the reply step and of a message that could not follow a turn are gone.
@@ -316,6 +316,23 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.step.exitCode` | Exit code {code} | An opened command's facts |
 | `conv.step.cutAfter` | one: {count} more line not shown; other: {count} more lines not shown | Under the start of a long text or diff, cut |
 | `conv.step.cutBefore` | one: {count} earlier line not shown; other: {count} earlier lines not shown | Above the end of a long command output, cut |
+| `conv.step.created` | Created {file} | A change that made its file |
+| `conv.step.create` | Create {file} | The same, not gone through |
+| `conv.step.deleted` | Deleted {file} | A change that deleted its file |
+| `conv.step.delete` | Delete {file} | The same, not gone through |
+| `conv.step.moved` | Moved {file} to {to} | A change that moved its file |
+| `conv.step.move` | Move {file} to {to} | The same, not gone through |
+| `conv.step.createdFiles` | one: Created 1 file; other: Created {count} files | A change that made several files |
+| `conv.step.createFiles` | one: Create 1 file; other: Create {count} files | The same, not gone through |
+| `conv.step.deletedFiles` | one: Deleted 1 file; other: Deleted {count} files | A change that deleted several files |
+| `conv.step.deleteFiles` | one: Delete 1 file; other: Delete {count} files | The same, not gone through |
+| `conv.step.movedFiles` | one: Moved 1 file; other: Moved {count} files | A change that moved several files |
+| `conv.step.moveFiles` | one: Move 1 file; other: Move {count} files | The same, not gone through |
+| `conv.step.editedUnnamed` | Edited files | A change that went through and names no file |
+| `conv.step.editUnnamed` | Edit files | The same, not gone through |
+| `conv.step.linesAdded` | +{count} | The lines a change added, beside its words |
+| `conv.step.linesRemoved` | −{count} | The lines it removed |
+| `conv.step.lines` | Lines added: {added}, removed: {removed} | The tooltip of the two |
 | `conv.step.change.added` | Added | An opened file change, by each file |
 | `conv.step.change.changed` | Changed | The same |
 | `conv.step.change.deleted` | Deleted | The same |

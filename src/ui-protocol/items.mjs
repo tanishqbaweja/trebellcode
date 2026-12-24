@@ -60,12 +60,15 @@ export const commandExecutionItem=z.object({
   exitCode:z.int().nullable().optional(),
   durationMs:z.number().nonnegative().nullable().optional(),
 });
-// A file's change: kind is the harness's word for it, or Codex's {type} object.
+// A file's change (src/step-changes.mjs): what happened to the file (add, update, delete or move), its diff, or a new or deleted file's
+// whole text, and how many lines it added and removed, both or neither.
 const fileChangeEntry=z.object({
   path:z.string(),
   kind:z.union([z.string(),z.object({type:z.string()})]).optional(),
   diff:nullableString.optional(),
   movePath:nullableString.optional(),
+  added:z.int().nonnegative().optional(),
+  removed:z.int().nonnegative().optional(),
 });
 export const fileChangeItem=z.object({type:z.literal("fileChange"),id:itemId,startedAtMs,changes:z.array(fileChangeEntry),status:toolStatus});
 export const mcpToolCallItem=z.object({
@@ -82,6 +85,8 @@ export const dynamicToolCallItem=z.object({
   arguments:z.unknown().optional(),
   contentItems:z.array(contentItem).nullable().optional(),
   success:z.boolean().nullable().optional(),
+  // The file one of Trebell's tools changed.
+  changes:z.array(fileChangeEntry).optional(),
   status:toolStatus,
 });
 export const webSearchItem=z.object({type:z.literal("webSearch"),id:itemId,query:z.string()});

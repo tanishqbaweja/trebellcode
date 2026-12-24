@@ -3,7 +3,7 @@ import { insertRequests, requestsByTurn, type RequestRow } from "../requests/row
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
 import { itemKey, selectChoices, threadOwner, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
 import { reasoningItemText } from "./reasoning-text";
-import { stepAction, stepStatus, TOOL_KINDS, type StepAction, type ToolItem } from "./steps";
+import { stepAction, stepLines, stepStatus, TOOL_KINDS, type StepAction, type ToolItem } from "./steps";
 
 // The conversation's rows (03-conversation): one column of rows in the order things happened, worked out from the store alone
 // (PRIN-THIN-01). Each turn reads its message, then the turn's line (the working line while it runs, the fold line once it ends), then
@@ -101,6 +101,9 @@ export interface GroupRow {
   readonly search: number;
   readonly read: number;
   readonly other: number;
+  /** The lines its edits added and removed, together. */
+  readonly added: number;
+  readonly removed: number;
 }
 
 /** The plan or to-do list a harness keeps for its turn (CONV-PLAN-01), in the place where its first one came. */
@@ -311,7 +314,7 @@ function openByRule(turn: TurnRecord, place: TurnPlace): boolean {
 }
 
 /** What the rows of a turn's steps need: what each step does and whether it reads failed, by the step's row key. */
-type StepFacts = Map<string, { readonly action: StepAction; readonly failed: boolean }>;
+type StepFacts = Map<string, { readonly action: StepAction; readonly failed: boolean; readonly lines: ReturnType<typeof stepLines> }>;
 
 // Runs of two or more steps with nothing else between them, each as its group line (CONV-GROUP-01), the steps under it when the person
 // opened the group, else only its failed ones; a single step keeps its own line. A group is keyed by its first step, so it keeps its key
@@ -326,12 +329,16 @@ function groupedRows(threadId: string, turnId: string, work: readonly Conversati
       const open = choices[key] === true;
       const counts: Record<StepAction, number> = { command: 0, edit: 0, write: 0, search: 0, read: 0, other: 0 };
       let failed = 0;
+      let added = 0;
+      let removed = 0;
       for (const step of run) {
         const fact = facts.get(step.key);
         counts[fact?.action ?? "other"] += 1;
         if (fact?.failed) failed += 1;
+        added += fact?.lines?.added ?? 0;
+        removed += fact?.lines?.removed ?? 0;
       }
-      rows.push({ kind: "group", key, turnId, open, steps: run.length, failed, ...counts });
+      rows.push({ kind: "group", key, turnId, open, steps: run.length, failed, ...counts, added, removed });
       rows.push(...(open ? run : run.filter(step => facts.get(step.key)?.failed === true)));
     } else rows.push(...run);
     run = [];
@@ -431,9 +438,11 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
     }
     if (TOOL_KINDS.has(item.type)) {
       const tool = item as unknown as ToolItem;
-      const isFailed = stepStatus(tool, ended) === "failed";
+      const status = stepStatus(tool, ended);
+      const isFailed = status === "failed";
       work.push({ kind: "step", key: own, itemKey: key, itemId: item.id, turnKey: tKey, turnId: turn.id });
-      facts.set(own, { action: stepAction(tool), failed: isFailed });
+      // Only a change that went through added or removed anything.
+      facts.set(own, { action: stepAction(tool), failed: isFailed, lines: status === "done" ? stepLines(tool) : null });
       steps += 1;
       if (isFailed) {
         failed += 1;

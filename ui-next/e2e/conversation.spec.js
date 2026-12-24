@@ -919,6 +919,7 @@ test("CONV-STEP-02 b, c and d: opened, a Native exact edit shows its file as cha
   await expect(edit.locator('[data-tb="step.change"]')).toContainText("src/parser.mjs");
   await expect(edit.locator('[data-tb="step.diff"]')).toContainText("-  return column;");
   await expect(edit.locator('[data-tb="step.diff"]')).toContainText("+  return col;");
+  await expect(item(page,"call_e8").locator('[data-tb="step.lines"]')).toHaveText("+1\u22121");
   await pressItem(page,"tu-7","call_s7","step.toggle");
   const search=item(page,"call_s7").locator('[data-tb="step.body"]');
   await expect(search.locator('[data-tb="step.output"]')).toHaveText("src/parser.mjs\n  12: export function slugify(text) {\nsrc/lexer.mjs\n  3: import { slugify } from \"./parser.mjs\";",{useInnerText:true});

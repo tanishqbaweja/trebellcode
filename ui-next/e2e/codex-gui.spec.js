@@ -42,6 +42,8 @@ test("WIRE-CODEX-01 a, COMPOSER-HARNESS-02, WIRE-PLAN-01: a new Codex thread sho
     await expect(ended(page)).toHaveAttribute("data-tb-state","ended");await expect(final(page)).toHaveText("The offset starts at zero now.");await opened(page);
     const kinds=()=>page.locator('[data-tb="turn.item"]').evaluateAll(rows=>rows.map(row=>row.dataset.tbKind));
     const order=await kinds();expect(order.filter(kind=>kind!=="reasoning")).toEqual(["userMessage","textSegment","commandExecution","fileChange","textSegment"]);
+    // Its edit names the file and counts its lines, as every harness's does (CONV-STEP-01 f).
+    const edit=item(page,"fileChange");await expect(hook(edit,"step.label")).toHaveText("Edited parser.js");await expect(hook(edit,"step.lines")).toHaveText("+1\u22121");
     await expect(hook(page,"turn.plan")).toContainText("2 of 2 done");await page.reload();await expect(final(page)).toHaveText("The offset starts at zero now.");await opened(page);expect(await kinds()).toEqual(order);
     await expect(page.locator('[data-tb="sidebar.row"]')).toContainText("Fix the offset in parser.js");
     expect(w.sent("trebell/turn/submit")).toHaveLength(1);for(const method of ["thread/start","turn/start","thread/resume"])expect(w.sent(method),method).toEqual([]);expect((await w.requests("turn/start")).length).toBe(1);

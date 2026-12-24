@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { commandFacts, commandLine, commandOutput, cutEnd, cutStart, diffLines, fileChangeRows, lastLines, nativeEditChanges, readableText, refusalText, textChangeLines, toolText } from "./step-details";
+import { commandFacts, commandLine, commandOutput, cutEnd, cutStart, diffLines, fileChangeRows, lastLines, readableText, refusalText, toolText } from "./step-details";
 import { exitCodeOf } from "./steps";
 
 // What an opened step shows (CONV-STEP-02), carried over from the classic with its tests (tests/ui-activity-details.test.mjs): a command's
@@ -67,7 +67,7 @@ test("a file change lists every file with what happened to it and its diff", () 
     { path: "notes/todo.md", kind: { type: "add" }, diff: "remember the milk\n- and the bread\n" },
     { path: "src/app.js", kind: { type: "update", move_path: "src/main.js" }, diff: "@@ -1,2 +1,2 @@\n-const a=1;\n+const a=2;\n keep();" },
     { path: "old.txt", kind: "delete", diff: "gone\n" },
-    { path: "src/auth.js", kind: "update", oldText: "a\nb\nc\nd\ne\nf\n", newText: "a\nb\nc\nD\ne\nf\n" },
+    { path: "src/auth.js", kind: "update", diff: "@@ line 2 @@\n b\n c\n-d\n+D\n e\n f", added: 1, removed: 1 },
     { path: "README.md", kind: "edit" },
     null,
     { path: "", kind: "edit" },
@@ -99,18 +99,14 @@ test("a file change lists every file with what happened to it and its diff", () 
     { text: " f", tone: "ctx" },
   ]);
   assert.deepEqual(rows[4]?.lines, []);
+  // Its lines are counted by the server, which leaves a count out when it does not know it.
+  assert.deepEqual(rows.map(row => row.counts), [null, null, null, { added: 1, removed: 1 }, null]);
 });
 
-test("an added file whose diff already has diff lines is not signed twice, and text before and after an edit shows its changed lines", () => {
+test("an added file whose diff already has diff lines is not signed twice", () => {
   assert.deepEqual(diffLines("+remember the milk", "added"), [{ text: "+remember the milk", tone: "add" }]);
   assert.deepEqual(diffLines("--- /dev/null\n+++ b/x\n@@ -0,0 +1 @@\n+x", "added").map(line => line.tone), ["meta", "meta", "hunk", "add"]);
   assert.deepEqual(diffLines("", ""), []);
-  assert.deepEqual(textChangeLines(undefined, "one\ntwo\n"), [
-    { text: "+one", tone: "add" },
-    { text: "+two", tone: "add" },
-  ]);
-  assert.deepEqual(textChangeLines("same\n", "same\n"), []);
-  assert.deepEqual(textChangeLines("gone", ""), [{ text: "-gone", tone: "del" }]);
 });
 
 test("CONV-STEP-02 d: a diff of 2,000 lines shows its first 400 lines and says how many are left out", () => {
@@ -118,30 +114,6 @@ test("CONV-STEP-02 d: a diff of 2,000 lines shows its first 400 lines and says h
   const [row] = fileChangeRows([{ path: "big.txt", kind: "add", diff }]);
   assert.equal(row?.lines.length, 400);
   assert.equal(row?.more, 1600);
-});
-
-test("CONV-STEP-02 b: a Native exact edit that went through reads as a file change with the diff Trebell returned, one pair or an edits list", () => {
-  const diff = "@@ -2,3 +2,3 @@ def greet(self):\n     name = self.name\n-    return 'Hello ' + name\n+    return 'Hi ' + name\n     # end";
-  const edit = {
-    type: "dynamicToolCall",
-    id: "edit-1",
-    namespace: "trebell_workspace",
-    tool: "replace_text",
-    status: "completed",
-    arguments: { path: "src/greet.py", edits: [{ old_text: "'Hello '", new_text: "'Hi '" }] },
-    rawOutput: { path: "/repo/src/greet.py", size: 80, replacements: 1, diff },
-  };
-  assert.deepEqual(nativeEditChanges(edit), [{ path: "src/greet.py", kind: "edit", diff }], "the path is the one the call named");
-  const [row] = fileChangeRows(nativeEditChanges(edit));
-  assert.equal(row?.path, "src/greet.py");
-  assert.equal(row?.kind, "changed");
-  assert.deepEqual(row?.lines.map(line => line.tone), ["hunk", "ctx", "del", "add", "ctx"]);
-  assert.deepEqual(nativeEditChanges({ ...edit, arguments: JSON.stringify({ path: "src/greet.py", old_text: "'Hello '", new_text: "'Hi '" }) }), [{ path: "src/greet.py", kind: "edit", diff }], "arguments sent as JSON text");
-  assert.equal(nativeEditChanges({ ...edit, status: "failed" }), null, "a failed edit claims no change");
-  assert.equal(nativeEditChanges({ ...edit, status: "inProgress", rawOutput: undefined }), null, "a running edit has no diff yet");
-  assert.equal(nativeEditChanges({ ...edit, rawOutput: { success: false, error: "Expected 1 exact replacement in src/greet.py, found 0." } }), null);
-  assert.equal(nativeEditChanges({ ...edit, tool: "write_file" }), null);
-  assert.equal(nativeEditChanges({ ...edit, namespace: "agent" }), null);
 });
 
 test("CONV-STEP-02 c: a harness's tool whose step says its output is text (an OpenCode read) opens to that text, and any other to its arguments and result", () => {

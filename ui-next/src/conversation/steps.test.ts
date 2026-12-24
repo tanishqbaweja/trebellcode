@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyToolCall, dynamicToolWords, searchToolWords, stepAction, stepStatus, stepWords, wordsText, type StepWords, type ToolItem } from "./steps";
+import { shownPath, stepLines, classifyToolCall, dynamicToolWords, searchToolWords, stepAction, stepStatus, stepWords, wordsText, type StepWords, type ToolItem } from "./steps";
 
 // A step's words, kind and status (CONV-STEP-01, CONV-STEP-03), carried over from the classic with its tests: tests/ui-tool-activity.test.mjs
 // for the naming of a call (ui/src/tool-activity.js) and tests/ui-activity-details.test.mjs for its status (ui/src/activity-details.js),
@@ -299,4 +299,39 @@ test("CONV-STEP-03 d: when its turn has ended, a step still running reads done a
   assert.equal(stepStatus(item({ status: "inProgress", runsPastTurn: true }), true), "running");
   assert.equal(stepStatus(item({ status: "inProgress" }), false), "running");
   assert.equal(stepStatus(item({ status: "pending" }), false), "pending");
+});
+
+test("CONV-STEP-01: a file inside the thread's folder is named from there, with slashes, and any other by its whole path", () => {
+  const windows = "C:\\Work\\parser", posix = "/home/ada/parser";
+  assert.equal(shownPath("C:\\Work\\parser\\src\\a.js", windows), "src/a.js");
+  assert.equal(shownPath("c:/work/Parser/src/a.js", windows), "src/a.js", "Windows compares names without their case");
+  assert.equal(shownPath("src\\a.js", windows), "src/a.js");
+  assert.equal(shownPath("C:\\Work\\parser-old\\a.js", windows), "C:\\Work\\parser-old\\a.js", "a folder whose name begins the same is another folder");
+  assert.equal(shownPath("\\\\server\\share\\a.js", windows), "\\\\server\\share\\a.js");
+  assert.equal(shownPath("/home/ada/parser/src/a.js", posix), "src/a.js");
+  assert.equal(shownPath("/home/Ada/parser/src/a.js", posix), "/home/Ada/parser/src/a.js");
+  assert.equal(shownPath("odd\\name.txt", posix), "odd\\name.txt", "a name of its own there");
+  assert.equal(shownPath("/etc/hosts", null), "/etc/hosts");
+});
+
+test("CONV-STEP-01 f and g: a change says what became of its file, several by the one word true of them all, and its lines only where the server counted them", () => {
+  const change = (changes: unknown[], status = "completed") => item({ type: "fileChange", status, changes });
+  const reads = (changes: unknown[], status?: string) => wordsText(stepWords(change(changes, status), "/repo"));
+  assert.deepEqual(
+    ["completed", "failed"].map(status => [
+      reads([{ path: "/repo/a.md", kind: "add" }], status), reads([{ path: "/repo/a.md", kind: "delete" }], status), reads([{ path: "/repo/a.md", kind: "move", movePath: "/repo/docs/a.md" }], status), reads([{ path: "a.md", kind: "update" }], status),
+      reads([{ path: "a", kind: "add" }, { path: "b", kind: "add" }], status), reads([{ path: "a", kind: "delete" }, { path: "b", kind: "delete" }], status), reads([{ path: "a", kind: "add" }, { path: "b", kind: "update" }], status), reads([], status),
+    ]),
+    [
+      ["Created a.md", "Deleted a.md", "Moved a.md to docs/a.md", "Edited a.md", "Created 2 files", "Deleted 2 files", "Edited 2 files", "Edited files"],
+      ["Create a.md", "Delete a.md", "Move a.md to docs/a.md", "Edit a.md", "Create 2 files", "Delete 2 files", "Edit 2 files", "Edit files"],
+    ],
+  );
+  const write = item({ type: "dynamicToolCall", namespace: "trebell_workspace", tool: "write_file", arguments: { path: "notes.md" }, status: "completed" });
+  assert.equal(wordsText(stepWords({ ...write, changes: [{ path: "notes.md", kind: "add" }] })), "Created notes.md");
+  assert.equal(wordsText(stepWords({ ...write, changes: [{ path: "notes.md", kind: "update" }] })), "Wrote notes.md", "it replaced a file");
+  assert.deepEqual(stepLines(change([{ path: "a", added: 2, removed: 1 }, { path: "b", added: 3, removed: 0 }])), { added: 5, removed: 1 });
+  assert.equal(stepLines(change([{ path: "a", added: 2, removed: 1 }, { path: "b" }])), null, "one it does not know leaves the sum unknown");
+  assert.equal(stepLines(change([{ path: "a", added: 0, removed: 0 }])), null);
+  assert.equal(stepLines(change([])), null);
 });

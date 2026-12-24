@@ -145,6 +145,18 @@ export function searchToolWords(args: Args | undefined, tool?: unknown): StepWor
   return folder === undefined ? undefined : said("conv.step.lookedIn", { folder });
 }
 
+/** A path as it reads in its thread: from the thread's folder when it is inside it, with slashes on every system, else as it came. */
+export function shownPath(path: string, folder: string | null = null): string {
+  const flat = (value: string): string => value.replace(/\\/g, "/").replace(/\/+$/, "");
+  const root = flat(folder ?? "");
+  const whole = flat(path);
+  // Windows compares names without their case, and takes either slash.
+  const windows = /^[a-z]:\//i.test(root);
+  const same = (value: string): string => (windows ? value.toLowerCase() : value);
+  if (root !== "" && same(whole).startsWith(`${same(root)}/`)) return whole.slice(root.length + 1);
+  return windows && !/^(?:[a-z]:|[\\/])/i.test(path) ? whole : path;
+}
+
 // An edit or write is named by its file. Only one that went through (completed, or from a harness that sends no status) names a change;
 // one that waits on its approval, runs, failed, was declined, stopped or did not run names what is attempted ("Write notes.txt").
 function fileChangeWords(args: Args | undefined, status: unknown, done: StringId, attempted: StringId): StepWords | undefined {
@@ -213,8 +225,55 @@ export function stepAction(item: ToolItem): StepAction {
 
 const joined = (value: unknown): string => (Array.isArray(value) ? value.map(String).join(" ") : typeof value === "string" ? value : "");
 
-/** A tool step's words on its line (CONV-STEP-01): the classic's naming of every kind, the call's own name when nothing names it. */
-export function stepWords(item: ToolItem): StepWords {
+/** What a step did to one file, as the server says it (WIRE-SHAPE-02). */
+export interface StepChange {
+  readonly path?: unknown;
+  readonly kind?: unknown;
+  readonly movePath?: unknown;
+  readonly added?: unknown;
+  readonly removed?: unknown;
+}
+const changesOf = (item: ToolItem): readonly StepChange[] => (Array.isArray(item["changes"]) ? (item["changes"] as unknown[]).filter(isPlainObject) : []);
+
+/** The lines a step's changes added and removed, all its files together, or null when it changed nothing or the server does not know. */
+export function stepLines(item: ToolItem): { readonly added: number; readonly removed: number } | null {
+  let added = 0;
+  let removed = 0;
+  const changes = changesOf(item);
+  for (const change of changes) {
+    if (typeof change.added !== "number" || typeof change.removed !== "number") return null;
+    added += change.added;
+    removed += change.removed;
+  }
+  return changes.length > 0 && added + removed > 0 ? { added, removed } : null;
+}
+
+// What a change did to one file, and to several that had the same done to them: once it went through, then while it is only attempted.
+type ChangeWords = readonly [one: StringId, several: StringId, attempted: StringId, attemptedSeveral: StringId];
+const CHANGE_WORDS: Readonly<Record<string, ChangeWords>> = {
+  add: ["conv.step.created", "conv.step.createdFiles", "conv.step.create", "conv.step.createFiles"],
+  delete: ["conv.step.deleted", "conv.step.deletedFiles", "conv.step.delete", "conv.step.deleteFiles"],
+  move: ["conv.step.moved", "conv.step.movedFiles", "conv.step.move", "conv.step.moveFiles"],
+};
+const EDIT_WORDS: ChangeWords = ["conv.step.edited", "conv.step.editedFiles", "conv.step.edit", "conv.step.editFiles"];
+
+// A change names its file and what it did to it (P-027): created, edited, deleted or moved. Several files are counted, by the one word that is
+// true of them all, else as edited.
+function changeWords(item: ToolItem, folder: string | null): StepWords {
+  const changes = changesOf(item);
+  const first = changes[0];
+  const attempted = item["status"] != null && item["status"] !== "completed" ? 2 : 0;
+  const words = (first && changes.every(change => change.kind === first.kind) && CHANGE_WORDS[String(first.kind)]) || EDIT_WORDS;
+  const path = textOf(first?.path);
+  if (changes.length === 1 && path !== undefined) return said(words[attempted], { file: shownPath(path, folder), to: shownPath(textOf(first?.movePath) ?? "", folder) });
+  return changes.length === 0 ? said(attempted ? "conv.step.editUnnamed" : "conv.step.editedUnnamed") : said(words[attempted + 1] as StringId, { count: changes.length });
+}
+
+/**
+ * A tool step's words on its line (CONV-STEP-01): the classic's naming of every kind, the call's own name when nothing names it. folder: the
+ * thread's, from which a changed file is named.
+ */
+export function stepWords(item: ToolItem, folder: string | null = null): StepWords {
   switch (item.type) {
     case "dynamicToolCall": {
       const namespace = textOf(item["namespace"]) ?? "";
@@ -222,19 +281,16 @@ export function stepWords(item: ToolItem): StepWords {
       // The relay files a harness's own tool (ACP) under the placeholder namespace "agent" with the harness's own title, shown as it comes;
       // Native's and Codex's dynamic tools have no title, and are named by what they do.
       if (namespace === "agent" || namespace === "") return tool ? { kind: "data", text: tool } : said("conv.step.tool", { namespace, tool });
+      // A write that made its file says so. One that replaced a file keeps its own words.
+      if (changesOf(item)[0]?.kind === "add") return changeWords(item, folder);
       return dynamicToolWords(item as Call) ?? said("conv.step.tool", { namespace, tool });
     }
     case "commandExecution": {
       const line = joined(item["command"]).trim();
       return line ? { kind: "data", text: line } : said("conv.step.commandUnnamed");
     }
-    case "fileChange": {
-      const changes = Array.isArray(item["changes"]) ? (item["changes"] as unknown[]) : [];
-      const done = item["status"] == null || item["status"] === "completed";
-      const path = changes.length === 1 ? textOf((changes[0] as { path?: unknown } | null)?.path) : undefined;
-      if (path !== undefined) return said(done ? "conv.step.edited" : "conv.step.edit", { file: path });
-      return said(done ? "conv.step.editedFiles" : "conv.step.editFiles", { count: changes.length });
-    }
+    case "fileChange":
+      return changeWords(item, folder);
     case "mcpToolCall": {
       const server = textOf(item["server"]);
       const tool = textOf(item["tool"]) ?? textOf(item["name"]) ?? "";

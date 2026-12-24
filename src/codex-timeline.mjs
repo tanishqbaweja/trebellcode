@@ -5,6 +5,7 @@ import { createCodexTurnUsage } from "./codex-turn-usage.mjs";
 import { LIVE_TOOL_OUTPUT_LIMIT } from "./native-command-output.mjs";
 import { SETTLED_ITEM_STATUSES } from "./item-status.mjs";
 import { guardianActionSummary } from "./guardian-review.mjs";
+import { stepChanges } from "./step-changes.mjs";
 import { keptPlanSteps } from "./turn-plan.mjs";
 
 // Codex's own turns, items and notifications in the timeline wire (docs/ui-spec/15-wire.md WIRE-CODEX-01): what the server follows of a
@@ -54,7 +55,7 @@ const CHANGE={
   // Codex waits before it looks again (at a command it started, a run elsewhere).
   sleep:item=>({type:"dynamicToolCall",id:item.id,namespace:"",tool:`Wait ${Math.max(1,Math.round(Number(item.durationMs||0)/1000))} s`,arguments:{},status:"completed"}),
   commandExecution:item=>({...item,command:text(item.command),aggregatedOutput:item.aggregatedOutput??null,exitCode:item.exitCode??null}),
-  fileChange:item=>({...item,changes:list(item.changes).map(change=>({...change,path:text(change?.path),...(change?.kind?.move_path?{movePath:text(change.kind.move_path)}:{})}))}),
+  fileChange:item=>({...item,changes:stepChanges(item)??[]}),
   dynamicToolCall:item=>({...item,namespace:item.namespace??"",contentItems:item.contentItems??null}),
   functionCallOutput:item=>({type:"dynamicToolCall",id:item.id,namespace:item.namespace??"",tool:text(item.name),contentItems:answerParts(item.output),status:"completed"}),
   webSearch:item=>({...item,query:text(item.query||item.action?.query||list(item.action?.queries)[0]||item.action?.url||item.action?.pattern),status:"completed"}),

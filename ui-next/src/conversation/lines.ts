@@ -252,7 +252,7 @@ function callLine(times: Times, turn: TurnRecord, keys: readonly string[], items
  * to the phase when it started at or after the phase's start, or, its start not known (a resume), when it comes after the turn's last
  * text or thought. Null while no step of the phase has started: the line keeps the call's words until one does.
  */
-function stepLine(times: Times, keys: readonly string[], items: readonly ItemRecord[], from: number | null): Omit<LiveLine, "pulsing"> | null {
+function stepLine(times: Times, keys: readonly string[], items: readonly ItemRecord[], from: number | null, folder: string | null): Omit<LiveLine, "pulsing"> | null {
   let lastWords = -1;
   items.forEach((item, index) => {
     if (item.type === "textSegment" || item.type === "agentMessage" || item.type === "reasoning") lastWords = index;
@@ -278,7 +278,7 @@ function stepLine(times: Times, keys: readonly string[], items: readonly ItemRec
   const at = (step: (typeof steps)[number]) => open.length > 0 ? startOf(times, step.key) : times[step.key]?.completedAtMs;
   const timed = choices.every(step => at(step) != null);
   const named = choices.reduce((best, step) => !timed || Number(at(step)) >= Number(at(best)) ? step : best);
-  const words = stepWords(named.item);
+  const words = stepWords(named.item, folder);
   return {
     ...EMPTY_LIVE,
     state: "step",
@@ -320,7 +320,7 @@ export function liveLine(state: TrebellState, threadId: string, turn: TurnRecord
   const { times } = turnItems(state, turnKey(threadId, turn.id));
   const owner = threadOwner(state, threadId);
   if (work?.kind === "working" || (!work && owner !== null && owner !== "native")) {
-    const step = stepLine(times, keys, items, work?.startedAtMs ?? null);
+    const step = stepLine(times, keys, items, work?.startedAtMs ?? null, state.threads.byId[threadId]?.cwd ?? null);
     if (step) return { ...step, pulsing };
   }
   const call = work?.kind === "model-call" ? work : turn.callPhase?.kind === "model-call" ? turn.callPhase : null;
