@@ -46,7 +46,7 @@ export function turnToContinue(state: TrebellState, threadId: string | null): st
 }
 
 // What can stand after a plan without being work on it.
-const NO_WORK: ReadonlySet<string> = new Set(["reasoning", "notice", "context", "contextCompaction"]);
+const NO_WORK: ReadonlySet<string> = new Set(["reasoning", "notice", "context", "contextCompaction", "question"]);
 
 /**
  * The id of the thread's last turn when it ended with a plan its harness proposes (CONV-PROPOSAL-01), or null: the agent has done nothing

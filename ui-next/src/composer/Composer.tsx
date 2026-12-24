@@ -11,15 +11,16 @@ import { formatSize } from "../format/sizes";
 import { countComposer } from "../perf";
 import { pressOnce } from "../press/press-once";
 import type { SubmitDraft, TokenUsage } from "../protocol/wire";
+import { refusable } from "../requests/inbox";
 import { useTrebellStore, type TrebellStore } from "../store/store";
 import { t } from "../strings/strings";
 import { desktopPicker, droppedSources, fileSource, holdsFiles } from "./browser-files";
 import type { NativeModel, NativeModels } from "./catalog";
-import { accessChoice, modelChoice, speedChoice, thinkingChoice, withOwnLevels, type AccessLevel } from "./choices";
+import { accessChoice, modelChoice, speedChoice, thinkingChoice, withOwnLevels, type AccessLevel, type AccessLimits } from "./choices";
 import { contextReading, contextShown, contextTip } from "./context-meter";
 import { EMPTY_DRAFT, type Draft, type DraftFile, type NoteLine } from "./drafts";
 import type { FileKind } from "./files";
-import { MAX_DRAFT_CHARS } from "./limits";
+import { MAX_DRAFT_CHARS, MAX_NOTE_CHARS } from "./limits";
 import { sameProject, type ComposerProject } from "./mentions";
 import { onModelPickerCommand } from "./model-picker-command";
 import { pasteRoute } from "./paste";
@@ -122,6 +123,8 @@ export interface ComposerProps {
   readonly relay?: { readonly runtime: ComposerRuntime; readonly plans: boolean; readonly steers: boolean; readonly stopsCompaction?: boolean };
   /** Keeps a level or speed picked in a Codex thread as the thread's own, which Codex goes on with; a model too while its turn runs. */
   readonly onLevels?: (levels: ThreadLevels) => void;
+  /** The access levels the harness will not run at, each with why. */
+  readonly limits?: AccessLimits;
   /** The current harness's catalog. */
   readonly models: NativeModels;
   /** The settings' saved picks: the Thinking levels and Speeds kept for each model, and the default model and access level. */
@@ -224,6 +227,7 @@ export function Composer(props: ComposerProps) {
   const sendMode = useTrebellStore(store, state => composerSendMode(state, threadId));
   const sending = sendId !== null;
   const compacting = useTrebellStore(store, state => composerCompacting(state, threadId));
+  const asked = useTrebellStore(store, state => refusable(state, threadId));
   const usage = useTrebellStore(store, state => (threadId === null ? null : (state.usage.byThread[threadId]?.usage ?? null)));
   // A Stop pressed is the Stop of the turn that runs, or before the turn exists of the send on its way, which carries on to the turn
   // that send starts: it reads Stopping until that turn ends or that send has gone, and the next turn or send has a Stop of its own.
@@ -317,7 +321,7 @@ export function Composer(props: ComposerProps) {
   // The last turn when it ended with a plan to carry out (CONV-PROPOSAL-01), for the model shown.
   const plannedTurn = useTrebellStore(store, state => (props.relay && !editing ? turnToCarryOut(state, threadId) : null));
   const button = composerButton(
-    { connected, sending, proposal: plannedTurn !== null && shownModel !== null, sendingMode: sendMode, turn, compacting: compaction !== null, carryOn: stoppedTurn === null ? null : carriedOn === stoppedTurn ? "pressed" : "offered", followUpMode, setupBlock: props.setupBlock, models: modelsState, thread: threadState },
+    { connected, sending, proposal: plannedTurn !== null && shownModel !== null, sendingMode: sendMode, turn, compacting: compaction !== null, carryOn: stoppedTurn === null ? null : carriedOn === stoppedTurn ? "pressed" : "offered", followUpMode, setupBlock: props.setupBlock, models: modelsState, levelOff: props.limits?.[access] !== undefined, thread: threadState },
     // The command that runs stays in the text box until it ends, and is no message.
     { length: draft.text.length, blank: !/\S/.test(draft.text) || (compaction !== null && draft.text.trim() === commandToken("compact")), files: draft.files.length, uploading,
       command: props.relay !== undefined && agentCommandIn(draft.text, { plans: props.relay.plans, listed: models.commands ?? [] }) !== null },
@@ -393,6 +397,15 @@ export function Composer(props: ComposerProps) {
     }
     input.current?.focus();
     return true;
+  };
+  // A message can be the refusal of the step whose card waits (REQUEST-REFUSE-01): its words alone, as the card's own line takes them.
+  const refusing = button.kind === "send" && button.state === "ready" && button.mode !== "send" && !draft.files.length && draft.text.length <= MAX_NOTE_CHARS ? asked : null;
+  const refuse = (): void => {
+    if (!refusing || session.drafts.get(draftKey) !== draft) return;
+    void refusing.answer({ decision: "decline", note: draft.text }).then(sent => {
+      if (sent && session.drafts.get(draftKey) === draft) session.drafts.clear(draftKey);
+    });
+    input.current?.focus();
   };
   const openPickerOf =
     (name: Exclude<OpenPicker, null>) =>
@@ -512,7 +525,8 @@ export function Composer(props: ComposerProps) {
   };
 
   const refused = stopRefused && stopKeys.includes(stopRefused.key) ? stopRefused.reason : null;
-  const notes = overBy > 0 || openFailed || modelsNote || modelGone || draft.note !== null || (stopNote && !connected) || refused !== null;
+  const levelOff = threadState === "read" ? props.limits?.[access] : undefined;
+  const notes = overBy > 0 || openFailed || modelsNote || modelGone || levelOff !== undefined || draft.note !== null || (stopNote && !connected) || refused !== null;
   return (
     <div className={styles.dock} data-tb="layout.composer" data-tb-state={place}>
       <div
@@ -572,6 +586,11 @@ export function Composer(props: ComposerProps) {
                 <NoteText lines={[{ id: "composer.model.gone", values: { model: model.label ?? "" } }]} />
               </p>
             )}
+            {levelOff !== undefined && (
+              <p data-tb="composer.note" data-tb-kind="level-off">
+                <span data-tb-data="">{levelOff}</span> {t("composer.off.level")}
+              </p>
+            )}
             {draft.note !== null && (
               <p data-tb="composer.note" data-tb-kind={draft.note.kind}>
                 <NoteText lines={draft.note.lines} />
@@ -618,7 +637,7 @@ export function Composer(props: ComposerProps) {
             {props.relay && <HarnessOptions runtime={runtime} mode={mode} onMode={value => owner.picks.pickMode(draftKey, value)} agents={agents} agent={agent} onAgent={value => owner.picks.pickAgent(draftKey, value)}
               model={shownModel} provider={provider} source={savedSource} saved={saved} open={openPicker} show={setOpenPicker} />}
             {props.pickers}
-            <AccessPicker access={access} open={openPicker === "access"} onOpen={openPickerOf("access")} onPick={level => session.picks.pickAccess(draftKey, level)} />
+            <AccessPicker access={access} limits={props.limits} open={openPicker === "access"} onOpen={openPickerOf("access")} onPick={level => session.picks.pickAccess(draftKey, level)} />
             {inProject && (
               <span className={styles.workspace} data-tb="composer.workspace">
                 {t("composer.workspace.thisFolder")}
@@ -626,6 +645,7 @@ export function Composer(props: ComposerProps) {
             )}
             <span className={styles.end}>
               <ContextMeter threadId={props.onCompact ? threadId : null} usage={usage} compacting={compacting} onCompact={editor.compact} />
+              {refusing && <button type="button" className={styles.retry} data-tb="composer.deny" onClick={pressOnce(refuse)}>{t("composer.deny")}</button>}
               <SendButton
                 target={button.kind === "stop" ? stopKeys.at(-1) : button.kind === "continue" ? stoppedTurn ?? undefined : button.kind === "carryOut" ? plannedTurn ?? undefined : turnId ?? draftKey}
                 draft={draft}

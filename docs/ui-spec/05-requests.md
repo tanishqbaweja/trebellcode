@@ -8,6 +8,15 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (S2-asks): REQUEST-LEVEL-01 and REQUEST-LEVEL-02: Auto on Codex leaves the steps that go beyond its sandbox to Codex's own reviewer, and a Codex that takes no `untrusted` is asked to ask in its read-only sandbox.
+- 2026-12-24 (S2-asks): REQUEST-ASKER-01: a card that a subagent caused names it, in Claude Code and Codex as in Muse Code.
+- 2026-12-24 (S2-asks): REQUEST-FORM-01 and REQUEST-QUESTION-01: a form can be answered as it was asked: a yes or no can stay unanswered, choices of one name are told apart, a list with a field for another answer is one question, and a wanted number of choices is said.
+- 2026-12-24 (S2-asks): REQUEST-OPEN-01: a question Codex asks without stopping shows as a card that holds nothing up. Its answer goes into the turn that runs, or as the next message.
+- 2026-12-24 (S2-asks): REQUEST-KEPT-01: what an agent asked and what the person answered stays in its turn, with the choices there were, also after a reload.
+- 2026-12-24 (S2-asks): REQUEST-QUESTION-01: a question keeps its lines and its code, a choice can carry a sketch and is picked by its number, an answer of the person's own can run over several lines and take a pasted picture, and what was written for a question that goes away moves to the composer.
+- 2026-12-24 (S2-asks): REQUEST-REFUSE-01: a refusal can say why, which the agent reads in every harness, or stop the turn. A message written while a card waits can be the refusal.
+- 2026-12-24 (S2-asks): REQUEST-APPROVAL-01: a card shows the command or the files with the lines that change for every harness, names what a screen does not draw, says how much of a long command and of a scrolling part is left, and lists the access Codex asks for.
+- 2026-12-24 (S2-asks): REQUEST-LEVEL-01 gives each access level one meaning in every harness, with what each harness is told. REQUEST-LEVEL-02 says what Auto lets pass and why it asks: Trebell no longer says yes to nearly everything that Cursor, Antigravity, OpenCode and Trebell Native ask about in Auto.
 - 2026-12-24 (S2-codex): REQUEST-METHODS-01 and REQUEST-APPROVAL-01: Codex's requests come by the agent socket's methods (WIRE-CODEX-02), so the hello names no method of Codex's. Links and device checks are approvals.
 - 2026-12-22 (U2-consent): REQUEST-FORM-01 distinguishes an explicit Claude Code permission question from an empty or mixed form. Only Allow session requests a grant beyond this answer.
 - 2026-12-22 (M2 integration): REQUEST-APPROVAL-01 preserves the original choices and warnings through a handoff in Cursor, Grok Build and Antigravity.
@@ -88,17 +97,95 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Test hooks:** `data-tb="turn.request"` with `data-tb-kind="approval|question|form"`, `data-tb-request-id` and `data-tb-state="waiting|answered|settled|moved|refused"` (CONV-REQ-01; `moved`, REQUEST-ANSWER-01); `data-tb="request.waitingIn"`; `data-tb="request.more"`.
 - **Sources:** `src/agent-relay.mjs:965-991`; `ui/src/App.jsx:715`, `:3232`; `ui/src/components/QuestionModal.jsx:32`; CONV-REQ-01; PRIN-ATTENTION-01; PERF-BUDGET-01; LEDGER-REQ-1, LEDGER-REQ-7, LEDGER-REQ-11, LEDGER-REQ-54, LEDGER-REQ-55, LEDGER-REQ-56, LEDGER-PERF-6, LEDGER-THREAD-3.
 
+## What each access level lets pass
+
+### REQUEST-LEVEL-01 One meaning for each access level
+
+- **Milestone:** M2.
+- **What the person sees:** the five levels of the composer (COMPOSER-ACCESS-01) mean the same in every harness:
+
+  | Level | Goes on without asking | Asks first | Is refused, and the step says why |
+  |---|---|---|---|
+  | Read only | Reading and searching the project | Nothing | Every change and every command |
+  | Supervised | Reading and searching the project | Every edit, every command, every page of the web, every other tool | What lies outside the project |
+  | Auto-accept edits | Reading and searching the project, and edits of its files | Every command, every page of the web, every other tool; an edit that does not say which file, or one in Git's own folder | What lies outside the project |
+  | Auto | Routine steps (REQUEST-LEVEL-02) | Every other step | What lies outside the project, and a destructive step that an untrusted source asked for |
+  | Full access | Everything | Nothing | Nothing |
+
+  At every level a rule of the person's own goes before the level, a file the person attached can be read, and questions and forms still come.
+- **States:** one of the five levels.
+- **Data:** what each harness is told at each level, and what Trebell answers for the person:
+
+  | Harness | Read only | Supervised | Auto-accept edits | Auto | Full access |
+  |---|---|---|---|---|---|
+  | Trebell Native | Trebell looks at every call before it runs (`authorizePlatformToolCall`, `src/shared-tool-gateway.mjs`) | the same | the same | the same | the same |
+  | Codex | `on-request`, sandbox `read-only` | `untrusted`, sandbox `workspace-write` (`withCodexSupervision`) | the same; Trebell allows the edits | `on-request`, sandbox `workspace-write` without the network, its own reviewer (`withCodexAuto`) | asks for nothing but the prompts of apps and servers, `danger-full-access` |
+  | Claude Code | `dontAsk`, with only Read, Glob and Grep | `default` | `acceptEdits` | `auto`, its own reviewer | `bypassPermissions` |
+  | Cursor | its `ask` mode | `acp` | `acp`; Trebell allows the edits | `--auto-review`, its own reviewer | `--force` |
+  | Grok Build | `--permission-mode default`; Trebell refuses what it asks for | `--permission-mode default` | `--permission-mode default`; Trebell allows the edits | `--permission-mode auto`, its own reviewer | `--always-approve` |
+  | Antigravity | its `default` mode; Trebell refuses what it asks for | `default` | `auto_edit` | `default`; Trebell answers the routine requests | `yolo` |
+  | OpenCode 1 and 2 | rules that take its edits away and refuse the rest | rules that ask | rules that ask, edits allowed | rules that ask; Trebell answers the routine requests | rules that allow |
+  | Muse Code | `serve` with no shell and no writes | `:ask-me` | `:ask-me` | `:auto-review`, its own reviewer | no sandbox, `:unrestricted` |
+
+  The check is `evaluatePolicy` (`src/policy-engine.mjs`), which every request passes on the server; what a call acts on is read in one place for the check and the card (`src/tool-subject.mjs`).
+- **Rules:**
+  - A step that does not say what it does, or a file it does not name, asks. No harness's own word that a call does no harm lets it pass.
+  - Trebell answers for the person once, for that request alone, never with an "always" that would outlive the level.
+  - Codex is told with every request who answers what it asks (`approvalsReviewer`): its own reviewer in Auto, the person in every other level. Left unsaid, Codex gives it to its reviewer for some accounts, and nobody would be asked.
+  - A Codex that no longer takes `untrusted` is asked once more, in the form OpenAI names in its place: `on-request` in the `read-only` sandbox, where each edit and each command that writes or needs the network still asks. That app-server gets this form from then on (`createCodexRequestForms`), also when it starts a thread under another policy than the one asked for. The thread keeps its access level.
+  - A message sent into a running turn at another level has that level's answers from there on: Trebell's, the person's, and who reviews in Codex. How much Codex asks by itself changes with its next turn.
+  - Where a harness cannot ask, what the level would ask about is taken away: the first run of an OpenCode 1 subagent has no commands at Supervised, Auto-accept edits and Auto, since OpenCode reads its rules before Trebell can add to them.
+- **Known differences,** which no setting of the harness closes:
+  - Muse Code edits files in the project without asking at Supervised too: its host lets every profile do that.
+  - Claude Code and Codex run commands they know only read without asking at Supervised, and Claude Code follows the allow rules of the person's own settings.
+  - In Auto Codex changes and deletes files in the project without a word, since its sandbox allows it. Its reviewer judges only what goes beyond the sandbox.
+  - On Windows without Codex's own sandbox set up, Codex keeps to its `read-only` sandbox wherever it is told `workspace-write`, so it asks more often.
+- **Checks:**
+  - a. Given each level and a read, an edit in the project, an edit outside it, an edit with no file, a routine command, a push, a page of the web and an unknown tool, then the answer is the table's.
+  - b. Given an edit at Auto-accept edits in Cursor whose request names its file only in the call before it, then it passes; given one whose file nothing names, then its card shows.
+  - c. Given an edit of `.git/hooks/pre-commit` at Auto-accept edits or Auto, then its card shows.
+- **Sources:** `src/policy-engine.mjs`; `src/tool-subject.mjs`; `src/thread-start-params.mjs:24-37`; `src/codex-policy-adapter.mjs:88-109`; `src/claude-agent-session.mjs:124-146`; `src/agent-runtime-manager.mjs:290-303`, `:1325-1340`; `src/acp-agent-session.mjs:980-1000`; `src/opencode-agent-session.mjs:565-640`; `src/muse-host.mjs:34-70`; COMPOSER-ACCESS-01; LEDGER-REQ-44, LEDGER-REQ-45, LEDGER-REQ-50.
+
+### REQUEST-LEVEL-02 Routine steps in Auto
+
+- **Milestone:** M2.
+- **What the person sees:** in Auto the work goes on by itself until a step is not routine. That step's card then shows, and says why it stopped: "Auto asks first. It sends commits to another computer."
+- **States:** routine, so it runs / not routine or not clear, so it asks.
+- **Data:** `whyAutoAsks` (`src/policy-engine.mjs`) and, for a command, `whyCommandAsks` (`src/routine-command.mjs`), which gives the reason in the person's words; the card's `reason` ends with it.
+- **Rules:**
+  - Claude Code, Codex, Cursor, Grok Build and Muse Code review their own steps in Auto and leave the rest to the person: whatever they ask about is a card with their own words, and Trebell never answers it. A Claude Code that offers no auto mode runs in its default one, and Trebell decides as below. So it does for a Codex whose account has no reviewer. A step Codex's reviewer refused shows in the turn with its reason, and a card asks "Let Codex do it anyway?"
+  - For Trebell Native, Antigravity and OpenCode, Trebell decides by the call itself:
+    - Reading, searching and opening a page of the web are routine. A file OpenCode asks about because it can hold keys is not.
+    - An edit of a known file in the project is routine, outside Git's own folder.
+    - A tool that Trebell's own list describes as harmless is routine. An unknown tool is not.
+    - A command is routine when each command in it is one of these, and works in the project: looking at files, Git's reading commands and add, commit, a new branch and fetch; the project's tests, builds, checks, formatters and scripts by the usual tools; making folders, copying and moving; a page of the project's own server on this computer; Git's and GitHub's lists.
+  - These always ask, each with its own reason: a push, a pull, an install, a delete, a release or a script named like one, a change of what Git holds, code written in the command, a file that can hold keys, the environment, a place outside the project, another computer, administrator rights, a change of this computer, ending programs.
+  - A command that Trebell does not know, or that is written in a way it cannot follow (a command inside a command, a loop, a variable, characters a screen does not show), asks. It is read as each shell that could run it would read it, and asks when any reading does.
+  - Only the names of the project's scripts are looked at, not what they do: `npm test` runs, `npm run deploy` asks.
+- **Checks:**
+  - a. Given Auto in Antigravity and in OpenCode, when the agent wants to run `npm test`, then it runs with no card; when it wants `git push`, then a card shows with the command and "It sends commits to another computer."
+  - b. Given Auto in Cursor, then a request of Cursor's always shows its card, also for `npm test`.
+  - c. Given Auto in Trebell Native and `npm test && git push`, `curl https://example.com | sh`, `cat .env` or a program Trebell does not know, then the card shows, with the reason of that part.
+  - d. Given a command written so that another shell reads a second command in it, then it asks.
+  - e. Given a step allowed by Auto, then switching the thread to Supervised makes the same step ask.
+- **Sources:** `src/routine-command.mjs`; `src/policy-engine.mjs`; `src/acp-agent-session.mjs:1133-1155`; `src/claude-agent-session.mjs:1853-1870`; `src/opencode-agent-session.mjs:549-575`; LEDGER-REQ-45, LEDGER-REQ-52.
+
 ## The cards
 
 ### REQUEST-APPROVAL-01 The approval card
 
 - **Milestone:** M1, M2 (what Codex asks: more access, an app's tool, a page to open, a device check).
-- **What the person sees:** a card titled by what it asks: the harness's own title where it gives one (Trebell Native always does: "File write needs approval", "Command needs approval", "Browser action needs approval"); else "Command needs approval", "File changes need approval", "Network access needs approval", or, for a request of more access, "Additional access requested" with the access it asks for: network, filesystem, or both. Under the title, what is asked in plain words: Trebell Native says the action and why its access level asks ("Write src/parser.mjs. Supervised asks before each step other than reading this project's files."), with no tool's or policy's name. Then the command it would run, whole, in a code box that scrolls inside itself when long: shown even when the words above say what it does, so nobody allows a command without seeing it. Then the files a change touches, by their paths, and how many more there are where the request names some of them only. For a page to open, its address, as a link that opens in the browser. Then the buttons: the harness's own choices, in its order, when it sent some; else Deny, Allow session, which reads "Allow commands this session" or "Allow edits this session" where the request says what the session covers, and Allow once, the main one.
+- **What the person sees:** a card titled by what it asks: the harness's own title where it gives one (Trebell Native always does: "File write needs approval", "Command needs approval", "Browser action needs approval"); else "Command needs approval", "File changes need approval", "Network access needs approval", or, for a request of more access, "Additional access requested" with the access it asks for: network, filesystem, or both. Under the title, what is asked in plain words: Trebell Native says the action and why its access level asks ("Write src/parser.mjs. Supervised asks before each step other than reading this project's files."), with no tool's or policy's name. Then, where it asks for more access, a line for each thing it wants: the network, a folder to read, one to change files in. Then the command it would run, in a code box that scrolls inside itself when long: shown even when the words above say what it does, so nobody allows a command without seeing it. A character in it that a screen does not draw, or that turns the reading direction, stands there as its name, marked. A very long command shows its start and its end and says how many characters lie between, with "Show the whole command". Then the files a change touches, each by its path in the project, with what happens to it (a new file, deleted, moved) and the lines that change; how many lines and files more there are where the card does not show them all. A part that goes on below its edge says "There is more. Scroll to see all of it." For a page to open, its address, as a link that opens in the browser. Then the buttons: the harness's own choices, in its order, when it sent some; else Deny, Allow session, which reads "Allow commands this session" or "Allow edits this session" where the request says what the session covers, and Allow once, the main one.
 - **States:** waiting / answering (the answer on its way) / answered / settled elsewhere / the answer not sent (REQUEST-ANSWER-01).
-- **Data:** the request's params: `trebellTitle`, `reason`, `command`, `trebellNotice`, `toolCall` with its call id and kind, and for a relay harness `approvalOptions` and `trebellSessionScope`; Codex's `networkApprovalContext`, `permissions` and `trebellFileChanges` (M2) (`src/agent-relay.mjs:1556`, `:3062`); Trebell Native's card words, which never name a tool or a policy (`nativeApprovalCard`, `src/agent-relay.mjs:226-252`, its titles at `:183-223`); the classic's card (`ApprovalCard`, `ui/src/App.jsx:715-738`); the answers, `{decision}` with `accept`, `acceptForSession` or `decline`, or the option's own `decision` (WIRE-REQUEST-01; `approval-utils.js`).
+- **Data:** what the card shows is worked out on the server for every harness by the same rules (`approvalCard`, `src/approval-card.mjs`): `command`, `trebellCommand` (the parts it is drawn in: text, `{hidden, code}`, `{between}`), `trebellFileChanges` (`{path, kind, movePath, secret, added, removed, lines, more}`), `trebellFileChangesMore` and `trebellAccess`, from what the harness sends in its own words (`src/tool-subject.mjs`). The request's params: `trebellTitle`, `reason`, `command`, `trebellNotice`, `toolCall` with its call id and kind, and for a relay harness `approvalOptions` and `trebellSessionScope`; Codex's `networkApprovalContext`, `permissions` and `trebellFileChanges` (M2) (`src/agent-relay.mjs:1556`, `:3062`); Trebell Native's card words, which never name a tool or a policy (`nativeApprovalCard`, `src/agent-relay.mjs:226-252`, its titles at `:183-223`); the classic's card (`ApprovalCard`, `ui/src/App.jsx:715-738`); the answers, `{decision}` with `accept`, `acceptForSession` or `decline`, or the option's own `decision` (WIRE-REQUEST-01; `approval-utils.js`).
 - **Rules:**
   - The title, the words and the command come from the request as the server sends them; the card adds no words of its own about what the call does.
-  - The command shows whole; a command of several lines keeps its lines.
+  - The command keeps its lines, and a line too long for the card goes on below, never past its edge. The end of each argument shows where the harness sends a list. Up to 2,400 characters show whole; the start and the end of a longer one, with the count between them, until the person asks for the whole.
+  - Characters that a screen does not draw, or that turn the reading direction, are named wherever a card shows text: in the command and the paths each one, in its words those that turn the direction. An emoji and the letters of a language keep the joiners they are made of.
+  - A request that repeats its command as its words shows it once.
+  - The lines of a change come from what the harness sends (a diff, or the text before and after). A write that gives only the whole new text is held against the file that is there, on this computer; where that cannot be told the card says "Writes the whole file". At most 200 files and 240 lines show, 80 of a file.
+  - The lines of a file that can hold passwords or keys are never sent to a window. The card says so.
+  - What Codex asks for beyond its access level is a line for each thing in plain words, also a right Trebell does not know, as Codex named it.
   - The host a request wants to reach shows before the words about it. Only an `http` or `https` address is a link; any other shows as words.
   - An option the harness sent answers with its own decision, and its label is shown as sent. When a card moves to another window, keep its option order and show the warning with the choice it names. Never add an unavailable session choice. Cancel this request is not Stop.
   - Allow session is Trebell Native's session grant: the same kind of call does not ask again in that session (`acceptForSession`, `src/agent-relay.mjs:1545`, `:1562`).
@@ -107,15 +194,20 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - b. Given a Native command `npm test`, then the card shows `npm test` in its code box under the words.
   - c. Given a relay harness's approval with `approvalOptions` "Allow" (`accept`) and "Reject" (`decline`), then the card offers exactly those, in that order, and "Reject" answers `decline`.
   - d. Given Allow once pressed, then the answer is `{"decision":"accept"}`, the card becomes its line ("Allowed once"), and the turn goes on.
-- **Test hooks:** `data-tb="request.approval"` with `data-tb-request-id`; `data-tb="request.command"`; `data-tb="request.files"`; `data-tb="request.moreFiles"`; `data-tb="request.link"`; `data-tb="request.option"` with `data-tb-decision`.
+  - e. Given a request of Cursor, Grok Build or Antigravity titled "Run the checks" for `git push`, then the card shows `git push`, also when only the call before the request named it; given an edit, then the lines it changes.
+  - f. Given a command with U+202E in it, then "right-to-left override" stands marked in its place.
+  - g. Given a command of 9,000 characters, then its first and last part show with the count between, and "Show the whole command" shows all of it.
+  - h. Given a card of twelve files, then "There is more. Scroll to see all of it." stands beside the buttons until the person has scrolled to its end.
+  - i. Given a change of `.env`, then the card names the file and shows none of its lines.
+- **Test hooks:** `data-tb="request.approval"` with `data-tb-request-id`; `data-tb="request.access"`; `data-tb="request.command"` with `request.hidden`, `request.between` and `request.showAll`; `data-tb="request.files"` with `request.file` (`data-tb-kind`), `request.path`, `request.counts`, `request.lines` and `request.moreLines`; `data-tb="request.below"`; `data-tb="request.moreFiles"`; `data-tb="request.link"`; `data-tb="request.option"` with `data-tb-decision`.
 - **Sources:** `src/agent-relay.mjs:183-252`, `:1545-1562`, `:3034-3080`; `ui/src/App.jsx:715-738`; WIRE-REQUEST-01; LEDGER-REQ-9, LEDGER-REQ-14, LEDGER-REQ-57, LEDGER-REQ-64, LEDGER-REQ-65.
 
 ### REQUEST-QUESTION-01 The question card
 
-- **Milestone:** M1 (`item/tool/requestUserInput`), M2 (the digit keys that pick an option).
-- **What the person sees:** a card titled with the harness that asks ("Claude Code asks"), holding each question of the request: its short header, the question, and its options, each with its label and the line that explains it; one option is picked, or several where the question takes several. Under the options, a field for an answer of the person's own and Attach files for files to go with that answer, both left out for a question that takes only its own options. Submit is off until every question that needs an answer has one (an option, words of the person's own or a file), and its tooltip says so; Cancel answers with no answers. A card with more questions of the same thread waiting says how many.
+- **Milestone:** M1 (`item/tool/requestUserInput`), M2 (the digit keys that pick an option, the question's own lines and code, a sketch with an option, an answer of several lines).
+- **What the person sees:** a card titled with the harness that asks ("Claude Code asks"), holding each question of the request: its short header, the question, and its options, each with its label and the line that explains it; one option is picked, or several where the question takes several. The question stands as the agent wrote it, with its lines and its lists, and its code in the code face. The first nine options carry their number. An option that comes with a sketch or a piece of code shows it under itself, its lines whole. Under the options, a field for an answer of the person's own, which grows with what is written in it, and Attach files for files to go with that answer, both left out for a question that takes only its own options. Submit is off until every question that needs an answer has one (an option, words of the person's own or a file), and its tooltip says so; Cancel answers with no answers. A card with more questions of the same thread waiting says how many.
 - **States:** waiting / answering / answered / cancelled / the answer not sent (REQUEST-ANSWER-01).
-- **Data:** the request's `questions`, each `{id, header, question, options, allowMultiple, required, allowCustomAnswer}` (WIRE-REQUEST-01's example; `src/agent-relay.mjs:3082-3090`); the answer `{answers:{<id>:{answers:[...]}}}`, and Cancel's `{answers:{}}` (`ui/src/App.jsx:4977-4978`); an option answers with its `value` where it has one, else its label (`choiceValue`, `ui/src/components/QuestionModal.jsx:29`); files, uploaded as the composer's are (COMPOSER-ATTACH-01) and checked before the answer goes (`POST /api/attachments/validate`, `src/gui-server.mjs:3751`), which names a document by the file its text was extracted to; the classic's dialog (`ui/src/components/QuestionModal.jsx:32-104`).
+- **Data:** the request's `questions`, each `{id, header, question, options, allowMultiple, required, allowCustomAnswer}`, an option with its `label`, `description`, `value` and `preview` (WIRE-REQUEST-01's example; `src/agent-relay.mjs:3082-3090`); the answer `{answers:{<id>:{answers:[...]}}}`, and Cancel's `{answers:{}}` (`ui/src/App.jsx:4977-4978`); an option answers with its `value` where it has one, else its label (`choiceValue`, `ui/src/components/QuestionModal.jsx:29`); files, uploaded as the composer's are (COMPOSER-ATTACH-01) and checked before the answer goes (`POST /api/attachments/validate`, `src/gui-server.mjs:3751`), which names a document by the file its text was extracted to; the classic's dialog (`ui/src/components/QuestionModal.jsx:32-104`).
 - **Rules:**
   - A question marked `secret` hides what is typed and takes no files. Its answer goes to the harness and shows nowhere in the window.
   - A question that takes only its own options (`allowCustomAnswer` false) shows no field and no Attach files, and answers with the option picked.
@@ -123,6 +215,11 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Files go with their own question's answer only: up to 100 files across the card, a file refused for its size is named while the files taken stay, and a remove takes only its own file.
   - A question can be answered immediately without files. Picking files blocks Submit from the start of loading the file helper through upload. New text stays with that question. An earlier upload or removal never clears a later picker error.
   - Escape with the keyboard in the card is its Cancel (REQUEST-ANSWER-01).
+  - Two options of one name that answer with different values show the value too: "Production (eu-1)". A question that wants a number of choices says so ("Choose at least 2"), and Submit waits for them. Words of the person's own answer it too.
+  - The agent's words are text, never markup: only what stands between backticks is drawn as code.
+  - A digit picks the option of that number, in the question that has the keyboard, else in the first one without an answer. In a field, or with a menu or a dialog open, a digit is only a digit. The keyboard then goes on to the next question without an answer, or to Submit. In a question that takes several options it stays where it is.
+  - In the field, Enter sends once every question that needs an answer has one, and goes on to the next one until then. Shift+Enter starts a new line. A picture pasted there goes with that answer. A paste that has words stays words.
+  - What the person wrote and attached for a question that ends without it (its turn was stopped, the agent no longer waits, another window took it, the person cancelled it) moves to the composer of its thread, in front of what is there. The options picked, a file still on its way and an answer marked `secret` do not.
 - **Checks:**
   - a. Given a question with options "node --test" and "vitest", when the person picks "node --test" and presses Submit, then the answer is `{"answers":{"q1":{"answers":["node --test"]}}}`.
   - b. Given two questions and only the first answered, then Submit is off and its tooltip says every question needs an answer.
@@ -130,8 +227,71 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - d. Given a Word document attached to an answer, then it is named with the file its text was extracted to.
   - e. Given a double click on Submit, then one answer is sent, and the next question's card answers nothing.
   - f. Given a file picked while the upload helper loads, cancelling the question prevents any upload from starting. The next question gets neither its files nor its answer.
-- **Test hooks:** `data-tb="request.question"` with `data-tb-request-id`; `data-tb="question.option"` with `aria-pressed`; `data-tb="question.own"`; `data-tb="question.attach"`; `data-tb="question.file"`; `data-tb="question.submit"`; `data-tb="question.cancel"`.
+  - g. Given a question of several lines with a list and a piece of code, then each line stands on its own and the code is in the code face.
+  - h. Given a question with three options and the keyboard in no field, when the person presses 2, then the second is picked and the keyboard is on Submit. Given the keyboard in the composer, then 2 is typed there.
+  - i. Given an answer of two lines and a picture pasted into it, when the person presses Enter, then both go with it.
+  - j. Given words typed and a file attached, when the turn is stopped, then both are in the composer of that thread.
+  - k. Given an option with a `preview`, then its lines stand under that option, unbroken.
+- **Test hooks:** `data-tb="request.question"` with `data-tb-request-id`; `data-tb="question.part"`; `data-tb="question.option"` with `aria-pressed`; `data-tb="question.preview"`; `data-tb="question.own"`; `data-tb="question.attach"`; `data-tb="question.file"`; `data-tb="question.submit"`; `data-tb="question.cancel"`.
 - **Sources:** `ui/src/components/QuestionModal.jsx:29-104`; `ui/src/App.jsx:3232`, `:4977-4978`; `src/agent-relay.mjs:3082-3090`; WIRE-REQUEST-01; LEDGER-REQ-1, LEDGER-REQ-3, LEDGER-REQ-4, LEDGER-REQ-10, LEDGER-REQ-12.
+
+### REQUEST-ASKER-01 Which subagent asks
+
+- **Milestone:** M2 (Claude Code, Codex, Muse Code).
+- **What the person sees:** the card of a step that a subagent wants to take starts with "Asked by the subagent Explore (Find where offsets are read)." A question from a subagent has the same line under its title. A card of the main agent's names nobody.
+- **States:** the main agent asks / a subagent asks, while the turn runs or after it.
+- **Data:** Claude Code names the subagent on each request (`agentID`) and what it is as it starts (`task_started`: its kind and its task). Codex's sub-agents work in threads of their own, each with the thread that spawned it, a name and a role (`thread/started`). Muse Code's cards already name theirs (`museApprovalCard`). The server writes the line (`askedBy`, `src/approval-card.mjs`), first in an approval's `reason`, else as `trebellAsker`.
+- **Rules:**
+  - The request shows in the thread whose agent started the subagent, and in Codex too, where the subagent's own thread has no window.
+  - The answer goes to the subagent that asked.
+  - A subagent can ask after the main agent has answered. Its card then shows with no "Deny and stop", as no turn runs. In Codex a subagent's card offers no note either: it would reach the main agent.
+  - A subagent that its harness does not name reads "Asked by a subagent."
+- **Checks:**
+  - a. Given Claude Code's subagent Explore wants to run `npm test`, then the card's first line names it and its task.
+  - b. Given the main agent has answered and the subagent asks, then its card shows and names it, and its answer reaches it.
+  - c. Given a sub-agent of Codex's asks, then the card shows in the thread that spawned it, with its name.
+- **Test hooks:** `data-tb="request.asker"`.
+- **Sources:** `askedBy`, `src/approval-card.mjs`; `src/claude-agent-session.mjs`; `receive`, `src/codex-threads.mjs`; LEDGER-REQ-25.
+
+### REQUEST-KEPT-01 A question and its answer stay in the thread
+
+- **Milestone:** M2.
+- **What the person sees:** once a question is answered, its place in the turn keeps it: the question as the agent wrote it, under it "You said: vitest", the files that went with it, and "Other choices: node --test, jest". It stays in view when the turn folds, and is there after a reload and in every window. A question that went away without an answer keeps "Not answered". In another window than the one that shows its card it reads "Waiting for an answer".
+- **States:** waiting / answered / unanswered (cancelled, withdrawn by its harness, its turn stopped, Trebell started again).
+- **Data:** the turn's item `question` (WIRE-SHAPE-02), made from the questions of the request and the answers the window gave (`askedQuestions`, `src/asked-questions.mjs`). A question a harness asks with a call of its own tool is kept on that call, which then has no other row. For any other harness it is an item of its own. Codex keeps neither, so Trebell's notes of the turn do (WIRE-CODEX-01).
+- **Rules:**
+  - The item is there from the moment the agent asks, so the question keeps its place among the turn's steps. While its card shows in this window the card is its row.
+  - An answer to a `secret` question is kept nowhere: the thread says that one was given.
+  - The question's words up to 4,000 characters, 20 questions of a request with 50 choices each, and up to 20,000 characters of the person's own words.
+  - The classic shows the same item as a finished step, "Asked: Which runner should the new test use?", which opens to the answer.
+- **Checks:**
+  - a. Given a question of Claude Code's with the choices "node --test" and "vitest", when the person picks "vitest", then the thread keeps the question, "You said: vitest" and "Other choices: node --test", also after a reload, and shows no other step for that call.
+  - b. The same for Codex, OpenCode, Muse Code, Cursor, Grok Build and Antigravity.
+  - c. Given a question whose turn is stopped, then it reads "Not answered".
+  - d. Given an answer to a `secret` question, then no frame, no stored turn and no row holds it.
+- **Test hooks:** `data-tb="turn.request"` with `data-tb-state="kept"`; `data-tb="asked.question"`; `data-tb="asked.answer"`; `data-tb="asked.files"`; `data-tb="asked.others"`.
+- **Sources:** `src/asked-questions.mjs`; `keepQuestions`, `src/agent-relay.mjs`; `answer`, `src/codex-threads.mjs`; REQUEST-QUESTION-01; WIRE-SHAPE-02.
+
+### REQUEST-OPEN-01 A question that holds nothing up
+
+- **Milestone:** M2 (Codex).
+- **What the person sees:** the question's card in its place in the turn, with "The work goes on meanwhile. Answer when you like." under its title. The turn goes on beside it, the working line keeps its clock, and the thread's row does not say that it waits. The card stays when the turn ends and folds. An answer given while the turn runs goes into it. One given later goes as the thread's next message, which starts a turn. The question then stays in the thread with its answer (REQUEST-KEPT-01).
+- **States:** waiting, beside a turn that runs or after it / answered / cancelled.
+- **Data:** the request `item/tool/requestUserInput` with `trebellOptional: true`. Codex asks in two ways: a message it sends on its way, with `questions` (each a `title` and its `options`), and a request of its own with `isBlocking: false` (WIRE-CODEX-02).
+- **Rules:**
+  - The answer to a request goes back on that request for as long as Codex waits for it there. Any other answer goes as the person's own message, each part under the question it answers: "Which folder?", then "lib".
+  - Cancel answers nothing and sends nothing.
+  - Questions like this never queue and never hide another: the next question that does hold a turn shows as usual.
+  - A question that asks for a secret is never answered by a message. It goes when Codex stops waiting for it.
+  - The card goes with its thread, or when Trebell stops. The thread then keeps the question as not answered, and the person can still write.
+- **Checks:**
+  - a. Given Codex asks "Which folder?" in a message on its way, then the card shows, the turn goes on and the thread's row reads working, not waiting.
+  - b. Given that turn still runs, when the person picks "lib", then Codex gets "Which folder?" and "lib" in that turn.
+  - c. Given that turn has ended, when the person answers, then the same words start the next turn.
+  - d. Given a request with `isBlocking: false` that Codex still waits for, then the answer goes back on it and no message is sent.
+  - e. Given such a card and a question that holds the turn, then both show.
+- **Test hooks:** `data-tb="request.open"`; `data-tb="question.count"` (REQUEST-QUESTION-01).
+- **Sources:** `askOpen`, `src/codex-threads.mjs`; `tellAgent`, `src/agent-relay.mjs`; `answerMessage`, `src/asked-questions.mjs`; WIRE-CODEX-02.
 
 ### REQUEST-ANSWER-01 Answering a card
 
@@ -152,6 +312,37 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Test hooks:** `data-tb="request.notSent"` with `data-tb="request.sendAgain"`; `data-tb="request.moved"`; `data-tb="turn.request"` with `data-tb-state` (`moved` while the request waits in another window).
 - **Sources:** `src/agent-relay.mjs:947-959`, `:978`, `:990`, `:3106-3107`, `:3111`, `:3130-3138`; WIRE-REQUEST-01; WIRE-FEED-03; `ui/src/App.jsx:715-719`; `ui/src/components/ThreadSidebar.jsx:38-46`; LEDGER-REQ-2, LEDGER-REQ-5, LEDGER-REQ-6, LEDGER-REQ-8, LEDGER-REQ-13, LEDGER-REQ-55, LEDGER-REQ-57.
 
+### REQUEST-REFUSE-01 Saying no, and why
+
+- **Milestone:** M2.
+- **What the person sees:** the approval card of a step has a line to write in, "Say why, or what to do instead". Left empty, the card is as it was. With words in it, its refusing button says so ("Deny with this note", or in the harness's own word, "Reject with this note"), and Enter in the line does the same; Shift+Enter starts a new line. "Deny and stop" refuses the step and stops the turn. The card then reads "Denied, and told the agent: Use yarn here.", or "Denied, and the turn stopped". While such a card waits, a message in the composer can go as the refusal: "Deny with this" beside the send button. In the thread the refused step says "Not run: it was not approved. You said: Use yarn here.", also after a reload.
+- **States:** no words / words to go with the refusal / refused with a note / refused and stopped.
+- **Data:** the request's `trebellRefusal`, what a refusal of it can carry: `note`, `stop`; the answer `{decision:"decline", note}` or `{decision:"decline", stop:true}` (WIRE-REQUEST-01); how each harness gets the note:
+
+  | Harness | The note |
+  |---|---|
+  | Trebell Native | with the refused call's result, which its model reads |
+  | Claude Code | with the refusal's message |
+  | OpenCode 1 and 2 | with the refusal's reason |
+  | Muse Code | with the refusal, where Muse's choice takes one; else into the running turn |
+  | Codex | into the running turn, right after the refusal |
+  | Cursor, Grok Build, Antigravity | as the next message, once the turn ends |
+
+- **Rules:**
+  - The agent always gets the refusal first. A note that cannot go into the turn any more waits in the queue as the next message, and one that cannot be sent at all says so in the thread.
+  - A note is the person's own words, up to 4,000 characters, given to the agent as such. Without one the agent reads what it always did.
+  - Only a refusal carries a note. Allowing a step with words in the line leaves them unsent: they move to the composer.
+  - "Deny and stop" is the turn's Stop (CONV-STOP-01) with this card's refusal: nothing of the turn runs in between.
+  - A card with no turn of its own (a Muse Code workflow's agent) offers no stop, and a note only where Muse takes one. A card that no refusal can explain (a page to open, a device check, a step Codex's reviewer refused already) offers neither.
+- **Checks:**
+  - a. Given a card in each harness, when the person refuses with "Use yarn here.", then the harness gets its refusal and the agent reads the note, by the table.
+  - b. Given a refusal without a note, then what the agent reads is unchanged.
+  - c. Given "Deny and stop", then the turn ends as stopped and the harness is sent nothing more.
+  - d. Given a card and "Use yarn here." in the composer, when the person presses "Deny with this", then the card is refused with it, and the composer is empty.
+  - e. Given a note typed and then "Allow once", then the step runs and the note is in the composer.
+- **Test hooks:** `data-tb="request.note"`; `data-tb="request.stop"`; `data-tb="composer.deny"`.
+- **Sources:** `src/refusal-note.mjs`; `answerApproval`, `src/agent-relay.mjs`; WIRE-REQUEST-01; CONV-STOP-01; COMPOSER-FOLLOW-01.
+
 ### REQUEST-FORM-01 Typed forms and permission questions on the agent socket
 
 - **Milestone:** M1 (refusal), M2 (form card for Native, Claude Code and ACP).
@@ -163,6 +354,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A permission question is the one exception to refusing a request without fields. It needs the relay's own thread id, a server name and a nonblank message, `mode:"form"`, an object schema with an explicit empty properties object and no requirements, and exactly `_meta:{trebell_source:"claude",persist:["session"]}`. A handover can arrive before the list: never offer an Allow until the owner is known to be Claude Code. Refuse a different owner, extra metadata or a missing or malformed schema.
   - Show the server name and the entire message as plain text, then Cancel, Decline, Allow session and Allow once. These follow REQUEST-ANSWER-01, including local Escape for Cancel. Show the same Allow result lines as an approval. Never answer from a thread's access level or an earlier choice. Only Allow session asks the adapter to remember this answer for this server and message; no permission is saved in the window (WIRE-REQUEST-01).
   - Show strings as text fields, numbers and integers as number fields, booleans as checkboxes, a single choice as a list and several choices as a labelled group of checkboxes. Titles and instructions are plain text, never markup. If there is no field title, use its key. Show option titles but send their values.
+  - A yes or no that is not required and has no default is a list with Yes, No and neither, and left alone it is not sent. Choices of one name show their value too. A list of choices followed by an optional text field named after it (`server`, `server_other`) is one question: the field stands under the choices without a heading of its own, and each goes back under its own key. A field of several choices that wants a number of them says so.
   - Use a multiline field for a string default with line feeds. Refuse a default with a carriage return that the field would change. A password field is never collected here, even if optional. Reject a required choice if none of its values can pass the string checks, and a required group if its limit is zero.
   - Check required entries, string lengths and formats, finite numbers, whole numbers, lower and upper bounds, offered choices and selection counts. An address is only text: reject unescaped whitespace, never open or repair it. An empty required selection is missing. Omit empty optional fields. Keep false and zero. Editing clears the problem and the next Submit checks the whole form again.
   - Submit gives `action:"accept"`, the typed `content` of just these fields and `_meta:null`. Decline and Cancel give their own actions with `_meta:null` and no values: omit `content` for ACP, use `content:null` otherwise. Each action, including a local Escape for Cancel, follows REQUEST-ANSWER-01.

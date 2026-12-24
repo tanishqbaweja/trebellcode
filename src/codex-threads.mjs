@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
+import { askedBy } from "./approval-card.mjs";
+import { answerMessage, askedQuestions } from "./asked-questions.mjs";
 import { attachmentName } from "./attachment-line.mjs";
 import { codexLimitReached, codexPause } from "./codex-limits.mjs";
 import { codexErrorNotice, codexThreadSettings } from "./codex-messages.mjs";
+import { codexReviewerFor } from "./codex-policy-adapter.mjs";
 import { ensureRuntimeProject, normalizedPath } from "./codex-projects.mjs";
-import { codexDenial, codexUnanswered, codexWindowRequest } from "./codex-requests.mjs";
+import { codexDenial, codexMessageQuestions, codexUnanswered, codexWindowRequest } from "./codex-requests.mjs";
 import { codexItem, codexTurn, createCodexTimeline, withNotices } from "./codex-timeline.mjs";
 import { guardianDeniedEvent } from "./guardian-denied-event.mjs";
 import { CARRY_ON_TRIGGER, RESTART_TRIGGER } from "./restart-continuation.mjs";
@@ -151,6 +154,12 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     const about=message.params?.threadId??message.params?.conversationId;
     // An app-server runs its threads' sub-agents too, and Trebell tells every window of every thread.
     if(follow.threadId!==null&&about!=null&&String(about)!==follow.threadId){
+      // What a sub-agent of this thread asks is asked here, by its name: its own thread has no window (REQUEST-ASKER-01).
+      if(message.id!=null&&spawnedBy(String(about),follow.threadId)){
+        const {agentNickname:name,agentRole:role}=metaOf(String(about));
+        return void answer(follow,message,askedBy({name,about:role})).catch(error=>log("A Codex request could not be answered: "+plainly(error)));
+      }
+      if(message.method==="serverRequest/resolved"&&spawnedBy(String(about),follow.threadId))return withdraw(follow,message.params?.requestId);
       if(message.id!=null)follow.window.send({id:message.id,error:{code:-32601,message:`Unsupported Trebell client request: ${message.method}`}});
       return;
     }
@@ -158,6 +167,11 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     if(message.method==="serverRequest/resolved")return withdraw(follow,message.params?.requestId);
     if(follow.held){follow.held.push(message);return}
     apply(follow,message);
+  }
+  // Whether a thread is a sub-agent's that this thread, or one it spawned, started.
+  function spawnedBy(threadId,parent){
+    let id=metaOf(threadId).parentThreadId;for(let depth=0;id&&depth<8;depth++){if(String(id)===parent)return true;id=metaOf(String(id)).parentThreadId}
+    return false;
   }
   function release(follow){
     while(follow.held?.length){const message=follow.held.shift();if(apply(follow,message,true)===false)return}
@@ -185,6 +199,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     switch(method){
       case "turn/started":waitsNoMore(follow);follow.begun.add(String(params.turn?.id));leaveRefused(follow);break;
       case "item/autoApprovalReview/completed":if(params.review?.status==="denied")void refused(follow,params).catch(error=>log("A refused Codex step could not be allowed: "+plainly(error)));break;
+      case "item/completed":{const questions=codexMessageQuestions(params.item);if(questions.length)queueMicrotask(()=>void askOpen(follow,{turnId:params.turnId,itemId:params.item.id,questions}).catch(error=>log("A Codex question could not be asked: "+plainly(error))));break}
       case "thread/status/changed":follow.status=params.status;break;
       case "thread/name/updated":snapshot(threadId,{name:params.threadName??params.name??null});send("thread/name/updated",{threadId,name:params.threadName??params.name??null});touch(threadId);return;
       case "thread/settings/updated":settle(threadId,params);return;
@@ -306,7 +321,9 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     if(note.wentOn)Object.assign(wire,{status:"completed",error:null,wentOn:true});
     else if(note.cancelled&&wire.status==="failed")Object.assign(wire,{status:"cancelled",error:null});
     else if(wire.error?.usageLimit&&note.limit)wire.error={...wire.error,limit:note.limit};
-    return {...wire,items:withNotices(wire.items,[...(note.notices||[]),...(note.unread||[])])};
+    // A question that no card asks any more was not answered: its app-server went, or Trebell started again.
+    const kept=(note.notices||[]).map(item=>item.type==="question"&&item.state==="waiting"&&!questions.has(item.id)?{...item,state:"unanswered"}:item);
+    return {...wire,items:withNotices(wire.items,[...kept,...(note.unread||[])])};
   }
   const via=(threadId,method,params)=>{const live=follows.get(threadId);return live&&!live.closed?live.ready.then(()=>call(live,method,params)):read(threadId,method,params)};
   async function turns(threadId,{limit=TURNS_READ,cursor=null,sortDirection="desc",itemsView="full"}={}){
@@ -340,24 +357,62 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   }
 
   // ---- Codex's requests of the person
-  async function answer(follow,message){
+  // The questions whose cards wait, by the item that keeps each.
+  const questions=new Map();
+  // What Codex asks stays in its turn with the person's answer (REQUEST-KEPT-01). Codex keeps neither, so Trebell's notes of the turn do.
+  function keepAsked(follow,{turnId,itemId},asks){
+    const {threadId,timeline}=follow,id=`question-${text(itemId)||randomUUID()}`;if(questions.has(id))return null;
+    const put=answers=>{
+      const item={type:"question",id,...askedQuestions(asks,answers)},live=timeline.running()===text(turnId),frames=live?timeline.keep(item):[{method:"item/completed",params:{threadId,turnId,item,completedAtMs:now()}}];
+      const held=notes.get(threadId,turnId)?.notices||[],old=held.find(notice=>notice.id===id),entry={...item,after:old?old.after:live?timeline.before(id):null};
+      notes.keep(threadId,turnId,{notices:old?held.map(notice=>notice===old?entry:notice):[...held,entry].slice(-20)});
+      emit(follow,frames);
+    };
+    questions.set(id,threadId);put();
+    return {id,settle:answers=>{if(questions.delete(id))put(answers??null)}};
+  }
+  // A question Codex goes on working beside (REQUEST-OPEN-01): of a message it sent on its way, or a request it says does not hold the turn.
+  // Its card waits beside the turn and outlives it. The answer goes back on the request for as long as Codex waits for it there (reply),
+  // else as the person's words: into the turn that runs, or as the thread's next message.
+  const openCards=new Map();
+  async function askOpen(follow,{turnId,itemId,questions:asks,reply=()=>false}){
+    const {threadId}=follow,kept=keepAsked(follow,{turnId,itemId},asks);if(!kept)return;
+    const asked=ask({threadId,turnId:turnId??null,method:"item/tool/requestUserInput",params:{threadId,itemId:kept.id,trebellOptional:true,questions:asks},permissionMode:metaOf(threadId).permissionProfile||"supervised"});
+    openCards.set(kept.id,{threadId,asked});
+    const given=await asked.answer.catch(()=>null);openCards.delete(kept.id);kept.settle(given?.answers);
+    const words=answerMessage(asks,given?.answers);
+    if(!reply(given?.answers?given:{answers:{}})&&words)await asked.say(words);
+  }
+  const leaveOpen=threadId=>{for(const card of openCards.values())if(card.threadId===threadId)card.asked.cancel()};
+  // asker: the line that names the sub-agent a request comes from. Its turn and its steps are its own thread's, not this one's.
+  async function answer(follow,message,asker=""){
     const {id,method,params}=message,key=JSON.stringify(id),reply=result=>{if(!follow.closed)follow.window.send({id,...result})};
     // The relay looks at a request before it passes it on, so its withdrawal can come first.
     if(follow.resolved.delete(key))return;
-    const request=codexWindowRequest({method,params});
+    const request=codexWindowRequest({method,params}),turnId=asker?follow.timeline?.running()??null:params?.turnId??null;
+    // A refusal's words would go to this thread's agent, not to the sub-agent that asked, and a Stop would end more than its step.
+    if(request&&asker)request.params={...request.params,trebellRefusal:undefined,turnId,...(request.method==="item/tool/requestApproval"?{reason:[asker,request.params.reason].filter(Boolean).join("\n")}:{trebellAsker:asker})};
     if(!request&&method!=="item/tool/call")return reply({error:{code:-32601,message:`Unsupported Trebell client request: ${method}`}});
-    const asked=ask({threadId:follow.threadId,turnId:params?.turnId??null,method:request?.method??method,params:request?.params??params,permissionMode:metaOf(follow.threadId).permissionProfile||"supervised"});
+    const asks=request?.method==="item/tool/requestUserInput"?request.params.questions:null;
+    // A secret is only ever an answer to its request, never a message, so that question goes when Codex stops waiting for it.
+    if(asks&&request.params.trebellOptional&&!asks.some(question=>question.secret))return askOpen(follow,{turnId,itemId:params.itemId,questions:asks,reply:given=>{
+      if(follow.closed||follow.resolved.delete(key))return false;
+      reply({result:request.answer(given)});return true;
+    }});
+    const kept=asks&&turnId?keepAsked(follow,{turnId,itemId:params.itemId},asks):null;
+    const asked=ask({threadId:follow.threadId,turnId,method:request?.method??method,params:{...(request?.params??params),...(kept?{itemId:kept.id}:{})},permissionMode:metaOf(follow.threadId).permissionProfile||"supervised"});
     follow.asks.set(key,asked);
     // The step a card is about says that it waits, as every harness's does (CONV-LIVE-02).
-    const step={itemId:params?.itemId??params?.callId??null,server:params?.serverName??null},waits=on=>{if(request?.method==="item/tool/requestApproval")emit(follow,follow.timeline.awaits(step,on))};
-    asked.over=()=>waits(false);waits(true);
+    const step={itemId:params?.itemId??params?.callId??null,server:params?.serverName??null},waits=on=>{if(request?.method==="item/tool/requestApproval"&&!asker)emit(follow,follow.timeline.awaits(step,on))};
+    asked.over=()=>{waits(false);kept?.settle(null)};waits(true);
     let result;
     try{
-      const given=await asked.answer;if(!follow.asks.has(key))return;
+      const given=await asked.answer;if(!follow.asks.has(key))return kept?.settle(null);
+      kept?.settle(given?.answers);
       if(!request)result=given;
       else result=request.answer(given,request.verify&&given?.decision==="accept"?await call(follow,"userVerification/verify",request.verify,{timeoutMs:5*60_000}).then(verified=>verified?.proof):undefined);
     }catch(error){
-      if(!follow.asks.has(key))return;
+      kept?.settle(null);if(!follow.asks.has(key))return;
       result=request?codexUnanswered({method,params}):{contentItems:[{type:"inputText",text:plainly(error)||"The window could not run this tool."}],success:false};
     }
     follow.asks.delete(key);waits(false);reply({result});
@@ -451,11 +506,17 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     const names=new Map(files.map(part=>[String(part.path),part.name])),texts=new Map(((await documentTexts?.(files.map(part=>String(part.path))).catch(()=>null))||[]).filter(file=>file?.textPath).map(file=>[String(file.path),String(file.textPath)]));
     return turnInput("codex",words,files.map(part=>part.path),{displayName:path=>attachmentName(names.get(path)||path),textPath:path=>texts.get(String(path))??null});
   }
-  async function steer(threadId,{input,expectedTurnId},{clientId=null}={}){
+  async function steer(threadId,{input,expectedTurnId,permissionProfile=null},{clientId=null}={}){
     const made=await follow(threadId),turnId=text(expectedTurnId)||made.timeline.running();
     // A message into a turn that waits for a model ends the wait: it goes on with that message (src/turn-submit.mjs goesNext).
     if(made.timeline.held()?.id===turnId&&waitsNoMore(made))emit(made,made.timeline.letGo("wentOn"));
     if(!turnId||made.timeline.running()!==turnId)throw fault("Codex has no such turn running.",-32602);
+    // The level the message goes with holds at once for who answers what the turn still asks. How much Codex asks by itself changes only
+    // with its next turn.
+    if(permissionProfile&&permissionProfile!==metaOf(threadId).permissionProfile){
+      state.updateThreadMeta(threadId,{permissionProfile});
+      await using(made,()=>call(made,"turn/settings/update",{threadId,turnId,approvalsReviewer:codexReviewerFor(permissionProfile)})).catch(error=>log("Codex kept the reviewer of its running turn: "+plainly(error)));
+    }
     const given=await forEars(threadId,await queuedInput(input),metaOf(threadId).codexSettings?.model),steered=await using(made,()=>call(made,"turn/steer",{threadId,expectedTurnId:turnId,input:given,...(clientId?{clientUserMessageId:clientId}:{})}));
     if(clientId){keepTaken(clientId,threadId,turnId);emit(made,made.timeline.sentIn({clientId,input:given}))}
     return {turnId:text(steered?.turnId)||turnId};
@@ -689,7 +750,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     /** A window shows the list. Codex's threads are read into it where Codex runs already, else once the person opens one of them. */
     windowOpened(){if(atHand())refreshSoon()},
     noticed(threadId){if(!closing&&!follows.has(threadId)&&owns(threadId))follow(threadId).catch(error=>log("A Codex thread could not be followed: "+plainly(error)))},
-    forget(threadId){follows.get(threadId)?.window.close();notes.forget(threadId)},
+    forget(threadId){leaveOpen(threadId);follows.get(threadId)?.window.close();notes.forget(threadId)},
     following:()=>[...follows.keys()],
     close(){closing=true;clearInterval(sweep);for(const follow of [...follows.values()])follow.window.close()},
   };

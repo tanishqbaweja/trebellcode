@@ -112,6 +112,16 @@ test("Always allow in this workspace answers with Muse's own rule, and each choi
   assert.deepEqual(asking.museCardButtons([{choiceId:"keep",label:"Keep out",decision:"deniedPolicyAmendment",scope:"localPersistent"},{choiceId:"n",label:"Deny",decision:"denied",scope:"once"},{choiceId:"later",label:"Later",decision:"approvedSomeday",scope:"once"}]),[{decision:"declineAlways",label:"Keep out"},{decision:"decline",label:"Deny"}],"a rule that keeps it out is a button of its own beside Reject, and no choice of a decision Trebell does not know shows");
 });
 
+test("REQUEST-REFUSE-01: a note with a refusal goes to Muse's model where Muse's choice takes one, and is left to the relay where it does not",async()=>{
+  for(const [takes,feedback] of [[true,"Use yarn here."],[false,undefined]]){
+    const fixture=await startSession({approve:()=>({decision:"decline",note:"Use yarn here."})}),{running,turnId,sid}=await runningTurn(fixture);
+    fixture.muse.notify("approval/requested",shellApproval(sid,turnId,{availableChoices:[RECORDED_CHOICES[0],{...RECORDED_CHOICES[2],acceptsFeedback:takes}]}));
+    const {params}=await fixture.muse.next("approval/decide");
+    assert.deepEqual([params.choiceId,params.feedback,fixture.asks[0].request.takesNote],["abort",feedback,takes]);
+    complete(fixture,turnId);await running;await fixture.session.close();
+  }
+});
+
 // Muse's own choices of a shell stage that offers a saved rule keeping the command out and no plain Reject but abort.
 const KEEP_OUT_CHOICES=[RECORDED_CHOICES[0],{choiceId:"deny_local_prefix",label:"Always reject in this workspace: touch ...",decision:"deniedPolicyAmendment",scope:"localPersistent",rulePreview:"Always reject in this workspace: touch ..."},RECORDED_CHOICES[2]];
 test("a decline Trebell makes itself never saves a rule that keeps the command out: its policy's or the window's Reject, no window to ask in and a stop take Muse's abort, a stage with no other Reject stops the turn, and only the person's own click on the rule saves it",async()=>{
@@ -545,8 +555,8 @@ test("through the relay, Muse's approval is the approval card with Muse's own ch
     const [card]=relay.requests;
     assert.equal(card.method,"item/tool/requestApproval");
     assert.deepEqual(card.params.approvalOptions,[{decision:"accept",label:"Allow once"},{decision:"acceptAlways",label:"Always allow in this workspace: touch ..."},{decision:"decline",label:"Reject"}]);
-    assert.deepEqual([card.params.threadId,card.params.reason,card.params.toolCall.title,card.params.toolCall.kind],[thread.id,"touch trebell-approved.txt","touch trebell-approved.txt","execute"]);
-    assert.deepEqual([card.params.trebellTitle,card.params.command],[undefined,undefined],"a command's card keeps the card's own title, its command said once");
+    assert.deepEqual([card.params.threadId,card.params.toolCall.title,card.params.toolCall.kind],[thread.id,"touch trebell-approved.txt","execute"]);
+    assert.deepEqual([card.params.trebellTitle,card.params.reason,card.params.command],[undefined,undefined,"touch trebell-approved.txt"],"a command's card keeps the card's own title, its command said once");
     const [decide]=await relay.frames("approval/decide");
     assert.deepEqual([decide.params.choiceId,decide.params.requirementId.sourceIndex],["allow_once",0]);
     assert.equal(relay.reply(thread.id),"APPROVED");

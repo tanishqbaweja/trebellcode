@@ -80,10 +80,28 @@ test("Plan mode asks before a write in Full access and in Auto, and an ask rule 
   assert.equal(published.behavior,"allow");
   assert.equal(requests.length,1,"Auto asks what the person's own ask rule asks for");assert.equal(requests[0].askUser,true);
   assert.equal(requests[0].params.prompt,`${LEAD.rule}: Bash: npm publish --tag next`);
-  // Auto still runs what no ask rule or plan mode holds back, as before.
-  assert.equal((await canUse("Bash",{command:"node scripts/check-limits.mjs"},{toolUseID:"check-1",suggestions:[]})).behavior,"allow");
-  assert.equal(requests.length,1);
   await session.close();
+});
+
+test("REQUEST-LEVEL-02: in Auto what Claude Code's own reviewer leaves goes to the person, and one that runs without it has its routine steps let through by Trebell",async()=>{
+  const routine={command:"node scripts/check-limits.mjs"},push={command:"git push origin main"},once={suggestions:[]};
+  const {session,requests,canUse}=await claudeSession({permissionMode:"auto",answers:["accept","decline"]});
+  assert.equal(session.live.permissionMode,"auto");
+  assert.equal((await canUse("Bash",routine,{...once,toolUseID:"check-1"})).behavior,"allow");
+  assert.equal((await canUse("Bash",push,{...once,toolUseID:"push-1"})).behavior,"deny");
+  assert.deepEqual(requests.map(request=>[request.params.input.command,request.askUser]),[[routine.command,true],[push.command,true]],"asked, whatever Trebell would think of it");
+  await session.close();
+  // No auto mode here (an administrator's setting, or a Claude Code without one): it runs in its default mode and asks about each step.
+  const fallen=scriptedClaudeSdk({init:{permissionMode:"default"}}),asked=[],plain=new ClaudeAgentSession({cwd:"/repo",sdk:fallen.sdk,permissionMode:"auto",onUpdate:()=>{},onPermission:async request=>{asked.push(request);return "decline"}});
+  await plain.start();await plain.prompt([{type:"text",text:"go"}]);
+  const use=(...args)=>fallen.calls.at(-1).options.canUseTool(...args);
+  assert.equal((await use("Bash",routine,{...once,toolUseID:"check-2"})).behavior,"allow");
+  assert.equal((await use("Edit",EDIT,{...once,toolUseID:"edit-2"})).behavior,"allow");
+  assert.equal(asked.length,0,"routine steps pass");
+  assert.equal((await use("Bash",push,{...once,toolUseID:"push-2"})).behavior,"deny");
+  assert.equal((await use("mcp__github__create_issue",{title:"Bug"},{...once,toolUseID:"issue-2"})).behavior,"deny");
+  assert.deepEqual(asked.map(request=>[request.params.toolName,request.askUser??false]),[["Bash",false],["mcp__github__create_issue",false]]);
+  await plain.close();
 });
 
 // An administrator's disableBypassPermissionsMode: Claude Code opens a Full access thread in a lower mode and says so at init, and asks

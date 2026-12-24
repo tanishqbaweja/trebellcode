@@ -516,6 +516,45 @@ test("Grok Auto sends what Grok asks about to the user with Grok's choices",asyn
   assert.deepEqual(reply(await fx.log(),"session/request_permission"),{outcome:{outcome:"selected",optionId:"allow-edits-session"}});
 });
 
+// Antigravity has no reviewer of its own in its default mode, so Trebell looks at each step it asks about; Cursor's --auto-review has let
+// the routine ones through already. A request names only what changed since the call's last frame, so the command can be in that one.
+test("REQUEST-LEVEL-02: in Auto Antigravity's routine steps go on and the others come to the person, and whatever Cursor asks about does",async t=>{
+  const options=[{optionId:"allow",name:"Allow",kind:"allow_once"},{optionId:"deny",name:"Deny",kind:"reject_once"}];
+  const run=(toolCallId,command,extra={})=>({toolCallId,title:"Run command?",kind:"execute",status:"pending",rawInput:command,...extra});
+  const calls=root=>[
+    run("test",{CommandLine:"npm test",Cwd:root}),run("push",{CommandLine:"npm test && git push",Cwd:root}),run("unnamed",{Explanation:"Tidy up"}),
+    {toolCallId:"edit",title:"Run replace_file_content?",kind:"edit",content:[{type:"diff",path:join(root,"notes.txt"),oldText:"one",newText:"ONE"}],rawInput:{TargetFile:join(root,"notes.txt")}},
+    {toolCallId:"hook",title:"Run write_to_file?",kind:"edit",rawInput:{TargetFile:join(root,".git","hooks","pre-commit"),CodeContent:"x"}},
+    {toolCallId:"outside",title:"Run write_to_file?",kind:"edit",rawInput:{TargetFile:join(root,"..","elsewhere.txt"),CodeContent:"x"}},
+    {toolCallId:"tool",title:"Run create_issue?",kind:"other",rawInput:{title:"Bug"}},
+  ];
+  const agy=await scenario(t,root=>({...ANTIGRAVITY,prompts:[{steps:calls(root).map(toolCall=>({request:{method:"session/request_permission",params:{sessionId:"$sessionId",toolCall,options}}}))}]}));
+  const asked=[],{session}=harness(t,agy,{runtime:"antigravity",permissionMode:"auto",onPermission:async request=>{asked.push([request.params.toolCall.toolCallId,request.askUser]);return "decline"}});
+  await session.start();await session.prompt([{type:"text",text:"go"}]);
+  assert.deepEqual(asked,[["push",false],["unnamed",false],["hook",false],["tool",false]],"the person is asked about these alone");
+  assert.deepEqual((await agy.log()).filter(entry=>entry.reply==="session/request_permission").map(entry=>entry.message.outcome.optionId),["allow","deny","deny","allow","deny","deny","deny"]);
+  const cursor=await scenario(t,{...CURSOR,prompts:[{steps:[
+    {update:{sessionUpdate:"tool_call",toolCallId:"c1",title:"`npm test`",kind:"execute",status:"pending",rawInput:{command:"npm test"}}},
+    {request:{method:"session/request_permission",params:{sessionId:"$sessionId",toolCall:{toolCallId:"c1",title:"`npm test`"},options}}},
+  ]}]});
+  const seen=[],own=harness(t,cursor,{runtime:"cursor",permissionMode:"auto",onPermission:async request=>{seen.push([request.askUser,request.params.toolCall.kind,request.params.toolCall.rawInput.command]);return "accept"}});
+  await own.session.start();await own.session.prompt([{type:"text",text:"go"}]);
+  assert.deepEqual(seen,[[true,"execute","npm test"]],"with the command its call named before");
+});
+
+test("REQUEST-LEVEL-01: at Auto-accept edits an ACP harness's edit passes when its call names a file of the project, before the request or in it",async t=>{
+  const options=[{optionId:"once",kind:"allow_once"},{optionId:"no",kind:"reject_once"}],ask=toolCall=>({request:{method:"session/request_permission",params:{sessionId:"$sessionId",toolCall,options}}});
+  const fx=await scenario(t,root=>({...GROK,prompts:[{steps:[
+    {update:{sessionUpdate:"tool_call",toolCallId:"e1",title:"Edit a.js",kind:"edit",status:"pending",rawInput:{file_path:join(root,"a.js"),old_string:"1",new_string:"2"}}},ask({toolCallId:"e1",title:"Edit a.js",kind:"edit"}),
+    ask({toolCallId:"e2",title:"Edit b.js",kind:"edit",locations:[{path:join(root,"b.js")}]}),
+    ask({toolCallId:"e3",title:"Edit the file",kind:"edit"}),ask({toolCallId:"r1",title:"npm test",kind:"execute",rawInput:{command:"npm test"}}),
+  ]}]}));
+  const asked=[],{session}=harness(t,fx,{runtime:"grok",permissionMode:"edits",onPermission:async request=>{asked.push(request.params.toolCall.toolCallId);return "decline"}});
+  await session.start();await session.prompt([{type:"text",text:"edit"}]);
+  assert.deepEqual(asked,["e3","r1"],"an edit that names no file, and a command");
+  assert.deepEqual((await fx.log()).filter(entry=>entry.reply==="session/request_permission").map(entry=>entry.message.outcome.optionId),["once","once","no","no"]);
+});
+
 test("a Grok usage limit fails the turn with the limit message and Grok's detail",async t=>{
   const fx=await scenario(t,{...GROK,prompts:[{steps:[{notify:{method:"_x.ai/session/prompt_complete",params:{sessionId:"$sessionId",promptId:"$promptId",stopReason:"rate_limit",agentResult:null}}}],error:{code:-32003,message:"Rate limited",data:"API error (status 429): You've used all the included free usage."}}]});
   const {session}=harness(t,fx,{runtime:"grok"});
@@ -863,6 +902,25 @@ async function relayHarness(t,kind,fx,{runtimeManager=scenarioRuntimeManager(kin
   return {ws,rpc,next,threadStore};
 }
 
+// The person reads what the agent wants to do, not only the title it gave the request (P-003).
+for(const [kind,setup] of [["cursor",CURSOR],["grok",GROK],["antigravity",ANTIGRAVITY]])test(`REQUEST-APPROVAL-01: a request of ${kind} shows the command it wants to run, also one its call named before, and the lines it wants to change`,async t=>{
+  const options=[{optionId:"once",name:"Allow",kind:"allow_once"},{optionId:"no",name:"Reject",kind:"reject_once"}],ask=toolCall=>({request:{method:"session/request_permission",params:{sessionId:"$sessionId",toolCall,options}}});
+  const fx=await scenario(t,root=>({...setup,prompts:[{steps:[
+    {update:{sessionUpdate:"tool_call",toolCallId:"c1",title:"Run the checks",kind:"execute",status:"pending",rawInput:kind==="antigravity"?{CommandLine:"git push \u202Eorigin",Cwd:root}:{command:"git push \u202Eorigin"}}},ask({toolCallId:"c1",title:"Run the checks"}),
+    ask({toolCallId:"e1",title:"Edit the notes",kind:"edit",content:[{type:"diff",path:join(root,"notes.txt"),oldText:"one\n",newText:"ONE\n"}],locations:[{path:join(root,"notes.txt")}]}),
+    ask({toolCallId:"w1",title:"Write the notes",kind:"edit",rawInput:{TargetFile:join(root,"notes.txt"),CodeContent:"two\n"}}),
+  ]}]}));
+  await writeFile(join(fx.root,"notes.txt"),"one\n");
+  const {ws,rpc,next}=await relayHarness(t,kind,fx),asked=[];
+  ws.on("message",raw=>{const message=JSON.parse(String(raw));if(message.method==="item/tool/requestApproval"){asked.push(message.params);ws.send(JSON.stringify({id:message.id,result:{decision:"decline"}}))}});
+  const {thread}=await rpc("thread/start",{cwd:fx.root,approvalPolicy:"on-request",sandbox:"workspace-write"}),done=next(message=>message.method==="turn/completed");
+  await rpc("turn/start",{threadId:thread.id,input:[{type:"text",text:"go"}]});await done;
+  const [command,edit,write]=asked,lines=[{path:"notes.txt",kind:"update",movePath:null,added:1,removed:1,lines:["-one","+ONE"],more:0}];
+  assert.deepEqual([command.reason,command.command,command.trebellCommand],["Run the checks","git push [U+202E right-to-left override]origin",["git push ",{hidden:"right-to-left override",code:"U+202E"},"origin"]]);
+  assert.deepEqual([edit.reason,edit.trebellFileChanges,edit.command],["Edit the notes",lines,undefined]);
+  assert.deepEqual(write.trebellFileChanges,[{...lines[0],lines:["-one","+two"]}],"a whole new text is shown as what it changes in the file that is there");
+});
+
 test("An ACP form keeps the relay's thread when classic closes, even if the harness gives another id",async t=>{
   const method="mcpServer/elicitation/request",params={sessionId:"$sessionId",message:"Which board?",requestedSchema:{type:"object"}};
   const steps=[params,{...params,threadId:"not-the-owner"}].map(params=>({request:{method:"session/elicitation",params}}));
@@ -898,7 +956,7 @@ test("Stop withdraws an ACP harness's waiting approval card and answers the harn
   const request=await approval;
   // Re-pinned: Grok's options here have no names, so they read in Trebell's words, in Grok's order, then the stop.
   assert.deepEqual(request.params.approvalOptions.map(option=>option.label),["Allow this time","Don't allow","Cancel this request"]);
-  assert.deepEqual([request.params.reason,request.params.trebellTitle,request.params.command],["Run tests",undefined,undefined],"an ACP harness's card keeps the card's own title and its harness's words");
+  assert.deepEqual([request.params.reason,request.params.trebellTitle,request.params.command],["Run tests",undefined,"npm test"],"an ACP harness's card keeps the card's own title and its harness's words, and shows the command");
   const resolved=next(message=>message.method==="serverRequest/resolved"),completed=next(message=>message.method==="turn/completed");
   await rpc("turn/interrupt",{threadId});
   assert.deepEqual((await resolved).params,{requestId:request.id,threadId});

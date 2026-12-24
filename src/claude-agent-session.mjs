@@ -17,6 +17,8 @@ import { NativeAttachedFiles } from "./native-attached-files.mjs";
 import { attachmentName, linkedFileLine, PROMPT_AUDIO_PATH, PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { normalizePermissionMode, permissionDisposition, permissionRefusalWords } from "./permission-policy.mjs";
+import { askedBy } from "./approval-card.mjs";
+import { answerOf, saidWhy } from "./refusal-note.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { retryNotice } from "./retry-notice.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
@@ -1150,6 +1152,8 @@ export class ClaudeAgentSession{
       ...(this.agent?{agent:this.agent}:{}),
       ...(this.reasoningEffort?{effort:this.reasoningEffort}:{}),
       thinking:{type:"adaptive",display:"summarized"},
+      // Claude Code draws a sketch beside the choices of its questions only for an app that shows them, as Trebell's question card does.
+      toolConfig:{askUserQuestion:{previewFormat:"markdown"}},
       settings,
       ...(directories.length?{additionalDirectories:directories}:{}),
       includePartialMessages:true,
@@ -1164,7 +1168,7 @@ export class ClaudeAgentSession{
     // that wait on their subagent (no result yet); subagentMoves: the moves to the background steers asked for, by call. id: what the
     // turn keys of its background tasks' rows start with (#taskRow). costBase and modelBase: the process's running cost and per-model
     // totals as its last result gave them (#usage).
-    const live={id:randomUUID(),query:runtime,input,key,fork,proc,resumed:!fork&&this.startedOnce?this.sessionId:null,closed:false,sawInit:false,echoes:false,costBase:0,modelBase:{},backgroundTasks:new Map(),foregroundSubagents:new Set(),subagentMoves:new Map(),permissionMode:policy.permissionMode,openedPermissionMode:policy.permissionMode,failure:null,stopped:false,pump:null,workTree:new Map(),treeTimer:null,treeListing:null,treeListedAt:0};
+    const live={id:randomUUID(),query:runtime,input,key,fork,proc,resumed:!fork&&this.startedOnce?this.sessionId:null,closed:false,sawInit:false,echoes:false,costBase:0,modelBase:{},backgroundTasks:new Map(),subagents:new Map(),foregroundSubagents:new Set(),subagentMoves:new Map(),permissionMode:policy.permissionMode,openedPermissionMode:policy.permissionMode,failure:null,stopped:false,pump:null,workTree:new Map(),treeTimer:null,treeListing:null,treeListedAt:0};
     holder.live=live;this.live=live;
     live.pump=this.#pump(live);
     Promise.resolve(runtime.initializationResult?.()).then(init=>{
@@ -1540,7 +1544,15 @@ export class ClaudeAgentSession{
     if(type==="system"&&subtype==="ui_panes"){this.#paneAsksForInput(live,message);return}
     if(type==="system"&&subtype==="api_retry"){this.#apiRetry(live,message);return}
     if(type==="system"&&subtype==="background_tasks_changed"){this.#backgroundTasks(live,message);return}
-    if(type==="system"&&subtype==="task_started"){this.#followCommand(message);return}
+    if(type==="system"&&subtype==="task_started"){
+      this.#followCommand(message);
+      // A subagent's own requests name it by its id (canUseTool's agentID), and its cards by its kind and its task.
+      if(message.subagent_type||message.task_type==="local_agent"){
+        live.subagents.set(String(message.task_id),{name:message.subagent_type,about:message.description});
+        if(live.subagents.size>500)live.subagents.delete(live.subagents.keys().next().value);
+      }
+      return;
+    }
     // A background task's end (its task_notification: completed, failed or stopped), which wakes Claude to report it.
     if(type==="system"&&subtype==="task_notification"){if(TASK_ENDS.has(message.status)&&!message.ambient&&!message.skip_transcript)this.#workEnds(live);return}
     // An MCP server confirmed that what a link it asked the person to open was for is done (#elicitation's url mode), as an ACP
@@ -1879,12 +1891,15 @@ export class ClaudeAgentSession{
     return card.signal;
   }
   async #decideTool(toolName,input,options={},live=null){
-    const toolUseID=options?.toolUseID,signal=options?.signal||null,withdrawn=this.#cardSignal(signal,live);
+    const toolUseID=options?.toolUseID,signal=options?.signal||null,withdrawn=this.#cardSignal(signal,live),agentID=options?.agentID?String(options.agentID):"";
+    // A request reaches Trebell apart from Claude Code's messages, and can overtake the one that says what its subagent is.
+    for(let turns=5;turns>0&&agentID&&live&&!live.subagents.has(agentID);turns--)await new Promise(resolve=>setImmediate(resolve));
+    const asker=agentID?askedBy(live?.subagents.get(agentID)):"";
     if(toolName==="AskUserQuestion"){
       const questions=Array.isArray(input?.questions)?input.questions:[];
       let answers=null;
       if(this.onQuestion&&questions.length){
-        try{answers=await untilAborted(this.onQuestion({toolName,input,options,...(withdrawn?{signal:withdrawn}:{})}),signal,null)}catch{answers=null}
+        try{answers=await untilAborted(this.onQuestion({toolName,input,options,toolCallId:toolUseID,...(asker?{asker}:{}),...(withdrawn?{signal:withdrawn}:{})}),signal,null)}catch{answers=null}
       }
       const mapped=options?.signal?.aborted?null:claudeQuestionAnswers(questions,answers);
       if(!mapped)return {behavior:"deny",message:CLAUDE_QUESTIONS_UNANSWERED,toolUseID};
@@ -1915,11 +1930,12 @@ export class ClaudeAgentSession{
       if(toolUseID){this.refusedCalls.set(toolUseID,words);if(this.refusedCalls.size>500)this.refusedCalls.delete(this.refusedCalls.keys().next().value)}
       return {behavior:"deny",message:"Not run: "+words,toolUseID};
     }
-    // What Claude Code forwards in Full access, in Plan mode (whatever plan mode does not allow) or for an ask rule in any mode (the
-    // SDK's matchedAskRule: the person's own wish to be asked) is the person's to decide: askUser
-    // keeps the relay from accepting it for Trebell's policy.
-    const fullAccess=this.permissionMode==="full";
-    const askUser=fullAccess||this.collaborationMode==="plan"||Boolean(rule);
+    // What Claude Code forwards in Full access, in Plan mode (whatever plan mode does not allow), in its own auto mode (which lets routine
+    // steps through by itself) or for an ask rule in any mode (the SDK's matchedAskRule: the person's own wish to be asked) is the
+    // person's to decide: askUser keeps the relay from accepting it for Trebell's policy. A Claude Code that offers no auto mode runs in
+    // its default one, asks about each step, and Trebell lets the routine ones through (src/policy-engine.mjs).
+    const fullAccess=this.permissionMode==="full",reviewsItself=this.permissionMode==="auto"&&(this.live?.permissionMode??"auto")==="auto";
+    const askUser=fullAccess||reviewsItself||this.collaborationMode==="plan"||Boolean(rule);
     if(disposition==="allow"&&!askUser)return {behavior:"allow",updatedInput:input,toolUseID};
     const once=options?.suppressAlwaysAllowRule===true||options?.defaultToNo===true;
     const choices=[
@@ -1929,16 +1945,17 @@ export class ClaudeAgentSession{
     ];
     const prompt=claudePermissionPrompt(toolName,input,options),liveMode=this.live?.permissionMode||null;
     const lead=claudeAskLead({fullAccess,planMode:this.collaborationMode==="plan"||liveMode==="plan",liveMode,rule});
-    let decision="decline";
+    let decision="decline",note="";
     try{
-      decision=await untilAborted(this.onPermission?.({
-        method:"claude/canUseTool",
+      ({decision,note}=answerOf(await untilAborted(this.onPermission?.({
+        method:"claude/canUseTool",takesNote:true,
         params:{toolCall:{title:plainText(options?.title)||plainText(options?.displayName)||toolName,toolCallId:toolUseID,rawInput:input,kind:toolKind(toolName)},toolName,input,prompt:lead?`${lead}: ${prompt}`:prompt},
         options:choices,
+        ...(asker?{asker}:{}),
         ...(askUser?{askUser:true}:{}),
         ...(once?{approvalOptions:CLAUDE_ONCE_OPTIONS.map(option=>({...option}))}:{}),
         ...(withdrawn?{signal:withdrawn}:{}),
-      }),signal,"cancel")||"decline";
+      }),signal,"cancel")));
     }catch{decision="decline"}
     // A request decided once is never granted for the session, whatever the answer asks.
     if(once&&decision==="acceptForSession")decision="accept";
@@ -1953,6 +1970,6 @@ export class ClaudeAgentSession{
     }
     if(decision==="accept")return {behavior:"allow",updatedInput:input,toolUseID,decisionClassification:"user_temporary"};
     if(decision==="cancel")return {behavior:"deny",message:CLAUDE_CALL_CANCELLED,toolUseID,decisionClassification:"user_reject",interrupt:true};
-    return {behavior:"deny",message:CLAUDE_CALL_DENIED,toolUseID,decisionClassification:"user_reject"};
+    return {behavior:"deny",message:saidWhy(CLAUDE_CALL_DENIED,note),toolUseID,decisionClassification:"user_reject"};
   }
 }

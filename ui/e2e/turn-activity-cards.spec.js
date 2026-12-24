@@ -133,7 +133,7 @@ const liveCardFrames=page=>page.evaluate(()=>{window.__watching=false;return win
 
 test("a relay turn's steps move to a closed card of their own when the next turn starts, toggle in place and return after a reload",async({page})=>{
   test.setTimeout(150_000);
-  const harness=await startRelayHarness({replies:[
+  const harness=await startRelayHarness({access:"full",replies:[
     {toolCalls:[writeFileCall("card-write-1","notes.txt","first\n")]},
     {toolCalls:[runCall("card-run-1","console.log('first-check')")]},
     {text:"First turn answer.\n\n"+long("First")},
@@ -627,7 +627,7 @@ test("a turn Codex starts on its own leaves the previous turn's failure and diff
 
 test("a new task's first turn keeps its own card once the person sends a follow-up",async({page})=>{
   test.setTimeout(120_000);
-  const harness=await startRelayHarness({replies:[
+  const harness=await startRelayHarness({access:"full",replies:[
     {toolCalls:[writeFileCall("task-write-1","notes.txt","first\n")]},
     {text:"First turn answer."},
     {toolCalls:[runCall("task-run-2","console.log('second-check')")]},
@@ -657,7 +657,7 @@ test("a new task's first turn keeps its own card once the person sends a follow-
 
 test("a relay turn still running when a reload opens its thread again keeps its steps on the live card, once each, through its end",async({page})=>{
   test.setTimeout(150_000);
-  const harness=await startRelayHarness({replies:[
+  const harness=await startRelayHarness({access:"full",replies:[
     {toolCalls:[writeFileCall("reload-write-1","notes.txt","first\n")]},
     {toolCalls:[slowRunCall("reload-slow-1",6000)]},
     {toolCalls:[runCall("reload-run-1","console.log('after-reload')")]},
@@ -699,7 +699,7 @@ test("a relay turn still running when a reload opens its thread again keeps its 
 
 test("a relay turn still running when its thread is opened again from another keeps its steps on one card",async({page})=>{
   test.setTimeout(150_000);
-  const harness=await startRelayHarness({replies:[
+  const harness=await startRelayHarness({access:"full",replies:[
     {toolCalls:[writeFileCall("switch-write-1","notes.txt","first\n")]},
     {toolCalls:[slowRunCall("switch-slow-1",6000)]},
     {toolCalls:[runCall("switch-run-1","console.log('after-return')")]},
@@ -1106,7 +1106,7 @@ test("a Codex turn running when its thread opens that fails while the thread ope
 
 test("a person who closed a finished turn's card sends again: the new live card is open in every frame and never takes that turn's id",async({page})=>{
   test.setTimeout(120_000);
-  const harness=await startRelayHarness({replies:[
+  const harness=await startRelayHarness({access:"full",replies:[
     {toolCalls:[writeFileCall("closed-write-1","notes.txt","first\n")]},
     {text:"First turn answer."},
     {toolCalls:[runCall("closed-run-2","console.log('second-check')")]},
@@ -1141,7 +1141,7 @@ test("a person who closed a finished turn's card sends again: the new live card 
 
 test("a person who closes the live card while its turn is still starting keeps it closed once the turn starts",async({page})=>{
   test.setTimeout(120_000);
-  const harness=await startRelayHarness({replies:[
+  const harness=await startRelayHarness({access:"full",replies:[
     {toolCalls:[writeFileCall("early-write-1","notes.txt","first\n")]},
     {text:"First turn answer."},
     {toolCalls:[runCall("early-run-2","console.log('second-check')")]},

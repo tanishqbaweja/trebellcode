@@ -1,3 +1,4 @@
+import { questionItem } from "./asked-questions.mjs";
 import { stepChanges } from "./step-changes.mjs";
 import { stepCommand } from "./step-command.mjs";
 import { stepCall } from "./step-meaning.mjs";
@@ -35,6 +36,8 @@ function withCommand(item){
 /** A stored item as the timeline has it: the same object when it needs no other form, or null for one that is no item of the turn. */
 export function timelineItem(item){
   if(!item||typeof item!=="object")return item;
+  // A question an agent asked the person, stored with their answer on the harness's own call for it or as an item of its own.
+  if(item.asked)return questionItem(item);
   if(isNotice(item))return {type:"notice",id:item.id,title:String(item.tool||""),tone:noticeTone(item)};
   if(!isStoredList(item))return stepCall(withChanges(withCommand(item)));
   if(item.status!=="failed")return null;

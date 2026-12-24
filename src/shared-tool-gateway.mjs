@@ -4,6 +4,7 @@ import { redactSecretValue } from "./secret-redactor.mjs";
 import { platformToolDefinition } from "./platform-tool-catalog.mjs";
 import { nativeCommandSemanticError, normalizeNativeCommandArguments } from "./native-command-argv.mjs";
 import { normalizeRepositoryWorkspacePath } from "./native-workspace-path.mjs";
+import { answerOf, saidWhy } from "./refusal-note.mjs";
 
 function callName(call={}){return {namespace:String(call.namespace||""),name:String(call.name||call.tool||"")}}
 function objectArguments(value){return value&&typeof value==="object"&&!Array.isArray(value)?value:{}}
@@ -173,7 +174,7 @@ export function authorizePlatformToolCall(call={},context={},resolveDefinition=p
       requestedPath:context.requestedPath||null,
       ...(attachedFileRead(namespace,name,call.arguments,context)?{pathInsideWorkspace:true}:{}),
       networkTarget:context.networkTarget||args.url||null,
-      ...policyMetadata,
+      ...policyMetadata,described:true,
       provenance:context.provenance||"model",
       environmentType:context.environmentType||null,
       environmentIsolated:Boolean(context.environmentIsolated),
@@ -247,12 +248,13 @@ export function createSharedToolGateway({execute,validate=null,confirm=null,envi
         // it afresh once they have answered: the wait for an answer is no part of the call's run.
         approvalWait(call,true);
         // A wait for the answer that ended without one (the relay closed) did not run the call: it is safe to try again (notRun).
-        try{confirmed=confirmationAllowed(await confirm({call,context:resolvedContext,authorization}))}catch(error){
+        let answer=null;
+        try{answer=await confirm({call,context:resolvedContext,authorization});confirmed=confirmationAllowed(answer)}catch(error){
           event(onEvent,{name:"shared_tool.confirmation_resolved",status:"error",data:{...trace,error:error?.message||String(error)}});
           return {success:false,decision:POLICY_CONFIRM,error:error?.message||String(error),authorization,notRun:true,retrySafe:true};
         }finally{approvalWait(call,false)}
         event(onEvent,{name:"shared_tool.confirmation_resolved",status:confirmed?"accepted":"declined",data:trace});
-        if(!confirmed)return {success:false,decision:POLICY_CONFIRM,confirmationRequired:true,error:"Tool execution was not approved.",authorization};
+        if(!confirmed)return {success:false,decision:POLICY_CONFIRM,confirmationRequired:true,error:saidWhy("Tool execution was not approved.",answerOf(answer).note),authorization};
       }
       event(onEvent,{name:"shared_tool.started",status:"running",data:trace});
       const started=performance.now();

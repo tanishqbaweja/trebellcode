@@ -11,10 +11,14 @@ const options=[
   {kind:"reject_once",optionId:"reject",name:"Reject"},
 ];
 
+const inProject={workspace:"/repo",requestedPaths:["/repo/src/a.js"]};
 test("ACP edits mode auto-allows only explicitly classified edit permissions",()=>{
-  assert.equal(acpPermissionChoice(options,"edits","edit"),"once");
-  assert.equal(acpPermissionChoice(options,"edits","write"),"once");
-  assert.equal(acpPermissionChoice(options,"edits","workspace_write"),"once");
+  assert.equal(acpPermissionChoice(options,"edits","edit",inProject),"once");
+  assert.equal(acpPermissionChoice(options,"edits","write",inProject),"once");
+  assert.equal(acpPermissionChoice(options,"edits","workspace_write",inProject),"once");
+  // An edit whose file the request does not name is the person's to look at, and one outside the project is refused.
+  assert.equal(acpPermissionChoice(options,"edits","edit"),null);
+  assert.equal(acpPermissionChoice(options,"edits","edit",{...inProject,requestedPaths:["/repo/src/a.js","/other/b.js"]}),"reject");
   assert.equal(acpPermissionChoice(options,"edits","execute"),null);
   assert.equal(acpPermissionChoice(options,"edits","network"),null);
   assert.equal(acpPermissionChoice(options,"edits","other"),null);
@@ -26,7 +30,11 @@ test("ACP full, auto, supervised and read-only modes preserve their approval con
   // An automatic yes is allow-once: an always answer can outlive the session (Grok saves it for the project). Allow-always is
   // used only when the agent offers nothing else.
   assert.equal(acpPermissionChoice(options,"full",null),"once");
-  assert.equal(acpPermissionChoice(options,"auto","execute"),"once");
+  assert.equal(acpPermissionChoice(options,"auto","execute",{workspace:"/repo",rawInput:{command:"npm test"}}),"once");
+  assert.equal(acpPermissionChoice(options,"auto","edit",inProject),"once");
+  // In Auto what is not routine, or does not say what it does, asks.
+  assert.equal(acpPermissionChoice(options,"auto","execute",{workspace:"/repo",rawInput:{command:"git push"}}),null);
+  assert.equal(acpPermissionChoice(options,"auto","execute"),null);
   assert.equal(acpPermissionChoice(options.filter(option=>option.kind!=="allow_once"),"full",null),"always");
   assert.equal(acpPermissionChoice(options,"supervised","edit"),null);
   assert.equal(acpPermissionChoice(options,"read-only","edit"),"reject");

@@ -2,15 +2,16 @@ import { randomUUID } from "node:crypto";
 import { access } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { fileUri, fileUriPath } from "./file-uri.mjs";
-import { OpenCodeAgentSession, openCodeUsage, openCodeCutOutput, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePermissionDisposition, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, openCodeRunOutput, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
+import { OpenCodeAgentSession, openCodeUsage, openCodeCutOutput, openCodeExitCode, openCodePlan, openCodeReason, openCodeStartingVariant, openCode2InventoryReads, openCode2ModelId, openCode2PrimaryAgents, openCode2ServerInfo, openCode2Within, openCodeListsAsListed, openCodePolicyRequest, openCodeSessionRules, openCodeQuestionText, unwrapOpenCodeRead, openCodeRefusal, openCodeToolTitle, openCodeRequestName, openCodeRetryNotice, openCodeRetryStop, openCodeRunOutput, startOpenCode2Server, waitForOpenCode2Models } from "./opencode-agent-session.mjs";
 import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { isOpenCodeEdit, openCodeChanges } from "./opencode-edits.mjs";
-import { normalizePermissionKind, normalizePermissionMode } from "./permission-policy.mjs";
+import { normalizePermissionKind, normalizePermissionMode, permissionDisposition } from "./permission-policy.mjs";
 import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { picturesOf } from "./tool-pictures.mjs";
 import { isUserResponseTimeout } from "./user-response-timeout.mjs";
+import { answerOf } from "./refusal-note.mjs";
 
 const STOPPED=Symbol("opencode2-stopped");
 // The tools OpenCode titles by their input's description (#toolRow).
@@ -88,6 +89,8 @@ function dialogQuestion(field,place){
   const header=trimmedText(field.title)||`Question ${place}`,options=dialogChoices(field.options);
   const question={id:String(field.key),header,question:trimmedText(field.description)||header,multiSelect:field.type==="multiselect",options};
   if(options.length>0&&field.custom!==true)question.allowCustomAnswer=false;
+  if(question.multiSelect&&field.minItems>1)question.minChoices=field.minItems;
+  if(question.multiSelect&&field.maxItems>0)question.maxChoices=field.maxItems;
   return question;
 }
 // OpenCode's reply from the dialog's answers by question id, which is the field's key: each field's answers that are words (blank ones
@@ -570,14 +573,15 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     const requestID=String(data?.id||"");if(!requestID||this.permissionsHandled.has(requestID))return;
     if(!(await this.#belongs(data?.sessionID)))return;
     if(this.permissionsHandled.has(requestID))return;this.permissionsHandled.add(requestID);
-    const kind=String(data?.action||""),disposition=openCodePermissionDisposition(this.permissionMode,kind),turn=this.activePrompt;
-    let decision=disposition==="allow"?"accept":disposition==="deny"?"decline":"decline";
+    const kind=String(data?.action||""),asks=openCodePolicyRequest(this.permissionMode,kind,{workspace:this.cwd,patterns:data?.resources,metadata:data?.metadata}),turn=this.activePrompt;
+    const disposition=permissionDisposition(this.permissionMode,asks.kind,asks.input);
+    let decision=disposition==="allow"?"accept":"decline",note="";
     if(disposition==="ask"&&this.onPermission){
       const options=[{optionId:"once",name:"Allow once",kind:"allow_once"},...(Array.isArray(data?.save)&&data.save.length?[{optionId:"always",name:"Allow session",kind:"allow_always"}]:[]),{optionId:"reject",name:"Reject",kind:"reject_once"}];
-      const toolCall={title:permissionTitle(data),toolCallId:String(data?.id||""),rawInput:{...(data?.metadata||{}),resources:Array.isArray(data?.resources)?data.resources:[]},kind:normalizePermissionKind(kind)};
+      const toolCall={title:permissionTitle(data),toolCallId:String(data?.id||""),rawInput:{...(data?.metadata||{}),resources:Array.isArray(data?.resources)?data.resources:[]},kind:asks.kind};
       // One the window stopped waiting for (left unanswered until the relay's wait ran out) got no answer of the person's. A wait that
       // ended otherwise (Trebell closing) is stopped, as the session's close stops the run.
-      decision=await Promise.resolve().then(()=>this.onPermission({method:"permission",params:{toolCall,permissionType:kind,options}})).then(value=>value||"decline",error=>isUserResponseTimeout(error)?"unanswered":"cancel");
+      ({decision,note}=answerOf(await Promise.resolve().then(()=>this.onPermission({method:"permission",takesNote:true,params:{toolCall,permissionType:kind,options,...(asks.input.asks?{policy:{asks:asks.input.asks}}:{})}})).then(value=>value||"decline",error=>isUserResponseTimeout(error)?"unanswered":"cancel")));
     }
     if(decision==="acceptForSession"&&String(data.sessionID)===this.sessionId){
       const resources=(Array.isArray(data?.save)&&data.save.length?data.save:data?.resources)||[];
@@ -589,7 +593,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     // runs, is refused saying it was not answered, and the model goes on.
     const ends=decision==="unanswered"&&String(data.sessionID)===this.sessionId&&turn&&this.activePrompt===turn&&!turn.done&&!turn.cancelled&&!turn.stopError;
     if(ends)turn.stopError=new Error(`OpenCode's ${openCodeRequestName(kind,data?.resources)} was not answered in time, so Trebell declined it and stopped the turn.`);
-    const refusal=ends?null:openCodeRefusal(decision,{disposition,mode:this.permissionMode,action:kind,resources:data?.resources});
+    const refusal=ends?null:openCodeRefusal(decision,{disposition,mode:this.permissionMode,action:kind,resources:data?.resources,note});
     // A refused shell call reaches the model only as "Unable to execute command", which it retries, so the reason is steered into the
     // session before the refusal; the refusal stands without it.
     if(refusal)await this.client.session.synthetic({sessionID:String(data.sessionID),text:refusal.note,delivery:"steer",resume:false}).catch(()=>{});
@@ -828,7 +832,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     // unanswered: no answer came in time (the relay's wait ran out), or there is no one to ask. A wait that ended otherwise (Trebell
     // closing) is no answer either, nor one left unanswered: the question is cancelled as the session's close stops the run.
     let answers=null,unanswered=typeof this.onQuestion!=="function";
-    if(!unanswered)answers=await untilAborted(Promise.resolve().then(()=>this.onQuestion({toolName:"question",input:{questions:dialog.questions},signal:pending.controller.signal})),pending.controller.signal).catch(error=>{unanswered=isUserResponseTimeout(error);return null});
+    if(!unanswered)answers=await untilAborted(Promise.resolve().then(()=>this.onQuestion({toolName:"question",input:{questions:dialog.questions},toolCallId:own&&form.metadata?.kind==="question"?[...this.toolCalls].findLast(([,call])=>call.name==="question")?.[0]??"":"",signal:pending.controller.signal})),pending.controller.signal).catch(error=>{unanswered=isUserResponseTimeout(error);return null});
     // Settled elsewhere, or the session closed: there is nothing to send.
     if(pending.controller.signal.aborted||this.closed)return;
     pending.answering=true;

@@ -18,6 +18,9 @@ import { HarnessSessionLostError } from "./harness-session-lost.mjs";
 import { NATIVE_PROMPT_PROVENANCE } from "./native-request-metrics.mjs";
 import { normalizePermissionKind, normalizePermissionMode, permissionDisposition, permissionRefusalWords } from "./permission-policy.mjs";
 import { isOpenCodeEdit, openCodeChanges } from "./opencode-edits.mjs";
+import { ROUTINE_COMMAND_ASKS } from "./routine-command.mjs";
+import { answerOf, saidWhy } from "./refusal-note.mjs";
+import { filesOfCall } from "./tool-subject.mjs";
 import { providerStatusFailure } from "./provider-failure-words.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { redactSecretText } from "./secret-redactor.mjs";
@@ -523,11 +526,11 @@ const PERMISSION_MODE_NAMES=Object.freeze({"read-only":"Read only",supervised:"S
 // A reject without a message is OpenCode's stop: it ends the whole run, which only a Stop (cancel) means. Any other refusal goes with
 // its reason, which OpenCode hands the model as the tool's answer, so the turn carries on and the model can say what it could not do.
 // unanswered: the window stopped waiting for the person's answer.
-export function openCodeRefusal(decision,{disposition=null,mode=null,action="",resources=[]}={}){
+export function openCodeRefusal(decision,{disposition=null,mode=null,action="",resources=[],note=""}={}){
   if(["accept","acceptForSession","cancel"].includes(decision))return null;
   const what=`The ${openCodeRequestName(action,resources)}`;
-  const reason=disposition==="deny"?`${what} was refused: this thread is in Trebell's ${PERMISSION_MODE_NAMES[normalizePermissionMode(mode)]} mode.`:decision==="unanswered"?`${what} was not answered in time, so it was declined.`:`${what} was declined.`;
-  return {reason,note:reason+" Do not retry it; continue without it, and tell the user what it would need."};
+  const reason=disposition==="deny"?`${what} was refused: this thread is in Trebell's ${PERMISSION_MODE_NAMES[normalizePermissionMode(mode)]} mode.`:decision==="unanswered"?`${what} was not answered in time, so it was declined.`:saidWhy(`${what} was declined.`,note);
+  return {reason,note:reason+(note?" Do not retry it as it was.":" Do not retry it; continue without it, and tell the user what it would need.")};
 }
 // A permission request by its action and what it is for: "shell request (npm test)".
 export function openCodeRequestName(action="",resources=[]){
@@ -548,8 +551,21 @@ export async function configureOpenCodeMcpServers(client,{cwd,servers=[]}={}){
   return results;
 }
 
-export function openCodePermissionDisposition(mode,type){
-  return permissionDisposition(mode,normalizePermissionKind(type),{readOnlyAllowsRead:false});
+// What the access level goes by for a request of OpenCode's: its action (permission), with the commands, files or folders it names
+// (patterns, resources in OpenCode 2) and what it knows of the call (metadata). In Auto the requests that have a reason of their own
+// say it: OpenCode asks about a read only when the file can hold keys (the rules of openCodeSessionRules).
+const AUTO_ASKS=Object.freeze({
+  read:ROUTINE_COMMAND_ASKS.secret,external_directory:ROUTINE_COMMAND_ASKS.outside,doom_loop:"The agent has made this same call several times in a row.",
+});
+const WEB_SEARCHES=new Set(["websearch","codesearch"]);
+export function openCodePolicyRequest(mode,type,{workspace=null,patterns=[],metadata={}}={}){
+  const action=String(type||""),auto=normalizePermissionMode(mode)==="auto",kind=auto&&WEB_SEARCHES.has(action)?"fetch":normalizePermissionKind(action);
+  const rawInput={...(metadata&&typeof metadata==="object"&&!Array.isArray(metadata)?metadata:{}),patterns:(Array.isArray(patterns)?patterns:[]).map(String)};
+  return {kind,input:{readOnlyAllowsRead:false,rawInput,workspace,requestedPaths:filesOfCall({kind,rawInput}),...(auto&&Object.hasOwn(AUTO_ASKS,action)?{asks:AUTO_ASKS[action]}:{})}};
+}
+export function openCodePermissionDisposition(mode,type,request={}){
+  const {kind,input}=openCodePolicyRequest(mode,type,request);
+  return permissionDisposition(mode,kind,input);
 }
 
 // Whose message one of OpenCode's is, or "summary" for the one it writes to shorten the session, which is no part of the reply.
@@ -591,7 +607,8 @@ const allowRule=ruleMaker("allow"),askRule=ruleMaker("ask"),denyRule=ruleMaker("
 // Each mode that asks, as the layers its rules are built from, in order:
 // - forSubagents: the gated tools a subagent may not run. A subagent's (task tool's) session starts with only the parent's deny
 //   and folder rules, and nobody can be asked there: in supervised mode it gets none of these tools, in edits mode only edits, in
-//   read only no commands either. Auto lets Trebell answer every request, so nothing is held back there.
+//   read only no commands either, and in Auto none whose calls Trebell looks at before it lets them through (commands, other
+//   folders, a call made over and over).
 // - inSession: how the session itself answers each gated tool, "ask" or "deny", or nothing, which leaves it to "*" (ask). Read only
 //   removes edits, searches beyond the workspace and other folders, and asks for commands, which its policy then refuses unasked;
 //   a URL fetch is a read and asks through "*".
@@ -600,7 +617,7 @@ const allowRule=ruleMaker("allow"),askRule=ruleMaker("ask"),denyRule=ruleMaker("
 const ASKING_MODES=Object.freeze({
   supervised:{forSubagents:()=>true,inSession:()=>"ask",secrets:"ask",editsRun:false},
   edits:{forSubagents:tool=>tool!=="edit",inSession:()=>"ask",secrets:"ask",editsRun:true},
-  auto:{forSubagents:()=>false,inSession:()=>"ask",secrets:"ask",editsRun:false},
+  auto:{forSubagents:tool=>["bash","doom_loop","external_directory"].includes(tool),inSession:()=>"ask",secrets:"ask",editsRun:false},
   "read-only":{forSubagents:tool=>tool!=="webfetch",inSession:tool=>tool==="webfetch"?null:tool==="bash"?"ask":"deny",secrets:"deny",editsRun:false},
 });
 // Folder patterns as text, each once in the order first given, empty ones left out.
@@ -1248,7 +1265,7 @@ export class OpenCodeAgentSession{
   async #permission(type,p){
     const asked=type==="permission.asked",kind=String((asked?p.permission:p.type)||""),requestID=String(p.id||"");
     const options=[{optionId:"once",name:"Allow once",kind:"allow_once"},{optionId:"always",name:"Always allow",kind:"allow_always"},{optionId:"reject",name:"Reject",kind:"reject_once"}];
-    const disposition=openCodePermissionDisposition(this.permissionMode,kind);let decision="decline";
+    const asks=openCodePolicyRequest(this.permissionMode,kind,{workspace:this.cwd,patterns:p.patterns,metadata:p.metadata}),disposition=permissionDisposition(this.permissionMode,asks.kind,asks.input);let decision="decline",note="";
     // What the mode allows is answered once. OpenCode keeps an "always" answer in its server's approvals, which outrank every session
     // rule, so a grant made automatically in Auto would still run those commands and edits unasked after a switch to Supervised (and,
     // on a shared server, in its other sessions). Only the user's own "Always allow" saves one.
@@ -1258,14 +1275,14 @@ export class OpenCodeAgentSession{
       if(callID){this.refusedCalls.set(callID,permissionRefusalWords(this.permissionMode,normalizePermissionKind(kind),{readOnlyAllowsRead:false})||"this access level does not allow it.");if(this.refusedCalls.size>500)this.refusedCalls.delete(this.refusedCalls.keys().next().value)}
     }else if(disposition==="ask"&&this.onPermission){
       const toolCall=asked
-        ?{title:openCodePermissionTitle(p),toolCallId:p.tool?.callID||requestID,rawInput:{...(p.metadata||{}),patterns:Array.isArray(p.patterns)?p.patterns:[]},kind:normalizePermissionKind(kind)}
-        :{title:p.title,toolCallId:p.callID||requestID,rawInput:p.metadata,kind:normalizePermissionKind(kind)};
+        ?{title:openCodePermissionTitle(p),toolCallId:p.tool?.callID||requestID,rawInput:{...(p.metadata||{}),patterns:Array.isArray(p.patterns)?p.patterns:[]},kind:asks.kind}
+        :{title:p.title,toolCallId:p.callID||requestID,rawInput:p.metadata,kind:asks.kind};
       // A request that never got an answer is refused: OpenCode still needs a reply, and goes on. One the relay stopped waiting for is
       // refused saying it was not answered in time, not that the person declined it; one whose wait ended otherwise (the app closing) is
       // declined.
-      decision=await Promise.resolve().then(()=>this.onPermission({method:"permission",params:{toolCall,permissionType:kind,options}})).then(value=>value||"decline",error=>isUserResponseTimeout(error)?"unanswered":"decline");
+      ({decision,note}=answerOf(await Promise.resolve().then(()=>this.onPermission({method:"permission",takesNote:true,params:{toolCall,permissionType:kind,options,...(asks.input.asks?{policy:{asks:asks.input.asks}}:{})}})).then(value=>value||"decline",error=>isUserResponseTimeout(error)?"unanswered":"decline")));
     }
-    const response=permissionResponse(decision),refusal=openCodeRefusal(decision,{disposition,mode:this.permissionMode,action:kind,resources:p.patterns});
+    const response=permissionResponse(decision),refusal=openCodeRefusal(decision,{disposition,mode:this.permissionMode,action:kind,resources:p.patterns,note});
     // OpenCode waits for this reply before the tool runs, so an unanswered request would hold the turn forever.
     if(asked){
       const replied=await Promise.resolve(this.v2Client?.permission?.reply?.({requestID,directory:this.cwd,reply:response,...(refusal?{message:refusal.note}:{})})).then(result=>Boolean(result)&&!result.error,()=>false);
@@ -1299,7 +1316,7 @@ export class OpenCodeAgentSession{
     if(this.onQuestion&&questions.length){
       const input={questions:questions.map((item,index)=>({id:`q${index+1}`,header:String(item?.header||""),question:String(item?.question||""),multiSelect:Boolean(item?.multiple),...(item?.custom===false?{allowCustomAnswer:false}:{}),options:(Array.isArray(item?.options)?item.options:[]).map(option=>({label:String(option?.label||""),description:String(option?.description||"")}))}))};
       try{
-        const reply=await this.onQuestion({toolName:"question",input});
+        const reply=await this.onQuestion({toolName:"question",input,toolCallId:String(p.tool?.callID||"")});
         answers=input.questions.map(question=>{const value=reply?.[question.id];return (Array.isArray(value)?value:value==null?[]:[value]).map(item=>String(item??"").trim()).filter(Boolean)});
       }catch{answers=null}
     }

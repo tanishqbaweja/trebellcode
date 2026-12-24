@@ -248,6 +248,28 @@ test("Codex relay rewrites resolved server-request ids back to renderer ids",asy
   }finally{try{session?.client.close()}catch{}relay.close();await Promise.all([work.close(),new Promise(resolve=>relayHttp.close(resolve))])}
 });
 
+test("WIRE-CODEX-02: a request Codex settles while the server still looks at it shows no card, and a question that held nothing up is asked and then settled, both by the window's id",async()=>{
+  const work=await routedUpstream("work"),relayHttp=createServer((_req,res)=>{res.statusCode=404;res.end()}),asked=[],looks=new Map();
+  const relay=attachCodexRelay(relayHttp,{targetUrl:work.url,onServerRequestAsked:message=>asked.push(message.id),handleServerRequest:message=>new Promise(done=>looks.set(message.id,done))});
+  await new Promise(resolve=>relayHttp.listen(0,"127.0.0.1",resolve));
+  const until=async check=>{for(let i=0;i<200&&!check();i++)await new Promise(resolve=>setTimeout(resolve,10));assert.ok(check())};
+  let session;
+  try{
+    session=await relayClient(relayHttp);await session.request("initialize",{clientInfo:{name:"relay-test"},capabilities:{experimentalApi:true}});
+    const upstream=[...work.sockets][0],seen=[],send=message=>upstream.send(JSON.stringify(message));session.client.on("message",data=>seen.push(JSON.parse(String(data))));
+    const QUESTION="item/tool/requestUserInput",COMMAND="item/commandExecution/requestApproval",settle=requestId=>send({method:"serverRequest/resolved",params:{threadId:"t",requestId}});
+    send({id:0,method:COMMAND,params:{threadId:"t",command:"npm test"}});send({id:1,method:QUESTION,params:{threadId:"t",isBlocking:false,questions:[]}});send({id:2,method:QUESTION,params:{threadId:"t",isBlocking:true,questions:[]}});
+    await until(()=>looks.size===3);for(const id of [0,1,2])settle(id);send({method:"turn/completed",params:{threadId:"t"}});await until(()=>seen.some(message=>message.method==="turn/completed"));
+    // Nothing is said of a card that no window has, and each comes out right once the server has looked.
+    assert.deepEqual(seen.map(message=>message.method),["turn/completed"]);for(const done of looks.values())done(null);await until(()=>seen.length>=3);
+    send({id:3,method:COMMAND,params:{threadId:"t",command:"npm run build"}});await until(()=>looks.has(3));looks.get(3)(null);await until(()=>asked.includes(3));await until(()=>seen.some(message=>message.params?.command));
+    const [question,settled,later]=seen.slice(1);assert.equal(seen.length,4);assert.deepEqual([question.method,settled.method,later.params.command],[QUESTION,"serverRequest/resolved","npm run build"]);
+    assert.equal(question.params.isBlocking,false);assert.equal(settled.params.requestId,question.id);assert.deepEqual(asked,[1,3]);
+    // One settled after it was asked is taken down once, as before.
+    settle(3);await until(()=>seen.length===5);assert.deepEqual([seen[4].method,seen[4].params.requestId],["serverRequest/resolved",later.id]);
+  }finally{try{session?.client.close()}catch{}relay.close();await Promise.all([work.close(),new Promise(resolve=>relayHttp.close(resolve))])}
+});
+
 test("Codex relay reports the originating request method and params with upstream responses",async()=>{
   const upstreamHttp=createServer();const upstreamWss=new WebSocketServer({noServer:true});
   upstreamHttp.on("upgrade",(req,socket,head)=>upstreamWss.handleUpgrade(req,socket,head,ws=>upstreamWss.emit("connection",ws,req)));

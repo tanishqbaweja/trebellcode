@@ -12,6 +12,7 @@ import { museItemRow, museLabel, museShowsNoRow, museTodoPlan, museWorkProgress,
 import { MUSE_REASONING_EFFORTS } from "./model-reasoning-effort.mjs";
 import { NATIVE_PROMPT_PROVENANCE } from "./native-request-metrics.mjs";
 import { normalizePermissionMode } from "./permission-policy.mjs";
+import { answerOf } from "./refusal-note.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { SessionRefusalError } from "./session-refusal.mjs";
 
@@ -791,32 +792,32 @@ export class MuseAgentSession{
     // The agent that asks, by name, and whether its work runs on past a turn that has ended (observed, its turn settled).
     const origin=params.subagentOrigin||{},agent=[origin.subagentId,origin.childRunId,origin.childSessionId].map(id=>this.agentNames.get(text(id))).find(Boolean);
     const runsPast=Boolean(agent&&this.observed.get(agent.itemId)?.settled);
-    let decision="decline";
+    let decision="decline",note="";
     try{
-      decision=await this.onPermission({
-        method:"approval/requested",params:{toolCall:museApprovalToolCall(params)},card:museApprovalCard(params,{agent:agent?.name||"",runsPast,sandboxUnavailable:this.sandboxUnavailable}),
+      ({decision,note}=answerOf(await this.onPermission({
+        method:"approval/requested",takesNote:choices.get("decline")?.acceptsFeedback===true,params:{toolCall:museApprovalToolCall(params)},card:museApprovalCard(params,{agent:agent?.name||"",runsPast,sandboxUnavailable:this.sandboxUnavailable}),
         options:(Array.isArray(params.availableChoices)?params.availableChoices:[]).filter(choice=>choice?.choiceId).map(choice=>({optionId:text(choice.choiceId),name:text(choice.label),kind:text(choice.decision)})),
         askUser:askUser||this.launched?.plan.permissionProfile===":auto-review"||personOnly(params)||!choices.has("accept")||read,
         approvalOptions:museCardButtons(params.availableChoices),signal:ask.signal,...(read?{outsideReadsAsk:true}:{}),
         // A workflow child's approval belongs to no turn of Trebell's: Stop leaves its card waiting.
         ...(entry.child?{runless:true}:{}),
-      });
+      })));
     }catch{decision="decline"}
     finally{if(entry.ask===ask)entry.ask=null}
     if(ask.signal.aborted||this.requests.get(entry.key)!==entry)return;
-    return this.#answerApproval(entry,decision,shown);
+    return this.#answerApproval(entry,decision,shown,note);
   }
   // The answer for the stage asked (shown: the stage and choices it was asked with, else the approval's current ones). Cancel (a card
   // the relay withdrew as its thread stopped) is Muse's abort, or its Reject. A decision Muse refuses is asked again on the card, a few
   // times at most; one for a stage Muse has moved past goes nowhere, and the stage Muse asks now is asked in turn, here or by the
   // update that moves it; a stage that cannot be declined stops the turn rather than leave it waiting.
-  async #answerApproval(entry,decision,shown=null){
+  async #answerApproval(entry,decision,shown=null,note=""){
     const wanted=museDecisionToSend(decision,museDecisionChoices(shown?shown.availableChoices:entry.params.availableChoices));
     // A refusal goes on the call's record before it leaves, since Muse can settle the call before its reply to the answer comes;
     // one Muse does not take comes off again.
     const refused=/^(?:decline|cancel)/.test(wanted)?[entry.params.toolCallId,entry.params.itemId].map(text).filter(id=>id&&!this.declinedCalls.has(id)):[];
     for(const id of refused){this.declinedCalls.add(id);if(this.declinedCalls.size>MUSE_SETTLED_LIMIT)this.declinedCalls.delete(this.declinedCalls.values().next().value)}
-    const outcome=await this.#sendAnswer(entry,wanted,shown);
+    const outcome=await this.#sendAnswer(entry,wanted,shown,note);
     if(outcome!==ANSWER_TAKEN)for(const id of refused)this.declinedCalls.delete(id);
     if(outcome===ANSWER_TAKEN)return this.#approve(entry);
     if(outcome===ANSWER_SETTLED||this.requests.get(entry.key)!==entry)return;
@@ -831,13 +832,14 @@ export class MuseAgentSession{
   // the answer goes on the approval's record (entry.answer: the stage it is for, and whether Muse has yet to reply) before the command
   // leaves: an update that comes meanwhile asks nothing, nor one naming the same stage afterwards. An answer that does not get through
   // comes off the record again, so its stage can be asked again. Returns one of the ANSWER_ outcomes.
-  async #sendAnswer(entry,decision,shown=null){
+  // note: what the person said with a refusal, which Muse gives its model where the choice takes it (feedback).
+  async #sendAnswer(entry,decision,shown=null,note=""){
     const asked=shown||{requirementId:entry.params.currentRequirementId,availableChoices:entry.params.availableChoices};
     const choice=museDecisionChoices(asked.availableChoices).get(decision);
     if(!choice)return ANSWER_NOT_OFFERED;
     const answer={stage:requirementKey(asked.requirementId),pending:true,closesApproval:false};
     entry.answer=answer;
-    const sent=await this.#command("approval/decide",{sessionId:this.sessionId,approvalId:entry.id,requirementId:asked.requirementId,choiceId:choice.choiceId})
+    const sent=await this.#command("approval/decide",{sessionId:this.sessionId,approvalId:entry.id,requirementId:asked.requirementId,choiceId:choice.choiceId,...(note&&choice.acceptsFeedback===true?{feedback:note}:{})})
       .then(reply=>({ok:true,reply}),error=>({ok:false,error}));
     answer.pending=false;
     if(!sent.ok){

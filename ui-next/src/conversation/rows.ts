@@ -1,5 +1,5 @@
-import { isProposal, isTextItem, isUserMessageItem, type ContextRoom, type ItemKind, type TurnRetry } from "../protocol/wire";
-import { insertRequests, requestsByTurn, type RequestRow } from "../requests/rows";
+import { isProposal, isQuestionItem, isTextItem, isUserMessageItem, type ContextRoom, type ItemKind, type TurnRetry } from "../protocol/wire";
+import { insertRequests, questionRow, requestsByTurn, type RequestRow } from "../requests/rows";
 import type { CompactionRecord, ItemRecord, SendRecord, SubmissionRecord, TurnRecord } from "../store/records";
 import { itemKey, openingClientId, openingMessage, selectChoices, threadOwner, turnItems, turnKey, type ThreadView, type TrebellState } from "../store/store";
 import { planIsLong } from "./proposed-plan";
@@ -263,6 +263,7 @@ const KNOWN_KINDS: Readonly<Record<ItemKind, true>> = {
   enteredReviewMode: true,
   exitedReviewMode: true,
   notice: true,
+  question: true,
 };
 const isKnownKind = (kind: string): boolean => Object.hasOwn(KNOWN_KINDS, kind);
 
@@ -466,6 +467,13 @@ function turnRows(threadId: string, turn: TurnRecord, items: readonly ItemRecord
     if (item.type === "context" || item.type === "sessionHandoff" || item.type === "notice") {
       work.push({ kind: "notice", key: own, itemKey: key, turnKey: tKey, turnId: turn.id });
       stays.add(own);
+      continue;
+    }
+    // What an agent asked stays in its turn: its card while it waits here, then the question with its answer.
+    if (isQuestionItem(item)) {
+      const asked = questionRow(threadId, turn.id, own, item, place.requests);
+      work.push(asked);
+      stays.add(asked.key);
       continue;
     }
     // A thought with no words has no row; one whose words come later shows from its first word (CONV-REASON-01).

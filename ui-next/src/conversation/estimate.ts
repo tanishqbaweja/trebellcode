@@ -322,6 +322,7 @@ export function estimateRow(row: ConversationRow, state: Pick<TrebellState, "ite
       return ROW_PAD_PX + 8 + UI_LINE_PX + steps.reduce((sum, step) => sum + 4 + wrappedLines(step.text, lanePx - 2 * MARK_PX, UI_TEXT_PX) * UI_LINE_PX, 0);
     }
     case "request":
+      if (row.card.state === "kept") return ROW_PAD_PX + 8 + row.card.asked.questions.reduce((sum, { question, said, others }) => sum + 12 + (wrappedLines(question, lanePx, UI_TEXT_PX) + Math.max(1, wrappedLines(said, lanePx, UI_TEXT_PX)) + (others.length ? 1 : 0)) * UI_LINE_PX, -12);
       return ROW_PAD_PX + (row.card.state === "waiting" ? (row.card.kind === "approval" ? 7 : 11) * UI_LINE_PX : 8 + UI_LINE_PX);
     case "changes": {
       // Its line, and while it is open a line for each file. A file's diff is measured once it is drawn.

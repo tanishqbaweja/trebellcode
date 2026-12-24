@@ -6,7 +6,7 @@ import { createReadStream, statfsSync } from "node:fs";
 import { cpus, freemem, totalmem, tmpdir, loadavg, homedir } from "node:os";
 import { basename, extname, isAbsolute, join, normalize, posix, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { randomUUID, randomBytes } from "node:crypto";
+import { createHash, randomUUID, randomBytes } from "node:crypto";
 import { attachCodexRelay, probeCodexReady, waitForCodexReady } from "./codex-relay.mjs";
 import {
   environmentWorkspaceDiff,
@@ -89,7 +89,9 @@ import { normalizeBrowserVerificationReceipt } from "./browser-verification-evid
 import { delegationContextValue, delegationGoalPatch, delegationPolicies } from "./delegation-state.mjs";
 import { executeDelegation } from "./delegation-executor.mjs";
 import { cleanupDelegationWorktree, createDelegationWorktree } from "./delegation-worktree.mjs";
-import { CODEX_TOOL_CALL_ALLOWED_ONCE, codexApprovalPolicyName, codexFileChanges, isCodexToolCallApproval, resolveCodexApprovalByPolicy, withCodexFullAccessPolicy, withCodexReviewer, withCodexSupervision, workspaceFilePath } from "./codex-policy-adapter.mjs";
+import { CODEX_TOOL_CALL_ALLOWED_ONCE, codexApprovalPolicyName, codexFileChanges, createCodexRequestForms, isCodexToolCallApproval, POLICY_ALLOW, resolveCodexApprovalByPolicy, withCodexAuto, withCodexFullAccessPolicy, withCodexReviewer, withCodexSupervision, workspaceFilePath } from "./codex-policy-adapter.mjs";
+import { codexErrorAnswer } from "./codex-errors.mjs";
+import { codexAccessLimits, readClaudeAccessLimits } from "./access-limits.mjs";
 import { allowsSession, approvalThreadId, createCodexSessionApprovals, sessionApprovalKind, sessionApprovalResult } from "./codex-session-approvals.mjs";
 import { CODEX_GOAL_CONTINUATION_GRACE_MS, createCodexGoalContinuations } from "./codex-goal-continuation.mjs";
 import { codexMessageAsTyped } from "./codex-goal-start.mjs";
@@ -1529,6 +1531,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // approval, a question or a form (codexAsksPerson) waits on the person from here, and is an event that calls them (the thread feed).
   function noteCodexPersonAsked(message,targetKey){
     const params=message?.params||{},threadId=approvalThreadId(params);
+    // Codex goes on beside a question that does not hold its turn, so nothing waits.
+    if(params.isBlocking===false)return;
     if(threadId&&codexAsksPerson(message?.method))noteCodexTurnWait(threadId,`request\0${targetKey}\0${message.id}`,true,{method:message.method,turnId:params.turnId??null});
   }
   async function stopStalledCodexRetry(threadId,watch){
@@ -2056,6 +2060,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     for(let depth=0;meta&&!meta.permissionProfile&&meta.parentThreadId&&depth<8;depth++)meta=state.threadMeta(meta.parentThreadId);
     return meta?.permissionProfile||null;
   }
+  // In Auto Codex's own reviewer judges Codex's steps, so what still comes here is the person's. On an app-server without it (an account that
+  // has none, an older Codex) Trebell's rules let the routine ones pass.
+  const codexForms=createCodexRequestForms();
+  function codexReviews(threadId){
+    const key=codexThreadServerKeys.get(String(threadId||"")),server=key?codexAppServers.get(key):appServer;
+    return codexForms.reviews(server?.targetUrl);
+  }
   function resolveCodexServerApproval(message){
     const params=message?.params||{},threadId=approvalThreadId(params)||null,meta=threadId?state.threadMeta(threadId):{},profile=codexThreadAccess(threadId)||"supervised";
     const resolved=resolveCodexApprovalByPolicy(message,{
@@ -2073,7 +2084,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     };
     eventJournal.record({...base,name:"permission.requested",status:"pending",data:{method:message.method,action:action.action,kind:action.kind}});
     eventJournal.record({...base,name:"policy.decision",status:resolved.policy.decision.toLowerCase(),data});
-    if(!resolved.handled){
+    const askPerson=resolved.handled&&resolved.policy.decision===POLICY_ALLOW&&profile==="auto"&&codexReviews(threadId);
+    if(!resolved.handled||askPerson){
       // A request the person would be asked: one of a kind "Allow session" allowed in this thread and mode is answered for them, unless
       // a rule of theirs asks about it (resolved.policy.rule), which asks every time.
       const kind=sessionApprovalKind(message.method,params),allowance=kind&&threadId?codexSessionApprovals.allowance(threadId,profile):null;
@@ -2087,8 +2099,17 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     eventJournal.record({...base,name:"permission.resolved",status:resolved.policy.decision==="ALLOW"?"accept":"decline",data:{method:message.method,policyDecision:resolved.policy.decision}});
     return {handled:true,result:resolved.result};
   }
-  async function resolveCodexServerRequest(message){
-    return await resolveCodexRepositoryTool(message)||resolveCodexFullAccessToolCall(message)||resolveCodexServerApproval(message);
+  // Codex asks every connection that follows a thread, each under the same id. What Trebell answered on one stands for all of them: another
+  // one's can be read only once the step is over and its files are let go, and would put a card for a step that is done. Only a request that
+  // names its turn and its item is known again, by the whole of it: ids start again with a new app-server, and one that names no step could
+  // be a new one, which is judged anew at the level of now.
+  const codexAnswered=new Map();
+  async function resolveCodexServerRequest(message,{targetUrl=""}={}){
+    const {turnId,itemId}=message?.params||{},key=turnId&&itemId?createHash("sha256").update(JSON.stringify([targetUrl,message.id,message.method,message.params])).digest("base64"):null;
+    if(key&&codexAnswered.has(key))return codexAnswered.get(key);
+    const answer=await resolveCodexRepositoryTool(message)||resolveCodexFullAccessToolCall(message)||resolveCodexServerApproval(message);
+    if(key&&answer?.handled){codexAnswered.set(key,answer);if(codexAnswered.size>200)codexAnswered.delete(codexAnswered.keys().next().value)}
+    return answer;
   }
   // In Full access Codex asks nothing but the prompts it lets through (codex-policy-adapter.mjs), and among them whether to run a call
   // of an app's or MCP server's tool that wants approval: Full access allows that call once, as the policy "never" ran it without asking.
@@ -2130,11 +2151,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // Every turn Codex starts through the relay, the window's and the server's own (verification, delegation), gets its context
   // here, split last so that Codex, which cuts a long value's middle out, takes each value whole. Each request that names Full access
   // names it with the policy that still lets an app's, an MCP server's and the browser's prompts through (withCodexFullAccessPolicy), and
-  // each that sets how the thread's turns run names the person as the one Codex asks (withCodexReviewer).
+  // each that sets how the thread's turns run names who answers what Codex asks (withCodexReviewer).
   async function transformCodexClientMessage(message){
     // The level is the one the message names, else the thread's: a check or a delegated task that the server starts goes on in it.
     const {_trebellPermissionMode,threadId}=message?.params||{},level=_trebellPermissionMode||(threadId?state.threadMeta(String(threadId))?.permissionProfile:null)||"supervised";
-    return withCodexContextPieces(await withCodexGoalContext(withCodexRepositoryTools(withCodexReviewer(withCodexSupervision(withCodexFullAccessPolicy(message),level)))));
+    return withCodexContextPieces(await withCodexGoalContext(withCodexRepositoryTools(withCodexReviewer(withCodexAuto(withCodexSupervision(withCodexFullAccessPolicy(message),level),level),level))));
   }
   // The Codex turns each thread runs, as the relay sees them pass (turn/started, or a turn-start's answer, until turn/completed, or a
   // read of the thread that finds it idle), and the threads whose files Edit from here is restoring: the restore refuses a thread that
@@ -2389,6 +2410,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(harness==="native")return {harness,provider:String(provider||state.settings().modelProvider||selectedProvider),instance:null};
     const instance=HARNESS_SENDERS.includes(harness)?harnessProfile({instances:agentRuntimes.instances(),settings:state.settings(),harness,requested:profile}):null;
     return instance?{harness,provider:null,instance}:null;
+  }
+  async function harnessAccessLimits({harness,profile=null,cwd=null}){
+    const destination=["claude","codex"].includes(harness)?harnessDestination({harness,profile}):null;if(!destination?.instance||mock)return {};
+    if(harness==="claude")return readClaudeAccessLimits({cwd:cwd&&existsSync(cwd)?cwd:null,env:agentRuntimes.childEnv(destination.instance)});
+    return codexAccessLimits((await codexRead(null,"configRequirements/read",{},{instanceId:destination.instance.id}))?.requirements);
   }
   // The lists of those destinations, kept as the active harness's is (submitCatalog), the ones used last of them.
   const harnessCatalogs=new Map(),destinationKey=({harness,provider,instance})=>JSON.stringify([harness,provider,instance?.id??null]);
@@ -3927,6 +3953,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }catch(error){return json(res,400,{error:error.message,...(error.missingPaths?{missing:error.missingPaths,...(error.missingIn?{missingIn:error.missingIn}:{})}:{})});}
     }
     if(url.pathname==="/api/harnesses"&&req.method==="GET")return json(res,200,{harnesses:harnessChoices({harnesses:mock?HARNESS_SENDERS.filter(harness=>harness!=="codex"):HARNESS_SENDERS,instances:agentRuntimes.instances(),settings:state.settings(),compatible:item=>agentRuntimes.compatibleInstanceIds(item)})});
+    // The access levels a harness will not run at for a profile in a folder, each with why. What cannot be read limits nothing: a turn that
+    // its harness refuses says so itself.
+    if(url.pathname==="/api/access-limits"&&req.method==="GET"){
+      const query=url.searchParams;return json(res,200,{limits:await harnessAccessLimits({harness:query.get("harness"),profile:query.get("profile"),cwd:query.get("cwd")}).catch(()=>({}))});
+    }
     if(url.pathname==="/api/models"){
       // harness, with its profile or Native's provider, asks for that one's own list. Without it the list is the active harness's.
       const harness=url.searchParams.get("harness");
@@ -4087,7 +4118,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     retireTarget:route=>retireCodexAppServer(route),
     windowsChanged:()=>void automations?.look(),
     transformClientMessage:message=>transformCodexClientMessage(message),
-    handleServerRequest:async message=>resolveCodexServerRequest(message),
+    transformForTarget:codexForms.forTarget,requestAgain:codexForms.again,
+    handleServerRequest:async(message,route)=>resolveCodexServerRequest(message,route),
     // A card whose "Allow session" allows its kind for the rest of the thread's session says which (trebellSessionScope, command or
     // fileChange; codex-session-approvals.mjs). A file change's card names the files it touches (trebellFileChanges), which Codex's
     // request leaves out, each from the thread's workspace when it is inside it: the first 200, and how many more there are
@@ -4188,6 +4220,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     // A thread whose own app-server died: its resumes name the death until its next turn (noteCodexAppServerExit).
     // A thread a Codex goal's first message began is listed by its objective, as the person typed it (codex-goal-start.mjs).
     transformServerResponse:(message,{requestMethod,requestParams})=>{
+      if(message?.error)return codexErrorAnswer(message);
       const result=message?.result,listed=codexListedThread(result?.thread),page=Array.isArray(result?.data)?result.data.map(codexListedThread):null;
       if(listed!==result?.thread)message={...message,result:{...result,thread:listed}};
       if(page&&page.some((thread,index)=>thread!==result.data[index]))message={...message,result:{...message.result,data:page}};
@@ -4284,7 +4317,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const routedServer=route?.targetKey?codexAppServers.get(route.targetKey):null;
         if(routedServer)codexThreadServerKeys.set(startedThread.id,routedServer.poolKey);
         // A sub-agent Codex spawned names the thread that spawned it, whose access level its requests are answered by (codexThreadAccess).
-        const ephemeral=Boolean(route?.requestParams?.ephemeral),parent=startedThread.parentThreadId?{parentThreadId:String(startedThread.parentThreadId)}:{};
+        const ephemeral=Boolean(route?.requestParams?.ephemeral),parent=startedThread.parentThreadId?{parentThreadId:String(startedThread.parentThreadId),agentNickname:startedThread.agentNickname||null,agentRole:startedThread.agentRole||null}:{};
         state.updateThreadMeta(startedThread.id,{cwd:startedThread.cwd||null,runtime:"codex",runtimeInstanceId:routedServer?.runtimeInstanceId||agentRuntimes.activeInstance().id,environmentId:routedServer?.environmentId??state.settings().activeEnvironmentId??null,deletedAt:null,active:false,ephemeral,catalogHidden:ephemeral,...parent,...codexPermissionProfilePatch(route?.requestParams||{})});
       }
       if(message?.method==="thread/deleted"&&params.threadId)codexThreadDeleted(params.threadId);

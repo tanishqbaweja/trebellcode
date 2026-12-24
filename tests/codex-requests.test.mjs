@@ -10,19 +10,25 @@ const answers=(request,...given)=>given.map(value=>request.answer(typeof value==
 
 test("WIRE-CODEX-02: a command and a file change are asked as an approval of their step, and each answer goes back as Codex takes it",()=>{
   const command=ask("item/commandExecution/requestApproval",{command:"npm publish",cwd:"H:/work",reason:"It writes to the registry.",trebellSessionScope:"command"});
-  assert.deepEqual(command.params,{threadId:"th",turnId:"u1",reason:"It writes to the registry.",command:"npm publish",cwd:"H:/work",trebellSessionScope:"command",toolCall:{toolCallId:"c1",kind:"execute",title:"npm publish"}});
+  assert.deepEqual(command.params,{threadId:"th",turnId:"u1",trebellRefusal:["note","stop"],reason:"It writes to the registry.",command:"npm publish",cwd:"H:/work",trebellSessionScope:"command",toolCall:{toolCallId:"c1",kind:"execute",title:"npm publish"}});
   assert.deepEqual(answers(command,"accept","acceptForSession","decline","cancel",{}),[{decision:"accept"},{decision:"acceptForSession"},{decision:"decline"},{decision:"decline"},{decision:"decline"}]);
   const network=ask("item/commandExecution/requestApproval",{networkApprovalContext:{host:"registry.npmjs.org",protocol:"https"}});
   assert.equal(network.params.networkApprovalContext.host,"registry.npmjs.org");
-  assert.match(ask("item/commandExecution/requestApproval",{command:"make",additionalPermissions:{network:{enabled:true},fileSystem:{write:["H:/other"]}}}).params.reason,/network access, write H:\/other/);
-  const files=ask("item/fileChange/requestApproval",{trebellSessionScope:"fileChange",trebellFileChanges:[{path:"a.js",movePath:"b.js"}],trebellFileChangesMore:12});
-  assert.deepEqual([files.params.trebellFileChanges,files.params.trebellFileChangesMore,files.params.toolCall],[[{path:"a.js",movePath:"b.js"}],12,{toolCallId:"c1",kind:"edit"}]);
+  const wider=ask("item/commandExecution/requestApproval",{command:"make",reason:"It links the other project.",additionalPermissions:{network:{enabled:true},fileSystem:{write:["H:/other"]}}});
+  assert.deepEqual([wider.params.reason,wider.params.trebellAccess],["It links the other project.",["Use the network","Read and change H:/other"]]);
+  const files=ask("item/fileChange/requestApproval",{trebellSessionScope:"fileChange",trebellFileChanges:[{path:"a.js",kind:"update",movePath:"b.js"}],trebellFileChangesMore:12});
+  assert.deepEqual([files.params.trebellFileChanges,files.params.trebellFileChangesMore,files.params.toolCall],[[{path:"a.js",kind:"update",movePath:"b.js"}],12,{toolCallId:"c1",kind:"edit"}]);
   assert.deepEqual(answers(files,"accept","decline"),[{decision:"accept"},{decision:"decline"}]);
 });
 
-test("WIRE-CODEX-02: a request for more access names each thing it asks for, and only a yes grants it, for the turn or the session",()=>{
+test("REQUEST-APPROVAL-01, WIRE-CODEX-02: a request for more access names each thing it asks for in plain words, and only a yes grants it, for the turn or the session",()=>{
   const permissions={network:{enabled:true},fileSystem:{read:["H:/data"],entries:[{access:"write",path:{type:"path",path:"H:/out"}},{access:"read",path:{type:"path",path:"H:/data"}}]}},request=ask("item/permissions/requestApproval",{cwd:"H:/work",permissions,reason:"To read the data."});
-  assert.deepEqual([request.params.trebellTitle,request.params.reason,request.params.command],["Additional access requested","To read the data.","network access\nread H:/data\nwrite H:/out"]);
+  assert.deepEqual([request.params.trebellTitle,request.params.reason,request.params.trebellAccess,request.params.command],["Additional access requested","To read the data.",["Use the network","Read H:/data","Read and change H:/out"],undefined]);
+  // The places Codex names by what they are, a pattern, an entry that takes access away, and a right Trebell does not know.
+  const special=(kind,subpath=null)=>({type:"special",value:{kind,subpath}}),access=permissions=>ask("item/permissions/requestApproval",{permissions}).params.trebellAccess;
+  assert.deepEqual(access({network:{enabled:false},fileSystem:{globScanMaxDepth:3,entries:[{access:"read",path:special("root")},{access:"write",path:special("project_roots","docs")},{access:"write",path:special("tmpdir")},{access:"read",path:{type:"glob_pattern",pattern:"H:/logs/*.txt"}},{access:"write",path:{kind:"project_roots",subpath:null}},{access:"none",path:{type:"path",path:"H:/secret"}}]}}),
+    ["Read every file on this computer","Read and change the project folder, in docs","Read and change the folder for temporary files","Read H:/logs/*.txt","Read and change the project folder"]);
+  assert.deepEqual(access({macos:{accessibility:true}}),['macos: {"accessibility":true}']);assert.deepEqual(access({}),["Access that Codex does not name"]);
   assert.deepEqual(answers(request,"accept","acceptForSession","decline","cancel"),[{permissions,scope:"turn"},{permissions,scope:"session"},{permissions:{},scope:"turn"},{permissions:{},scope:"turn"}]);
 });
 

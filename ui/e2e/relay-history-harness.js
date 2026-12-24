@@ -48,14 +48,15 @@ function classicSubmitServices(root){
 // finish within milliseconds, so their pills read under a second ("done · 0.1s"), or "done" for one that took no time at all.
 // submit: the submit's services in place of the classic page's answers (classicSubmitServices), each by its name; journal: the relay's
 // journal, for a test that reads what the relay was asked (its recordProtocol hears every request, the submit's own among them).
+// access: the level its threads run at, and the window's default (routeRelayApp). Auto asks about code written in a command (runCall), so a spec that runs it takes "full".
 // restart() is Trebell quit and started again: the relay closes, and another opens on the same home, at an address of its own (wsUrl).
-export async function startRelayHarness({replies=[],submit={},journal=null}={}){
+export async function startRelayHarness({replies=[],submit={},journal=null,access="auto"}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-relay-history-")),home=join(root,"home"),repo=join(root,"repo");await mkdir(repo,{recursive:true});
   const env={...process.env,TREBELL_HOME:home},state=new TrebellStateStore(env);
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",activeEnvironmentId:null});
   const runtimeManager=new AgentRuntimeManager({state,env}),threads=[];
   let threadStore=new AgentThreadStore(env);
-  const providerMeta={runtimeInstanceId:"native-default",modelProvider:"agentrouter",permissionProfile:"auto",projectless:false,environmentId:null};
+  const providerMeta={runtimeInstanceId:"native-default",modelProvider:"agentrouter",permissionProfile:access,projectless:false,environmentId:null};
   const seedThread=(name,turns=[])=>{
     const thread=threadStore.create({runtime:"native",cwd:repo,providerSessionId:"relay-history-"+(threads.length+1),model:"gpt-5.6",name,preview:name,providerMeta});
     for(const step of turns){
@@ -83,7 +84,7 @@ export async function startRelayHarness({replies=[],submit={},journal=null}={}){
   return {
     // state: the relay's own state store, which a page can keep its thread meta in (routeRelayApp's metaStore), as the GUI server does.
     // root: the folder the run's repository, home and General chat folder are in.
-    root,repo,state,threads,seedThread,providerCalls:()=>calls,
+    root,repo,state,threads,seedThread,access,providerCalls:()=>calls,
     get threadStore(){return threadStore},get wsUrl(){return `ws://127.0.0.1:${running.port}/api/agent/ws`},
     // The thread's turns as the relay stores them.
     turns:thread=>threadStore.get(thread.id)?.turns||[],
@@ -100,7 +101,7 @@ export async function routeRelayApp(page,harness,{metaStore=null}={}){
   const uiMeta={projectless:false,environmentId:null,cwd:repo,runtime:"native",runtimeInstanceId:"native-default"},sent=[];
   const threadMeta=()=>metaStore?metaStore.snapshot({includeCollections:false,threadMetaView:"catalog",threadMetaLimit:250}).threadMeta:Object.fromEntries(harness.threads.map(thread=>[thread.id,uiMeta]));
   await page.route(/\/api\/bootstrap$/,route=>json(route,{mock:false,provider:"agentrouter",providerReady:true,agentRuntime:"native",agentRuntimeReady:true,wsUrl:harness.wsUrl,cwd:repo,platform:process.platform,version:"relay-history-fixture",activeEnvironmentId:null,activeEnvironment:null}));
-  await page.route(/\/api\/state$/,route=>json(route,{settings:{onboardingComplete:true,appearance:"dark",appearanceMode:"dark",panelAnimationMs:0,agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",defaultPermissionMode:"auto",defaultWorkspaceMode:"current",followUpMode:"queue"},projects:[project],activeProjectId:project.id,threadMeta:threadMeta()}));
+  await page.route(/\/api\/state$/,route=>json(route,{settings:{onboardingComplete:true,appearance:"dark",appearanceMode:"dark",panelAnimationMs:0,agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",defaultPermissionMode:harness.access,defaultWorkspaceMode:"current",followUpMode:"queue"},projects:[project],activeProjectId:project.id,threadMeta:threadMeta()}));
   await page.route(/\/api\/models$/,route=>json(route,RELAY_CATALOG));
   await page.route(/\/api\/projects(?:\?.*)?$/,route=>json(route,route.request().method()==="POST"?{project}:{projects:[project]}));
   await page.route(/\/api\/worktree\/ensure$/,route=>json(route,{ok:true}));

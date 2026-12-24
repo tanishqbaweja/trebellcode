@@ -85,6 +85,11 @@
   outline-offset: calc(-1 * var(--focus-w));
 }
 
+.option[aria-disabled="true"] {
+  color: var(--text-3);
+  cursor: default;
+}
+
 /* The check mark shows on the checked option alone, its place kept on the others so the names line up. */
 .check {
   flex: none;

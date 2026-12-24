@@ -23,6 +23,26 @@
   padding-block: var(--space-1);
   color: var(--text-2);
 }
+.kept {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-3);
+  color: var(--text);
+  white-space: pre-wrap;
+}
+.asked {
+  color: var(--text-2);
+  margin-bottom: var(--space-1);
+}
+.kept code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+}
+.kept small {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
 .warning {
   flex: none;
   width: var(--ic);
@@ -67,6 +87,8 @@
   color: var(--text-2);
   white-space: pre-wrap;
 }
+/* A long line goes on below, where the person finds it, never past the right edge, and breaks there as in a terminal: a break at a
+   hyphen would make two words of one option. Each character stands for itself, never drawn together with the next. */
 .code {
   padding: var(--space-3);
   max-height: var(--report-max-h);
@@ -74,10 +96,64 @@
   border-radius: var(--radius-ctl);
   background: var(--code-bg);
   user-select: text;
-  white-space: pre;
+  white-space: pre-wrap;
+  word-break: break-all;
+  font-variant-ligatures: none;
+}
+.code mark {
+  padding-inline: var(--space-1);
+  border: var(--border-w) solid var(--needs);
+  border-radius: var(--radius-ctl);
+  background: transparent;
+  color: var(--needs);
+}
+.between {
+  display: block;
+  padding-block: var(--space-2);
+  color: var(--needs);
+}
+.below,
+.between {
+  font-family: var(--font-ui);
+  font-size: var(--fs-small);
+}
+.below,
+.actions > .below {
+  color: var(--needs);
+}
+.card button.all {
+  align-self: flex-start;
+}
+.changes {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+.path {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-3);
+  align-items: baseline;
+}
+.path + div {
+  margin-top: var(--space-1);
+}
+.add {
+  color: var(--add);
+}
+.del {
+  color: var(--del);
+}
+.place {
+  color: var(--text-3);
+}
+.access ul {
+  margin: 0;
+  padding-inline-start: var(--space-5);
 }
 .code,
-.code code {
+.code code,
+.path > span {
   font-family: var(--font-mono);
   font-size: var(--fs-small);
 }
@@ -139,6 +215,29 @@
   padding: 0;
   border: 0;
 }
+.part legend {
+  white-space: pre-wrap;
+}
+/* Code in an agent's question, and the lines of a longer piece of it. */
+.part legend code,
+.option code {
+  font-family: var(--font-mono);
+  font-size: var(--fs-small);
+}
+.block {
+  display: block;
+  margin-block: var(--space-2);
+  padding: var(--space-3);
+  border-radius: var(--radius-ctl);
+  background: var(--code-bg);
+  font-weight: normal;
+}
+/* A sketch is drawn with its characters, so its lines are never broken. */
+.sketch {
+  margin-top: var(--space-1);
+  white-space: pre;
+  word-break: normal;
+}
 .part legend,
 .fieldTitle {
   padding: 0;
@@ -162,9 +261,22 @@
 .part [aria-invalid="true"] {
   border-color: var(--fail);
 }
-.card button.option,
+.card button.option {
+  display: flex;
+  gap: var(--space-3);
+  align-items: baseline;
+  white-space: pre-wrap;
+}
+.number {
+  flex: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
 .own {
   display: block;
+}
+.card button.option,
+.own {
   width: 100%;
   margin-top: var(--space-2);
   text-align: start;
@@ -173,8 +285,14 @@
 .own {
   background: var(--canvas);
 }
+/* A field as high as what is written in it. */
 textarea.own {
+  field-sizing: content;
+  max-height: var(--report-max-h);
   resize: vertical;
+}
+.card > .own {
+  margin-top: 0;
 }
 .files,
 .note {

@@ -10,6 +10,7 @@ import { MAX_DRAFT_CHARS } from "./limits";
 //   - the harness is being switched;
 //   - its thread is opening: the window has not read the thread's own model and access level yet, or could not, as its read failed. A
 //     follow-up waits too: the server starts a queued one as a turn of its own at the level it carries once the thread is idle;
+//   - its access level is one the harness will not run at (COMPOSER-ACCESS-01);
 //   - the models are loading, or there is none to use (a follow-up goes to the running turn's model, so it needs no model list).
 // With the draft empty, while the turn runs, a send is on its way or a compaction that can be stopped runs, the button is Stop, and
 // Stopping once it was pressed or the server says the turn is stopping. With the draft empty and nothing running behind a turn that was
@@ -40,6 +41,8 @@ export interface ComposerStatus {
   readonly proposal?: boolean;
   readonly setupBlock?: "checking" | "unconfirmed" | null;
   readonly models: ModelsState;
+  /** The harness will not run at the access level shown. */
+  readonly levelOff?: boolean;
   /** The composer's thread: read, opening, or failed to open (thread-picks.ts); a new draft's is read, as it has none to read. */
   readonly thread: "read" | "opening" | "failed";
 }
@@ -54,7 +57,7 @@ export interface DraftMeasure {
   readonly command?: boolean;
 }
 
-export type SendReason = "connecting" | "sending" | "empty" | "too-long" | "uploading" | "opening" | "open-failed" | "models-loading" | "no-models" | NonNullable<ComposerStatus["setupBlock"]>;
+export type SendReason = "connecting" | "sending" | "empty" | "too-long" | "uploading" | "opening" | "open-failed" | "level-off" | "models-loading" | "no-models" | NonNullable<ComposerStatus["setupBlock"]>;
 export type SendMode = "send" | "queue" | "steer";
 
 /** The button: Stop, Continue or Carry it out, which have no reason to be off, or Send (Queue, Steer) in its state with the reason it is off. */
@@ -68,8 +71,10 @@ export type ComposerButton =
 export function composerButton(status: ComposerStatus, draft: DraftMeasure, stopPressed = false): ComposerButton {
   const empty = draft.blank && draft.files === 0;
   if (empty && (status.turn !== "none" || status.sending || status.compacting)) return { kind: "stop", stopping: stopPressed || status.turn === "stopping" };
-  if (empty && status.carryOn && status.connected && !status.setupBlock && status.thread === "read") return { kind: "continue", pressed: status.carryOn === "pressed" };
-  if (empty && status.proposal && status.connected && !status.setupBlock && status.thread === "read" && status.models.state === "ready") return { kind: "carryOut" };
+  // Neither Continue nor Carry it out is offered where a message could not go.
+  const free = status.connected && !status.setupBlock && !status.levelOff && status.thread === "read";
+  if (empty && status.carryOn && free) return { kind: "continue", pressed: status.carryOn === "pressed" };
+  if (empty && status.proposal && free && status.models.state === "ready") return { kind: "carryOut" };
   // The word says what a press does: Send, or while the turn runs Queue or Steer by the setting. While a press is on its way it keeps
   // that press's word, whatever the turn or the setting does meanwhile (COMPOSER-FOLLOW-01); without it, the turn's state gives it.
   const turnMode: SendMode = status.turn === "none" ? "send" : draft.command ? "queue" : status.followUpMode;
@@ -83,6 +88,7 @@ export function composerButton(status: ComposerStatus, draft: DraftMeasure, stop
   if (status.setupBlock) return off(status.setupBlock);
   if (status.thread === "opening") return off("opening");
   if (status.thread === "failed") return off("open-failed");
+  if (status.levelOff) return off("level-off");
   if (mode === "send" && status.models.state === "loading") return off("models-loading");
   if (mode === "send" && (status.models.state === "empty" || status.models.state === "failed")) return off("no-models");
   return { kind: "send", mode, state: "ready", reason: null };
@@ -109,6 +115,8 @@ export function sendReasonText(reason: SendReason, over: number, harness: string
       return t("composer.off.opening");
     case "open-failed":
       return t("composer.off.openFailed");
+    case "level-off":
+      return t("composer.off.level");
     case "models-loading":
       return t("composer.off.modelsLoading");
     case "no-models":

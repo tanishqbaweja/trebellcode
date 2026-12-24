@@ -7,6 +7,7 @@ import type { FileSource, Uploader } from "../composer/attach";
 import type { RpcServerRequest } from "../socket/agent-socket";
 import { RequestInbox } from "./inbox";
 import { approvalOf, questionsOf } from "./answers";
+import { countWords } from "./form-sheet";
 import { QuestionSheet, type ValidateFiles } from "./question-sheet";
 import { ANSWERED_REQUESTS } from "../socket/agent-socket";
 import { createTrebellStore } from "../store/store";
@@ -24,20 +25,24 @@ test("REQUEST-METHODS-01: the three person requests and the window's tool calls 
   assert.deepEqual(ANSWERED_REQUESTS, ["item/tool/requestApproval", "item/tool/requestUserInput", "mcpServer/elicitation/request", "item/tool/call"]);
 });
 
-test("an execution approval keeps each argument and the full script unless the relay sent its own command", () => {
-  const command = (rawInput: unknown, given?: string) => approvalOf({ command: given, toolCall: { kind: "execute", rawInput } })?.command;
-  const script = "echo first\necho second\n";
-  assert.equal(command({ command: script }), script);
-  assert.equal(command({ command: "node", args: ["--test", "two words", "", 'a"b'] }), 'node --test "two words" "" "a\\"b"');
-  assert.equal(command({ cmd: ["node", "--test", "two words"] }), 'node --test "two words"');
-  assert.equal(command({ command: "other" }, script), script);
+// The server works out what a card shows (tests/approval-card.test.mjs); the window takes it as it comes.
+test("REQUEST-APPROVAL-01: a card has the command, its parts, the files with their lines and the access as the server sent them, and works out nothing of its own", () => {
+  const script = "echo first\necho second\n", parts = ["rm ", { hidden: "right-to-left override", code: "U+202E" }, "x"];
+  const plain = approvalOf({ command: script }), marked = approvalOf({ command: "rm [U+202E right-to-left override]x", trebellCommand: parts, trebellAccess: ["Use the network"] });
+  assert.deepEqual([plain?.command, plain?.parts, plain?.access, plain?.files], [script, [script], [], []]);
+  assert.deepEqual([marked?.parts, marked?.access], [parts, ["Use the network"]]);
+  assert.equal(approvalOf({ toolCall: { kind: "execute", rawInput: { command: "npm test" } } })?.command, "");
+  const file = { path: "a.ts", kind: "update", movePath: null, added: 1, removed: 0, lines: ["+x"], more: 3 };
+  assert.deepEqual(approvalOf({ trebellFileChanges: [file, { path: ".env", kind: "update", secret: true }, {}] })?.files, [
+    { ...file, movePath: "", secret: false }, { path: ".env", kind: "update", movePath: "", secret: true, added: 0, removed: 0, lines: [], more: 0 },
+  ]);
 });
 
 test("REQUEST-APPROVAL-01: a card names the host before the words about it, says how many files it leaves out, and links only a page of the web", () => {
   const network = approvalOf({ networkApprovalContext: { host: "registry.npmjs.org", protocol: "https" }, reason: "To install a package", command: "npm ci" });
   assert.deepEqual([network?.title, network?.reason, network?.command], ["Network access needs approval", "registry.npmjs.org\nTo install a package", "npm ci"]);
   const change = approvalOf({ trebellFileChanges: [{ path: "a.ts" }, { path: "b.ts", movePath: "c.ts" }], trebellFileChangesMore: 41, toolCall: { kind: "edit" } });
-  assert.deepEqual([change?.files, change?.moreFiles], [["a.ts", "b.ts", "c.ts"], 41]);
+  assert.deepEqual([change?.files.map(file => [file.path, file.movePath]), change?.moreFiles], [[["a.ts", ""], ["b.ts", "c.ts"]], 41]);
   const page = (trebellLink: string) => approvalOf({ trebellTitle: "docs asks you to open a page", reason: "Sign in", trebellLink, approvalOptions: [{ decision: "accept", label: "I have done it" }] });
   assert.deepEqual([page("https://example.com/sign-in?x=1")?.link, page("https://example.com/sign-in?x=1")?.reason], ["https://example.com/sign-in?x=1", "Sign in"]);
   for (const other of ["javascript:alert(1)", "file:///C:/Windows", "https://"]) assert.deepEqual([page(other)?.link, page(other)?.reason], [null, "Sign in\n" + other], other);
@@ -47,11 +52,11 @@ test("REQUEST-APPROVAL-01, LEDGER-REQ-64: a card is titled by the harness's own 
   const titled = (params: Record<string, unknown>) => {
     const card = approvalOf(params);
     assert.ok(card);
-    return { title: card.title, reason: card.reason, command: card.command, files: card.files };
+    return { title: card.title, reason: card.reason, command: card.command, files: card.files.map(file => [file.path, file.movePath].filter(Boolean).join(" to ")) };
   };
   assert.deepEqual(titled({ command: "npm test", reason: "Run the parser tests" }), { title: "Command needs approval", reason: "Run the parser tests", command: "npm test", files: [] });
   const changes = [{ path: "src/one.mjs" }, { path: "src/old.mjs", movePath: "src/new.mjs" }];
-  assert.deepEqual(titled({ trebellFileChanges: changes }), { title: "File changes need approval", reason: "", command: "", files: ["src/one.mjs", "src/old.mjs", "src/new.mjs"] });
+  assert.deepEqual(titled({ trebellFileChanges: changes }), { title: "File changes need approval", reason: "", command: "", files: ["src/one.mjs", "src/old.mjs to src/new.mjs"] });
   for (const kind of ["write", "edit"]) assert.equal(titled({ toolCall: { kind }, reason: "Edit the parser" }).title, "File changes need approval");
   assert.deepEqual(titled({ networkApprovalContext: { host: "registry.npmjs.org", protocol: "https" } }), { title: "Network access needs approval", reason: "registry.npmjs.org", command: "", files: [] });
   assert.equal(titled({ trebellTitle: "Read a file outside the project", networkApprovalContext: { host: "example.com" } }).title, "Read a file outside the project");
@@ -525,6 +530,42 @@ test("REQUEST-FORM-01: accept carries only requested values, and only ACP omits 
     assert.deepEqual(cards().map(card => card.state === "answered" && card.line), ["Answered", "Declined", "Cancelled"]);
     assert.doesNotMatch(JSON.stringify(cards()), /private-note|review/);
   }
+});
+
+test("REQUEST-FORM-01: a form reads as it was asked: choices of one name are told apart, a list and the field for another answer are one question, a wanted number of choices is said, and a yes or no may stay unanswered", async () => {
+  const { inbox, session, replies } = inboxFor(), string = { type: "string" };
+  const properties = {
+    server: { type: "string", title: "Server", oneOf: [{ const: "eu-1", title: "Production" }, { const: "us-1", title: "Production" }, { const: "test", title: "Staging" }] },
+    server_other: { type: "string", title: "Another server", description: "Its address" },
+    checks: { type: "array", title: "Checks", minItems: 2, items: { enum: ["types", "lint", "tests"] } }, checksCustom: string, notes: string,
+    dry: { type: "boolean", title: "Dry run" }, notify: { type: "boolean", title: "Notify", default: true },
+  };
+  inbox.receive(formRequest("asked", { requestedSchema: { type: "object", properties, required: ["checks"] } }));
+  const ticket = session("asked"), form = ticket.form!, field = (id: string) => form.fields.find(entry => entry.id === id)!;
+  assert.deepEqual(form.fields.map(entry => [entry.id, entry.own?.id]), [["server", "server_other"], ["checks", "checksCustom"], ["notes", undefined], ["dry", undefined], ["notify", undefined]]);
+  assert.deepEqual(field("server").options.map(option => option.label), ["Production (eu-1)", "Production (us-1)", "Staging"]);
+  assert.deepEqual([countWords(field("checks")), countWords(field("server")), countWords({ type: "multiselect", max: 1, options: [1, 2, 3] }), countWords({ type: "multiselect", min: 2, max: 2, options: [1, 2, 3] }), countWords({ type: "multiselect", min: 2, max: 3, options: [1, 2, 3, 4] }), countWords({ type: "multiselect", min: 1, options: [1, 2] })],
+    ["Choose at least 2", "", "Choose at most 1", "Choose 2", "Choose 2 to 3", ""]);
+  // Only an untouched yes or no without a default stays out of the answer, also once it was picked and taken back.
+  assert.deepEqual([field("dry").options.map(option => option.label), field("notify").options], [["Yes", "No"], []]);
+  form.write("server_other", "db.example.com"); form.write("checks", ["types", "tests"]); form.write("dry", false); form.write("dry", "");
+  await ticket.answer("submit");
+  assert.deepEqual(replies.at(-1)?.result, { action: "accept", content: { server_other: "db.example.com", checks: ["types", "tests"], notify: true }, _meta: null });
+  // A field that only looks alike, or that must be filled in, is a question of its own.
+  inbox.receive(formRequest("apart", { requestedSchema: { type: "object", required: ["b_other"], properties: { a: { enum: ["x", "y"], type: "string" }, a_reason: string, b: { enum: ["x", "y"], type: "string" }, b_other: string } } }));
+  assert.deepEqual(session("apart").form!.fields.map(entry => entry.id), ["a", "a_reason", "b", "b_other"]);
+});
+
+test("REQUEST-QUESTION-01: a question that wants at least two choices is answered by two, or by words alone, and by no more than it takes", () => {
+  const prompt = questionsOf({ questions: [{ id: "q", question: "Which?", allowMultiple: true, minChoices: 2, maxChoices: 2, options: [{ label: "a" }, { label: "b" }, { label: "c" }] }, { id: "r", question: "And?", required: false, allowMultiple: true, minChoices: 2, options: [{ label: "a" }, { label: "b" }] }] });
+  assert.ok(prompt?.kind === "question");
+  const sheet = new QuestionSheet(prompt.questions), [q, r] = prompt.questions as [(typeof prompt.questions)[number], (typeof prompt.questions)[number]];
+  assert.deepEqual([countWords(q), countWords(r)], ["Choose 2", "Choose at least 2"]);
+  const complete: boolean[] = [sheet.complete];
+  for (const value of ["a", "b", "c", "c"]) { sheet.choose(q, value); complete.push(sheet.complete); }
+  sheet.choose(r, "a"); complete.push(sheet.complete); sheet.choose(r, "b"); complete.push(sheet.complete);
+  assert.deepEqual(complete, [false, false, true, false, true, false, true]);
+  const words = new QuestionSheet([q]); words.write(q, "None of them"); assert.equal(words.complete, true);
 });
 
 test("REQUEST-FORM-01: a usable field never turns an unowned, mixed or partly unreadable request into a form", () => {

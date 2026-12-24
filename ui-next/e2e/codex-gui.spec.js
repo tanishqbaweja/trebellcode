@@ -45,7 +45,7 @@ test("WIRE-CODEX-01 a, COMPOSER-HARNESS-02, WIRE-PLAN-01: a new Codex thread sho
   const words="I'll run the parser's tests first.",answer="The offset starts at **zero** now.";
   await app(page,{steps:[
     {think:["**Reading the parser**\n\nIt counts columns from one."]},{say:words,phase:"commentary"},
-    {plan:[["Run the tests","inProgress"],["Fix the offset","pending"]]},{run:"node --test",output:"offset: expected 0, got 1\n",hold:"tests"},
+    {plan:[["Run the tests","inProgress"],["Fix the offset","pending"]]},{run:"node --test",trusted:true,output:"offset: expected 0, got 1\n",hold:"tests"},
     {plan:[["Run the tests","completed"],["Fix the offset","inProgress"]]},{edit:"parser.js"},{plan:[["Run the tests","completed"],["Fix the offset","completed"]]},{usage:12_000},{say:answer},
   ]},async w=>{
     await draftInCodex(page,w,"Fix the offset in parser.js");await hook(page,"composer.access").click();await page.locator('[data-tb="composer.access.option"][data-tb-access="edits"]').click();await input(page).press("Enter");await expect(page).toHaveURL(/\/next\/thread\/.+/);
@@ -78,7 +78,7 @@ test("REQUEST-APPROVAL-01: in Supervised Codex asks before its first command and
   await app(page,{steps:[{run:"npm test",output:"1 failed\n"},{run:"npm run lint",output:"ok\n"},{edit:"parser.js"},{say:"Fixed."}]},async w=>{
     await draftInCodex(page,w,"Fix the parser");await expect(hook(page,"composer.access")).toHaveAttribute("data-tb-access","supervised");await input(page).press("Enter");
     const card=hook(page,"request.approval");await expect(card).toContainText("Command needs approval");await expect(hook(page,"request.command")).toHaveText("npm test");await option(page,"acceptForSession").click();
-    await expect(card).toContainText("File changes need approval");await expect(hook(page,"request.files")).toHaveText("parser.js");await option(page,"accept").click();
+    await expect(card).toContainText("File changes need approval");await expect(hook(page,"request.path")).toHaveText("parser.js");await expect(hook(page,"request.lines")).toContainText("+export const offset=0;");await option(page,"accept").click();
     await expect(final(page)).toHaveText("Fixed.");expect((await w.answers()).map(entry=>[entry.method,entry.result.decision])).toEqual([["item/commandExecution/requestApproval","acceptForSession"],["item/commandExecution/requestApproval","acceptForSession"],["item/fileChange/requestApproval","accept"]]);
   });
 });
@@ -103,7 +103,8 @@ test("WIRE-CODEX-02, REQUEST-APPROVAL-01, REQUEST-QUESTION-01: Codex's command, 
     await expect(approval).toContainText("docs asks you to open a page");await expect(approval).toContainText("Sign in to read the docs.");await expect(hook(page,"request.link")).toHaveAttribute("href",link);await expect(hook(page,"request.link")).toHaveAttribute("rel","noopener noreferrer");
     await approval.getByRole("button",{name:"I have done it"}).click();await expect(final(page)).toHaveText("All set.");
     expect((await w.answers()).map(entry=>entry.result)).toEqual([{decision:"accept"},{answers:{runner:{answers:["node --test"]},key:{answers:["npm_secret"]}}},{action:"accept",content:null,_meta:null}]);
-    await expect(hook(page,"turn.request")).toHaveCount(3);expect(await hook(page,"turn.request").allInnerTexts()).toEqual(["Allowed once","Answered","Answered: I have done it"]);
+    // The questions stay with their answers, the secret one without its own, in the order all three were asked.
+    await expect(hook(page,"turn.request")).toHaveText(["Allowed once",/^Which runner\?You said: node --testOther choices: vitestThe registry's key\?You gave an answer that only the agent reads$/,"Answered: I have done it"]);await expect(page.locator("body")).not.toContainText("npm_secret");
   });
 });
 
@@ -182,11 +183,20 @@ test("CONV-TEXT-01, CONV-LIVE-03, WIRE-CODEX-01: a plan Codex proposes streams i
   });
 });
 
-test("REQUEST-APPROVAL-01, LEDGER-REQ-22, LEDGER-PERF-26: a step Codex's reviewer refused shows in the turn, and its card allows it after all",async({page})=>{
+test("REQUEST-OPEN-01, REQUEST-KEPT-01: a question Codex asks while it works on is answered into its turn, and the thread keeps both, also after a reload",async({page})=>{
+  await app(page,{steps:[{say:"I start with the parser.",phase:"commentary"},{say:"",phase:"commentary",questions:[{title:"Which folder should the test go to?",options:["src","tests"]}]},{wait:"go"},{say:"Done."}]},async w=>{
+    await draftInCodex(page,w,"Add a test");await input(page).press("Enter");await expect(hook(page,"request.open")).toBeVisible();await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","working");
+    await hook(page,"question.option").last().click();await hook(page,"question.submit").click();const kept=page.locator('[data-tb="turn.request"][data-tb-state="kept"]'),shown=async()=>{await expect(kept).toContainText("Which folder should the test go to?");await expect(hook(kept,"asked.answer")).toHaveText("You said: tests");await expect(hook(kept,"asked.others")).toHaveText("Other choices: src")};
+    await shown();await expect.poll(async()=>(await w.requests("turn/steer")).map(entry=>entry.params.input.map(part=>part.text))).toEqual([["Which folder should the test go to?\ntests"]]);
+    await w.release("go");await expect(final(page)).toHaveText("Done.");await shown();await page.reload();await shown();
+  });
+});
+
+test("REQUEST-APPROVAL-01, LEDGER-REQ-22, LEDGER-PERF-26: a step Codex's reviewer refused shows in the turn with the reason, and its card only asks whether Codex should do it anyway",async({page})=>{
   await app(page,{steps:[{refuse:"npm publish",why:"It publishes to a public registry."},{say:"I left it out."}]},async w=>{
     await draftInCodex(page,w,"Release it");await input(page).press("Enter");await expect(final(page)).toHaveText("I left it out.");
-    const card=hook(page,"request.approval");await expect(card).toContainText("Codex's reviewer refused a step");await expect(card).toContainText("It publishes to a public registry.");await expect(hook(page,"request.command")).toHaveText("npm publish");
-    await expect(hook(page,"turn.notice")).toContainText("Codex's reviewer refused: npm publish.");await card.getByRole("button",{name:"Allow anyway"}).click();await expect(card).toHaveCount(0);
+    const card=hook(page,"request.approval");await expect(card).toContainText("Let Codex do it anyway?");await expect(hook(page,"request.command")).toHaveText("npm publish");
+    await expect(hook(page,"turn.notice")).toContainText("Codex's reviewer refused: npm publish. It publishes to a public registry.");await expect(card).not.toContainText("registry");await expect(hook(card,"request.option")).toHaveText(["Leave it refused","Allow anyway"]);await card.getByRole("button",{name:"Allow anyway"}).click();await expect(card).toHaveCount(0);
     await expect.poll(async()=>(await w.requests("thread/approveGuardianDeniedAction")).length).toBe(1);
   });
 });

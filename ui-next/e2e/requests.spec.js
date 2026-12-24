@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { approvalCard } from "../../src/approval-card.mjs";
 import { openWindow } from "../../tests/fixtures/next-window.mjs";
 import { runCall, writeFileCall } from "../../ui/e2e/relay-history-harness.js";
 import { agentStandIn, feedRecord, standInFeed, storedThread } from "./agent-stand-in.js";
@@ -152,19 +153,88 @@ test("REQUEST-APPROVAL-01: show an unabridged command while the thread loads, re
   await expect(card(page,"command")).toHaveText("Allowed once");
 });
 
+// What the server sends for a card (src/approval-card.mjs), drawn.
+const asCard=(id,params,given)=>ask(id,approval,approvalCard(params,given));
+
+test("REQUEST-APPROVAL-01: a card names what a screen does not draw, shows a very long command by its start and its end with how much lies between, and says so while a part of it goes on below",async({page})=>{
+  const {send,replies}=await openScript(page),long=`echo ${"start ".repeat(700)}${"middle ".repeat(500)}${"end ".repeat(400)}; git push`;
+  send(asCard("turned",{reason:"Tidy up",command:"rm \u202Egpj.exe"}));
+  await expect(hook(card(page,"turned"),"request.hidden")).toHaveText("right-to-left override");await expect(hook(card(page,"turned"),"request.command")).toHaveText("rm right-to-left overridegpj.exe");
+  await expect(hook(card(page,"turned"),"request.below")).toHaveCount(0);await option(page,"turned","decline").click();
+  send(asCard("long",{command:long}));
+  const view=card(page,"long"),box=hook(view,"request.command");
+  await expect(hook(view,"request.between")).toHaveText(`${(long.length-880).toLocaleString("en-US")} more characters in between`);
+  expect(await box.textContent()).toMatch(/^echo start .*end ; git push$/s);await expect(box).not.toContainText("middle middle middle middle end");
+  // Its start and end are in view together. The whole of it scrolls, says so, and stops saying so at its end.
+  const note=box.locator("xpath=..").locator('[data-tb="request.below"]');expect(await box.evaluate(node=>node.scrollHeight-node.clientHeight)).toBeLessThan(40);
+  await hook(view,"request.showAll").click();expect(await box.textContent()).toBe(long);await expect(hook(view,"request.between")).toHaveCount(0);await expect(hook(view,"request.showAll")).toHaveCount(0);
+  await expect(note).toHaveText("There is more. Scroll to see all of it.");await box.evaluate(node=>{node.scrollTop=node.scrollHeight});await expect(note).toHaveCount(0);
+  await expect(view).toHaveAttribute("data-tb-state","waiting");await option(page,"long","accept").click();
+  await expect.poll(()=>replies.map(reply=>reply.result.decision)).toEqual(["decline","accept"]);expect(await pageScrolls(page)).toBe(false);
+});
+
+test("REQUEST-APPROVAL-01: a card shows each file a change touches with the lines that change, keeps the lines of a file with keys, lists the access asked for, and says when it goes on under its buttons",async({page})=>{
+  const {send}=await openScript(page),edit=(path,oldText,newText)=>({type:"diff",path,...(oldText===null?{}:{oldText}),newText}),toolCall=content=>({toolCallId:"e1",title:"Edit",kind:"edit",content});
+  send(asCard("files",{reason:"Raise the limit",toolCall:toolCall([edit("src/limits.js","max: 10\n","max: 20\n"),edit("docs/notes.md",null,"# Notes\n"),edit(".env","KEY=1","KEY=2")])}));
+  const view=card(page,"files"),file=at=>hook(view,"request.file").nth(at);
+  await expect(view).toContainText("File changes need approval");await expect(hook(view,"request.path")).toHaveText(["src/limits.js","docs/notes.md",".env"]);
+  expect(await hook(file(0),"request.lines").textContent()).toBe("-max: 10\n+max: 20\n");await expect(hook(file(0),"request.counts")).toHaveText("1 line added 1 line removed");
+  await expect(file(1)).toContainText("New file");await expect(file(2)).toContainText("can hold passwords or keys");await expect(hook(file(2),"request.lines")).toHaveCount(0);await expect(view).not.toContainText("KEY=");
+  await option(page,"files","accept").click();await expect(view).toHaveText("Allowed once");
+  send(asCard("many",{toolCall:toolCall(Array.from({length:12},(_,index)=>edit(`src/part-${index}.js`,"a\n","b\n")))}));
+  // The last file is under the buttons until the card is scrolled, and the note beside them says that there is more.
+  const many=hook(card(page,"many"),"request.approval"),below=many.locator(':scope > div:last-child [data-tb="request.below"]');
+  await expect(below).toBeVisible();await expect(option(page,"many","accept")).toBeInViewport();
+  await many.evaluate(node=>{node.scrollTop=node.scrollHeight});await expect(below).toHaveCount(0);await expect(hook(many,"request.path").last()).toBeInViewport();await option(page,"many","decline").click();
+  send(asCard("access",{trebellTitle:"Additional access requested",reason:"To build the docs.",trebellAccess:["Use the network","Read and change H:/out"]}));
+  await expect(hook(card(page,"access"),"request.access").locator("li")).toHaveText(["Use the network","Read and change H:/out"]);await expect(hook(card(page,"access"),"request.access")).toContainText("More access than this level gives:");
+});
+
 test("REQUEST-APPROVAL-01: the relay summary never takes the place of the execution command and its arguments",async({page})=>{
   const {send,replies}=await openScript(page);
   const approvalOptions=[{label:"Allow this time",decision:"accept"},{label:"Don't allow",decision:"decline"},{label:"Cancel this request",decision:"cancel"}];
   const toolCall={toolCallId:"t1",title:"Run tests",kind:"execute",rawInput:{command:"npm test"}};
-  send(ask("grok",approval,{reason:"Run tests",toolCall,approvalOptions}));
+  send(asCard("grok",{reason:"Run tests",toolCall,approvalOptions}));
   await expect(card(page,"grok")).toContainText("Run tests");
   await expect(hook(page,"request.command")).toHaveText("npm test");
   await expect(hook(page,"request.option")).toHaveText(["Allow this time","Don't allow","Cancel this request"]);
   await option(page,"grok","decline").press("Enter");
   await expect.poll(()=>replies).toEqual([{connection:0,id:"grok",result:{decision:"decline"}}]);
   const rawInput={command:"node",args:["--test","two words.test.js"]};
-  send(ask("args",approval,{reason:"Run tests",toolCall:{...toolCall,toolCallId:"t2",rawInput},approvalOptions}));
+  send(asCard("args",{reason:"Run tests",toolCall:{...toolCall,toolCallId:"t2",rawInput},approvalOptions}));
   await expect(hook(card(page,"args"),"request.command")).toHaveText('node --test "two words.test.js"');
+});
+
+test("REQUEST-REFUSE-01: a card's line takes why the person says no: the refusing button and Enter send it, a step allowed all the same leaves it in the composer, and Deny and stop ends the turn",async({page})=>{
+  const {send,replies}=await openScript(page),trebellRefusal=["note","stop"],input=hook(page,"composer.input"),note=id=>hook(card(page,id),"request.note");
+  for(const id of ["enter","button","allow","stop"])send(asCard(id,{command:"npm test",trebellRefusal,...(id==="button"?{approvalOptions:[{decision:"accept",label:"Allow"},{decision:"decline",label:"Reject"}]}:{})}));
+  // A card nobody can explain a refusal to has no line and no stop.
+  send(asCard("plain",{trebellTitle:"docs asks you to open a page",trebellLink:"https://example.com/"}));await expect(note("plain")).toHaveCount(0);await expect(hook(card(page,"plain"),"request.stop")).toHaveCount(0);
+  await expect(option(page,"enter","decline")).toHaveText("Deny");await note("enter").press("Enter");await expect(card(page,"enter")).toHaveAttribute("data-tb-state","waiting");
+  await note("enter").pressSequentially("Use yarn here.");await note("enter").press("Shift+Enter");await note("enter").pressSequentially("Not npm.");
+  await expect(option(page,"enter","decline")).toHaveText("Deny with this note");await expect(option(page,"enter","accept")).toHaveText("Allow once");await note("enter").press("Enter");
+  await expect(card(page,"enter")).toHaveText("Denied, and told the agent: Use yarn here.\nNot npm.");
+  await note("button").fill("Later");await expect(option(page,"button","decline")).toHaveText("Reject with this note");await option(page,"button","decline").click();
+  await note("allow").fill("And lint it too");await option(page,"allow","accept").click();await expect(card(page,"allow")).toHaveText("Allowed once");await expect(input).toHaveValue("And lint it too");
+  await note("stop").fill("Wrong branch");await hook(card(page,"stop"),"request.stop").click();await expect(card(page,"stop")).toHaveText("Denied, and the turn stopped");await expect(input).toHaveValue("Wrong branch\n\nAnd lint it too");
+  expect(replies.map(({id,result})=>[id,result])).toEqual([["enter",{decision:"decline",note:"Use yarn here.\nNot npm."}],["button",{decision:"decline",note:"Later"}],["allow",{decision:"accept"}],["stop",{decision:"decline",stop:true}]]);
+});
+
+test("REQUEST-REFUSE-01, COMPOSER-FOLLOW-01: on a real Native turn a message written while a card waits goes as its refusal, the model reads it, and the step still says it after a reload",async({page})=>{
+  test.setTimeout(60_000);
+  const {harness,script}=await startScriptedRelay(),told=[];
+  try{
+    const thread=harness.seedThread("Count the lines",[]);harness.threadStore.update(thread.id,{providerMeta:{...thread.providerMeta,permissionProfile:"supervised"}});
+    script.push(()=>({toolCalls:[runCall("call-run","console.log(2)")]}),request=>{told.push(String(request.messages.at(-1).content));return {text:"With wc, then."}});
+    await bridgeToRelay(page,harness);await routeNativeModels(page);await page.goto(`/next/thread/${encodeURIComponent(thread.id)}`);
+    const input=hook(page,"composer.input"),deny=hook(page,"composer.deny");await input.fill("Count the lines");await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");await input.press("Enter");
+    await expect(hook(page,"request.approval")).toBeVisible();await expect(deny).toHaveCount(0);
+    await input.fill("Use wc instead.");await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-mode","queue");await deny.click();
+    await expect(input).toHaveValue("");await expect(hook(page,"turn.request")).toHaveText("Denied, and told the agent: Use wc instead.");await expect(deny).toHaveCount(0);
+    await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-outcome","finished");expect(told[0]).toContain("Tool execution was not approved. The user said: Use wc instead.");
+    await page.reload();await hook(page,"turn.working").click();await hook(page,"step.toggle").click();
+    await expect(hook(page,"step.why")).toHaveText("Not run: it was not approved. You said: Use wc instead.");
+  }finally{await harness.close()}
 });
 
 test("COMPONENT-PRESS-01: nearby clicks with fresh counts pick a multiple-choice answer only once",async({page})=>{
@@ -249,6 +319,114 @@ test("REQUEST-QUESTION-01, COMPONENT-PRESS-01: a question's files go with its an
   // The composer keeps its own file and takes none of the question's.
   await expect(own).toHaveCount(1);
   await expect(own).toContainText("mine.txt");
+});
+
+test("REQUEST-QUESTION-01: a question stands as its agent wrote it, with its lines, its list and its code, and a choice's sketch stands under that choice with its lines whole",async({page})=>{
+  const {send}=await openScript(page),sketch=`src/\n  parser.mjs   <- here\n  ${"x".repeat(160)}`;
+  const asked="Where should the parser live?\n\n- next to the rest\n- in a package\n\n```js\nimport { parse } from \"parser\";\n  parse(text);\n```\nBoth keep `npm test` as it is.";
+  send(ask("lines",question,{questions:[{id:"q1",header:"Place",question:asked,options:[{label:"Next to the rest",description:"One file,\nno new folder",preview:sketch},{label:"A package"}]}]}));
+  const view=card(page,"lines"),words=view.locator("legend"),options=hook(view,"question.option"),drawn=hook(view,"question.preview");
+  const lines=(await words.innerText()).split("\n");
+  expect(lines).toEqual(expect.arrayContaining(["Where should the parser live?","- next to the rest","- in a package","import { parse } from \"parser\";","  parse(text);","Both keep npm test as it is."]));
+  await expect(words.locator("code")).toHaveText([/^import \{ parse \} from "parser";\s+parse\(text\);$/,"npm test"]);await expect(words).not.toContainText("`");
+  expect((await options.first().innerText()).split("\n")).toEqual(expect.arrayContaining(["One file,","no new folder"]));
+  await expect(drawn).toHaveCount(1);expect(await drawn.textContent()).toBe(sketch);
+  const at=async part=>(await part.boundingBox()).y;expect(await at(drawn)).toBeGreaterThan(await at(options.first()));expect(await at(drawn)).toBeLessThan(await at(options.last()));
+  expect(await drawn.evaluate(node=>node.scrollWidth>node.clientWidth),"a long line of a sketch scrolls").toBe(true);expect(await pageScrolls(page)).toBe(false);
+});
+
+test("REQUEST-QUESTION-01: a digit picks the choice of that number while the person types nowhere, in the question that has the keyboard, which then goes on to the next one and to Submit",async({page})=>{
+  const {send,replies}=await openScript(page),input=hook(page,"composer.input"),labels=names=>names.map(label=>({label}));
+  send(ask("digits",question,{questions:[{id:"one",question:"Which runner?",options:labels(["node --test","vitest","jest"])},{id:"two",question:"Which checks?",allowMultiple:true,options:labels(["Types","Lint"]),allowCustomAnswer:false},
+    {id:"three",question:"Where?",options:labels(["src","tests"]),allowCustomAnswer:false}]}));
+  const part=at=>hook(card(page,"digits"),"question.part").nth(at),options=at=>hook(part(at),"question.option"),picked=at=>part(at).locator('[aria-pressed="true"]');
+  await expect(options(0)).toHaveText(["1node --test","2vitest","3jest"]);
+  // In a field a digit is a digit: the composer's, and the answer's own.
+  await input.press("2");await expect(input).toHaveValue("2");await hook(part(0),"question.own").press("3");await expect(hook(part(0),"question.own")).toHaveValue("3");await expect(picked(0)).toHaveCount(0);
+  await hook(part(0),"question.own").fill("");await page.evaluate(()=>document.activeElement.blur());
+  await page.keyboard.press("3");await expect(picked(0)).toHaveText("3jest");await expect(options(1).first()).toBeFocused();
+  for(const digit of ["1","2","1"])await page.keyboard.press(digit);await expect(picked(1)).toHaveText("2Lint");
+  // The question that has the keyboard takes the digit, also one that has its answer.
+  await options(0).first().focus();await page.keyboard.press("2");await expect(picked(0)).toHaveText("2vitest");await expect(options(2).first()).toBeFocused();
+  await page.keyboard.press("2");await expect(picked(2)).toHaveText("2tests");await expect(hook(page,"question.submit")).toBeFocused();await page.keyboard.press("Enter");
+  await expect.poll(()=>replies.map(reply=>reply.result.answers)).toEqual([{one:{answers:["vitest"]},two:{answers:["Lint"]},three:{answers:["tests"]}}]);await expect(input).toHaveValue("2");
+});
+
+test("REQUEST-QUESTION-01: an answer of the person's own runs over several lines, takes a picture from the clipboard, and goes with Enter",async({page})=>{
+  await page.route("**/api/attachments/blob",route=>{const {name}=route.request().postDataJSON();return route.fulfill({json:{path:`H:/docs/${name}`,name,size:7}})});
+  await page.route("**/api/attachments/validate",route=>route.fulfill({json:{files:route.request().postDataJSON().paths.map(path=>({path}))}}));
+  const {send,replies}=await openScript(page);send(ask("own",question,{questions:[{id:"q1",question:"What is wrong with it?"},{id:"q2",question:"Since when?"}]}));
+  const own=hook(page,"question.own"),high=async()=>(await own.first().boundingBox()).height,before=await high();
+  await own.first().pressSequentially("The list jumps.");await own.first().press("Shift+Enter");await own.first().pressSequentially("Then it is empty.");expect(await high()).toBeGreaterThan(before+10);
+  const paste=(type,text)=>own.first().evaluate((node,{type,text})=>{const data=new DataTransfer();data.items.add(new File(["picture"],"image.png",{type}));if(text)data.setData("text/plain",text);return !node.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true,cancelable:true}))},{type,text});
+  // Words that carry a picture of themselves, as a table's do, are pasted as words.
+  expect(await paste("image/png","a\tb")).toBe(false);await expect(hook(page,"question.file")).toHaveCount(0);
+  expect(await paste("image/png","")).toBe(true);await expect(hook(page,"question.file")).toContainText("image.png");
+  // Enter goes on to the question still open, and sends once all have their answer.
+  await own.first().press("Enter");await expect(own.last()).toBeFocused();expect(replies).toEqual([]);
+  await own.last().pressSequentially("Monday");await own.last().press("Enter");
+  await expect.poll(()=>replies.map(reply=>reply.result.answers)).toEqual([{q1:{answers:["The list jumps.\nThen it is empty.","Attached files:\n- H:/docs/image.png"]},q2:{answers:["Monday"]}}]);
+  await expect(hook(page,"composer.input")).toHaveValue("");
+});
+
+test("REQUEST-QUESTION-01: what the person wrote and attached to a question that goes away moves to the composer of its thread, in front of what is there; a secret answer never does",async({page})=>{
+  await page.route("**/api/attachments/blob",route=>{const {name}=route.request().postDataJSON();return route.fulfill({json:{path:`H:/docs/${name}`,name,size:7}})});
+  const {send,replies,resolve}=await openScript(page),input=hook(page,"composer.input");await input.fill("Then lint it.");
+  send(ask("gone",question,{questions:[{id:"q1",question:"Which runner?",options:[{label:"vitest"}]},{id:"q2",question:"The key?",secret:true}]}));
+  await hook(page,"question.option").click();await hook(page,"question.own").first().fill("The one we had");await hook(page,"question.own").last().fill("sk-private");
+  const chooser=page.waitForEvent("filechooser");await hook(page,"question.attach").click();await (await chooser).setFiles({name:"run.log",mimeType:"text/plain",buffer:Buffer.from("log")});await expect(hook(page,"question.file")).toHaveText("run.log");
+  // The turn that asked was stopped: the server withdraws its question.
+  resolve("gone");await expect(card(page,"gone")).toHaveText("No longer waiting for an answer");
+  await expect(input).toHaveValue("The one we had\n\nThen lint it.");await expect(hook(page,"composer.chip")).toHaveCount(1);await expect(hook(page,"composer.chip")).toContainText("run.log");expect(replies).toEqual([]);
+  // An answer that was sent leaves nothing behind.
+  await input.fill("");send(ask("sent",question,{questions:[{id:"q1",question:"Which runner?"}]}));await hook(page,"question.own").fill("vitest");await hook(page,"question.submit").click();await expect(card(page,"sent")).toHaveText("Answered");
+  expect(replies.at(-1).result).toEqual({answers:{q1:{answers:["vitest"]}}});await expect(input).toHaveValue("");
+});
+
+// A turn that runs, with a question among its steps as the server keeps it.
+const keptItem=(id,state,...questions)=>({type:"question",id,state,questions:questions.map(given=>({header:"",answered:state==="answered",picked:[],others:[],said:"",files:[],...given}))});
+const step=(id,command,status="completed")=>({type:"commandExecution",id,command,status,...(status==="completed"?{exitCode:0,aggregatedOutput:""}:{})});
+const liveTurn=(...items)=>({id:"t1",status:"inProgress",startedAt:Math.floor(Date.now()/1000)-41,items:[{type:"userMessage",id:"u1",content:[{type:"text",text:"Add a test."}]},...items]});
+const resumed=turn=>()=>({thread:{...storedThread("east"),status:{type:"active"}},liveTurn:{...turn,phase:{kind:"working",startedAtMs:Date.now()-41_000}},turnsBackwardsCursor:null,itemsBackwardsCursor:null});
+
+test("REQUEST-KEPT-01: an answered question stays where it was asked with the answer, its files and the other choices, also when the turn folds, and its card shows there while it waits",async({page})=>{
+  const words="Which runner?\n\n- `node --test` is there\n- vitest is faster",labels=["node --test","vitest","jest"],turn=liveTurn(step("c1","git status"),keptItem("ask-1","waiting",{question:words,others:labels}),step("c2","npm run build","inProgress"));
+  const {send,replies}=await openScript(page,{resume:resumed(turn)}),rows=()=>page.locator('[data-tb="conv"] [data-tb="step.label"], [data-tb="conv"] [data-tb="request.question"], [data-tb="conv"] [data-tb="asked.question"]').evaluateAll(nodes=>nodes.map(node=>node.dataset.tb==="step.label"?node.textContent:node.dataset.tb));
+  const kept=page.locator('[data-tb="turn.request"][data-tb-state="kept"]'),change=(method,item)=>send({method,params:{threadId:"east",turnId:"t1",item,completedAtMs:Date.now()}});
+  // Another window can have its card. Here it only says that it waits.
+  await expect(kept).toContainText("Waiting for an answer");await expect(hook(kept,"asked.question").locator("code")).toHaveText("node --test");expect((await hook(kept,"asked.question").innerText()).split("\n")).toEqual(expect.arrayContaining(["Which runner?","- node --test is there","- vitest is faster"]));
+  send(ask("q",question,{turnId:"t1",itemId:"ask-1",questions:[{id:"q1",question:words,options:labels.map(label=>({label}))}]}));await expect(hook(page,"request.question")).toBeVisible();await expect(kept).toHaveCount(0);
+  expect(await rows()).toEqual(["git status","request.question","npm run build"]);
+  await hook(page,"question.option").nth(1).click();await hook(page,"question.own").fill("But keep the old one.");await hook(page,"question.submit").click();
+  await expect.poll(()=>replies.map(reply=>reply.result.answers)).toEqual([{q1:{answers:["vitest","But keep the old one."]}}]);await expect(card(page,"q")).toHaveText("Answered");await expect(kept).toHaveCount(0);
+  const answered=keptItem("ask-1","answered",{question:words,picked:["vitest"],others:["node --test","jest"],said:"But keep the old one.",files:["run.log"]});change("item/completed",answered);
+  await expect(hook(kept,"asked.answer")).toHaveText("You said: vitest\nBut keep the old one.");await expect(hook(kept,"asked.files")).toHaveText("Attached: run.log");await expect(hook(kept,"asked.others")).toHaveText("Other choices: node --test, jest");await expect(card(page,"q")).toHaveCount(0);
+  expect(await rows()).toEqual(["git status","asked.question","npm run build"]);
+  const unanswered=keptItem("ask-2","unanswered",{question:"The key?",secret:true}),secret=keptItem("ask-3","answered",{question:"The token?",secret:true});change("item/completed",unanswered);change("item/completed",secret);
+  await expect(hook(kept,"asked.answer")).toHaveText([/^You said: vitest/,"Not answered","You gave an answer that only the agent reads"]);
+  // The turn folds. What the person was asked and said stays in view.
+  send({method:"turn/completed",params:{threadId:"east",turn:{...turn,status:"completed",completedAt:Math.floor(Date.now()/1000),durationMs:41_000,items:[...turn.items.slice(0,2),answered,step("c2","npm run build"),unanswered,secret]}}});
+  await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-outcome","finished");await expect(hook(page,"step.label")).toHaveCount(0);await expect(kept).toHaveCount(3);await expect(kept.first()).toBeVisible();
+});
+
+test("REQUEST-ASKER-01: a card names the subagent that asks, an approval over its own words and a question under its title",async({page})=>{
+  const {send}=await openScript(page),line="Asked by the subagent Explore (Find where offsets are read).";
+  send(asCard("step",{reason:"Check the offsets",command:"npm test"},{asker:line}));const step=hook(card(page,"step"),"request.approval");expect((await step.innerText()).split("\n").filter(Boolean).slice(0,3)).toEqual(["Command needs approval",line,"Check the offsets"]);
+  await option(page,"step","decline").click();send(ask("which",question,{trebellAsker:line,questions:[runner]}));await expect(hook(card(page,"which"),"request.asker")).toHaveText(line);
+  await hook(page,"question.cancel").click();send(ask("own",question,{questions:[runner]}));await expect(hook(page,"request.question")).toBeVisible();await expect(hook(page,"request.asker")).toHaveCount(0);
+});
+
+test("REQUEST-OPEN-01: a question the agent goes on working beside stands in its place with the turn still working, and hides no question that does hold the turn",async({page})=>{
+  const turn=liveTurn(step("c1","git status"),keptItem("ask-1","waiting",{question:"Which folder?",others:["src","lib"]}),step("c2","npm run build","inProgress")),{send,replies}=await openScript(page,{resume:resumed(turn)});
+  const asks=(id,words,extra)=>ask(id,question,{turnId:"t1",...extra,questions:[{id:"q1",question:words,options:[{label:"src"},{label:"lib"}]}]});
+  send(asks("open","Which folder?",{itemId:"ask-1",trebellOptional:true}));await expect(hook(card(page,"open"),"request.open")).toHaveText("The work goes on meanwhile. Answer when you like.");
+  await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","working");await expect(hook(page,"turn.working")).toContainText("Working");
+  send(asks("holds","Which name?",{}));await expect(hook(page,"request.question")).toHaveCount(2);await expect(hook(card(page,"holds"),"request.open")).toHaveCount(0);await expect(hook(page,"request.more")).toHaveCount(0);await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","waiting");
+  await hook(card(page,"holds"),"question.option").first().click();await hook(card(page,"holds"),"question.submit").click();await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-state","working");
+  // It outlives its turn: the fold leaves it in view.
+  send({method:"turn/completed",params:{threadId:"east",turn:{...turn,status:"completed",completedAt:Math.floor(Date.now()/1000),durationMs:41_000,items:[...turn.items.slice(0,3),step("c2","npm run build")]}}});await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-outcome","finished");
+  await expect(card(page,"open")).toHaveAttribute("data-tb-state","waiting");await hook(card(page,"open"),"question.option").last().click();await hook(card(page,"open"),"question.submit").click();
+  await expect.poll(()=>replies.map(reply=>[reply.id,reply.result.answers.q1.answers])).toEqual([["holds",["src"]],["open",["lib"]]]);
 });
 
 test("REQUEST-ANSWER-01, KEYS-LAYER-01: Escape that answers the last question runs no shortcut bound to Escape, so the turn that asked goes on; an Escape of its own, outside a text field, is the shortcut's",async({page})=>{
@@ -622,6 +800,23 @@ test("REQUEST-FORM-01: a narrow card shows instructions and errors as text, keep
   await expect(hook(page,"layout.shell")).not.toContainText(marker);
   expect(await persisted()).toBe(false);
   expect(JSON.stringify([logs,socket.sent()])).not.toContain(marker);
+});
+
+test("REQUEST-FORM-01: a list of choices and the field for another answer read as one question, a yes or no can be left open, and a wanted number of choices is said",async({page})=>{
+  const {send,replies}=await openScript(page),properties={
+    server:{type:"string",title:"Server",description:"Where it goes.",oneOf:[{const:"eu-1",title:"Production"},{const:"us-1",title:"Production"}]},server_other:{type:"string",title:"Another server",description:"Its address"},
+    checks:{type:"array",title:"Checks",minItems:2,items:{enum:["Types","Lint","Tests"]}},dry:{type:"boolean",title:"Dry run"},
+  };
+  send(typedForm("asked",{message:"Release it?",requestedSchema:{type:"object",required:["checks"],properties}}));const view=card(page,"asked"),server=field(view,"server"),dry=field(view,"dry").getByRole("combobox");
+  await expect(hook(view,"form.field")).toHaveCount(3);await expect(server.locator("option")).toHaveText(["Choose an option","Production (eu-1)","Production (us-1)"]);
+  const own=server.getByRole("textbox",{name:"Another server"});await expect(own).toHaveAttribute("placeholder","Its address");await expect(hook(field(view,"checks"),"form.count")).toHaveText("Choose at least 2");
+  await expect(dry).toHaveValue("");await expect(dry.locator("option")).toHaveText(["Choose an option","Yes","No"]);
+  await own.fill("db.example.com");await field(view,"checks").getByLabel("Types").check();await hook(view,"form.submit").click();await expect(hook(view,"form.error")).toHaveText("Checks needs at least 2 selections.");
+  await field(view,"checks").getByLabel("Tests").check();await dry.selectOption({label:"No"});await dry.selectOption({label:"Choose an option"});await hook(view,"form.submit").click();
+  await expect.poll(()=>replies.map(reply=>reply.result)).toEqual([{action:"accept",content:{server_other:"db.example.com",checks:["Types","Tests"]},_meta:null}]);
+  // A question says it too, and Submit waits for the second choice.
+  send(ask("two",question,{questions:[{id:"q1",question:"Which checks?",allowMultiple:true,allowCustomAnswer:false,minChoices:2,options:[{label:"Types"},{label:"Lint"},{label:"Tests"}]}]}));await expect(hook(page,"question.count")).toHaveText("Choose at least 2");
+  await hook(page,"question.option").first().click();await expect(hook(page,"question.submit")).toBeDisabled();await hook(page,"question.option").last().click();await expect(hook(page,"question.submit")).toBeEnabled();
 });
 
 test("REQUEST-PLACE-01: a background form waits in its own thread and neither Decline nor a local Escape sends its draft",async({page})=>{

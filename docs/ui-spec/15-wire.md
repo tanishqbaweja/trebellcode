@@ -15,6 +15,13 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - 2026-12-24 (S2-flow): WIRE-LIMIT-01: what is known of a used-up allowance, and a Codex turn that goes on by itself once its model has room.
 - 2026-12-24 (S2-flow): WIRE-CONTINUE-01: a stopped or failed turn goes on without a message.
 - 2026-12-24 (S2-flow): WIRE-SUBMIT-02: a `steer` step that is skipped, for a message whose turn was over. WIRE-SUBMIT-04: `steer-refused` is for a turn the person stopped or that failed.
+- 2026-12-24 (S2-asks): WIRE-CODEX-02: what Trebell answered once stands on every connection of the thread, and a request that is over before a window has it shows no card. WIRE-REQUEST-01: what a question can say beside its words.
+- 2026-12-24 (S2-asks): WIRE-CODEX-03: a message to a chat that another Codex writes to fails in plain words, which say where to close it.
+- 2026-12-24 (S2-asks): WIRE-CODEX-02: Auto names Codex's own reviewer, and a request that a Codex refuses for its `untrusted` goes again in the form OpenAI names in its place.
+- 2026-12-24 (S2-asks): WIRE-CODEX-02: the questions Codex asks without stopping come as requests that hold nothing up.
+- 2026-12-24 (S2-asks): WIRE-SHAPE-02: the `question` item, what an agent asked the person and what they answered. WIRE-REQUEST-01: a question names that item and its turn, and a choice can carry a `preview`.
+- 2026-12-24 (S2-asks): WIRE-REQUEST-01: an approval carries what its card draws, and a refusal can carry a note for the agent or stop the turn.
+- 2026-12-24 (S2-asks): WIRE-CODEX-02: Auto-accept edits asks before each command of Codex's, as in every other harness, and Trebell allows the edits.
 - 2026-12-24 (S2-codex): `GET /api/bootstrap` says whether the first run is done (`onboardingComplete`), which decides whether Codex, every fresh install's harness, is the person's default. WIRE-CODEX-02: every request to Codex names the person as the one it asks.
 - 2026-12-24 (S2-steps): WIRE-PICTURE-01, new: a call names the pictures it answered with, which the thread keeps as files.
 - 2026-12-24 (S2-steps): WIRE-SHAPE-01: a turn says which Thinking level its message went with (`effort`). WIRE-SHAPE-02: Codex's calls to its helpers read as steps.
@@ -236,6 +243,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `context` | The repository context the message went with (the submit's `context` step) | `title`, `files`, `tokens`, `status` |
   | `contextCompaction` | A compaction of the thread's context | its status; `context` and `reason` (WIRE-COMPACT-01) |
   | `sessionHandoff` | The thread moved to another session or harness | `harness`, `title` |
+  | `question` | What an agent asked the person and what they answered (REQUEST-KEPT-01), which only a window with `segments` reads: another gets the call it is stored on | `state` (`waiting`, `answered`, `unanswered`), `questions`, each `{header, question, answered, picked, others, said, files, secret}` |
   | `notice` | What a harness itself tells the person (a hook's reason, a usage limit the turn waits for), which only a window with `segments` reads: another gets the finished `dynamicToolCall` it is stored as | `title`, `tone` (`info` or `warning`) |
   | `collabAgentToolCall`, `subAgentActivity` | Work given to other agents (M4). Codex's calls to its helpers come as the calls they are until then: a `dynamicToolCall` whose `does` says which (a task given, a word to one, a wait for `count` of them, an end) | `tool`, `kind`, `status` |
   | `enteredReviewMode`, `exitedReviewMode` | A review's start and end (M4) | none |
@@ -844,9 +852,10 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | Codex asks | The window is asked | A yes, a session's yes, a no |
   |---|---|---|
   | To run a command, reach a host or change files | `item/tool/requestApproval` with the command, the host or the files | `accept`, `acceptForSession`, `decline` |
-  | For more access (network, folders) | the same, with a line for each thing it asks for | all of it for the turn or the session, or nothing |
+  | For more access (network, folders) | the same, with a line for each thing it asks for in `trebellAccess` | all of it for the turn or the session, or nothing |
   | To use an app's or MCP server's tool | the same, with the tool, its values and `approvalOptions` | once, for the session or always, each only where the server of the tool offers it |
-  | Questions | `item/tool/requestUserInput` | the answers, or none |
+  | Questions | `item/tool/requestUserInput`, with `trebellOptional` where `isBlocking` is false | the answers, or none |
+  | Questions of a message Codex sends on its way (its `questions`) | `item/tool/requestUserInput` with `trebellOptional` | nothing on a request: the answer goes as the person's message (REQUEST-OPEN-01) |
   | An MCP server's form | `mcpServer/elicitation/request` | its values, or declined |
   | An MCP server's page to open | `item/tool/requestApproval` with `trebellLink` | done, or declined |
   | A check that it is the person | `item/tool/requestApproval` | the signed proof Codex makes on this device, or cancelled |
@@ -855,17 +864,18 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Data:** Trebell's own answers (`resolveCodexServerRequest`, `src/gui-server.mjs`): its policy, "Allow session", Full access's tool calls and Trebell's repository tools.
 - **Rules:**
   - A request waits for a window that can take it, however long, and outlives the window that showed it. The window that sent the thread's turn is asked first. Only windows with `codex` in their `relayThreads` are asked.
-  - Every connection that follows the thread is asked, a classic window too, and the first answer settles it. When Codex says it is settled, or the turn ends, the card goes.
+  - Every connection that follows the thread is asked, a classic window too, and the first answer settles it. When Codex says it is settled, or the turn ends, the card goes. What Trebell answered itself on one connection it answers the same on the others, also on one that hears of it late.
+  - A request that Codex settles before a window has it never shows, since nothing would take its card down. A question that holds nothing up still does: its answer goes as the person's message (REQUEST-OPEN-01).
   - A call of a window's tool goes to one window only: the one that sent the turn, else the first it reaches.
   - A device check without its proof is answered as cancelled, never as a yes.
-  - A step that Codex's own reviewer refused comes as a card too, "Codex's reviewer refused a step", with Leave it refused and Allow anyway. Codex does not wait for it: the turn goes on, a `notice` in it says what was refused and why, and the card goes once the next turn begins. A yes goes to Codex as `thread/approveGuardianDeniedAction`.
+  - A step that Codex's own reviewer refused comes as a card too, "Let Codex do it anyway?", with the step, Leave it refused and Allow anyway. Codex does not wait for it (`trebellOptional`): the turn goes on, and the card goes once the next turn begins. The `notice` above it says what was refused and why, so the card says neither again. A yes goes to Codex as `thread/approveGuardianDeniedAction`.
   - The access level of a message is its own. Codex cannot tell Auto-accept edits from Supervised, so the server keeps the level it was sent with and answers by that. The message names it as `_trebellPermissionMode`, which stays with Trebell.
-  - The person answers what Codex asks: each request that sets how a thread's turns run (`thread/start`, `thread/resume`, `thread/fork`, `turn/start`) names them (`approvalsReviewer: "user"`), from either window. Codex gives its questions to a reviewer model of its own for some accounts, and nobody would be asked.
-  - Supervised asks before every command and every edit, whichever window sends: Codex is told `untrusted`, which lets only commands pass that it knows to read alone. Auto-accept edits is Codex's `on-request`: it edits and runs commands in the project's folder, and asks for what goes beyond. A message that names no level, on a thread that has none, is Supervised.
+  - The person answers what Codex asks: each request that sets how a thread's turns run (`thread/start`, `thread/resume`, `thread/fork`, `turn/start`) names them (`approvalsReviewer: "user"`), from either window. Codex gives its questions to a reviewer model of its own for some accounts, and nobody would be asked. Only Auto names that reviewer (`auto_review`), with `on-request` and a sandbox without the network.
+  - Supervised asks before every command and every edit, whichever window sends: Codex is told `untrusted`, which lets only commands pass that it knows to read alone. Auto-accept edits is told the same, and Trebell allows the edits of the project's files, since Codex's `on-request` would run commands in the project's folder too without asking (REQUEST-LEVEL-01). A message that names no level, on a thread that has none, is Supervised.
 - **Example:** none beyond WIRE-REQUEST-01's.
 - **Checks:**
   - a. Given an approval that waits as its window closes, when the next one opens, then it is asked the same under the same id, and its answer lets the command run.
-  - b. Given "Allow session" on one command, then the next command of the turn asks nothing; given Auto-accept edits, then an edit asks nothing.
+  - b. Given "Allow session" on one command, then the next command of the turn asks nothing; given Auto-accept edits, then an edit asks nothing and a command asks.
   - c. Given Stop while a card waits, then the card goes and the turn ends stopped.
 - **Test hooks:** `tests/codex-requests.test.mjs`, `tests/codex-threads.test.mjs`.
 - **Sources:** `ui/src/approval-utils.js`, `ui/src/mcp-elicitation.js`, `ui/src/turn-support.js:42-107`; LEDGER-REQ-19, LEDGER-REQ-20, LEDGER-REQ-21, LEDGER-REQ-36, LEDGER-REQ-59, LEDGER-REQ-60, LEDGER-REQ-63, LEDGER-REQ-65.
@@ -883,6 +893,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - `trebell/thread/feedback` with `{threadId, reason}` has Codex send OpenAI the thread and its logs. Only the person's `/feedback` asks for it.
   - Compact runs as a turn of Codex's own.
   - A message whose answer was lost is never sent to Codex twice: the server keeps which turn took it.
+  - Codex lets one program at a time write to a chat. A message to one that is open in another Codex fails with "This chat is open in another Codex: its app, a terminal or an editor. Only one of them can write to a chat at a time. Close it there, then send again.", in both windows, with Codex's own words beside it (`data.codexMessage`). The draft comes back to the composer as after any send that failed (`src/codex-errors.mjs`).
   - An app-server serves its thread for as long as any window follows the thread. One window that lets the thread go, or picks another harness, profile or environment for itself, ends nobody else's turn. One that nobody follows stops after ten minutes at rest, as every harness's session does.
 - **Example:** High picked in an open thread:
 
@@ -1197,11 +1208,14 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A window gets no requests until `initialized`, even after the server answers its hello. With no ready window that answers the method, the request waits.
   - The ready window that sent the turn gets first choice if it answers the method. This is the sender of the submit, `turn/start` or queued message, not the window that opened the session or started the queue.
   - Otherwise the request goes to the newest ready window that answers the method. If a newer window is still in its handshake and has not declined the method, give it up to 250 ms to finish. More connections cannot extend that wait. A reconnect gets its waiting requests before its first read answer (WIRE-RESYNC-02).
+  - A question names the item of the turn that keeps it (`itemId`, WIRE-SHAPE-02), and can say who asks (`trebellAsker`, REQUEST-ASKER-01), that nothing waits for it (`trebellOptional`, REQUEST-OPEN-01) and how many choices it wants (`minChoices`, `maxChoices`). An option answers with its `value` where it has one, else with its label, and can carry a `preview`.
   - If the holder closes, approvals, questions and forms are offered again under the same id. An app tool call already given to the window fails instead, since it may have run.
   - The server records one browser receipt from a hello window's answer, even without `toolAccess`. The classic window sends its own receipt before answering (WW-TOOL-6).
   - `trebell_source_control/link_pull_request` and `trebell_delegate` are answered by the server for the calling thread and never reach a window (S1-13).
   - On the agent socket a typed form answers `{action:"accept",content:{...},_meta:null}` with only the requested values. Decline and Cancel give `action:"decline"` and `action:"cancel"`, respectively, with `_meta:null`. For `_meta.trebell_source:"acp"` those two answers omit `content`; the others give `content:null`. A form carries the relay's `threadId`, not a thread guessed from a harness session (REQUEST-FORM-01). The checker accepts both negative shapes, but rejects any negative answer carrying form values (`tests/form-wire.test.mjs`).
   - On the same method a Claude Code permission question has `mode:"form"`, `requestedSchema:{type:"object",properties:{}}` and `_meta:{trebell_source:"claude",persist:["session"]}`. It still counts as `pending:"form"`. All four answers have `content:null`. Allow once gives `{action:"accept",content:null,_meta:null}`. Only Allow session gives `{action:"accept",content:null,_meta:{persist:"session"}}`. Decline and Cancel give `action:"decline"` and `action:"cancel"` with `_meta:null`. The session, not the window, remembers which server and message were allowed (REQUEST-FORM-01).
+  - An approval carries what its card draws, the same for every harness: `command`, `trebellCommand`, `trebellFileChanges`, `trebellFileChangesMore` and `trebellAccess` (REQUEST-APPROVAL-01; `approvalParams`, `src/ui-protocol/requests.mjs`). A window works none of it out itself.
+  - An approval is answered with `{decision}`. Where the request's `trebellRefusal` offers it, a refusal can carry `note`, words for the agent, and `stop:true`, which ends the turn. The server brings the note to the agent in the way its harness takes one (REQUEST-REFUSE-01; `approvalResult`, `src/ui-protocol/requests.mjs`).
   - A window refuses a request it does not answer with -32601 (WW-REQ-10). An app tool call no window answers fails after 5 minutes (`src/agent-relay.mjs:2976-2981`).
 - **Example:**
 
@@ -1213,7 +1227,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   A question (`src/agent-relay.mjs:3033-3046`) and a form (Native's, `:1469-1471`; a relay harness's, `:3050-3058`), each with an answer in today's shape (the question's, `ui/src/App.jsx:5005`; the form's, `ui/src/components/McpElicitationModal.jsx:100`). Which requests the new UI can answer is in 05-requests. An approval is in WIRE-RESYNC-02's example.
 
   ```
-  ← {"id":"agent-18","method":"item/tool/requestUserInput","params":{"threadId":"th-41","questions":[{"id":"q1","header":"Test runner","question":"Which runner should the new test use?","required":true,"allowMultiple":false,"options":[{"label":"node --test","description":"The runner the parser's tests use today"},{"label":"vitest","description":""}]}]}}
+  ← {"id":"agent-18","method":"item/tool/requestUserInput","params":{"threadId":"th-41","turnId":"tu-7","itemId":"toolu_01","questions":[{"id":"q1","header":"Test runner","question":"Which runner should the new test use?","required":true,"allowMultiple":false,"options":[{"label":"node --test","description":"The runner the parser's tests use today"},{"label":"vitest","description":"","preview":"describe(\"parser\", ...)"}]}]}}
   → {"id":"agent-18","result":{"answers":{"q1":{"answers":["node --test"]}}}}
   ← {"id":"agent-19","method":"mcpServer/elicitation/request","params":{"threadId":"th-41","serverName":"tracker","message":"Which board should the issue go on?","requestedSchema":{"type":"object","properties":{"board":{"type":"string","enum":["parser","docs"]}},"required":["board"]},"_meta":{"trebell_source":"native","mcp_server_id":"mcp-3"}}}
   → {"id":"agent-19","result":{"action":"accept","content":{"board":"parser"},"_meta":null}}

@@ -25,9 +25,9 @@ test("WIRE-COEXIST-04: a thread whose pull requests are all merged settles where
 });
 
 test("WIRE-COEXIST-04, LEDGER-REC-9: a Codex turn that a restart cut off goes on once a window of the new UI is there, once, and one that may have acted is left to the person and says why",slow,async t=>{
-  const w=await world(t,{scripts:{"Check parser.js":[{say:"Half of it.",phase:"commentary"},{wait:"never"}],"Run it":[{run:"npm publish",output:"Sending",hold:"never"}]},steps:[{say:"The other half."}]},{settings:{continueThreadsAfterRestart:true}}),window=await w.open();
+  const w=await world(t,{scripts:{"Check parser.js":[{say:"Half of it.",phase:"commentary"},{wait:"never"}],"Run it":[{run:"npm publish",ask:false,output:"Sending",hold:"never"}]},steps:[{say:"The other half."}]},{settings:{continueThreadsAfterRestart:true}}),window=await w.open();
   const sent=await w.send(window,w.draft("m-1",w.project)),{threadId}=sent;await window.waitFor(frame=>frame.method==="item/completed"&&frame.params.item.type==="textSegment");
-  const risky=await w.send(window,w.draft("m-2",w.project,{text:"Run it",permissionMode:"edits"}));await window.waitFor(frame=>frame.method==="item/commandExecution/outputDelta");
+  const risky=await w.send(window,w.draft("m-2",w.project,{text:"Run it"}));await window.waitFor(frame=>frame.method==="item/commandExecution/outputDelta");
   await w.restart();const again=await w.open();await until(async()=>(await newest(again,threadId)).length===2&&(await newest(again,threadId))[0].status==="completed","the turn to go on");
   assert.deepEqual((await newest(again,threadId)).map(turn=>texts(turn).map(([,words])=>words)),[["The other half."],["Half of it."]]);
   const carried=(await w.requests("turn/start")).filter(entry=>entry.params.turnTrigger==="trebell-restart-continuation");assert.deepEqual(carried.map(entry=>[entry.params.threadId,entry.params.input]),[[threadId,[]]]);

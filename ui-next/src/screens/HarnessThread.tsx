@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { appComposerCommands, appComposerSession, startAppComposer } from "../app/app-composer";
 import { appSavedPicks, readAppSettings } from "../app/app-settings";
+import { useAccessLimits } from "../app/access-limits";
 import { useHarnessModels } from "../app/harness-models";
 import { recordFolder } from "../app/new-draft";
 import { useSendsTo } from "../app/shown-harness";
@@ -66,7 +67,9 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
   const listed = useHarnessModels(harness, profile);
   const said = useTrebell(state => state.threads.byId[threadId]?.providerMeta);
   const models = useMemo(() => withSessionLists(listed, said), [listed, said]);
-  const project = recordFolder(useTrebell(state => state.threads.byId[threadId]));
+  const record = useTrebell(state => state.threads.byId[threadId]);
+  const project = recordFolder(record);
+  const limits = useAccessLimits(harness, record ? profile : undefined, project?.path ?? null);
   const session = appComposerSession();
   const draftKey = threadDraftKey(threadId);
   const { send, stop, compact, carryOn } = threadActions(threadId, session, harness);
@@ -106,6 +109,7 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
         commands={commands}
         harness={name}
         relay={relayOf(harness)}
+        limits={limits}
         {...(codex ? { onLevels: keepLevels } : {})}
         pickers={<ThreadProfile threadId={threadId} harness={harness} profile={profile ?? null} session={session} draftKey={draftKey} />}
         models={models}

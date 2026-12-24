@@ -6,6 +6,7 @@ import { serverUploader } from "../composer/browser-files";
 import type { Draft } from "../composer/drafts";
 import { limitOver } from "../composer/files";
 import { MAX_FILES } from "../composer/limits";
+import type { SubmitDraft } from "../protocol/wire";
 import { t } from "../strings/strings";
 import { fields, text, type Question } from "./answers";
 
@@ -86,8 +87,14 @@ export class QuestionSheet {
     return this.#preparing > 0 || this.parts.getState().some(part => part.draft.files.some(file => file.state === "uploading"));
   }
 
+  /** Whether a question has its answer: words, a file, or as many choices as it wants. */
+  answered(index: number): boolean {
+    const { draft, selected } = this.parts.getState()[index]!, { min = 1, max = Infinity } = this.questions[index]!;
+    return selected.length ? selected.length >= min && selected.length <= max : !!draft.text.trim() || draft.files.some(file => file.state === "attached");
+  }
+
   get complete(): boolean {
-    return this.parts.getState().every(({ draft, selected }, index) => !this.questions[index]?.required || selected.length > 0 || !!draft.text.trim() || draft.files.some(file => file.state === "attached"));
+    return this.questions.every(({ required }, index) => (!required && !this.parts.getState()[index]!.selected.length) || this.answered(index));
   }
 
   async attach(q: Question, sources: readonly FileSource[] | readonly string[]): Promise<void> {
@@ -131,6 +138,17 @@ export class QuestionSheet {
 
   remove(q: Question, fileId: string): void {
     this.#files?.attacher.remove(q.id, fileId);
+  }
+
+  /**
+   * What the person wrote and attached here that went to nobody, as a draft for the composer. An answer nobody else should read stays here,
+   * and a file still on its way is not taken along.
+   */
+  unsent(): SubmitDraft | null {
+    const kept = this.parts.getState().flatMap(({ draft }, index) => this.questions[index]!.secret ? [] : [draft]);
+    const words = kept.map(draft => draft.text.trim()).filter(Boolean).join("\n\n");
+    const attachments = kept.flatMap(draft => draft.files.flatMap(({ path, name, mime, size }) => path ? [{ path, name, mime, size }] : []));
+    return words || attachments.length ? { text: words, attachments, contextChips: [] } : null;
   }
 
   close(): void {

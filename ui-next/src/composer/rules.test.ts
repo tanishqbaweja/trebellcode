@@ -67,7 +67,8 @@ test("CONV-PROPOSAL-01 d: with nothing typed or attached the button carries the 
   assert.equal(composerButton(planned, draft("Wait")).kind, "send");
   assert.equal(composerButton(planned, draft("", 1)).kind, "send");
   assert.deepEqual(composerButton({ ...planned, connected: false }, draft("")).reason, "connecting");
-  for (const waits of [{ thread: "opening" }, { models: { state: "loading", reason: null } }, { setupBlock: "checking" }] as const) assert.equal(composerButton({ ...planned, ...waits }, draft("")).kind, "send");
+  for (const waits of [{ thread: "opening" }, { models: { state: "loading", reason: null } }, { setupBlock: "checking" }, { levelOff: true }] as const) assert.equal(composerButton({ ...planned, ...waits }, draft("")).kind, "send");
+  assert.equal(composerButton({ ...READY, carryOn: "offered", levelOff: true }, draft("")).kind, "send", "nor is Continue");
   assert.equal(composerButton({ ...planned, turn: "running" }, draft("")).kind, "stop");
 });
 

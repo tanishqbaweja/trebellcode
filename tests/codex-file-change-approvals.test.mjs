@@ -34,19 +34,19 @@ test("the Codex relay lets the server add to a request the window is to answer, 
 
 test("a Codex file change's files come from its item's changes or a legacy request's fileChanges, a move with its new path",()=>{
   assert.deepEqual(adapter.codexFileChanges([
-    {path:"/repo/src/app.js",kind:{type:"update",move_path:null},diff:"@@"},
+    {path:"/repo/src/app.js",kind:{type:"update",move_path:null},diff:"@@ -1 +1 @@\n-a\n+b\n"},
     {path:"/repo/src/new.js",kind:{type:"add"},diff:"+x"},
     {path:"/repo/src/old.js",kind:{type:"update",move_path:"/repo/src/renamed.js"},diff:""},
     {path:"/repo/gone.txt",kind:{type:"delete"},diff:""},
     {kind:{type:"add"}},
   ]),[
-    {path:"/repo/src/app.js",kind:"update",movePath:null},
-    {path:"/repo/src/new.js",kind:"add",movePath:null},
+    {path:"/repo/src/app.js",kind:"update",movePath:null,added:1,removed:1,lines:["-a","+b"],more:0},
+    {path:"/repo/src/new.js",kind:"add",movePath:null,added:1,removed:0,lines:["+x"],more:0},
     {path:"/repo/src/old.js",kind:"update",movePath:"/repo/src/renamed.js"},
     {path:"/repo/gone.txt",kind:"delete",movePath:null},
   ]);
-  assert.deepEqual(adapter.codexFileChanges({"/repo/a.md":{type:"add",content:"# A"},"/repo/b.md":{type:"update",unified_diff:"@@",move_path:"/repo/c.md"}}),[
-    {path:"/repo/a.md",kind:"add",movePath:null},{path:"/repo/b.md",kind:"update",movePath:"/repo/c.md"},
+  assert.deepEqual(adapter.codexFileChanges({"/repo/a.md":{type:"add",content:"# A"},"/repo/b.md":{type:"update",unified_diff:"@@ -9 +9 @@\n-x",move_path:"/repo/c.md"}}),[
+    {path:"/repo/a.md",kind:"add",movePath:null,added:1,removed:0,lines:["+# A"],more:0},{path:"/repo/b.md",kind:"update",movePath:"/repo/c.md",added:0,removed:1,lines:["@@ line 9 @@","-x"],more:0},
   ]);
   assert.deepEqual(adapter.codexFileChanges(null),[]);
   // The card names a file from the workspace when it is inside it.
@@ -89,10 +89,10 @@ test("a Codex file-change approval reaches the window with the files its item/st
     assert.ok(await until(()=>asks().length===1));
     // Named from the thread's workspace, as the person knows them.
     assert.deepEqual(asks()[0].params.trebellFileChanges,[
-      {path:join("src","app.js"),kind:"update",movePath:null},
+      {path:join("src","app.js"),kind:"update",movePath:null,added:1,removed:1,lines:["-a","+b"],more:0},
       {path:join("src","old.js"),kind:"update",movePath:join("src","renamed.js")},
-      {path:"notes.md",kind:"add",movePath:null},
-    ],"the card gets the files Codex's request leaves out");
+      {path:"notes.md",kind:"add",movePath:null,added:1,removed:0,lines:["+# Notes"],more:0},
+    ],"the card gets the files Codex's request leaves out, and what changes in them");
     assert.equal(adapter.workspaceFilePath(home,outside),outside,"a file outside the workspace keeps its whole path");
     const decision=(await fixture.traces(threadId)).find(item=>item.name==="policy.decision"&&item.data?.method==="item/fileChange/requestApproval");
     assert.equal(decision?.data?.pathInsideWorkspace,true,"the policy saw a path");
@@ -107,6 +107,14 @@ test("a Codex file-change approval reaches the window with the files its item/st
     await sleep(50);
     upstream.ask("item/fileChange/requestApproval",{threadId,turnId:"turn-1",itemId:"patch-1",startedAtMs:Date.now()});
     assert.ok(await until(()=>asks().length===2));assert.equal(asks()[1].params.trebellFileChanges,undefined);
+    // One Trebell answered while its files were known has the same answer on every connection that hears of it, also a late one.
+    const known={threadId,turnId:"turn-1",itemId:"patch-4",startedAtMs:Date.now()};upstream.notify("item/started",{threadId,turnId:"turn-1",item:{type:"fileChange",id:"patch-4",status:"inProgress",changes:[{path:join(home,"generated","api.js"),kind:{type:"update"},diff:""}]}});await sleep(50);
+    const refused=upstream.ask("item/fileChange/requestApproval",known);assert.ok(await until(()=>refused.answers().length===1));upstream.notify("item/completed",{threadId,turnId:"turn-1",item:{type:"fileChange",id:"patch-4",status:"declined",changes}});await sleep(50);
+    refused.again();assert.ok(await until(()=>refused.answers().length===2));assert.deepEqual(refused.answers()[1].result,refused.answers()[0].result);assert.equal(asks().length,2);
+    // A request that names no step could be a new one: the same one again is judged by the rules of now.
+    const nameless=upstream.ask("applyPatchApproval",{conversationId:threadId,callId:"call-0",fileChanges:{[join(home,"generated","api.js")]:{type:"update",unified_diff:"@@",move_path:null}}});assert.ok(await until(()=>nameless.answers().length===1));
+    await fetch(fixture.gui.url+"/api/settings",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({policyRules:[]})});nameless.again();
+    assert.ok(await until(()=>window.requests("applyPatchApproval").length===1));assert.equal(nameless.answers().length,1);
     // So does its turn's end.
     upstream.notify("item/started",{threadId,turnId:"turn-2",item:{type:"fileChange",id:"patch-3",status:"inProgress",changes}});
     upstream.notify("turn/completed",{threadId,turn:{id:"turn-2",status:"completed",items:[]}});
@@ -115,7 +123,7 @@ test("a Codex file-change approval reaches the window with the files its item/st
     assert.ok(await until(()=>asks().length===3));assert.equal(asks()[2].params.trebellFileChanges,undefined);
     // A legacy patch approval names its files itself; the card gets them the same way.
     upstream.ask("applyPatchApproval",{conversationId:threadId,callId:"call-1",fileChanges:{[join(home,"README.md")]:{type:"update",unified_diff:"@@",move_path:null}}});
-    assert.ok(await until(()=>window.requests("applyPatchApproval").length===1));
-    assert.deepEqual(window.requests("applyPatchApproval")[0].params.trebellFileChanges,[{path:"README.md",kind:"update",movePath:null}]);
+    assert.ok(await until(()=>window.requests("applyPatchApproval").length===2));
+    assert.deepEqual(window.requests("applyPatchApproval")[1].params.trebellFileChanges,[{path:"README.md",kind:"update",movePath:null}]);
   }finally{await fixture.close()}
 });

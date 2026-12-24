@@ -663,6 +663,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.carryOut.message` | Carry out the plan. | The message it sends |
 | `composer.queue` | Queue | The button with a draft while a turn runs, by the setting (COMPOSER-FOLLOW-01) |
 | `composer.queue.tooltip` | Send after this turn completes | Its tooltip |
+| `composer.deny` | Deny with this | Beside Queue or Steer while a step's approval waits: the message goes as its refusal (REQUEST-REFUSE-01) |
 | `composer.steer` | Steer | The same button, by the setting |
 | `composer.steer.tooltip` | Send into the running turn | Its tooltip |
 | `composer.off.connecting` | Connecting to Trebell's server | Send's tooltip while it is off (COMPOSER-SEND-01) |
@@ -671,6 +672,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.off.tooLong` | one: The message is 1 character over the limit of 200,000. Shorten it or attach it as a file.; other: The message is {count} characters over the limit of 200,000. Shorten it or attach it as a file. | The same, and the note line (COMPOSER-TEXT-01) |
 | `composer.off.uploading` | Waiting for the attached files to upload | Send's tooltip while it is off |
 | `composer.off.opening` | Opening the thread | Send, Queue or Steer while reading the thread or refreshing permissions (COMPOSER-SEND-01) |
+| `composer.off.level` | Pick another access level to send. | The same, while the harness will not run at the level shown; after the server's reason in the note line (COMPOSER-ACCESS-01) |
 | `composer.off.openFailed` | Could not open this thread. | The failed read, with `action.retry` (COMPOSER-SEND-01) |
 | `composer.off.modelsLoading` | Loading the models | The same |
 | `composer.off.noModels` | {harness} has no models to offer. | The note line, followed by the server's reason and Configure |
@@ -765,11 +767,22 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.approval.files` | File changes need approval | The same, for file changes |
 | `request.approval.network` | Network access needs approval | The same, for a network host |
 | `request.approval.access` | Additional access requested | The same, for more access |
-| `request.approval.accessNetwork` | Network access | The access a request for more access names |
-| `request.approval.accessFiles` | Filesystem access | The same |
-| `request.approval.accessBoth` | Network and filesystem access | The same |
+| `request.access` | More access than this level gives: | An approval card, over the lines that name what is asked for (the server's words) |
+| `request.below` | There is more. Scroll to see all of it. | Under a part of a request's card that scrolls, and beside its buttons, while something lies below its edge |
+| `request.between` | one: {count} more character in between; other: {count} more characters in between | In a very long command, between its start and its end |
+| `request.showAll` | Show the whole command | Under it |
+| `request.file.add` | New file | An approval card, beside a file a change touches |
+| `request.file.delete` | Deletes the file | The same |
+| `request.file.write` | Writes the whole file | The same, where the harness gives only the new text and nothing says whether the file is there |
+| `request.file.move` | Moves to {path} | The same |
+| `request.file.added` | one: {count} line added; other: {count} lines added | An approval card, beside a file a change touches |
+| `request.file.removed` | one: {count} line removed; other: {count} lines removed | The same |
+| `request.file.secret` | Its lines are not shown here, since it can hold passwords or keys. | Under such a file |
 | `request.moreFiles` | one: {count} more file; other: {count} more files | Under the files an approval names, where the change touches more |
 | `request.deny` | Deny | An approval card's buttons |
+| `request.note` | Say why, or what to do instead | An approval card, the line a refusal's words are written in (REQUEST-REFUSE-01) |
+| `request.denyNote` | {option} with this note | The refusing button while that line holds words; option: its own word (Deny, Reject) |
+| `request.denyStop` | Deny and stop | An approval card's button that ends the turn too |
 | `request.allowSession` | Allow session | The same |
 | `request.allowCommands` | Allow commands this session | The same, where the session covers commands |
 | `request.allowEdits` | Allow edits this session | The same, where the session covers edits |
@@ -779,10 +792,20 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.answered.allowOnce` | Allowed once | An answered card's line (REQUEST-ANSWER-01, CONV-REQ-01) |
 | `request.answered.allowSession` | Allowed for this session | The same |
 | `request.answered.deny` | Denied | The same |
+| `request.answered.note` | Denied, and told the agent: {note} | A card's line once it was refused with a note |
+| `request.answered.stop` | Denied, and the turn stopped | The same, with "Deny and stop" |
 | `request.answered.option` | Answered: {option} | The same, for the harness's own choice |
 | `request.answered.question` | Answered | The same, for a question or form |
 | `request.answered.cancelled` | Cancelled | The same, for a question or form cancelled |
 | `request.answered.declined` | Declined | The same, for a form declined |
+| `request.question.open` | The work goes on meanwhile. Answer when you like. | A question its agent goes on working beside (REQUEST-OPEN-01) |
+| `request.asked.answer` | You said: {answer} | Under a question the thread keeps (REQUEST-KEPT-01); answer: the choices picked, the person's own words, or the files alone |
+| `request.asked.secret` | You gave an answer that only the agent reads | The same, for a password or a key |
+| `request.asked.none` | Not answered | The same, for one left without an answer |
+| `request.asked.waiting` | Waiting for an answer | The same, while it waits in another window |
+| `request.asked.files` | Attached: {files} | Under the answer, the files that went with it |
+| `request.asked.others` | Other choices: {choices} | Under the answer, the choices not picked |
+| `request.asked.choices` | Choices: {choices} | Under a question without an answer, the choices there are |
 | `request.settled` | No longer waiting for an answer | A card the server settled without this window's answer |
 | `request.moved` | Waiting for an answer in another window | A card whose request the server gave to another window while this one's connection was down (REQUEST-ANSWER-01) |
 | `request.notSent` | Your answer was not sent. | A card whose answer did not go, followed by the reason |
@@ -797,6 +820,12 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `request.form.title` | {server} asks | A form card's title |
 | `request.form.decline` | Decline | Its actions also use `action.cancel` and `request.question.submit` |
 | `request.form.choose` | Choose an option | An unanswered single choice |
+| `request.form.yes` | Yes | A form's yes or no that can stay unanswered (REQUEST-FORM-01) |
+| `request.form.no` | No | The same |
+| `request.form.atLeast` | Choose at least {count} | Under a question or a form's field that wants several choices |
+| `request.form.atMost` | Choose at most {count} | The same |
+| `request.form.exactly` | Choose {count} | The same |
+| `request.form.between` | Choose {min} to {max} | The same |
 | `request.form.required` | Required | A required field's label |
 | `request.form.requiredField` | {label} is required. | A missing answer |
 | `request.form.invalid` | Check the value for {label}. | An invalid choice or value |

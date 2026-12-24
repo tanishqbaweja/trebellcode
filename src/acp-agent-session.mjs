@@ -21,6 +21,7 @@ import { documentKind } from "./document-reading.mjs";
 import { attachmentName, PROMPT_AUDIO_PATH, PROMPT_IMAGE_PATH, PROMPT_TEXT_PATH, unreadableAttachment } from "./prompt-attachments.mjs";
 import { runtimeHarnessLabel, runtimeInstructions } from "./runtime-instructions.mjs";
 import { SessionRefusalError } from "./session-refusal.mjs";
+import { filesOfCall } from "./tool-subject.mjs";
 
 // Generic ACP session used for Cursor, Grok Build, Antigravity and remote-environment OpenCode,
 // one runtime for all of them, with what differs for Cursor, Grok and Antigravity kept in it.
@@ -303,6 +304,8 @@ function optionOfKind(options,kind){
 // Reads follow the sandbox alone and never ask: every Trebell mode lets the agent read,
 // Read Only included, so ACP read, search and think requests are allowed unasked. Other kinds follow the mode.
 const ACP_READ_KINDS=new Set(["read","search","think"]);
+// The harnesses that let routine steps through themselves in Auto and ask only about the rest.
+const REVIEWS_ITSELF=new Set(["grok","cursor"]);
 
 // The agent's allow-once answer when Trebell's policy allows the request; allow-always only when the
 // agent offers no allow-once, because an always answer can outlive the session (Grok saves it for
@@ -1152,9 +1155,9 @@ export class AcpAgentSession{
   #cancelUserWaits(){for(const cancel of [...this.userWaits])cancel();this.userWaits.clear()}
 
   // Asks the user through the relay's question prompt; null when dismissed or cancelled.
-  async #ask(questions){
+  async #ask(questions,toolCallId=""){
     if(typeof this.onQuestion!=="function")return null;
-    const result=await this.#waitForUser(()=>this.onQuestion({input:{questions}}));
+    const result=await this.#waitForUser(()=>this.onQuestion({input:{questions},toolCallId}));
     if(result===CANCELLED||!result||typeof result!=="object"||!Object.keys(result).length)return null;
     const out={};
     for(const [id,value] of Object.entries(result))out[id]=(Array.isArray(value)?value:[value]).map(item=>text(item)).filter(Boolean);
@@ -1165,18 +1168,19 @@ export class AcpAgentSession{
     const options=Array.isArray(params?.options)?params.options:[],toolCall=params?.toolCall||{};
     // Antigravity asks its multiple-choice questions through the permission method.
     if(this.runtime==="antigravity"&&text(toolCall.toolCallId).startsWith("interaction_"))return this.#antigravityQuestion(toolCall,options);
-    const kind=toolCall.kind??params?.kind??null;
-    // In Grok's Auto mode Grok decides routine actions itself; whatever it asks about goes to the user.
-    const askUser=this.runtime==="grok"&&this.permissionMode==="auto";
-    const policyInput={action:toolCall.title||"session/request_permission",rawInput:toolCall.rawInput||params,workspace:this.cwd};
+    const id=text(toolCall.toolCallId),known=mergeAcpToolUpdate(id?this.tools.get(id):undefined,toolCall),kind=known.kind??params?.kind??null;
+    // In Auto, Grok and Cursor decide routine actions themselves (Cursor by its --auto-review), so whatever they ask about is for the
+    // person. Antigravity asks about each step there, and Trebell lets the routine ones through (src/policy-engine.mjs).
+    const askUser=this.permissionMode==="auto"&&REVIEWS_ITSELF.has(this.runtime);
+    const policyInput={action:known.title||"session/request_permission",rawInput:known.rawInput||params,workspace:this.cwd,requestedPaths:filesOfCall({...known,kind})};
     const automatic=askUser?null:acpPermissionChoice(options,this.permissionMode,kind,policyInput);
     if(automatic){
       // A call the access level refuses says why on its row (notAllowed on its state, which its later frames carry), not that it failed.
-      const id=text(toolCall.toolCallId);
       if(id&&options.find(option=>option?.optionId===automatic)?.kind==="reject_once")this.#keepTool(id,{...this.tools.get(id),notAllowed:permissionRefusalWords(this.permissionMode,normalizePermissionKind(kind),{readOnlyAllowsRead:false,...policyInput})||"this access level does not allow it."});
       return selected(automatic);
     }
-    const decision=await this.#waitForUser(()=>this.onPermission?.({method:"session/request_permission",params,options,askUser,approvalOptions:acpApprovalOptions(this.runtime,options)}));
+    // The request goes on with all that is known of its call: the frames before it can hold the command or the files it does not repeat.
+    const decision=await this.#waitForUser(()=>this.onPermission?.({method:"session/request_permission",params:{...params,toolCall:known},options,askUser,approvalOptions:acpApprovalOptions(this.runtime,options)}));
     const optionId=decision===CANCELLED?null:acpDecisionOption(this.runtime,options,decision||"decline");
     return optionId?selected(optionId):CANCELLED_OUTCOME;
   }
@@ -1184,7 +1188,7 @@ export class AcpAgentSession{
   async #antigravityQuestion(toolCall,options){
     const question=antigravityChoiceQuestion(toolCall,options);
     if(!question)return CANCELLED_OUTCOME;
-    const answers=await this.#ask([question.prompt]);
+    const answers=await this.#ask([question.prompt],text(toolCall?.toolCallId));
     return antigravityChoiceAnswer(question.choices,answers?.[question.prompt.id]?.[0]);
   }
 
@@ -1208,9 +1212,11 @@ export class AcpAgentSession{
 
   async #cursorAskQuestion(params){
     const list=Array.isArray(params?.questions)?params.questions:[];
-    const questions=list.map((question,index)=>({id:text(question?.id)||`q${index+1}`,header:text(params?.title)||"Question",question:text(question?.prompt)||CURSOR_WORDLESS_QUESTION,multiSelect:question?.allowMultiple===true,options:(question?.options||[]).map(option=>({label:text(option?.label)||text(option?.id),description:""}))}));
+    // An option answers with its name. One whose name another option has too answers with its id, which tells the two apart.
+    const optionsOf=options=>{const names=options.map(option=>text(option?.label)||text(option?.id));return options.map((option,at)=>({label:names[at],description:"",...(text(option?.id)&&names.indexOf(names[at])!==names.lastIndexOf(names[at])?{value:text(option.id)}:{})}))};
+    const questions=list.map((question,index)=>({id:text(question?.id)||`q${index+1}`,header:text(params?.title)||"Question",question:text(question?.prompt)||CURSOR_WORDLESS_QUESTION,multiSelect:question?.allowMultiple===true,options:optionsOf(question?.options||[])}));
     if(!questions.length)return {outcome:{outcome:"skipped",reason:"No questions were asked"}};
-    const answers=await this.#ask(questions);
+    const answers=await this.#ask(questions,text(params?.toolCallId));
     if(!answers)return {outcome:{outcome:"cancelled"}};
     const chosen=[],notes=[];
     for(const [index,question] of list.entries()){
@@ -1230,7 +1236,7 @@ export class AcpAgentSession{
       options:(question?.options||[]).length?question.options.map(option=>({label:String(option?.label||""),description:String(option?.description||option?.label||"")})):[{label:"OK",description:"Continue"}],
     }));
     if(!questions.length)return {outcome:"cancelled"};
-    const answers=await this.#ask(questions);
+    const answers=await this.#ask(questions,text(params?.toolCallId||params?.tool_call_id));
     return answers?grokQuestionResponse(list,answers):{outcome:"cancelled"};
   }
 

@@ -50,7 +50,7 @@ test("Cursor's and Grok's questions still take the person's own words and carry 
   }
 });
 
-test("the relay asks the app an Antigravity question as one that takes only its choices, and the chosen id reaches Antigravity",async t=>{
+test("the relay asks the app an Antigravity question as one that takes only its choices, two of one name told apart, and the chosen id reaches Antigravity",async t=>{
   const fx=await scriptedAcp(t,{...ANTIGRAVITY,prompts:[{steps:[ask("interaction_1","Which database?",DATABASES.slice(0,3))]}]});
   const {ws,rpc,next}=await acpRelay(t,"antigravity",fx);
   const started=await rpc("thread/start",{cwd:fx.root,approvalPolicy:"on-request",sandbox:"workspace-write"});
@@ -58,7 +58,7 @@ test("the relay asks the app an Antigravity question as one that takes only its 
   await rpc("turn/start",{threadId:started.thread.id,input:[{type:"text",text:"set up the database"}]});
   const request=await asked;
   assert.deepEqual(request.params.questions,[{id:"interaction_1",header:"Question",question:"Which database?",required:true,allowMultiple:false,allowCustomAnswer:false,options:[
-    {label:"Postgres",description:"",value:"pg-15"},{label:"Postgres",description:"",value:"pg-16"},{label:"SQLite",description:"",value:"sqlite"},
+    {label:"Postgres (pg-15)",description:"",value:"pg-15"},{label:"Postgres (pg-16)",description:"",value:"pg-16"},{label:"SQLite",description:"",value:"sqlite"},
   ]}]);
   ws.send(JSON.stringify({id:request.id,result:{answers:{interaction_1:{answers:["pg-16"]}}}}));
   assert.equal((await completed).params.turn.status,"completed");

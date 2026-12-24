@@ -20,6 +20,7 @@ export type ContextItem = z.infer<typeof items.contextItem>;
 export type SessionHandoffItem = z.infer<typeof items.sessionHandoffItem>;
 export type NoticeItem = z.infer<typeof items.noticeItem>;
 export type ContextRoom = z.infer<typeof items.contextRoom>;
+export type QuestionItem = z.infer<typeof items.questionItem>;
 export type ToolStatus = z.infer<typeof items.toolStatus>;
 /** An item of a kind the contract names, each kind with its own fields. */
 export type KnownTimelineItem = z.infer<typeof items.knownTimelineItem>;
@@ -88,4 +89,5 @@ export const isProposal = (item: TimelineItem): item is PlanItem | TextSegmentIt
 export const isUserMessageItem = (item: TimelineItem): item is UserMessageItem => item.type === "userMessage";
 export const isContextItem = (item: TimelineItem): item is ContextItem => item.type === "context";
 export const isSessionHandoffItem = (item: TimelineItem): item is SessionHandoffItem => item.type === "sessionHandoff";
+export const isQuestionItem = (item: TimelineItem): item is QuestionItem => item.type === "question";
 export const isNoticeItem = (item: TimelineItem): item is NoticeItem => item.type === "notice";

@@ -53,7 +53,7 @@ async function openRelay(page,harness,name,{supervised=false}={}){
 
 test("a command that exited 1 reads failed, one Stop cut off reads stopped, and the context row stays with its turn, live and after a reload",async({page})=>{
   test.setTimeout(150_000);
-  const harness=await startRelayHarness({replies:[
+  const harness=await startRelayHarness({access:"full",replies:[
     {toolCalls:[runCall("exit-1","process.exit(1)")]},
     {text:"The check exited 1."},
     {toolCalls:[runCall("slow-1","setTimeout(()=>console.log('late'),60000)")]},

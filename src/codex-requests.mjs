@@ -1,3 +1,4 @@
+import { approvalCard } from "./approval-card.mjs";
 import { isCodexToolCallApproval } from "./codex-policy-adapter.mjs";
 import { approvalThreadId } from "./codex-session-approvals.mjs";
 import { guardianActionSummary } from "./guardian-review.mjs";
@@ -16,30 +17,42 @@ const decided=answer=>ALLOWED.has(answer?.decision)?answer.decision:"decline";
 // What a card shows of the call it is about: the step it belongs to, and what would run.
 const callOf=(params,kind,title)=>({toolCallId:text(params.itemId||params.callId)||"codex",kind,...(title?{title}:{})});
 const place=params=>({threadId:approvalThreadId(params),...(params.turnId?{turnId:text(params.turnId)}:{})});
-const approval=(params,fields,answer)=>({method:"item/tool/requestApproval",params:{...place(params),...fields},answer:result=>answer(decided(result),result)});
+// Codex takes no reason with a refusal, so what the person says goes into its turn after it (trebellRefusal, REQUEST-REFUSE-01).
+const approval=(params,fields,answer)=>({method:"item/tool/requestApproval",params:{...place(params),trebellRefusal:["note","stop"],...fields},answer:result=>answer(decided(result),result)});
+// Each of these cards goes through approvalCard, as every harness's does.
+const asCard=request=>request?.method==="item/tool/requestApproval"?{...request,params:approvalCard(request.params)}:request;
 
 function command(params){
   const line=Array.isArray(params.command)?params.command.map(String).join(" "):text(params.command);
   // Codex asks for a network host by itself, apart from the command that wants it.
-  const network=params.networkApprovalContext?{networkApprovalContext:params.networkApprovalContext}:{},wider=accessLines(params.additionalPermissions);
-  const reason=[text(params.reason),...(wider.length?["It also asks for more access than this level gives: "+wider.join(", ")+"."]:[])].filter(Boolean).join("\n");
-  return {...(reason?{reason}:{}),...(line?{command:line}:{}),...(params.cwd?{cwd:text(params.cwd)}:{}),...network,...(params.trebellSessionScope?{trebellSessionScope:params.trebellSessionScope}:{}),toolCall:callOf(params,"execute",line)};
+  const network=params.networkApprovalContext?{networkApprovalContext:params.networkApprovalContext}:{},wider=accessWords(params.additionalPermissions),reason=text(params.reason);
+  return {...(reason?{reason}:{}),...(line?{command:line}:{}),...(wider.length?{trebellAccess:wider}:{}),...(params.cwd?{cwd:text(params.cwd)}:{}),...network,...(params.trebellSessionScope?{trebellSessionScope:params.trebellSessionScope}:{}),toolCall:callOf(params,"execute",line)};
 }
 function changes(params){
   return {...(params.reason?{reason:text(params.reason)}:{}),...(params.grantRoot?{path:text(params.grantRoot)}:{}),trebellFileChanges:list(params.trebellFileChanges),
     ...(params.trebellFileChangesMore?{trebellFileChangesMore:params.trebellFileChangesMore}:{}),...(params.trebellSessionScope?{trebellSessionScope:params.trebellSessionScope}:{}),toolCall:callOf(params,"edit")};
 }
-/** What more access a permission request names, a line for each: the network, a folder to read, one to write. */
-export function accessLines(permissions){
-  const given=object(permissions),files=object(given.fileSystem),lines=[];
-  if(object(given.network).enabled!==false&&given.network)lines.push("network access");
-  for(const path of list(files.read))lines.push(`read ${text(path)}`);
-  for(const path of list(files.write))lines.push(`write ${text(path)}`);
-  for(const entry of list(files.entries)){
-    const where=text(entry?.path?.path??entry?.path?.pattern??entry?.path?.value?.kind??entry?.path);
-    if(where&&entry.access!=="deny"&&!lines.includes(`${entry.access} ${where}`))lines.push(`${text(entry.access)||"use"} ${where}`);
-  }
-  return lines;
+// The places Codex names by what they are, in the person's words.
+const PLACES={root:"every file on this computer",minimal:"the system files that programs need",project_roots:"the project folder",current_working_directory:"the project folder",tmpdir:"the folder for temporary files",slash_tmp:"the folder for temporary files"};
+function placeWords(path){
+  const named=object(path),special=named.type==="special"?object(named.value):named.kind?named:null,kind=text(special?.kind),below=text(special?.subpath);
+  if(kind)return (PLACES[kind]??kind.replace(/_/g," "))+(below?`, in ${below}`:"");
+  return text(typeof path==="string"?path:named.path??named.pattern);
+}
+/**
+ * What more access a request of Codex's names, a line for each in plain words: the network, a place to read, one to change files in. A
+ * right it does not know is named as Codex sent it, so that nobody grants what the card does not say.
+ */
+export function accessWords(permissions){
+  const {network,fileSystem,...others}=object(permissions),{read,write,entries,globScanMaxDepth,...more}=object(fileSystem),lines=[];
+  if(network&&object(network).enabled!==false)lines.push("Use the network");
+  const add=(access,path)=>{const where=placeWords(path);if(where)lines.push(access==="read"?`Read ${where}`:access==="write"?`Read and change ${where}`:`${text(access)||"Use"}: ${where}`)};
+  for(const path of list(read))add("read",path);
+  for(const path of list(write))add("write",path);
+  // An entry can also take access away, which asks for nothing.
+  for(const entry of list(entries))if(!["deny","none"].includes(entry?.access))add(entry?.access,entry?.path);
+  for(const [name,value] of Object.entries({...others,...more}))if(value!=null&&value!==false)lines.push(`${name}: ${typeof value==="string"?value:JSON.stringify(value)}`);
+  return [...new Set(lines)];
 }
 
 // ---- An app's or MCP server's tool that wants the person's yes. The server says how long that yes may last.
@@ -93,7 +106,8 @@ function prompt(params){
 function questions(params){
   return {
     method:"item/tool/requestUserInput",
-    params:{...place(params),questions:list(params.questions).map((question,index)=>({
+    // Codex goes on working beside a question that does not hold its turn, so the thread does not wait on the person (trebellOptional).
+    params:{...place(params),...(params.isBlocking===false?{trebellOptional:true}:{}),questions:list(params.questions).map((question,index)=>({
       id:text(question?.id)||`q${index+1}`,header:text(question?.header),question:text(question?.question)||text(question?.header)||"Your answer",required:true,
       ...(list(question?.options).length&&question.isOther===false?{allowCustomAnswer:false}:{}),...(question?.isSecret?{secret:true}:{}),
       options:list(question?.options).map(option=>({label:text(option?.label),description:text(option?.description)})).filter(option=>option.label),
@@ -110,15 +124,16 @@ const legacyAnswer=decision=>({decision:LEGACY_ANSWER[decision]??{denied:{reject
  * One request of Codex's as the new UI is asked it: {method, params, answer(result)}, where answer gives what Codex gets. null for one the
  * server has no card for. verify: see prompt.
  */
-export function codexWindowRequest({method,params={}}){
+export const codexWindowRequest=request=>asCard(windowRequest(request));
+function windowRequest({method,params={}}){
   switch(method){
     case "item/commandExecution/requestApproval":return approval(params,command(params),decision=>({decision}));
     case "item/fileChange/requestApproval":return approval(params,changes(params),decision=>({decision}));
     case "execCommandApproval":return approval(params,command(params),legacyAnswer);
     case "applyPatchApproval":return approval(params,changes(params),legacyAnswer);
     case "item/permissions/requestApproval":{
-      const lines=accessLines(params.permissions);
-      return approval(params,{trebellTitle:"Additional access requested",...(params.reason?{reason:text(params.reason)}:{}),command:lines.join("\n")||"more access",toolCall:callOf(params,"other",lines.join(", "))},
+      const access=accessWords(params.permissions);
+      return approval(params,{trebellTitle:"Additional access requested",...(params.reason?{reason:text(params.reason)}:{}),trebellAccess:access.length?access:["Access that Codex does not name"],toolCall:callOf(params,"other",access.join(", "))},
         decision=>({permissions:decision==="decline"?{}:object(params.permissions),scope:decision==="acceptForSession"?"session":"turn"}));
     }
     case "item/tool/requestUserInput":return questions(params);
@@ -128,15 +143,20 @@ export function codexWindowRequest({method,params={}}){
 }
 /**
  * A step that Codex's own reviewer refused (item/autoApprovalReview/completed), as a card the person can allow it on after all. Codex does
- * not wait for this answer: its turn goes on without the step, and a yes lets it try again.
+ * not wait for this answer: its turn goes on without the step, and a yes lets it try again. The notice right above says that it was refused
+ * and why, so the card only asks.
  */
-export function codexDenial({threadId,turnId,targetItemId,action={},review={}}){
-  const step=guardianActionSummary(action);
-  return {
-    threadId,...(turnId?{turnId:text(turnId)}:{}),trebellTitle:"Codex's reviewer refused a step",trebellOptional:true,...(text(review.rationale)?{reason:text(review.rationale)}:{}),command:step,...(action.cwd?{cwd:text(action.cwd)}:{}),
+export function codexDenial({threadId,turnId,targetItemId,action={}}){
+  const step=guardianActionSummary(action),access=accessWords(action.permissions);
+  return approvalCard({
+    threadId,...(turnId?{turnId:text(turnId)}:{}),trebellTitle:"Let Codex do it anyway?",trebellOptional:true,command:step,...(access.length?{trebellAccess:access}:{}),...(action.cwd?{cwd:text(action.cwd)}:{}),
     toolCall:{toolCallId:text(targetItemId)||"codex",kind:"other",title:step},approvalOptions:[{decision:"decline",label:"Leave it refused"},{decision:"accept",label:"Allow anyway"}],
-  };
+  });
 }
+/** The questions of a message Codex sent on its way (request_user_input_async), as a question card asks them: a title and its choices. */
+export const codexMessageQuestions=item=>item?.type==="agentMessage"?list(item.questions).filter(question=>text(question?.title)).map((question,index)=>({
+  id:`q${index+1}`,header:"",question:text(question.title),required:true,options:list(question.options).map(text).filter(Boolean).map(label=>({label,description:""})),
+})):[];
 /** What Codex gets for a request nobody will answer: the turn was stopped, or its card could not be shown. */
 export function codexUnanswered({method,params={}}){
   const request=codexWindowRequest({method,params});

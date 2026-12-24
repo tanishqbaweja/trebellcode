@@ -16,7 +16,7 @@ const framesOf=(window,threadId)=>window.frames.filter(frame=>frame.params?.thre
 const asked=(window,method="item/tool/requestApproval")=>until(()=>window.asked.find(request=>request.method===method&&!request.seen),"the window to be asked "+method).then(request=>{request.seen=true;return request});
 
 test("WIRE-CODEX-01, WIRE-SUBMIT-01: a first message starts a Codex thread in its own harness, and its thoughts, text, command, edit, plan and answer arrive live, in order, and read the same afterwards",slow,async t=>{
-  const w=await world(t,{steps:[{think:["Look first","Then fix"]},{say:"I read the parser.",phase:"commentary"},{plan:[["Read","completed"],["Fix","inProgress"]]},{run:"npm test",output:"1 failed\n"},{edit:"parser.js"},{plan:[["Read","completed"],["Fix","completed"]]},{usage:1200},{say:"Fixed the offsets."}]});
+  const w=await world(t,{steps:[{think:["Look first","Then fix"]},{say:"I read the parser.",phase:"commentary"},{plan:[["Read","completed"],["Fix","inProgress"]]},{run:"npm test",trusted:true,output:"1 failed\n"},{edit:"parser.js"},{plan:[["Read","completed"],["Fix","completed"]]},{usage:1200},{say:"Fixed the offsets."}]});
   const window=await w.open();assert.deepEqual([window.hello.relayThreads,window.hello.harnessSends],[["codex"].concat(window.hello.relayThreads.slice(1)),["codex"]]);
   await window.request("trebell/threads/list",{});
   const sent=await w.send(window,w.draft("m-1",w.project,{permissionMode:"edits"})),{threadId,turnId}=sent;assert.equal(sent.state,"done",JSON.stringify(sent));
@@ -35,7 +35,7 @@ test("WIRE-CODEX-01, WIRE-SUBMIT-01: a first message starts a Codex thread in it
   assert.deepEqual([record.harness,record.title,record.run,record.project.path,record.unseen],["codex","Check parser.js","idle",w.cwd,"finished"]);
   // Codex was asked in its own words, and nothing of Trebell's own reached it.
   const [started]=await w.requests("thread/start"),[first]=await w.requests("turn/start");
-  assert.deepEqual([started.params.approvalPolicy,started.params.sandbox,started.params.model],["on-request","workspace-write","gpt-6-astra"]);
+  assert.deepEqual([started.params.approvalPolicy,started.params.sandbox,started.params.model],["untrusted","workspace-write","gpt-6-astra"]);
   assert.deepEqual([first.params.clientUserMessageId,first.params.effort,first.params.collaborationMode.mode,first.params.sandboxPolicy.type],["m-1","medium","default","workspaceWrite"]);
   assert.equal(JSON.stringify(await w.requests()).includes("_trebell"),false);assert.equal((await w.api("/api/bootstrap")).agentRuntime,"native");
   clean(window,frameIssues);
@@ -55,7 +55,7 @@ test("WIRE-CODEX-01: opening a Codex thread that rests starts nothing: it is rea
 });
 
 test("WIRE-CODEX-01, WIRE-RESUME-01: a turn another window started shows live from where it is, with every step so far, and goes on to the same end",slow,async t=>{
-  const w=await world(t,{steps:[{say:"I look first.",phase:"commentary"},{run:"npm test",output:"ok 1\n",hold:"half"},{say:"All good."}]});
+  const w=await world(t,{steps:[{say:"I look first.",phase:"commentary"},{run:"npm test",trusted:true,output:"ok 1\n",hold:"half"},{say:"All good."}]});
   const classic=await w.classic(),{result:{thread}}=await classic.rpc("thread/start",{cwd:w.cwd,model:"gpt-6-astra"});
   await classic.rpc("turn/start",{threadId:thread.id,cwd:w.cwd,input:[{type:"text",text:"Test it"}],approvalPolicy:"on-request",sandboxPolicy:{type:"workspaceWrite"},_trebellPermissionMode:"edits"});
   await until(()=>classic.got.some(frame=>frame.method==="item/commandExecution/outputDelta"),"the command's output");
@@ -87,29 +87,46 @@ test("WIRE-CODEX-02: an approval waits for a window that can take it, whoever an
   assert.deepEqual((await w.answers()).map(answer=>answer.result.decision),["accept","acceptForSession","acceptForSession","accept"]);clean(next,frameIssues);
 });
 
-test("WIRE-CODEX-02: Supervised asks before every command and edit of Codex's, from the new UI and from the classic, a message that names no level too, and Auto-accept edits goes on with both",slow,async t=>{
+test("WIRE-CODEX-02: Supervised asks before every command and edit of Codex's, from the new UI and from the classic, a message that names no level too, and Auto-accept edits before the commands alone",slow,async t=>{
   const steps=[{run:"rg offset",trusted:true,output:"1\n"},{run:"npm test",output:"ok\n"},{edit:"parser.js"},{say:"Done."}],w=await world(t,{steps}),window=await w.open();
   const policies=async()=>(await w.requests("turn/start")).map(entry=>entry.params.approvalPolicy),decide=async decision=>{const request=await asked(window);window.reply(request.id,{decision});return request.params};
   const sent=await w.send(window,w.draft("m-1",w.project)),{threadId}=sent;
   assert.equal((await decide("accept")).command,"npm test");assert.deepEqual((await decide("decline")).trebellFileChanges.map(file=>file.path),["parser.js"]);
   assert.deepEqual((await w.ended(window,sent.turnId)).items.filter(item=>item.status).map(item=>[item.type,item.status]),[["commandExecution","completed"],["commandExecution","completed"],["fileChange","declined"]]);
-  const edits=await w.send(window,w.draft("m-2",{threadId},{permissionMode:"edits"}));await w.ended(window,edits.turnId);assert.deepEqual(await policies(),["untrusted","on-request"]);assert.equal(window.asked.length,2);
-  // The classic window names its level the same way, and a message with none is Supervised.
-  const classic=await w.classic();
-  for(const [at,level] of [{_trebellPermissionMode:"supervised"},{}].entries()){
+  const edits=await w.send(window,w.draft("m-2",{threadId},{permissionMode:"edits"}));assert.equal((await decide("accept")).command,"npm test");
+  assert.deepEqual((await w.ended(window,edits.turnId)).items.filter(item=>item.status).map(item=>[item.type,item.status]),[["commandExecution","completed"],["commandExecution","completed"],["fileChange","completed"]]);
+  assert.deepEqual(await policies(),["untrusted","untrusted"]);assert.equal(window.asked.length,3,"the edit asked nobody");
+  // The classic window names its level the same way, and a message with none is Supervised. Auto-accept edits asks it before the command too.
+  const classic=await w.classic(),asks=method=>classic.asked.filter(request=>request.method===`item/${method}/requestApproval`);
+  for(const [at,level] of [{_trebellPermissionMode:"supervised"},{},{_trebellPermissionMode:"edits"}].entries()){
     const {result:{thread}}=await classic.rpc("thread/start",{cwd:w.cwd,model:"gpt-6-astra"});await classic.rpc("turn/start",{threadId:thread.id,cwd:w.cwd,input:[{type:"text",text:"Test it"}],approvalPolicy:"on-request",sandboxPolicy:{type:"workspaceWrite"},...level});
-    await until(()=>classic.asked.filter(request=>request.method==="item/commandExecution/requestApproval").length===at+1,"the classic to be asked");assert.equal((await w.requests("turn/start")).at(-1).params.approvalPolicy,"untrusted");
+    await until(()=>asks("commandExecution").length===at+1,"the classic to be asked");assert.equal((await w.requests("turn/start")).at(-1).params.approvalPolicy,"untrusted");
+    // Its yes to the command brings the edit: a card of its own, but at Auto-accept edits none.
+    classic.reply(asks("commandExecution").at(-1).id,{decision:"accept"});
+    if(level._trebellPermissionMode==="edits"){await until(()=>classic.got.some(frame=>frame.method==="turn/completed"&&frame.params.threadId===thread.id),"the turn's end");assert.equal(asks("fileChange").length,at)}
+    else await until(()=>asks("fileChange").length===at+1,"the classic to be asked about the edit");
   }
   // Codex gives its questions to a reviewer model of its own for some accounts, so both windows' requests name the person.
-  for(const [method,count] of [["thread/start",3],["turn/start",4]])assert.deepEqual((await w.requests(method)).map(({params})=>params.approvalsReviewer),Array(count).fill("user"),method);
+  for(const [method,count] of [["thread/start",4],["turn/start",5]])assert.deepEqual((await w.requests(method)).map(({params})=>params.approvalsReviewer),Array(count).fill("user"),method);
   assert.equal(JSON.stringify(await w.requests()).includes("_trebell"),false);
+});
+
+test("REQUEST-REFUSE-01: Codex gets a refusal first and then the person's note into the same turn, where it stands as their message, and a refusal with stop ends the turn",slow,async t=>{
+  const w=await world(t,{steps:[{run:"npm test",ask:true},{run:"npm run lint",ask:true},{say:"Done."}]}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project)),{threadId,turnId}=sent;
+  const first=await asked(window);assert.deepEqual(first.params.trebellRefusal,["note","stop"]);window.reply(first.id,{decision:"decline",note:"Use yarn here."});
+  const steered=await until(async()=>(await w.requests("turn/steer"))[0],"the note in the turn");
+  assert.deepEqual([(await w.answers())[0].result.decision,steered.params.expectedTurnId,steered.params.input.map(part=>part.text)],["decline",turnId,["Use yarn here."]]);
+  window.reply((await asked(window)).id,{decision:"decline",stop:true});
+  const turn=await w.ended(window,turnId);assert.equal(turn.status,"cancelled");
+  assert.ok(turn.items.some(item=>item.type==="userMessage"&&JSON.stringify(item.content).includes("Use yarn here.")));
+  assert.equal((await window.request("trebell/thread/view",{threadId})).thread.status.type,"idle");clean(window,frameIssues);
 });
 
 test("WIRE-CODEX-02, LEDGER-REQ-22, LEDGER-REQ-58: a step Codex's own reviewer refused is told in the turn and can be allowed after all, until the next turn begins, and holds nothing up meanwhile",slow,async t=>{
   const w=await world(t,{steps:[{refuse:"npm publish",why:"It publishes to a public registry."},{say:"I left it out."}]}),window=await w.open();
   const sent=await w.send(window,w.draft("m-1",w.project)),{threadId}=sent,turn=await w.ended(window,sent.turnId);
   assert.deepEqual(turn.items.filter(item=>item.type==="notice").map(item=>[item.tone,item.title]),[["warning","Codex's reviewer refused: npm publish. It publishes to a public registry."]]);assert.deepEqual(texts(turn),[["final","I left it out."]]);
-  const card=await asked(window);assert.deepEqual([card.params.trebellTitle,card.params.reason,card.params.command,card.params.approvalOptions.map(option=>option.decision)],["Codex's reviewer refused a step","It publishes to a public registry.","npm publish",["decline","accept"]]);
+  const card=await asked(window);assert.deepEqual([card.params.trebellTitle,card.params.reason,card.params.command,card.params.approvalOptions.map(option=>option.decision)],["Let Codex do it anyway?",undefined,"npm publish",["decline","accept"]]);
   window.reply(card.id,{decision:"accept"});await until(async()=>(await w.requests("thread/approveGuardianDeniedAction")).length===1,"Codex to be told");
   const [{params:{event}}]=await w.requests("thread/approveGuardianDeniedAction");assert.deepEqual([event.status,event.risk_level,event.turn_id,event.action],["denied","high",sent.turnId,{type:"command",source:"shell",command:"npm publish",cwd:w.cwd}]);
   // Left alone, it goes once the next turn begins.
@@ -176,7 +193,7 @@ test("WIRE-PHASE-02: a Stop Codex leaves unanswered says so, and Force stop ends
 });
 
 test("CONV-MSG-01 g, COMPOSER-FOLLOW-01: a message sent into a Codex turn shows at once and waits until Codex reads it, and one it never read says so when the turn is stopped, live and read back",slow,async t=>{
-  const w=await world(t,{slowSteer:true,steps:[{run:"npm test",output:"ok\n",hold:"tests"},{wait:"model"},{say:"Both are done."}]}),window=await w.open(),{threadId,turnId}=await w.send(window,w.draft("m-1",w.project,{permissionMode:"edits"}));
+  const w=await world(t,{slowSteer:true,steps:[{run:"npm test",ask:false,output:"ok\n",hold:"tests"},{wait:"model"},{say:"Both are done."}]}),window=await w.open(),{threadId,turnId}=await w.send(window,w.draft("m-1",w.project));
   const steers=turn=>turn.items.filter(item=>item.id.startsWith("steer-")).map(item=>[item.id,item.content[0].text,item.waits===true,item.notSent??null]),said=()=>window.frames.filter(frame=>frame.method==="item/completed"&&frame.params.item.type==="userMessage"&&frame.params.item.id!=null&&String(frame.params.item.id).startsWith("steer-")).map(frame=>frame.params.item.waits===true);
   const read=async()=>(await window.request("thread/turns/list",{threadId,limit:1,sortDirection:"desc",itemsView:"full"})).data[0],live=async()=>(await window.request("trebell/thread/view",{threadId})).liveTurn;
   await window.waitFor(frame=>frame.method==="item/commandExecution/outputDelta");await w.send(window,w.draft("m-2",{threadId},{text:"And the docs",followUp:"steer"}));
