@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-25 (S3-1): CONV-REPLY-01's time follows SETTINGS-TIME-01: the region's order and clock with the UI's words.
 - 2026-12-24 (M3-spec): CONV-LIMIT-01: the line names the limit and when it resets from fields, stops saying so once that time has passed, and leads to Usage. CONV-NOTICE-01: a turn says which servers it went without, and why. CONV-VIS-01 and CONV-WIDTH-01: their settings are in Settings. CONV-SCROLL-04: a thread can open at the person's last message. CONV-FOLD-01 and CONV-HISTORY-01: what a turn says whose steps were deleted, and a chat that was brought in shortened. CONV-STREAM-01: with private details covered, the last word waits until it is whole. Reason: 09-settings, USAGE-LEFT-01 (S3-2) and CONNECT-REACH-01.
 - 2026-12-24 (S2-flow): CONV-PROPOSAL-01, new: a plan a harness proposes stands in a card of its own, to copy, save, add to the project, answer point by point and carry out.
 - 2026-12-24 (S2-flow): CONV-MSG-01: a message sent into a turn waits in view until its harness reads it, where the harness says so (check g). CONV-LIVE-02: the MCP servers a Codex turn still waits for are named (check j).
@@ -873,7 +874,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - Copy gives the keyboard back to its button.
 - **Checks:**
   - a. Given a finished turn whose final reply is "The offsets now count from the start of the line.", when the person presses Copy, then the clipboard holds that text and the button reads "Copied" for 1.5 s.
-  - b. Given a turn that ended today, then its time reads as a time of day in the person's locale, and its tooltip as the full date and time.
+  - b. Given a turn that ended today, then its time reads as a time of day the way the person's region writes it (SETTINGS-TIME-01), and its tooltip as the full date and time.
   - c. Given a running turn, then no reply actions show.
   - d. Given an answer left in view through local midnight, then its time gains the date without waiting for new text. Its full tooltip is unchanged.
 - **Test hooks:** `data-tb="reply.actions"`; `data-tb="reply.copy"` with `data-tb-state="idle|copied|refused"`; `data-tb="reply.time"` with `datetime`.
