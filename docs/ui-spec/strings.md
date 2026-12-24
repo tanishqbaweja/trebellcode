@@ -388,7 +388,6 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.step.page` | Web page: {page} | A page on the web a tool opened, by its address without the protocol |
 | `conv.step.helper` | Helper: {task} | An agent the agent gave a task to, by the task's words |
 | `conv.step.helpers` | one: Wait for {count} helper; other: Wait for {count} helpers | The agent waits until those come back |
-| `conv.step.helpers` | Wait for {count} helper / Wait for {count} helpers | The agent waits until those come back |
 | `conv.step.pictureLarge` | Show the picture large | The name of a step's small picture, which a press makes large (CONV-PICTURE-01) |
 | `conv.step.pictureSmall` | Show the picture small | The same once it is large |
 | `conv.step.helperTold` | Told a helper: {what} | The agent wrote to one of them |
@@ -518,7 +517,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.file.reading` | Reading the file | Under a reply while a file it names is read (CONV-FILE-01) |
 | `conv.file.failed` | The file could not be read. | The same when it could not, followed by the server's reason |
 | `conv.file.close` | Close the file | The name of the button that closes it |
-| `conv.file.cut` | {count} line not shown / {count} lines not shown | Under the part of a long file that shows |
+| `conv.file.cut` | one: {count} line not shown; other: {count} lines not shown | Under the part of a long file that shows |
 | `conv.picture.show` | Show picture | Loads one picture of the web in the model's text (CONV-TEXT-04) |
 | `conv.picture.always` | Always show pictures from {site} | The same, for every picture of its site from then on |
 | `conv.picture.loading` | Loading the picture | The same, until it has come |
