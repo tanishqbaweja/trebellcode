@@ -4,7 +4,7 @@ import { TimelineAdapter } from "../adapter/timeline-adapter";
 import type { ServerMessage } from "../adapter/timeline-adapter";
 import type { TimelineItem, TimelineTurn, TurnRetry } from "../protocol/wire";
 import { createTrebellStore, turnItemList, turnItems, turnKey, type TrebellStore } from "../store/store";
-import { withItems, withSendAnswered, withSendCompaction, withSendStarted, withSubmissionPhase, withThread, withTurnRecord } from "../store/timeline";
+import { withItems, withPhase, withSendAnswered, withSendCompaction, withSendStarted, withSubmissionPhase, withThread, withTurnRecord } from "../store/timeline";
 import { liveLine } from "./lines";
 import { rowKey, threadRowsSelector, type ConversationRow } from "./rows";
 import { stepStatus, type ToolItem } from "./steps";
@@ -245,4 +245,14 @@ test("CONV-COMPACT-01: a compaction a send waits for, which its harness makes in
   compact("completed");
   step("done");
   assert.deepEqual(dividers(), [["done", true]]);
+});
+
+test("CONV-LIVE-02 k: the live line names the step of its own start a harness is on that starts with the message, then its MCP servers, until the turn has done anything", () => {
+  const store = threadWith({ status: "inProgress", items: [ask] }, "claude");
+  const on = (fields: Readonly<Record<string, unknown>>) => { store.setState(withPhase(store.getState(), THREAD, "one", { kind: "working", startedAtMs: 1, ...fields } as never)); return [live(store).state, live(store).words]; };
+  assert.deepEqual(on({ startup: "launch" }), ["starting", "Starting Claude Code"]);
+  assert.deepEqual(on({ startup: "resume" }), ["starting", "Resuming the conversation"]);
+  assert.deepEqual(on({ servers: ["docs"] }), ["servers", "Starting the MCP server docs"]);
+  store.setState(withItems(store.getState(), THREAD, "one", [command("tests", "inProgress")], "insert"));
+  assert.equal(on({ startup: "launch" })[0], "step");
 });

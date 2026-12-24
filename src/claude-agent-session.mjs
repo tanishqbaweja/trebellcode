@@ -10,6 +10,7 @@ import { bmpToPng } from "./bmp-image.mjs";
 import { claudeCapabilities, claudeModelCatalog, claudeSlashCommands } from "./claude-capabilities.mjs";
 import { claudeCommandResult, followClaudeCommand } from "./claude-command-output.mjs";
 import { claudeNormalSpeedNote, claudeOtherModelNote } from "./claude-notes.mjs";
+import { createServerNews } from "./mcp-server-news.mjs";
 import { picturesOf } from "./tool-pictures.mjs";
 import { documentTextPath, isDocumentTextPath } from "./document-text.mjs";
 import { fileUriPath } from "./file-uri.mjs";
@@ -64,6 +65,8 @@ const CLAUDE_QUESTIONS_UNANSWERED="The user closed these questions in Trebell Co
 // servers three at a time (MCP_SERVER_CONNECTION_BATCH_SIZE, default 3). Trebell's own 2 minutes is four such rounds, twelve local
 // servers that each take their whole time, where 2.1.2's 90 s held nine; a registration that runs out fails the prompt saying so.
 const MCP_ANSWER_BOUND_MS=120_000;
+// How long Claude Code may take to say why an MCP server is down before the thread names it without the reason.
+const MCP_STATUS_WAIT_MS=5000;
 export const CLAUDE_MCP_REGISTRATION_TIMED_OUT=`Claude Code did not finish connecting this thread's MCP servers within ${MCP_ANSWER_BOUND_MS/60_000} minutes. Send the message again; if it keeps timing out, check the MCP servers in Settings.`;
 // How long a steer holds its message, counted from the steer, while the root turn's foreground subagents move to the background:
 // Trebell's own 8 s. Claude Code moves them at once when it can, and the person's message waits no longer than that when it cannot.
@@ -761,6 +764,8 @@ export class ClaudeAgentSession{
     this.helperSharesRuntime=!this.spawnProcess&&String(this.env.CLAUDE_CONFIG_DIR||"")===String(process.env.CLAUDE_CONFIG_DIR||"");
     // said: the latest note on the model that answers and on the speed (#say).
     this.said=new Map();
+    // What the thread was told of the MCP servers Claude Code could not start.
+    this.serverNews=createServerNews();
     this.sessionId=null;this.model=null;this.reasoningEffort=null;this.serviceTier=null;this.collaborationMode="default";this.agent=null;
     // opening: the prompt opening its process, which Stop and close mark stopped.
     this.closed=false;this.startedOnce=false;this.persistedTurns=persistedTurns;this.opening=null;
@@ -1162,6 +1167,7 @@ export class ClaudeAgentSession{
         ?{resume:fork.sourceSessionId,forkSession:true,sessionId:this.sessionId,...(fork.resumeSessionAt?{resumeSessionAt:fork.resumeSessionAt}:{})}
         :this.startedOnce?{resume:this.sessionId}:{sessionId:this.sessionId}),
     };
+    this.#starts("launch");
     const runtime=this.sdk.query({prompt:input,options});
     // resumed: the session this query asked Claude Code to resume, which it may no longer have.
     // failure: what ended the process's messages; stopped: Stop or close ended it. foregroundSubagents: the root turn's subagent calls
@@ -1174,8 +1180,10 @@ export class ClaudeAgentSession{
     Promise.resolve(runtime.initializationResult?.()).then(init=>{
       if(init&&this.live===live)this.#publishProbe(init,INVENTORY_LIVE);
     },()=>{});
-    if(await this.#sendMcpServers(live))return live;
-    return this.#afterRegistrationStall(live,runtime,key,{reopen,opening});
+    if(Object.keys(this.mcpServers).length)this.#starts("servers");
+    if(!await this.#sendMcpServers(live))return this.#afterRegistrationStall(live,runtime,key,{reopen,opening});
+    this.#starts(resumes?"resume":"create");
+    return live;
   }
   // A process that did not answer the registration in time is closed, and the SDK's close is given a little time to end it. The
   // conversation then opens once more: a resumed one only once the stalled process has exited, so two Claude Codes never resume one
@@ -1238,10 +1246,25 @@ export class ClaudeAgentSession{
     return new Promise(settle=>{
       const bound=setTimeout(()=>settle(false),MCP_ANSWER_BOUND_MS);bound.unref?.();
       const answered=()=>{clearTimeout(bound);settle(true)};
-      Promise.resolve().then(()=>live.query.setMcpServers(servers)).then(answered,answered);
+      // Its answer names each of them that it could not start, and why.
+      Promise.resolve().then(()=>live.query.setMcpServers(servers)).then(result=>{answered();this.#tellServers(Object.entries(result?.errors??{}).map(([name,error])=>({name,error,status:"failed"})))},answered);
       Promise.resolve(live.pump).then(answered,answered);
     });
   }
+  // ---- What Claude Code does before the first word of its first turn (WIRE-PHASE-01)
+  // It starts with the message, not with the thread: its process, the MCP servers Trebell hands it, then the conversation.
+  #starts(startup){this.#emit({sessionUpdate:"startup",startup})}
+  // The person's own MCP servers, as Claude Code lists them with each turn's start. It gives the reason one is down only when asked, and one
+  // still starting then is looked at again with the turn's first words.
+  #listServers(live,servers=[]){
+    live.serversStart=servers.some(server=>server?.status==="pending");
+    if(this.serverNews.down(servers))this.#askServers(live,servers);else this.#tellServers(servers);
+  }
+  #askServers(live,known=[]){
+    live.serversStart=false;
+    void withTimeout(Promise.resolve().then(()=>live.query.mcpServerStatus?.()),MCP_STATUS_WAIT_MS).catch(()=>null).then(servers=>this.#tellServers(Array.isArray(servers)?servers:known));
+  }
+  #tellServers(servers){for(const update of this.serverNews(servers))this.#emit(update)}
   async #closeLive(live=this.live){
     if(!live)return;
     if(this.live===live)this.live=null;
@@ -1525,6 +1548,7 @@ export class ClaudeAgentSession{
         ...(objects(this.inventory.commands)?{}:{commands:message.slash_commands||[]}),
         ...(objects(this.inventory.agents)?{}:{agents:message.agents||[]}),
       });
+      this.#listServers(live,message.mcp_servers||[]);
       return;
     }
     if(type==="system"&&subtype==="status"){
@@ -1566,6 +1590,7 @@ export class ClaudeAgentSession{
       return;
     }
     if(!["assistant","stream_event","user","result"].includes(type))return;
+    if(live.serversStart&&type!=="user")this.#askServers(live);
     let turn=this.turn&&this.turn.live===live&&!this.turn.settled?this.turn:null;
     if(!turn){
       if(type==="result"||!root)return;

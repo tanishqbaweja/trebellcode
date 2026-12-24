@@ -49,7 +49,7 @@ const submissionStep=z.enum(["clone","files","compaction","thread","worktree","c
 const stepState=z.enum(["running","done","skipped","failed"]);
 export const SUBMISSION_STEPS=Object.freeze(submissionStep.options);
 export const STEP_STATES=Object.freeze(stepState.options);
-const startup=z.enum(["check","launch","initialize","authenticate","load","resume","create","model"]);
+export const startup=z.enum(["check","launch","initialize","authenticate","load","resume","create","servers","model"]);
 const stepDetail=z.object({
   files:z.int().nonnegative().optional(),notice:z.string().min(1).optional(),queuedSubmissionId:id.optional(),startup:startup.optional(),
 });

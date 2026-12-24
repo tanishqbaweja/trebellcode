@@ -227,12 +227,13 @@ export class MuseHost{
   // Trebell Code and the capabilities asked for (a session asks for sessionMcp); museSchemaVerdict then refuses the answer, which
   // fails the start, or accepts it, handing any warning to onWarning, and the initialized notification follows. A start that fails
   // closes what it started. Resolves to the host.
-  async start({version="0.0.0",requestedCapabilities=["sessionMcp"],loadSdk=loadMuseSdk}={}){
+  // onSpawned: told once the program runs, before it answers.
+  async start({version="0.0.0",requestedCapabilities=["sessionMcp"],loadSdk=loadMuseSdk,onSpawned=null}={}){
     this.sdk=await loadSdk();
     if(this.closing)throw new Error("Muse Code was stopped while it started.");
     const startup=wait(this.startupTimeoutMs);
     try{
-      this.#spawn();
+      this.#spawn();onSpawned?.();
       this.connection=new this.sdk.Connection(this.#transport());
       const answer=await this.#initializeAnswer(initializeRequest(version,requestedCapabilities),startup.promise);
       const {refusal,warning=null}=museSchemaVerdict(answer,served=>this.sdk.checkServedFingerprint(served));

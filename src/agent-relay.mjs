@@ -1829,7 +1829,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // window and threshold again for the model each message runs.
         ...nativeSessionSettings({provider:thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null,model:model||thread.model||null}),
         tools,executeTool,toolOutputStore:outputStore,
-        onClose:()=>mcpBroker.close(),
+        onClose:()=>mcpBroker.close(),mcpFailures:()=>mcpBroker.failures(),
         // Each call the loop sends ends a wait to send it again: the call's phase comes back (callSentAgain).
         providerTurn:request=>{callSentAgain(thread.id);return nativeProviderTurn(request)},initialMessages:[
           {role:"system",content:nativeSystemPrompt({tools,permissionMode:effectivePermissionMode,projectless})},
@@ -3066,6 +3066,10 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(runtimeSession&&own)runtimeSession.__usage={usage:own,cost:update.cost||null,at:now()};
       tokenReadings.set(threadId,tokenUsage);
       emit("thread/tokenUsage/updated",{threadId,turnId,tokenUsage});threadCompactions.read(threadId,tokenUsage);
+    }else if(type==="startup"){
+      // What a harness that starts with the turn's message does meanwhile, and the MCP servers it says are still starting (WIRE-PHASE-01).
+      const phase=phaseOf(threadId,turnId),same=phase?.kind==="working"&&(phase.startup??null)===(update.startup??null)&&String(phase.servers??"")===String(update.servers??"");
+      if(turnId&&!same&&(phase||update.startup||update.servers?.length))sendPhase(threadId,turnId,{kind:"working",startedAtMs:now(),...(update.startup?{startup:update.startup}:{}),...(update.servers?.length?{servers:update.servers}:{})});
     }else if(type==="context_compaction"){
       compactionStep(threadId,turnId,update,source);
     }else if(type==="turn_changes"){

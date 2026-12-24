@@ -562,6 +562,7 @@ The forms every count, clock and duration takes. A running clock (`0:42`, `12:05
 | `conv.startup.load` | Loading the conversation | Loading an existing session |
 | `conv.startup.resume` | Resuming the conversation | Resuming an existing session |
 | `conv.startup.create` | Starting a new session | Requesting a new session |
+| `conv.startup.servers` | Starting the MCP servers | Handing over the MCP servers of the thread, which the harness starts |
 | `conv.startup.model` | Setting the model | Applying the thread's model |
 | `conv.working` | Working | The working line once the turn exists, beside its clock |
 | `conv.working.waiting` | Waiting for you | The working line while a request waits on the person |
