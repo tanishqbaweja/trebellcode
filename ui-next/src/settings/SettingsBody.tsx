@@ -21,6 +21,7 @@ import { Held, Untouched } from "./storage/Storage";
 import { findSettings } from "./search";
 import { CHANGED, sectionOf, SECTIONS } from "./sections";
 import { SettingRow } from "./SettingRow";
+import { Shortcuts } from "./shortcuts/Shortcuts";
 import { isChanged, nameNow, present, rowName, SETTINGS, type Setting } from "./table";
 import { settingsValues, useSettings } from "./values";
 import styles from "./SettingsBody.module.css";
@@ -97,7 +98,7 @@ interface OwnOfSection {
   readonly List?: ComponentType<ListProps>;
   readonly Last?: ComponentType;
 }
-const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { List: Harnesses }, appearance: { Above: FolderRead }, models: { Above: ModelsHead }, projects: { List: Projects }, storage: { Above: Held, Last: Untouched } };
+const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { List: Harnesses }, appearance: { Above: FolderRead }, models: { Above: ModelsHead }, projects: { List: Projects }, shortcuts: { List: Shortcuts }, storage: { Above: Held, Last: Untouched } };
 
 /** A section's settings in their order, the fold last. */
 export function SettingsList({ section, settings: all, go, Above, List, Last }: OwnOfSection & {
@@ -210,6 +211,7 @@ export function RailResults({ query, index, onIndex, enter, onEntered }: {
             onClick={pressOnce(() => into(result))}>
             <span>{nameNow(result, values)}</span>
             <small>{t(SECTIONS.find(section => section.id === sectionOf(result.id))!.name)}</small>
+            {result.more && <small data-tb-data="">{result.more(values)}</small>}
           </li>
         ))}
       </ul>

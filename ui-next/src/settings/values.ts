@@ -24,6 +24,8 @@ interface Named {
 export interface Change extends Named {
   readonly id: string;
   readonly patch: Making;
+  /** Whether it goes in a request of its own, as what a route of its own takes has to. */
+  readonly alone?: boolean | undefined;
 }
 /** How settings are read, and a change of them is sent: it gives the settings as they are then held, or nothing where the answer does not say. */
 export interface Transport {
@@ -200,7 +202,9 @@ export function createValues(transport: Transport, now: () => number = Date.now,
       flights.set(change.id, next === undefined ? null : next === null ? change : { ...change, patch: thenAlso(next.patch, change.patch) });
       return next === undefined;
     });
-    if (free.length > 0) send(free);
+    const others = free.filter(change => !change.alone);
+    for (const change of free) if (change.alone) send([change]);
+    if (others.length > 0) send(others);
   };
 
   const land = (id: string): void => {

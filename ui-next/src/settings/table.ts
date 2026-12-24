@@ -7,6 +7,7 @@ import { HARNESSES, HARNESSES_OF_A_PROJECT } from "./harnesses/table";
 import { MODELS } from "./models/table";
 import { PROJECTS } from "./projects/table";
 import { sameValue } from "./same-value";
+import { SHORTCUTS } from "./shortcuts/table";
 import { STORAGE } from "./storage/table";
 import type { Making, Patch, Settings } from "./values";
 
@@ -61,8 +62,10 @@ interface Described {
   readonly about?: StringId;
   /** The harness it belongs to, in whose row it stands. Its id names that too: harnesses.codex is the row, harnesses.codex.use a setting in it. */
   readonly of?: string;
-  /** The setting in whose row it stands, by its id. The search and the ways into Settings find it there. */
+  /** The setting in whose row it stands, by its id, or "list" for one of its section's own list. The search and the ways into Settings find it there. */
   readonly within?: string;
+  /** What else it is found by as the settings are now, which the search shows with it, such as a command's keys. */
+  readonly more?: (settings: Settings) => string;
   /** With the few settings most people make, or in the fold at the section's end (SETTINGS-FOLD-01). */
   readonly place: "first" | "more";
   /** When a change takes effect, where that is not at once. */
@@ -84,6 +87,8 @@ export interface ValueSetting extends Described {
   readonly came: SettingValue;
   readonly read: (settings: Settings) => SettingValue;
   readonly change: (value: SettingValue) => Making;
+  /** Whether a change of it goes in a request of its own, also when several are put back at once. */
+  readonly alone?: boolean;
   /** For a value that several settings share: what makes a place follow the general one again in this setting alone. */
   readonly follow?: (own: Settings, general: Settings) => Patch;
 }
@@ -96,7 +101,7 @@ export interface OwnSetting extends Described {
 }
 export type Setting = ValueSetting | OwnSetting;
 
-export const SETTINGS: readonly Setting[] = [...HARNESSES, ...MODELS, ...GIT, ...ACCESS, ...GENERAL, ...LOOK, ...PROJECTS, ...STORAGE];
+export const SETTINGS: readonly Setting[] = [...HARNESSES, ...MODELS, ...GIT, ...ACCESS, ...GENERAL, ...LOOK, ...SHORTCUTS, ...PROJECTS, ...STORAGE];
 /** What Projects shows for a place. The switches of the harnesses are one setting there, since a place has its own list of them or none. */
 export const PROJECT_SETTINGS: readonly Setting[] = [HARNESSES_OF_A_PROJECT, ...SETTINGS.filter(setting => setting.project && !setting.of)];
 

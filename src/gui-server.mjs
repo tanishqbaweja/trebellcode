@@ -25,6 +25,7 @@ import { stateFileUnreadableMessage, TrebellStateStore } from "./trebell-state.m
 import { CheckpointService } from "./checkpoint-service.mjs";
 import { TerminalManager } from "./terminal-manager.mjs";
 import { EnvironmentManager, remoteTransportEnvironment } from "./environment-manager.mjs";
+import { withShortcuts } from "./shortcuts.mjs";
 import { fetchThemes, searchThemes } from "./theme-library.mjs";
 import { interactiveTerminalCommand } from "./terminal-command.mjs";
 import { startRemoteAppServer } from "./environment-app-server.mjs";
@@ -2658,6 +2659,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           return json(res,200,next);
         }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(/^setting-/.test(error?.code)?{code:error.code}:{}),...(error?.setting?{setting:error.setting}:{})});}
       }
+    }
+    // One command's shortcuts at a time (SETTINGS-KEYS-01): both UIs save through it, so neither drops a rule it does not know.
+    if(url.pathname==="/api/shortcuts"&&req.method==="POST"){
+      try{return json(res,200,{keybindingRules:state.updateSettings(withShortcuts(state.settings(),await readJsonBody(req,64*1024))).keybindingRules})}
+      catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(/^(setting|shortcut)-/.test(error?.code)?{code:error.code}:{})})}
     }
     if(url.pathname==="/api/general-workspace"&&req.method==="POST"){
       try{

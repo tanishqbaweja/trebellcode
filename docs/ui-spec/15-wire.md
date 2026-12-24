@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (S3-1): WIRE-COEXIST-02: `POST /api/shortcuts` is built (S3-14), and no window sends the whole list of shortcuts any more. The stored look (`trebell-next:appearance`) holds what each mode shows over the look's own colours.
 - 2026-12-25 (S3-4): WIRE-HARNESS-01: Trebell Native's status is told as its provider, that one's key or the provider's last word on it changes, and a window that asked for such a change itself goes by the answer.
 - 2026-12-25 (S3-3): WIRE-JOB-01: built, with its schemas (`src/ui-protocol/jobs.mjs`).
 - 2026-12-25 (S2-claude): WIRE-RETRY-01: `connection`, a wait for the harness's connection.
@@ -1732,6 +1733,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
   ```
   → POST /api/settings {"nextUi":{"conversationWidth":"wide"}}
+  → POST /api/shortcuts {"command":"threadPin","rules":[{"key":"Mod+Alt+P","when":null},{"key":"F9","when":"threadOpen"}]}
   → POST /api/settings {"appearanceMode":"light"}
   ```
 
@@ -1742,7 +1744,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - d. Given Fast picked for GPT-5.6 in the new UI's composer, then `modelServiceTiers` holds it in the classic's shape, and the classic's composer shows Fast for that model after a reload.
   - e. Given the reply to a save on model X is lost, then another window resets X, and the first window changes model Y, then Y is saved and X remains reset.
   - f. Given a stale Cursor map, a context change or reset preserves a simultaneous change to the same model's thinking switch. A mixed settings patch or an invalid option changes nothing (`tests/relay-model-picks.test.mjs`).
-- **Test hooks:** schema `settingsPatch` checks the request body. `ui-next/src/app/app-settings.test.ts` checks the `POST /api/settings` bodies and the changed-model header. `ui-next/e2e/live-pickers.spec.js` checks the settings after competing writes.
+- **Test hooks:** schemas `settingsPatch` and `shortcutPatch` check the request bodies. `ui-next/src/app/app-settings.test.ts` checks the `POST /api/settings` bodies and the changed-model header. `ui-next/e2e/live-pickers.spec.js` checks the settings after competing writes.
 - **Sources:** `updateModelPicks` in `src/trebell-state.mjs`, `harnessTurnOptions` in `src/turn-start-params.mjs`, the settings route in `src/gui-server.mjs:2470-2471`, `createSettingsSource` in `ui-next/src/app/app-settings.ts:78-105`; COMPOSER-EFFORT-01.
 
 ### WIRE-COEXIST-03 Follow-up queues

@@ -18,6 +18,7 @@ export const SECTIONS: readonly SectionPlace[] = [
   { id: "access", heading: "settings.heading.agents", name: "settings.section.access", about: "settings.section.access.about" },
   { id: "general", heading: "settings.heading.app", name: "settings.section.general", about: "settings.section.general.about" },
   { id: "appearance", settings: "look", heading: "settings.heading.app", name: "settings.section.appearance", about: "settings.section.appearance.about" },
+  { id: "shortcuts", heading: "settings.heading.app", name: "settings.section.shortcuts", about: "settings.section.shortcuts.about" },
   { id: "projects", heading: "settings.heading.work", name: "settings.section.projects", about: "settings.section.projects.about" },
   { id: "storage", heading: "settings.heading.work", name: "settings.section.storage", about: "settings.section.storage.about" },
 ];

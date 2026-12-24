@@ -1,0 +1,210 @@
+.find {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.find input {
+  flex: 1;
+  min-width: 12rem;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.byKeys {
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.byKeys:hover {
+  background: var(--raised);
+}
+
+/* A command and its keys on one line, and under it what there is to say of them. */
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--space-4);
+  align-items: center;
+  margin-inline: calc(-1 * var(--space-2));
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-ctl);
+}
+
+.row[data-tb-marked] {
+  background: var(--raised);
+}
+
+.row + .row {
+  border-top: var(--border-w) solid var(--border);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+.name {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1) var(--space-3);
+  min-height: 36px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: stretch;
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+}
+
+.chip button {
+  min-height: 24px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: calc(var(--radius-ctl) - 1px);
+  background: none;
+  color: var(--text);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.chip button + button {
+  padding: 0 var(--space-1);
+  color: var(--text-3);
+}
+
+.chip button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.chip svg {
+  display: block;
+  width: 12px;
+  height: 12px;
+}
+
+.fold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.fold:hover {
+  color: var(--text);
+}
+
+.fold svg {
+  width: 12px;
+  height: 12px;
+}
+
+.recorder {
+  display: grid;
+  justify-items: end;
+  max-width: 22rem;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  text-align: end;
+}
+
+.recording {
+  min-height: 26px;
+  padding: 0 var(--space-3);
+  border: var(--border-w) dashed var(--text-2);
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text);
+}
+
+/* What is held waits for a key after it. */
+.held::after {
+  content: "+";
+}
+
+.recorder small {
+  color: var(--text-3);
+}
+
+.recorder [role="alert"] {
+  color: var(--text);
+}
+
+.notes {
+  grid-column: 1 / -1;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.notes:empty {
+  display: none;
+}
+
+.notes p {
+  padding-bottom: var(--space-1);
+  overflow-wrap: anywhere;
+}
+
+.fields {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--space-3);
+  padding-block: var(--space-2);
+}
+
+.fields > div {
+  display: grid;
+  grid-template-columns: 8rem minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+  justify-items: start;
+}
+
+.fields > div > span {
+  color: var(--text-2);
+}
+
+.fields dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 0 var(--space-4);
+  margin: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.fields dl div {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.fields dt {
+  flex: none;
+  color: var(--text-2);
+  font-family: var(--font-mono);
+}
+
+.fields dd {
+  margin: 0;
+}

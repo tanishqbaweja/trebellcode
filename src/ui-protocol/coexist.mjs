@@ -12,7 +12,7 @@ const sharedSettings=z.object({
   appearance:z.string().min(1).optional(),
   appearanceMode:z.enum(["system","light","dark"]).optional(),
   panelAnimationMs:z.int().nonnegative().optional(),
-  keybindingRules:z.array(z.unknown()).optional(),
+  customThemes:z.array(z.object({id:z.string().min(1),name:z.string().min(1),canvas:z.string().min(1)}).catchall(z.unknown())).optional(),
   followUpMode:z.enum(["queue","steer"]).optional(),
   autoCompactContext:z.boolean().optional(),
   autoCompactThresholdPercent:z.int().min(70).max(95).optional(),
@@ -34,6 +34,10 @@ export const settingsPatch=z.union([
   z.object({modelServiceTiers:modelPicks}).strict(),
   z.object({modelOptionValues:z.record(modelKey,optionPicks)}).strict(),
 ]);
+
+// One command's shortcuts (SETTINGS-KEYS-01): when null is the command's own condition, one rule with an empty key leaves it with no key, and
+// rules null brings back how it came.
+export const shortcutPatch=z.object({command:z.string().min(1),rules:z.array(z.object({key:z.string(),when:z.string().nullable()}).strict()).min(1).max(8).nullable()}).strict();
 
 export const bootstrapResult=z.object({
   agentRuntime:z.string().min(1),

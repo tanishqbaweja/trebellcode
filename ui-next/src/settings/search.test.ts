@@ -42,7 +42,7 @@ test("SETTINGS-ROW-01 c: every setting stands once and in a section there is, an
     const { id } = setting;
     assert.ok(SECTIONS.some(section => sectionOf(id) === section.id), id);
     // One that stands in another's row names one there is.
-    assert.ok(setting.within === undefined || SETTINGS.some(each => each.id === setting.within), id);
+    assert.ok(setting.within === undefined || setting.within === "list" || SETTINGS.some(each => each.id === setting.within), id);
     if (isOwn(setting)) continue;
     const { control, came, read, change } = setting;
     assert.ok(sameValue(read({}), came), `${id} reads as it came with nothing saved`);

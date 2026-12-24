@@ -15,7 +15,7 @@ import styles from "../SettingsBody.module.css";
 // in Projects. What the person filled in, such as keys, servers and models, is no change and is never emptied by it.
 
 const changedOnes = (values: Settings): readonly ValueSetting[] => present(SETTINGS, values).filter((setting): setting is ValueSetting => !isOwn(setting) && isChanged(setting, values));
-const putBack = (settings: readonly ValueSetting[]): void => settingsValues.saveAll(settings.map(setting => ({ id: setting.id, patch: setting.change(setting.came), name: setting.name, named: setting.named })));
+const putBack = (settings: readonly ValueSetting[]): void => settingsValues.saveAll(settings.map(setting => ({ id: setting.id, patch: setting.change(setting.came), name: setting.name, named: setting.named, alone: setting.alone })));
 
 /** The rail's foot: how many settings are not as they came. */
 export function ChangedFoot({ open, onOpen }: { readonly open: boolean; readonly onOpen: () => void }) {
