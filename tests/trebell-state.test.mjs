@@ -66,13 +66,18 @@ test("WIRE-COEXIST-02: malformed model saves cannot clear a valid level or apply
     const state=new TrebellStateStore({...process.env,TREBELL_HOME:home});
     const model="native:openai:gpt-5.6",reset={modelReasoningEfforts:{}};
     const before=state.updateSettings({modelReasoningEfforts:{[model]:"high"}});
-    for(const keys of [null,[],model,[1],["__proto__"],["codex:openai:gpt-5.6"],["native:openai:"],[model.repeat(30)]]){
+    for(const keys of [null,[],model,[1],["__proto__"],["elsewhere:openai:gpt-5.6"],["native:openai:"],[model.repeat(30)]]){
       assert.throws(()=>state.updateModelPicks(reset,keys),/Invalid model/);
     }
     for(const patch of [null,[],{}, {defaultPermissionMode:"full"},{...reset,agentRuntime:"native"},{modelReasoningEfforts:null},{modelServiceTiers:[]},{modelServiceTiers:{[model]:"turbo"}},{modelReasoningEfforts:{[model]:["high"]}},{modelReasoningEfforts:{[model]:"invalid"}}]){
       assert.throws(()=>state.updateModelPicks(patch,[model]),/Invalid model/);
     }
+    // Codex keeps a level and a speed for each of its models, in its own words, and no other option.
+    const codex="codex:openai:gpt-5.6";
+    assert.throws(()=>state.updateModelPicks({modelOptionValues:{}},[{model:codex,option:"contextWindow"}]),/Invalid model/);
+    assert.throws(()=>state.updateModelPicks({modelReasoningEfforts:{[codex]:"  "}},[codex]),/Invalid model/);
     assert.deepEqual(state.settings(),before);
+    assert.deepEqual(state.updateModelPicks({modelReasoningEfforts:{[codex]:"low"}},[codex]).modelReasoningEfforts,{[model]:"high",[codex]:"low"});
   }finally{await rm(home,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 
