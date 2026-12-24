@@ -24,4 +24,8 @@ test("COMPOSER-HARNESS-02: a harness with no profile left is passed over, and a 
   assert.deepEqual(startOf(CHOICES, cursor, null, "claude"), { harness: "claude", profile: null });
   assert.deepEqual(startOf(CHOICES, undefined, cursor, null), { harness: "native", profile: null });
   assert.deepEqual(startOf(CHOICES, { harness: "claude", profile: "removed" }, null, null), { harness: "claude", profile: null });
+  // Before the profiles are read a remembered one stands.
+  const unread = CHOICES.map(({ harness }) => ({ harness, profiles: [] })), work = { harness: "claude", profile: "work" } as const;
+  assert.deepEqual(startOf(unread, undefined, work, null, false), work);
+  assert.deepEqual(startOf(CHOICES, undefined, work, null), work);
 });

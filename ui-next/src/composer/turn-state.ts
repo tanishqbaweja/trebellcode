@@ -1,4 +1,4 @@
-import { turnItems, turnKey, type TrebellState } from "../store/store";
+import { openingClientId, turnItems, turnKey, type TrebellState } from "../store/store";
 
 // What the composer reads of its thread from the store (CONV-STOP-01, COMPOSER-SEND-01, COMPOSER-FOLLOW-01, COMPOSER-CONTEXT-01): whether
 // the thread's turn runs or stops and which send started it, whether a send of this window to it is on its way before its turn starts
@@ -35,19 +35,11 @@ export function composerTurnId(state: TrebellState, threadId: string | null): st
   return runningTurn(state, threadId)?.id ?? null;
 }
 
-// The client id the message that opens a turn carries, the id of the send of a window that started it, or null.
-function openingClientId(state: TrebellState, tKey: string): string | null {
-  const items = turnItems(state, tKey);
-  const first = items.byKey[items.keys[0] ?? ""];
-  const clientId = first?.type === "userMessage" ? first["clientId"] : null;
-  return typeof clientId === "string" && clientId ? clientId : null;
-}
-
 // The turns of a thread whose message carries a client id, by that id: a send's turn is in the store once its message is.
 function turnsByClientId(state: TrebellState, threadId: string): ReadonlySet<string> {
   const ids = new Set<string>();
   for (const tKey of state.turns.byThread[threadId] ?? []) {
-    const clientId = openingClientId(state, tKey);
+    const clientId = openingClientId(turnItems(state, tKey));
     if (clientId !== null) ids.add(clientId);
   }
   return ids;
@@ -93,7 +85,7 @@ export function composerSendMode(state: TrebellState, threadId: string | null): 
 export function composerTurnSendId(state: TrebellState, threadId: string | null): string | null {
   const tKey = runningTurnKey(state, threadId);
   if (tKey === null || threadId === null) return null;
-  const opening = openingClientId(state, tKey);
+  const opening = openingClientId(turnItems(state, tKey));
   if (opening !== null) return opening;
   const turnId = state.turns.byKey[tKey]?.id ?? null;
   if (turnId === null) return null;

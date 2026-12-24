@@ -315,6 +315,7 @@ export function VirtualList<Row>(props: VirtualListProps<Row>) {
     floor.current = target + element.clientHeight - virtualizer.options.scrollMargin;
     virtualizer.placeHeight();
     if (Math.abs(element.scrollTop - target) >= 1) element.scrollTop = target;
+    controller.anchoredAt(element.scrollTop, element.clientHeight);
   };
   // After each change the virtualizer places: the view kept at the end while it follows it, or on its anchored row.
   hooks.current = {

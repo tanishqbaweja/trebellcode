@@ -302,6 +302,12 @@ export function withPhase(state: Slices, threadId: string, turnId: string, phase
   return { turns: { ...turns, byKey: { ...turns.byKey, [key]: { ...held, ...phaseFields(held, phase) } } } };
 }
 
+/** The model a running turn goes on with, where it changed on its way (WIRE-PHASE-01). */
+export function withTurnModel(state: Slices, threadId: string, turnId: string, model: string, modelLabel: string | null): Change {
+  const held = state.turns.byKey[turnKey(threadId, turnId)];
+  return held ? placeTurn(state, { ...held, model, modelLabel }) : {};
+}
+
 // A superseded segment keeps its mark (WIRE-SEGMENT-02): a replaced attempt never stands as the turn's answer again, so a later copy of
 // it without the mark (an item read, a turn's stored items) changes its text and fields but not the mark, and its reply stays null.
 function keepMark(held: ItemRecord | undefined, next: ItemRecord): ItemRecord {

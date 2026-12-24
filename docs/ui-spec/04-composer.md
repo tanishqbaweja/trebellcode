@@ -212,7 +212,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - `/model`: Trebell Native's models come from its provider, so it opens the dialog that says Settings are in the classic UI in this version (LAYOUT-MODAL-01), and Settings' provider page from M3. On another harness it opens the composer's model picker, and says it chooses the model; with no model listed it opens the same dialog;
   - on a harness with a Plan mode, `/plan` turns that mode on for the next message and keeps what was typed after it;
   - `/palette`: open the command palette (08-palette-and-find);
-  - `/new`: open a new draft (SIDEBAR-NEW-01).
+  - `/new`: open a new draft (SIDEBAR-NEW-01);
+  - `/feedback`, on a Codex thread alone: send OpenAI the thread and its logs with the words typed after it. The words stay until they have gone.
 
   After Trebell's commands come the harness's own, each with what the harness says it does on one line. The thread's own session's list takes the place of the harness's general one as soon as it comes.
 
@@ -311,6 +312,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - Mode and Agent are the thread's own until the person picks (COMPOSER-PICKS-01). An agent the harness no longer lists is shown and sent as Default.
   - Thinking, Speed and options are kept for each harness and model apart: a pick for a Cursor model never changes a Native model of the same name.
   - What the app's default harness is, does or fails to do changes nothing here (PRIN-NATIVE-01).
+  - A model, level or speed picked while a Codex turn runs goes to that turn too, from its next step on. The composer says whether the turn took it or the next message will.
   - Codex keeps a thread's level and speed itself (WIRE-CODEX-03). An open Codex thread shows its own while the composer is on its model, and a pick changes the thread's as well as the one saved for the model. On another model the saved picks show. Codex's speeds have the names Codex gives them. The speed of the person's own Codex settings shows until one is picked and is never sent; Standard, once picked, is.
 - **Checks:**
   - a. Given Codex as the app's default, for each of the seven harnesses: when its thread opens, then its composer has the keyboard and names its model, its profile's list is asked for once, and a message goes as one submit with that harness, no provider and the thread's own access level.

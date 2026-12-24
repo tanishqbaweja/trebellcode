@@ -96,6 +96,38 @@ test("CONV-SCROLL-01 c: following stopped, a scroll down that reaches the end st
   assert.equal(room.follow.mode, "free");
 });
 
+test("CONV-SCROLL-03 d: with an anchored message whose earlier rows went above it, the wheel, a key or any other scroll up shows them, also when all the rows are shorter than the view; at the first message there is nothing above to go to", () => {
+  // 600 px of rows in a view of 800 px: the message sits at the top, 380 px of rows above it and room below.
+  const held = (top: number) => {
+    const { follow } = controller();
+    follow.anchorRow({ key: "m", gap: 16 });
+    follow.anchoredAt(top, 800);
+    follow.scrolled(box(top, 600));
+    assert.equal(follow.mode, "anchored", "the list's own placing ends nothing");
+    return follow;
+  };
+  const wheel = held(380);
+  wheel.wheel(120, box(380, 600));
+  assert.equal(wheel.mode, "anchored", "down there is only room");
+  wheel.wheel(-120, box(380, 600));
+  assert.equal(wheel.mode, "free");
+  const key = held(380);
+  key.key("PageUp", false, FIELD, box(380, 600));
+  assert.equal(key.mode, "free");
+  // A find in the page scrolls with neither.
+  const found = held(380);
+  found.scrolled(box(40, 600));
+  assert.equal(found.mode, "free");
+  // The view changed its height: where the browser put it meanwhile is not the person's, and the list places the row again.
+  const resized = held(380);
+  resized.scrolled(box(300, 600, 880));
+  assert.equal(resized.mode, "anchored");
+  const first = held(0);
+  first.wheel(-120, box(0, 600));
+  first.key("Home", false, FIELD, box(0, 600));
+  assert.equal(first.mode, "anchored", "nothing is above the thread's first message");
+});
+
 test("CONV-SCROLL-03: a row is anchored only while the view follows the end; the rows after it reaching the view's bottom follow the end, and a move of the person's own ends it", () => {
   const free = controller("free");
   assert.equal(free.follow.anchorRow({ key: "m", gap: 16 }), false, "a send while the person reads earlier rows moves nothing");

@@ -32,15 +32,18 @@ export function useHarnessChoices(): readonly HarnessChoice[] {
   useEffect(() => { void readHarnessChoices(); }, []);
   return useChoices(state => state.choices);
 }
+/** Whether the server has said which profiles there are. */
+export const useChoicesRead = (): boolean => useChoices(state => state.read);
 
 /**
  * Where a new draft's thread runs: the person's pick, else the harness last picked in this browser, else the app's default harness, else
- * Trebell Native. A remembered harness or profile that is gone since is not used, and nothing changes the app's default.
+ * Trebell Native. A remembered harness or profile that is gone since is not used, and nothing changes the app's default. known: whether the
+ * profiles have been read. Until then a remembered one stands, since reading another account's models would start its harness for nothing.
  */
-export function startOf(choices: readonly HarnessChoice[], picked: StartIn | undefined, last: StartIn | null, active: string | null): StartIn {
+export function startOf(choices: readonly HarnessChoice[], picked: StartIn | undefined, last: StartIn | null, active: string | null, known = true): StartIn {
   for (const start of [picked, last, sends(active) ? { harness: active, profile: null } : null]) {
     const choice = start && choices.find(item => item.harness === start.harness);
-    if (choice) return { harness: choice.harness, profile: choice.profiles.some(item => item.id === start.profile) ? start.profile : null };
+    if (choice) return { harness: choice.harness, profile: !known || choice.profiles.some(item => item.id === start.profile) ? start.profile : null };
   }
   return { harness: "native", profile: null };
 }

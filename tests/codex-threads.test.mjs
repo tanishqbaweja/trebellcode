@@ -103,6 +103,38 @@ test("WIRE-CODEX-02: Supervised asks before every command and edit of Codex's, f
   assert.equal(JSON.stringify(await w.requests()).includes("_trebell"),false);
 });
 
+test("WIRE-CODEX-02, LEDGER-REQ-22, LEDGER-REQ-58: a step Codex's own reviewer refused is told in the turn and can be allowed after all, until the next turn begins, and holds nothing up meanwhile",slow,async t=>{
+  const w=await world(t,{steps:[{refuse:"npm publish",why:"It publishes to a public registry."},{say:"I left it out."}]}),window=await w.open();
+  const sent=await w.send(window,w.draft("m-1",w.project)),{threadId}=sent,turn=await w.ended(window,sent.turnId);
+  assert.deepEqual(turn.items.filter(item=>item.type==="notice").map(item=>[item.tone,item.title]),[["warning","Codex's reviewer refused: npm publish. It publishes to a public registry."]]);assert.deepEqual(texts(turn),[["final","I left it out."]]);
+  const card=await asked(window);assert.deepEqual([card.params.trebellTitle,card.params.reason,card.params.command,card.params.approvalOptions.map(option=>option.decision)],["Codex's reviewer refused a step","It publishes to a public registry.","npm publish",["decline","accept"]]);
+  window.reply(card.id,{decision:"accept"});await until(async()=>(await w.requests("thread/approveGuardianDeniedAction")).length===1,"Codex to be told");
+  const [{params:{event}}]=await w.requests("thread/approveGuardianDeniedAction");assert.deepEqual([event.status,event.risk_level,event.turn_id,event.action],["denied","high",sent.turnId,{type:"command",source:"shell",command:"npm publish",cwd:w.cwd}]);
+  // Left alone, it goes once the next turn begins.
+  const again=await w.send(window,w.draft("m-2",{threadId}));await w.ended(window,again.turnId);const left=await asked(window);
+  const next=await w.send(window,w.draft("m-3",{threadId}));await window.waitFor(frame=>frame.method==="serverRequest/resolved"&&frame.params.requestId===left.id);await w.ended(window,next.turnId);
+  assert.equal((await w.requests("thread/approveGuardianDeniedAction")).length,1);clean(window,frameIssues);
+});
+
+test("WIRE-CODEX-03, LEDGER-COMP-76, LEDGER-COMP-179: a model, level or speed picked while Codex works reaches the running turn where Codex can change it, which the turn says, and /feedback goes to Codex with the thread and the person's words",slow,async t=>{
+  const w=await world(t,{steps:[{wait:"go"},{say:"Done."}]}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project)),{threadId}=sent;
+  const pick=params=>window.request("thread/settings/update",{threadId,...params});await window.waitFor(frame=>frame.method==="turn/started");
+  assert.equal((await pick({model:"gpt-5.6-sol",modelLabel:"GPT-5.6-SOL",effort:"low"})).changed,true);assert.equal((await pick({serviceTier:"priority"})).changed,true);
+  assert.deepEqual((await w.requests("turn/settings/update")).map(entry=>entry.params),[{threadId,turnId:sent.turnId,model:"gpt-5.6-sol",effort:"low"},{threadId,turnId:sent.turnId,serviceTier:"priority"}]);
+  await w.release("go");const turn=await w.ended(window,sent.turnId);assert.deepEqual([turn.model,turn.modelLabel],["gpt-5.6-sol","GPT-5.6-SOL"]);
+  assert.deepEqual(turn.items.filter(item=>item.type==="notice").map(item=>item.title),["From here on Codex works with GPT-5.6-SOL."]);assert.equal((await pick({effort:"high"})).changed,false,"no turn runs");
+  assert.deepEqual(await window.request("trebell/thread/feedback",{threadId,reason:"It stopped early"}),{ok:true});
+  assert.deepEqual((await w.requests("feedback/upload")).map(entry=>entry.params),[{classification:"bug",reason:"It stopped early",threadId,includeLogs:true}]);
+  await w.script({feedbackFails:"Uploads are turned off.",keepsModel:true});clean(window,frameIssues);
+});
+
+test("WIRE-CODEX-02, WIRE-FEED-03: while a Codex command waits for a yes its step and its thread say so, and a step the reviewer refused, which holds nothing up, has the thread go on working",slow,async t=>{
+  const w=await world(t,{steps:[{run:"npm publish",ask:true,output:"done\n"},{refuse:"rm -rf ../shared"},{wait:"go"},{say:"Done."}]}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project)),{threadId}=sent;
+  const card=await asked(window),marks=()=>window.frames.filter(frame=>frame.method==="item/tool/progress"&&frame.params.item.type==="commandExecution").map(frame=>frame.params.item.awaitingApproval),listed=async()=>(await window.request("trebell/threads/list",{})).threads[0];
+  await until(()=>marks().length===1,"the step to say that it waits");assert.deepEqual(marks(),[true]);assert.deepEqual([(await listed()).run,(await listed()).pending],["working","approval"]);
+  window.reply(card.id,{decision:"accept"});const refused=await asked(window);assert.equal(refused.params.trebellOptional,true);assert.deepEqual(marks(),[true,false]);assert.deepEqual([(await listed()).run,(await listed()).pending],["working",null]);
+  await w.release("go");const turn=await w.ended(window,sent.turnId);assert.ok(turn.items.every(item=>!item.awaitingApproval));clean(window,frameIssues);
+});
 test("WIRE-CODEX-02: Codex's questions, an MCP form and a request nobody answers before Stop reach the window's own cards, and Stop takes the open one down",slow,async t=>{
   const w=await world(t,{scripts:{Ask:[{request:"item/tool/requestUserInput",params:{isBlocking:true,questions:[{id:"q",header:"Where",question:"Which folder?",options:[{label:"src",description:""}]}]},then:"Got "},{request:"mcpServer/elicitation/request",params:{serverName:"docs",mode:"form",message:"Your name?",requestedSchema:{type:"object",properties:{name:{type:"string"}}},_meta:null},then:"Form "}],Hold:[{run:"rm -r out",ask:true}]}}),window=await w.open();
   const sent=await w.send(window,w.draft("m-1",w.project,{text:"Ask me"})),{threadId}=sent;

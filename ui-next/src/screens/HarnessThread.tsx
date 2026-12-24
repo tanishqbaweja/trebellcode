@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { appComposerCommands, appComposerSession, startAppComposer } from "../app/app-composer";
 import { appSavedPicks, readAppSettings } from "../app/app-settings";
 import { useHarnessModels } from "../app/harness-models";
@@ -7,7 +7,9 @@ import { useSendsTo } from "../app/shown-harness";
 import { withSessionLists } from "../composer/catalog";
 import { threadDraftKey } from "../composer/drafts";
 import type { ComposerRuntime } from "../composer/saved-picks";
+import type { ThreadLevels } from "../composer/Composer";
 import { ThreadComposer } from "../composer/ThreadComposer";
+import { composerTurn } from "../composer/turn-state";
 import { Conversation } from "../conversation/Conversation";
 import { openSettings } from "../sidebar/actions";
 import { setup } from "../socket/bootstrap";
@@ -68,6 +70,17 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
   const session = appComposerSession();
   const draftKey = threadDraftKey(threadId);
   const { send, stop, compact } = threadActions(threadId, session, harness);
+  const codex = harness === "codex";
+  const commands = useMemo(() => codex
+    ? { ...appComposerCommands, feedback: async (reason: string) => { await appTimeline()?.sendFeedback(threadId, reason); } }
+    : appComposerCommands, [codex, threadId]);
+  // A pick made while Codex works says whether the turn that runs takes it or the next message does.
+  const keepLevels = useCallback((levels: ThreadLevels) => {
+    const working = composerTurn(trebellStore.getState(), threadId) !== "none";
+    void appTimeline()?.keepLevels(threadId, levels).then(taken => {
+      if (working) session.drafts.update(draftKey, draft => ({ ...draft, note: { kind: "command", lines: [{ id: taken ? "composer.levels.now" : "composer.levels.next" }] } }));
+    });
+  }, [threadId, session, draftKey]);
   return (
     <section className={styles.thread} data-tb="thread" data-tb-thread-id={threadId}>
       {inBrowser && (
@@ -88,10 +101,10 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
         place="docked"
         inProject={!!project}
         project={project}
-        commands={appComposerCommands}
+        commands={commands}
         harness={name}
         relay={relayOf(harness)}
-        {...(harness === "codex" ? { onLevels: levels => { appTimeline()?.keepLevels(threadId, levels); } } : {})}
+        {...(codex ? { onLevels: keepLevels } : {})}
         pickers={<ThreadProfile threadId={threadId} harness={harness} profile={profile ?? null} session={session} draftKey={draftKey} />}
         models={models}
         saved={appSavedPicks}

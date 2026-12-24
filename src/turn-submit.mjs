@@ -80,6 +80,8 @@ function plain(error,fallback="The server could not do it."){
   const line=String(error?.message||error||"").split("\n").map(part=>part.trim()).find(Boolean)||"";
   return line.slice(0,600)||fallback;
 }
+// A reason with a sentence after it ends as a sentence itself, whether or not whoever gave it ended it.
+const sentence=reason=>/[.!?]$/.test(reason)?reason:reason+".";
 const unreadable=message=>Object.assign(new Error(message),{code:-32602});
 const conflictingId=()=>unreadable("Another message was already sent under this message's id, so this one was not sent. Send it again.");
 // The schema gives the target and draft a fixed field order. Bind the complete draft to this id and target, not to
@@ -492,11 +494,11 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       if(!listed(catalog))catalog=await services.models({...of,fresh:true});
     }catch(error){
       checkCancel(record);record.checkSelection?.();
-      refuse(record,"model-not-offered",`Trebell could not list ${label}'s models: ${plain(error)} Send the message again once they load.`);return null;
+      refuse(record,"model-not-offered",`Trebell could not list ${label}'s models: ${sentence(plain(error))} Send the message again once they load.`);return null;
     }
     checkCancel(record);record.checkSelection?.();
     if(!listed(catalog)){
-      const reason=Array.isArray(catalog?.models)&&catalog.models.length||!catalog?.error?`${label} does not list the model ${asked.model||"(none selected)"}. Choose one of its models and send it again.`:`${label} has no usable model: ${plain(catalog.error)} Send the message again once a model is offered.`;
+      const reason=Array.isArray(catalog?.models)&&catalog.models.length||!catalog?.error?`${label} does not list the model ${asked.model||"(none selected)"}. Choose one of its models and send it again.`:`${label} has no usable model: ${sentence(plain(catalog.error))} Send the message again once a model is offered.`;
       refuse(record,"model-not-offered",reason);return null;
     }
     const agents=catalog.inventory?.agents;

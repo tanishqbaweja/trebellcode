@@ -37,6 +37,8 @@ export interface Anchor {
 export class FollowController {
   #mode: FollowMode;
   #anchor: Anchor | null = null;
+  // Where the list placed the view of an anchored row, and how tall the view was then.
+  #placed: { readonly top: number; readonly view: number } | null = null;
   // A pointer or a finger is down on the list: a scroll up meanwhile is the person's, a drag of the scrollbar or of a selection.
   #held = false;
   #lastTop: number | null = null;
@@ -55,12 +57,22 @@ export class FollowController {
     return this.#anchor;
   }
 
+  /** The list placed the view of the anchored row at top. An anchored view goes nowhere by itself: away from there, the person took it. */
+  anchoredAt(top: number, view: number): void {
+    this.#placed = { top, view };
+  }
+
+  // Rows went up out of the anchored view. The room below holds it there, so they can be scrolled to however short all the rows are together.
+  #above(): boolean {
+    return this.#mode === "anchored" && this.#placed !== null && this.#placed.top > 0;
+  }
+
   /**
-   * The wheel or the touchpad turned: up stops following, when the list holds more than its view. The browser may have scrolled already
-   * when it tells of the wheel, so where the view is then says nothing of where it was.
+   * The wheel or the touchpad turned: up stops following, when the list holds more than its view or holds rows above the anchored one. The
+   * browser may have scrolled already when it tells of the wheel, so where the view is then says nothing of where it was.
    */
   wheel(deltaY: number, box: ScrollBox): void {
-    if (deltaY < 0 && scrollable(box)) this.release();
+    if (deltaY < 0 && (scrollable(box) || this.#above())) this.release();
   }
 
   /**
@@ -68,7 +80,7 @@ export class FollowController {
    * field, or Shift+Space on a control, which presses it, scrolls nothing.
    */
   key(key: string, shift: boolean, target: { readonly editable: boolean; readonly control: boolean }, box: ScrollBox): void {
-    if (target.editable || box.scrollTop <= 0 || !scrollable(box)) return;
+    if (target.editable || box.scrollTop <= 0 || !(scrollable(box) || this.#above())) return;
     if (UP_KEYS.has(key) || (key === " " && shift && !target.control)) this.release();
   }
 
@@ -81,14 +93,16 @@ export class FollowController {
    * The view scrolled. A view that follows the end and goes up away from it was moved by the person: the list itself only ever takes it
    * down to the end, and rows that get shorter under it (a fold pressed shut) leave it at the end. An anchored view sits in the room below
    * its rows, so it counts as moved by the person when it goes up while a pointer or a finger is down on it (the scrollbar pulled, a
-   * selection dragged above the view, a finger), or away from the end. In the person's reading, a scroll that reaches the end without
-   * going up starts following again.
+   * selection dragged above the view, a finger), away from the end, or away from where the list placed it, unless the view's height
+   * changed meanwhile, which can move it too. In the person's reading, a scroll that reaches the end without going up starts following
+   * again.
    */
   scrolled(box: ScrollBox): void {
     const moved = this.#lastTop === null ? 0 : box.scrollTop - this.#lastTop;
     this.#lastTop = box.scrollTop;
     const distance = distanceFromEnd(box);
-    if (moved < 0 && this.#mode !== "free" && (distance > 1 || (this.#held && this.#mode === "anchored"))) {
+    const left = this.#mode === "anchored" && this.#placed !== null && this.#placed.view === box.clientHeight && box.scrollTop < this.#placed.top - 1;
+    if (left || (moved < 0 && this.#mode !== "free" && (distance > 1 || (this.#held && this.#mode === "anchored")))) {
       this.release();
       return;
     }
@@ -121,6 +135,8 @@ export class FollowController {
     const same = this.#mode === mode && this.#anchor?.key === anchor?.key && this.#anchor?.gap === anchor?.gap;
     this.#mode = mode;
     this.#anchor = anchor;
-    if (!same) this.#changed(mode);
+    if (same) return;
+    this.#placed = null;
+    this.#changed(mode);
   }
 }

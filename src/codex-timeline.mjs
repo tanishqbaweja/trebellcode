@@ -98,10 +98,14 @@ export function codexItems(items,{ended=true,typed=null}={}){
 // ---- One turn
 const TURN_STATUS={inProgress:"inProgress",completed:"completed",failed:"failed",interrupted:"cancelled"};
 
-/** Why a turn failed, in the words the classic shows, and whether a usage limit did it; null for one that did not fail. */
+// Codex words an error as a line of a log. Here it stands alone, so it reads as sentences.
+function asSentences(words){
+  const said=words.replace(/[.\s]*\s·\s/g,". ");return /^[a-z]+ /.test(said)?said[0].toUpperCase()+said.slice(1):said;
+}
+/** Why a turn failed, in the classic's words, and whether a usage limit did it; null for one that did not fail. */
 export function codexTurnError(turn){
   const failure=codexTurnFailure(turn);
-  if(failure)return {message:failure.title,...(failure.kind==="usage_limit"||turn.error?.usageLimit?{usageLimit:true}:{})};
+  if(failure)return {message:asSentences(failure.title),...(failure.kind==="usage_limit"||turn.error?.usageLimit?{usageLimit:true}:{})};
   // A stopped turn says why only when something other than the person stopped it (a hook, the app-server's end).
   return turn?.status!=="completed"&&turn?.error?.message?{message:text(turn.error.message)}:null;
 }
@@ -143,6 +147,9 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
   const usage=createCodexTurnUsage();
   // Notices that came while no turn ran wait for the next one, and so does what its start will not say (expect).
   let waiting=[],expected={},warnings=0;
+  // Codex tells of the message that started a turn just after the turn's start. A window gets the two as one, as from every harness, so its
+  // own message never stands beside a turn that does not have it yet. Until then the start is not said.
+  let unsaid=false;
   const frame=(method,params)=>({method,params:{threadId,...params}});
   const inTurn=(method,params)=>frame(method,{turnId:turn.id,...params});
 
@@ -156,9 +163,20 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     const at=now(),said=startedAtMs??(startedAt?startedAt*1000:null);
     // Codex says when in whole seconds. One that started just now started now.
     turn={id:text(id),status:"inProgress",startedAtMs:said!==null&&Math.abs(at-said)>2000?said:at,completedAtMs:null,durationMs:null,error:null,lastError:null,model,modelLabel,permissionProfile,plan:null,retries:[],changes:null,phase:null,entries:new Map(),whole:seen,unnamed:null};
-    expected={};
+    expected={};unsaid=false;
+  }
+  // The turn's start with the items it has by now, then the notices that waited for it. Nothing once it was said.
+  function opened(){
+    if(!unsaid)return [];
+    unsaid=false;const early=waiting;waiting=[];
+    return [frame("turn/started",{turn:wireTurn()}),phase({kind:"working",startedAtMs:turn.startedAtMs}),...early.flatMap(item=>notice(item.id,item.title,item.tone))];
   }
   const phase=value=>{turn.phase=value;return inTurn("trebell/turn/phase",{phase:value})};
+  // The turn goes on with another model, picked by the person or by Codex: the line of the turn says so at once.
+  function another(model,modelLabel){
+    turn.model=text(model);turn.modelLabel=modelLabel;const said=phase(turn.phase??{kind:"working",startedAtMs:turn.startedAtMs});
+    return [{...said,params:{...said.params,model:turn.model,modelLabel}}];
+  }
   const running=id=>turn!==null&&turn.status==="inProgress"&&turn.id===text(id);
   // A request Codex sends again by itself (WIRE-RETRY-01): one wait, whatever it says of it, until Codex goes on with the turn or it ends.
   const waits=()=>turn.retries.at(-1)?.state==="running"?turn.retries.at(-1):null;
@@ -174,7 +192,8 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     return [inTurn("item/completed",{item:entry.item,completedAtMs:entry.completedAtMs})];
   }
   function start(item,startedAtMs=null){
-    const at=startedAtMs??now(),wire=codexItem(item,{typed:()=>typed(turn.id)}),entry={item:wire,open:true,startedAtMs:at,completedAtMs:null,parts:[],phase:wire.phase??null};
+    // Codex's clock runs beside the server's: no step begins before its turn does.
+    const at=Math.max(startedAtMs??now(),turn.startedAtMs),wire=codexItem(item,{typed:()=>typed(turn.id)}),entry={item:wire,open:true,startedAtMs:at,completedAtMs:null,parts:[],phase:wire.phase??null};
     const frames=item.type==="userMessage"?[]:name("commentary");
     turn.entries.set(wire.id,entry);
     // What streams starts empty, and what it already held comes as its first piece.
@@ -232,19 +251,27 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
   function notice(id,words,tone="info"){
     if(!words)return [];
     const item=noticeItem(id,words,tone);
-    if(!turn||turn.status!=="inProgress"){waiting=[...waiting.filter(held=>held.id!==id),item].slice(-20);return []}
+    if(!turn||turn.status!=="inProgress"||unsaid){waiting=[...waiting.filter(held=>held.id!==id),item].slice(-20);return []}
     const held=turn.entries.get(id),at=now();
     turn.entries.set(id,{item,open:false,startedAtMs:held?.startedAtMs??at,completedAtMs:at,parts:[]});
     return [inTurn("item/completed",{item,completedAtMs:at})];
   }
+  // The item a notice came after, but for other notices, or null when it came first: where a later read puts it back.
+  function before(noticeId){
+    let last=null;
+    for(const [id,entry] of turn.entries){if(id===text(noticeId))break;if(entry.item.type!=="notice")last=id}
+    return last;
+  }
   function end(given){
-    const at=now(),frames=[...name("final"),...settleRetry(given?.status==="completed"?"recovered":"stopped")];
+    const at=now(),frames=[...opened(),...name("final"),...settleRetry(given?.status==="completed"?"recovered":"stopped")];
     turn.status=TURN_STATUS[given?.status]??"completed";if(turn.status==="inProgress")turn.status="completed";
     turn.completedAtMs=at;turn.durationMs=given?.durationMs??Math.max(0,at-turn.startedAtMs);turn.phase=null;
     turn.error=codexTurnError(given?.status==="failed"&&!given.error&&turn.lastError?{...given,error:turn.lastError}:given);
     // Codex ends its steps before its turn. One a Stop or a failure cut off reads stopped, as with every harness.
     for(const entry of turn.entries.values()){
-      if(entry.open&&typeof entry.item.status==="string"&&!SETTLED_ITEM_STATUSES.has(entry.item.status))entry.item={...entry.item,status:turn.status==="completed"?"completed":"stopped"};
+      if(entry.open&&typeof entry.item.status==="string"&&!SETTLED_ITEM_STATUSES.has(entry.item.status)){
+        const {awaitingApproval:_,...item}=entry.item;entry.item={...item,status:turn.status==="completed"?"completed":"stopped"};
+      }
       // Words cut off in the middle are the last the person got: they stay in view, unless Codex called them a step on its way.
       if(entry.open&&entry.item.type==="textSegment")entry.item={...entry.item,phase:entry.phase??"final"};
       entry.open=false;
@@ -273,9 +300,8 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     const turnId=params.turnId??params.turn?.id;
     if(method==="turn/started"&&params.turn?.id){
       if(running(turnId))return [];
-      begin(turnId,{startedAt:params.turn.startedAt,...expected});
-      const early=waiting;waiting=[];
-      return [frame("turn/started",{turn:wireTurn()}),phase({kind:"working",startedAtMs:turn.startedAtMs}),...early.flatMap(item=>notice(item.id,item.title,item.tone))];
+      const {message=false,...fields}=expected;begin(turnId,{startedAt:params.turn.startedAt,...fields});unsaid=true;
+      return message?[]:opened();
     }
     if(method==="thread/status/changed")return [frame("thread/status/changed",{status:codexThreadStatus(params.status)})];
     if(method==="mcpServer/startupStatus/updated")return params.trebellThreadNotice?notice(`mcp-start-${text(params.name)}`,text(params.trebellThreadNotice),"warning"):[];
@@ -293,6 +319,12 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     }
     // The rest is about the turn that runs. A word on another, or one that comes once it ended, changes nothing: its end gave it whole.
     if(!running(turnId))return [];
+    if(unsaid){
+      if(params.item?.type!=="userMessage")return [...opened(),...take({method,params})];
+      // The start holds the message, so its own start has nothing to add.
+      if(method==="item/started"){start(params.item,params.startedAtMs);return opened()}
+      const frames=complete(params.item,params.completedAtMs);return [...opened(),...frames];
+    }
     switch(method){
       case "turn/completed":return end(params.turn);
       case "item/started":return params.item?.id!=null&&!turn.entries.has(text(params.item.id))?[...onward(),...start(params.item,params.startedAtMs)]:[];
@@ -312,8 +344,8 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
         return kept(held?{...held,message,updatedAtMs:Math.max(at,held.updatedAtMs+1)}:{id:`retry-${turn.retries.length+1}`,message,state:"running",afterItemId:[...turn.entries.keys()].at(-1)??null,startedAtMs:at,updatedAtMs:at,retryAtMs:null});
       }
       case "model/rerouted":case "model/safetyBuffering/updated":case "model/verification":{
-        if(method==="model/rerouted"&&params.toModel){turn.model=text(params.toModel);turn.modelLabel=null}
-        return notice(`${method.split("/")[1]}-${turn.id}`,MODEL_NOTICES[method](params));
+        const moved=method==="model/rerouted"&&params.toModel?another(params.toModel,null):[];
+        return [...moved,...notice(`${method.split("/")[1]}-${turn.id}`,MODEL_NOTICES[method](params))];
       }
     }
     const delta=DELTAS[method];if(!delta)return [];
@@ -324,8 +356,8 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
   return {
     take,
     /** The rest of the running turn goes on with another model, as the person picked. */
-    goOnWith(model,modelLabel=null){if(!turn)return [];turn.model=text(model);turn.modelLabel=modelLabel;return notice(`model-${now()}-${++warnings}`,`From here on Codex works with ${modelLabel||model}.`)},
-    /** What the next turn/started does not say: the model, its name and the access level the turn was asked to run with. */
+    goOnWith(model,modelLabel=null){return turn?[...opened(),...another(model,modelLabel),...notice(`model-${now()}-${++warnings}`,`From here on Codex works with ${modelLabel||model}.`)]:[]},
+    /** What the next turn/started does not say: the model, its name and the access level the turn was asked to run with. message: one starts it. */
     expect(fields){expected=fields},
     /** Joins a turn that already runs, with the items a page gave of it (Codex names neither it nor its open items on its own). */
     join(stored,fields={}){
@@ -340,23 +372,44 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     /** The items a page gives of a joined turn as it ends: what ran before it was joined is in them. */
     fill(items){
       if(!turn||turn.whole)return;
-      const held=turn.entries;turn.entries=new Map();turn.unnamed=null;
-      for(const item of codexItems(items,{typed:()=>typed(turn.id)}))turn.entries.set(item.id,{item,open:false,startedAtMs:null,completedAtMs:null,parts:[]});
-      for(const [id,entry] of held)if(!turn.entries.has(id)&&(entry.item.type==="notice"||!items.length))turn.entries.set(id,entry);
-      turn.whole=true;
+      turn.whole=true;turn.unnamed=null;if(!items.length)return;
+      const held=turn.entries,given=new Map(codexItems(items,{typed:()=>typed(turn.id)}).map(item=>[item.id,{item,open:false,startedAtMs:null,completedAtMs:null,parts:[]}]));
+      const said=[...held.values()].filter(entry=>entry.item.type==="notice").map(({item})=>({...item,after:before(item.id)}));
+      turn.entries=new Map(withNotices([...given.values()].map(entry=>entry.item),said).map(item=>[item.id,given.get(item.id)??held.get(item.id)]));
     },
     /** Whether the turn that runs was seen from its start: only then does its end give every item. */
     whole:()=>turn?.whole!==false,
     running:()=>turn?.status==="inProgress"?turn.id:null,
     lastTurn:()=>turn?{id:turn.id,status:turn.status}:null,
     /** The turn that runs with its items so far (WIRE-RESUME-01), or null. */
-    live:()=>turn?.status==="inProgress"?{...wireTurn(),phase:turn.phase}:null,
+    live:()=>turn?.status==="inProgress"?{...wireTurn(),phase:turn.phase??{kind:"working",startedAtMs:turn.startedAtMs}}:null,
     /** One item as it stands (WIRE-READ-01), or null for one this timeline does not hold. */
     read(id,itemId){const entry=turn?.id===text(id)?turn.entries.get(text(itemId)):null;return entry?{item:wireItem(entry),open:entry.open===true,turnStatus:turn.status}:null},
+    /** The card of a step waits for the person, or no longer does. An app's request names no step: it is about the app's call that is open. */
+    awaits({itemId=null,server=null},waiting){
+      if(turn?.status!=="inProgress")return [];
+      const entry=turn.entries.get(text(itemId))??(server?[...turn.entries.values()].findLast(held=>held.open&&held.item.type==="mcpToolCall"&&held.item.server===server):null);
+      return entry?.open&&Boolean(entry.item.awaitingApproval)!==waiting?progress(entry.item.id,{awaitingApproval:waiting}):[];
+    },
     /** A Stop was sent, or Codex left it unanswered (WIRE-PHASE-02). */
-    stop(kind){return turn?.status==="inProgress"?[phase({kind,startedAtMs:now()})]:[]},
+    stop(kind){return turn?.status==="inProgress"?[...opened(),phase({kind,startedAtMs:now()})]:[]},
     /** Ends the turn that runs without Codex's word: its app-server went. */
     cutOff(message){return turn?.status==="inProgress"?end({id:turn.id,status:"failed",error:{message}}):[]},
-    notice,
+    notice,before,
   };
+}
+
+/**
+ * A stored turn's items with the notices kept of it, each where it came: after the item it names (after), under the turn's message when it
+ * came before any other (null), or last when that was not kept.
+ */
+export function withNotices(items,notices){
+  const known=new Set(items.map(item=>item.id)),placed=new Map();
+  for(const {after,...notice} of list(notices)){
+    if(known.has(notice.id))continue;
+    const place=after===null||known.has(after)?after:undefined;placed.set(place,[...(placed.get(place)??[]),notice]);
+  }
+  if(!placed.size)return items;
+  const [first,...rest]=items,opens=first?.type==="userMessage"?[first]:[],follow=item=>placed.get(item.id)??[];
+  return [...opens,...(placed.get(null)??[]),...opens.flatMap(follow),...(opens.length?rest:items).flatMap(item=>[item,...follow(item)]),...(placed.get(undefined)??[])];
 }

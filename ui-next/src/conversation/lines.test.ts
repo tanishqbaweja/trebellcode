@@ -161,6 +161,29 @@ test("CONV-LIVE-02: concurrent relay calls stay visible through later text, a fo
   assert.deepEqual(live(), []);
 });
 
+test("CONV-LIVE-02 h: while the person is asked something and no step is open, the live line waits for them as the working line does, and names the step that waits for its approval", () => {
+  const { store, changing, lines } = observedTurn("codex");
+  changing("done", "completed", ms(20));
+  assert.deepEqual([lines().live?.words, lines().live?.pulsing], ["check done", true]);
+  const asked = (waiting: boolean) => store.setState(state => ({ feed: { ...state.feed, records: { ...state.feed.records, [THREAD]: { ...state.feed.records[THREAD], id: THREAD, harness: "codex", pending: waiting ? "question" : null } } } }) as unknown as Partial<typeof state>);
+  asked(true);
+  assert.deepEqual([lines().live?.state, lines().live?.words, lines().live?.stepId, lines().live?.pulsing, lines().working.words], ["waiting", "Waiting for you", null, false, "Waiting for you"]);
+  changing("ask", "awaitingApproval", ms(30));
+  assert.deepEqual([lines().live?.state, lines().live?.words, lines().live?.stepStatus], ["step", "check ask", "awaitingApproval"]);
+  // A step that runs beside the question still runs.
+  changing("ask", "inProgress", ms(30));
+  assert.deepEqual([lines().live?.state, lines().live?.words], ["step", "check ask"]);
+  changing("ask", "completed", ms(30));
+  asked(false);
+  assert.deepEqual([lines().live?.words, lines().live?.pulsing], ["check ask", true]);
+  // A card the person may leave holds nothing up.
+  const card = (params: Record<string, unknown>) => store.setState({ requests: { byId: { "agent-1": { id: "agent-1", method: "item/tool/requestApproval", threadId: THREAD, params } } } } as unknown as Partial<ReturnType<typeof store.getState>>);
+  card({ trebellOptional: true });
+  assert.deepEqual([lines().working.words, lines().live?.words, lines().live?.pulsing], ["Working", "check ask", true]);
+  card({});
+  assert.deepEqual([lines().working.words, lines().live?.words], ["Waiting for you", "Waiting for you"]);
+});
+
 test("CONV-LIVE-02: a relay's completed step yields to later words, without a made-up model clock", () => {
   const { store, changing, rows, lines } = observedTurn("claude");
   changing("test", "completed", ms(20));

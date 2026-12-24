@@ -133,7 +133,7 @@ export function codexWindowRequest({method,params={}}){
 export function codexDenial({threadId,turnId,targetItemId,action={},review={}}){
   const step=guardianActionSummary(action);
   return {
-    threadId,...(turnId?{turnId:text(turnId)}:{}),trebellTitle:"Codex's reviewer refused a step",...(text(review.rationale)?{reason:text(review.rationale)}:{}),command:step,...(action.cwd?{cwd:text(action.cwd)}:{}),
+    threadId,...(turnId?{turnId:text(turnId)}:{}),trebellTitle:"Codex's reviewer refused a step",trebellOptional:true,...(text(review.rationale)?{reason:text(review.rationale)}:{}),command:step,...(action.cwd?{cwd:text(action.cwd)}:{}),
     toolCall:{toolCallId:text(targetItemId)||"codex",kind:"other",title:step},approvalOptions:[{decision:"decline",label:"Leave it refused"},{decision:"accept",label:"Allow anyway"}],
   };
 }

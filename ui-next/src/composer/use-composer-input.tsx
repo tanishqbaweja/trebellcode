@@ -89,9 +89,21 @@ export function useComposerInput(props: ComposerProps, draft: Draft, input: RefO
   const compact = (asCommand: boolean) => {
     if (threadId !== null && onCompact) runCompact(store, drafts, draftKey, threadId, onCompact, asCommand);
   };
+  // The words stay until they have gone, and one press sends them once.
+  const reporting = useRef(false);
+  const report = (reason: string) => {
+    const asked = draft.text;
+    if (reporting.current || !commands.feedback) return;
+    reporting.current = true;
+    commands.feedback(reason).then(() => {
+      if (drafts.get(draftKey).text === asked) drafts.setText(draftKey, "");
+      drafts.update(draftKey, held => ({ ...held, note: { kind: "command", lines: [{ id: "composer.slash.feedbackSent" }] } }));
+    }, (error: unknown) => commandFailure(drafts, draftKey, "feedback", error instanceof Error ? error.message : String(error))).finally(() => { reporting.current = false; });
+  };
   const execute = (name: SlashCommand) => {
     if (name === "compact") return compact(true);
     const tail = command?.rest;
+    if (name === "feedback") return report(tail ?? "");
     if (name === "plan" && relay?.plans) {
       session.picks.pickMode(draftKey, "plan");
       return edit(tail ?? "");

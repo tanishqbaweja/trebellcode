@@ -31,7 +31,7 @@ export interface WorkingLine {
 
 /** What the live tool line says (CONV-LIVE-02). */
 export interface LiveLine {
-  readonly state: "call" | "answering" | "retry" | "step" | "unanswered";
+  readonly state: "call" | "answering" | "retry" | "step" | "waiting" | "unanswered";
   /** Its words as the line shows them; a wait's are filled in with its countdown as it draws. */
   readonly words: string;
   /** Whether its words are the call's own (a command's line), shown as data, rather than the string module's. */
@@ -91,9 +91,12 @@ export function turnMeta(state: Pick<TrebellState, "threads" | "feed">, threadId
   return t("conv.turn.meta", { harness, model, access: t(access) });
 }
 
-/** Whether a request of the server's waits on the person in this thread, or a step of the turn waits for its approval (CONV-REQ-01). */
+/**
+ * Whether a request of the server's waits on the person in this thread, or a step of the turn waits for its approval (CONV-REQ-01). A card
+ * they may leave as it is holds nothing up, so the turn goes on beside it.
+ */
 function waitedOn(state: Pick<TrebellState, "requests" | "feed">, threadId: string, items: readonly ItemRecord[]): boolean {
-  if (Object.values(state.requests.byId).some(request => request.threadId === threadId)) return true;
+  if (Object.values(state.requests.byId).some(request => request.threadId === threadId && (request.params as { readonly trebellOptional?: unknown } | null)?.trebellOptional !== true)) return true;
   if (state.feed.records[threadId]?.pending) return true;
   return items.some(item => TOOL_KINDS.has(item.type) && stepStatus(item as unknown as ToolItem, false) === "awaitingApproval");
 }
@@ -321,6 +324,8 @@ export function liveLine(state: TrebellState, threadId: string, turn: TurnRecord
   const owner = threadOwner(state, threadId);
   if (work?.kind === "working" || (!work && owner !== null && owner !== "native")) {
     const step = stepLine(times, keys, items, work?.startedAtMs ?? null, state.threads.byId[threadId]?.cwd ?? null);
+    // The person is asked and nothing of the turn's is open: what it did last is not what it does now.
+    if (!pulsing && !(step?.stepStatus && stepOpen(step.stepStatus))) return { ...EMPTY_LIVE, state: "waiting", words: t("conv.working.waiting"), pulsing };
     if (step) return { ...step, pulsing };
   }
   const call = work?.kind === "model-call" ? work : turn.callPhase?.kind === "model-call" ? turn.callPhase : null;
