@@ -40,8 +40,10 @@
   padding: 0 var(--space-3);
   border: var(--border-w) solid var(--border-strong);
   border-radius: var(--radius-ctl);
+  background: transparent;
   color: var(--text);
   text-decoration: none;
+  cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease-out);
 }
 

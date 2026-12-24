@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-24 (M1-LEDGER): DESKTOP-TOOLS-01: a call that comes before the tools' code waits for it, and is refused in the classic's words when that code cannot load (check e).
 - 2026-12-15 (R1-4): DESKTOP-WATCH-01: when the watch loads the classic UI, it does so for that start only. The kept choice stays the new UI, so each start tries it again, and the log says why the classic was loaded (its check a too). Reason: S1-14's watchdog, as settled for R1-4's questions: a busy machine can miss the 15 s once, and switching back for good would hide the new UI from the developer testing it.
 - First written for `spec-M1-3` (R1-4).
 
@@ -108,6 +109,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - The answers' words and content are the classic's, so the model reads the same: the refusals above are sent as they are and are not strings of the UI.
   - The access level is the calling thread's, from the call itself (PRIN-THIN-01).
   - Each call is answered once, on the socket it came on; a call the window cannot run is refused at once, never left waiting.
+  - A call that comes before the tools' code has loaded waits for it, and calls keep their order. When that code cannot load, the call runs nothing and is refused in the classic's words: "Part of Trebell could not load. Reload Trebell to get it back." (LEDGER-PERF-10)
   - The pull request link and delegation calls never reach a window: the server answers them for the calling thread (S1-13).
 - **Example:** WIRE-REQUEST-01's, a click from a Supervised thread refused.
 - **Checks:**
@@ -115,6 +117,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - b. Given a Full access thread on Windows, when its agent clicks, then the bridge stub records the click and the answer is `success:true`.
   - c. Given a browser tab, when a browser tool is called, then the answer is `success:false` with "Agent browser is only available in the desktop app."
   - d. Given a browser tab, then the submit's `desktopTools` is `{browser:false, computer:false}`; given the desktop app on Windows, `{browser:true, computer:true}`.
+  - e. Given two browser calls before the tools' code has loaded, when it loads, then both run in their order and are answered; when it cannot load, then both are refused with those words, neither runs, and the window goes on.
 - **Test hooks:** schemas `toolCallParams`, `toolCallResult`; the e2e bridge stub records each browser and computer call and its answer.
 - **Sources:** `ui/src/turn-support.js:42-83`; `src/shared-tool-catalog.mjs:113`; `desktop/preload.cjs:30-36`, `:72-95`; `ui/src/desktop-tool-availability.js:1-6`; WW-TOOL-1 to WW-TOOL-11, WW-NEW-2; LEDGER-DESK-8, LEDGER-DESK-11.
 

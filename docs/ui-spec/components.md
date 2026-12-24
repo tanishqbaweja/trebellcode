@@ -115,6 +115,7 @@ Each part, what it is, the items that describe it and its hooks. A hook with a s
 | Loading and failed lane | A thread opening or failed to open | LAYOUT-LOADING-01 | `lane.opening`, `lane.openFailed`, `lane.retry` |
 | Error screen | The whole window when the new UI breaks | LAYOUT-ERROR-01 | `error.screen`, `error.backToClassic`, `error.copy`, `error.reload`, `error.report` |
 | Startup failure | The server's state cannot load | LAYOUT-ERROR-02 | `startup.failure`, `startup.retry` |
+| Part that could not load | In the place of a part whose code cannot be had | LAYOUT-ERROR-03 | `part.failed`, `part.reload` |
 | Settings dialog | Settings and Usage in the classic UI | LAYOUT-MODAL-01 | `dialog.classicSettings` |
 
 ### The sidebar

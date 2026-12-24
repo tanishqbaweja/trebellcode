@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useStore } from "zustand";
 import { appComposerCommands, appComposerSession, startAppComposer } from "../app/app-composer";
 import { appSavedPicks, panelAnimationMs, readAppSettings } from "../app/app-settings";
@@ -7,6 +7,7 @@ import { draftProject, locationOf } from "../app/draft-project";
 import { followDraftSend, restorePrevious, usePreviousDraft } from "../app/draft-send";
 import { startOf, useHarnessChoices } from "../app/harness-choices";
 import { useHarnessModels } from "../app/harness-models";
+import { lazyPart } from "../app/lazy-part";
 import { useNativeModels } from "../app/native-models";
 import { recordFolder, selectDraftTarget, type DraftRequest } from "../app/new-draft";
 import { useProjectPicks } from "../app/project-picks";
@@ -31,7 +32,7 @@ import styles from "./Start.module.css";
 import { relayOf } from "./thread-composer-parts";
 
 // The conversation's rows come with the thread's own code, which a send needs next anyway.
-const PendingStart = lazy(() => import("../conversation/PendingStart"));
+const PendingStart = lazyPart(() => import("../conversation/PendingStart"));
 
 /** A direct address may have no row. Join its record read or start one after the list answers, without opening any session. */
 function useOrigin(request: DraftRequest) {
