@@ -1064,7 +1064,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - a. Given a turn that runs, when another model and level are picked, then Claude Code is told each once and `changed` is true; the next message with the same picks tells nothing more and starts no other Claude Code.
   - b. Given a background command and a message with another model, level and speed, then the same Claude Code gets all three and the command goes on. Given one with another access level, then it is refused with the reason and the command goes on too.
   - c. Given a Claude Code that takes none of them, then a message at rest starts a new one with them, while a pick in a turn answers `changed` false and changes nothing of the turn.
-- **Test hooks:** `tests/claude-told.test.mjs`, `tests/claude-told-relay.test.mjs`.
+- **Test hooks:** `tests/claude-told.test.mjs`, `tests/claude-told-relay.test.mjs`, `tests/claude-mcp-over-stdin.test.mjs`.
 - **Sources:** `src/claude-agent-session.mjs:40`, `:928`, `:1070`, as of `49bb6f62`; COMPOSER-HARNESS-01.
 
 ### WIRE-SUBMIT-01 `trebell/turn/submit`

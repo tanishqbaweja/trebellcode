@@ -78,11 +78,12 @@ export function HarnessThread({ threadId, harness, name }: { readonly threadId: 
   const commands = useMemo(() => codex
     ? { ...appComposerCommands, feedback: async (reason: string) => { await appTimeline()?.sendFeedback(threadId, reason); } }
     : appComposerCommands, [codex, threadId]);
-  // A pick made while Codex or Claude Code works says whether the turn that runs takes it or the next message does.
+  // A pick made while Codex or Claude Code works says whether the turn that runs takes it or the next message does. Claude Code can go on at
+  // the old level until the next message.
   const levelsPicked = useCallback((levels: ThreadLevels) => {
     const working = composerTurn(trebellStore.getState(), threadId) !== "none", timeline = appTimeline();
     void (codex ? timeline?.keepLevels(threadId, levels) : working ? timeline?.goOnWith(threadId, levels) : undefined)?.then(taken => {
-      if (working) session.drafts.update(draftKey, draft => ({ ...draft, note: { kind: "command", lines: [taken ? { id: "composer.levels.now", values: { harness: name } } : { id: "composer.levels.next" }] } }));
+      if (working) session.drafts.update(draftKey, draft => ({ ...draft, note: { kind: "command", lines: [!taken ? { id: "composer.levels.next" } : { id: codex || levels.model ? "composer.levels.now" : "composer.levels.soon", values: { harness: name } }] } }));
     });
   }, [codex, name, threadId, session, draftKey]);
   return (

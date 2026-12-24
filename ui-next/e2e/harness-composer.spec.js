@@ -279,7 +279,7 @@ test("COMPOSER-HARNESS-01, WIRE-CLAUDE-01: a model, level or speed picked while 
   const pick=async(picker,choice)=>{await hook(page,"composer."+picker).click();await page.locator(`[data-tb="composer.${picker}.option"]`).filter({hasText:choice}).first().click()};
   await composing(page,"claude");await pick("thinking","Low");await expect(hook(page,"composer.thinking")).toHaveAttribute("data-tb-level","low");expect(told()).toEqual([]);await expect(note).toHaveCount(0);
   await input(page).fill("First");await input(page).press("Enter");const {clientMessageId}=await sentOnce(socket);running(socket,clientMessageId,"First");await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-turn-id","running");
-  await pick("thinking","High");await expect(note).toHaveText("Claude Code goes on with it from its next step.");await pick("speed","Standard");await pick("model","Simple");
+  await pick("thinking","High");await expect(note).toHaveText("Claude Code has it, and uses it with your next message at the latest.");await pick("speed","Standard");await pick("model","Simple");await expect(note).toHaveText("Claude Code goes on with it from its next step.");
   await expect.poll(told).toEqual([{threadId,effort:"high"},{threadId,serviceTier:null},{threadId,model:"simple",modelLabel:"Simple",effort:null,serviceTier:null}]);
   socket.frame("trebell/turn/phase",{threadId,turnId:"running",phase:{kind:"working",startedAtMs:Date.now()},model:"simple",modelLabel:"Simple"});await expect(hook(page,"turn.meta")).toContainText("Claude Code, Simple");
   // One it does not take waits for the next message.

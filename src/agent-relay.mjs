@@ -3018,6 +3018,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(type==="tool_call"||type==="tool_call_update"){endReasoning(threadId);if(!SETTLED_TOOL_KINDS.has(update.kind)){const live=sessions.get(threadId);if(live)keepSession(live)}}
     if(type==="agent_message_chunk"){
       const session=sessions.get(threadId),said=update.content?.type==="text"?update.content.text||"":"",text=agentTextAfterToolCall(session,said);
+    if(draftType==="mcp_servers_starting"){
+      const turn=lastTurnOf(threadId),startedAtMs=turn?.status==="inProgress"?peekThread(threadId)?.turns?.at(-1)?.startedAtMs??now():null;
+      if(startedAtMs!==null)sendPhase(threadId,turn.id,{kind:"working",startedAtMs,...(params.update.servers.length?{servers:params.update.servers}:{})});
+      return;
+    }
       if(text)endReasoning(threadId);
       // The final reply after a shown draft sends only what the draft did not show, or clears the draft and sends it whole.
       const holder=source||session,draft=holder?.__nativeDraft?holder.__nativeDraft:null,shape=textShape(holder);

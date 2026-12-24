@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-24 (S2-claude): CONV-NOTICE-01: a Claude Code turn no longer waits for a server that hangs, and names the ones it went without (check j).
 - 2026-12-24 (S2-claude): CONV-MSG-01: a message sent into a turn of Claude Code or Trebell Native waits in the turn until the model has it, as one into a Codex turn does (check h).
 - 2026-12-24 (M3-spec): CONV-LIMIT-01: the line names the limit and when it resets from fields, stops saying so once that time has passed, and leads to Usage. CONV-NOTICE-01: a turn says which servers it went without, and why. CONV-VIS-01 and CONV-WIDTH-01: their settings are in Settings. CONV-SCROLL-04: a thread can open at the person's last message. CONV-FOLD-01 and CONV-HISTORY-01: what a turn says whose steps were deleted, and a chat that was brought in shortened. CONV-STREAM-01: with private details covered, the last word waits until it is whole. Reason: 09-settings, USAGE-LEFT-01 (S3-2) and CONNECT-REACH-01.
 - 2026-12-24 (S2-flow): CONV-PROPOSAL-01, new: a plan a harness proposes stands in a card of its own, to copy, save, add to the project, answer point by point and carry out.
@@ -391,7 +392,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - the thread moving to a new session or harness, in the server's words;
   - what a harness itself tells the person (M2): a hook's reason for dropping their message, a switch to another model, a usage limit the turn waits for, a skill it had to skip, what it warns of in its settings, a line one of the person's hooks printed. It shows whole, in the harness's words, marked as a warning when it holds the message or the turn up. What it says between two turns, as when its host ended by itself, stands under the last reply, in no turn, with what the next message does, until the next turn starts;
   - that another model answered than the one the person picked, which one and why as far as the harness says, and that a turn they wanted fast ran at normal speed (M2);
-  - a server the turn went without, with the reason: "Went without docs: it needs you to sign in." (M3, `conv.without.*`, CONNECT-REACH-01).
+  - a server the turn went without, with the reason: "Went without docs: it needs you to sign in." (M3, `conv.without.*`, CONNECT-REACH-01). In M2 a Claude Code turn says it of a server that did not start, in the server's words: "Went without docs: it did not start within 15 seconds."
 
   Every notice stays in view after the turn folds, in its place (CONV-FOLD-02). A notice does not open, and but for a harness's own words it is one line.
 - **States:** information / warning.
@@ -416,6 +417,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - g. Given a Claude Code thread on Claude Opus 5.5 with Fast, whose turn Claude Sonnet 5 answers at normal speed, then the turn says both, with Claude Code's reason for the speed, live and after a reload. The next turn, which goes the same way, says neither again.
   - h. Given a harness that speaks the Agent Client Protocol and sends a note as its session starts and one in the middle of its reply, then the first stands first in the turn, the second after the words it came in, and the reply holds neither.
   - i. Given a Codex thread whose Codex warns of a key in its settings with each start, and a hook that prints a line in color, then each shows once in the thread, as clean text, with the file and line of the setting.
+  - j. Given a Claude Code thread with the servers docs, which hangs, and jira, then the live tool line reads "Starting the MCP servers docs, jira" after a second, the turn begins after 15 seconds at most with jira's tools, and says once "Went without docs: it did not start within 15 seconds."
 - **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="context"`, `sessionHandoff` or `notice`; `data-tb="turn.notice"` with `data-tb-kind="checkpoint|context|form|harness|sessionHandoff|server"` and `data-tb-tone="info|warning"`, and on a server's `data-tb-server` and `data-tb-why`.
 - **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-57, LEDGER-CONV-61, LEDGER-CONV-76, LEDGER-CONV-90, LEDGER-CONV-91, LEDGER-CONV-183, LEDGER-CONV-218, LEDGER-CONV-258; `src/claude-notes.mjs`; `src/codex-notes.mjs`; `#note` in `src/acp-agent-session.mjs`; `#toldSpeed` in `src/native-agent-session.mjs`.
 

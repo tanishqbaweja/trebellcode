@@ -16,8 +16,9 @@ import { HarnessSessionLostError } from "../src/harness-session-lost.mjs";
 import { claudeResult, fakeClaudeChildren, scriptedClaudeSdk } from "./fixtures/scripted-claude-sdk.mjs";
 
 const SOURCE="aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
-// Re-pinned note: Claude Code has Trebell's own 2 minutes now to answer the registration (2.1.2 gave it 90 s).
-const TIMED_OUT="Claude Code did not finish connecting this thread's MCP servers within 2 minutes. Send the message again; if it keeps timing out, check the MCP servers in Settings.";
+// Re-pinned: a server has 15 s to start (it had 30), and Claude Code one round of starts and one more to answer for all of them, 30 s for
+// the one server here (it had 2 minutes). A conversation then opens again without the person's servers, and its turn says so.
+const TIMED_OUT="Claude Code did not finish starting this thread's MCP servers. Send the message again; if it keeps happening, check the MCP servers in Settings.";
 const TOKEN="workspace-token-7f3a91";
 const WORKSPACE={type:"stdio",command:"workspace-mcp",args:["--stdio"],env:{WORKSPACE_TOKEN:TOKEN}};
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
@@ -118,8 +119,8 @@ test("a resumed conversation whose MCP registration stalls opens once more after
   await claude.start({providerSessionId:SOURCE});
   const prompting=claude.prompt([{type:"text",text:"Continue"}]);
   await until(()=>calls[0]?.log.length===1);
-  t.mock.timers.tick(119_999);await tick();
-  assert.equal(calls.length,1,"Claude Code has 2 minutes to connect them");
+  t.mock.timers.tick(29_999);await tick();
+  assert.equal(calls.length,1,"Claude Code has 30 s to answer for one server");
   t.mock.timers.tick(1);
   await until(()=>calls.length===2);
   assert.equal(calls[0].closed,true,"the stalled process is closed first");
@@ -135,33 +136,34 @@ test("a second stall of an MCP registration, on a new conversation or a resumed 
   t.mock.timers.enable({apis:["setTimeout"]});
   const stalled={control:{setMcpServers:()=>new Promise(()=>{})}};
   // A new conversation's id may already name a transcript the stalled process started, so it opens once more under an id of its own,
-  // which the thread is told; a second stall there fails the prompt.
-  const {sdk,calls}=scriptedClaudeSdk(stalled),updates=[],fresh=new ClaudeAgentSession({cwd:"/repo",sdk,onUpdate:({update})=>updates.push(update),mcpServers:{"Workspace tools":WORKSPACE}});
+  // which the thread is told, with Trebell's own server alone; a second stall there fails the prompt.
+  const own={trebell_repository:await repositoryMcp(),"Workspace tools":WORKSPACE},{sdk,calls}=scriptedClaudeSdk(stalled),updates=[],fresh=new ClaudeAgentSession({cwd:"/repo",sdk,onUpdate:({update})=>updates.push(update),mcpServers:own});
   await fresh.start();
   const firstId=fresh.sessionId;
   const first=fresh.prompt([{type:"text",text:"hi"}]).then(()=>null,error=>error);
   await until(()=>calls[0]?.log.length===1);
-  t.mock.timers.tick(120_000);
+  t.mock.timers.tick(30_000);
   await until(()=>calls[1]?.log.length===1);
   assert.equal(calls[0].closed,true,"the stalled process is closed first");
   assert.equal(calls[0].options.sessionId,firstId);
   assert.notEqual(fresh.sessionId,firstId,"the next opens under an id of its own");
   assert.deepEqual([calls[1].options.sessionId,calls[1].options.resume],[fresh.sessionId,undefined],"still a new conversation");
   assert.deepEqual(updates.filter(update=>update.sessionUpdate==="claude_session_renewed"),[{sessionUpdate:"claude_session_renewed",sessionId:fresh.sessionId}]);
-  t.mock.timers.tick(120_000);
+  assert.deepEqual(calls.map(call=>Object.keys(call.log[0][1])),[["trebell_repository","Workspace tools"],["trebell_repository"]]);
+  t.mock.timers.tick(30_000);
   const failure=await first;
   assert.equal(failure?.message,TIMED_OUT);
   assert.equal(calls.length,2,"exactly one more try");assert.ok(calls.every(call=>call.closed&&!call.inputs.length));
   await fresh.close();
   // A resumed one that stalls twice stops after its one reopen.
   const {sdk:base,calls:resumedCalls}=scriptedClaudeSdk({...stalled,spawn:true});
-  const resumed=new ClaudeAgentSession({cwd:"/repo",sdk:{...base,getSessionInfo:async()=>({sessionId:SOURCE})},spawnChild:fakeClaudeChildren().spawnChild,onUpdate:()=>{},mcpServers:{"Workspace tools":WORKSPACE}});
+  const resumed=new ClaudeAgentSession({cwd:"/repo",sdk:{...base,getSessionInfo:async()=>({sessionId:SOURCE})},spawnChild:fakeClaudeChildren().spawnChild,onUpdate:()=>{},mcpServers:own});
   await resumed.start({providerSessionId:SOURCE});
   const second=resumed.prompt([{type:"text",text:"Continue"}]).then(()=>null,error=>error);
   await until(()=>resumedCalls[0]?.log.length===1);
-  t.mock.timers.tick(120_000);
+  t.mock.timers.tick(30_000);
   await until(()=>resumedCalls[1]?.log.length===1);
-  t.mock.timers.tick(120_000);
+  t.mock.timers.tick(30_000);
   assert.equal((await second)?.message,TIMED_OUT);
   assert.equal(resumedCalls.length,2);assert.ok(resumedCalls.every(call=>call.closed&&!call.inputs.length));
   await resumed.close();
@@ -180,7 +182,7 @@ test("a stalled resumed conversation opens again only once its stalled Claude Co
     const claude=resumedSession(sdk,spawnChild);await claude.start({providerSessionId:SOURCE});
     const prompting=claude.prompt([{type:"text",text:"Continue"}]);
     await until(()=>calls[0]?.log.length===1);
-    t.mock.timers.tick(120_000);
+    t.mock.timers.tick(30_000);
     await until(()=>children[0].signals.length>0);
     assert.deepEqual(children[0].signals,["SIGKILL"],"killed once the close did not end it");
     await until(()=>calls.length===2);
@@ -194,7 +196,7 @@ test("a stalled resumed conversation opens again only once its stalled Claude Co
     const claude=resumedSession(sdk,spawnChild);await claude.start({providerSessionId:SOURCE});
     const prompting=claude.prompt([{type:"text",text:"Continue"}]).then(()=>null,error=>error);
     await until(()=>calls[0]?.log.length===1);
-    t.mock.timers.tick(120_000);
+    t.mock.timers.tick(30_000);
     await until(()=>children[0].signals.length>0);
     t.mock.timers.tick(9_999);await tick();
     assert.equal(calls.length,1,"it has 10 seconds to exit");
@@ -221,7 +223,7 @@ test("a stalled resumed conversation on a Claude Code started through spawnProce
   const claude=resumedElsewhere(sdk,spawnProcess);await claude.start({providerSessionId:SOURCE});
   const prompting=claude.prompt([{type:"text",text:"Continue"}]);
   await until(()=>calls[0]?.log.length===1);
-  t.mock.timers.tick(120_000);
+  t.mock.timers.tick(30_000);
   await until(()=>calls.length===2);
   assert.deepEqual(firstAtStart[1],{exitCode:null,signalCode:"SIGKILL"},"the next Claude Code started once the stalled one had exited, killed");
   assert.deepEqual(fake.children[0].signals,["SIGKILL"],"killed once the close did not end it");
@@ -235,7 +237,7 @@ test("a stalled resumed conversation on a Claude Code started through spawnProce
   const claude=resumedElsewhere(sdk,spawnProcess);await claude.start({providerSessionId:SOURCE});
   const prompting=claude.prompt([{type:"text",text:"Continue"}]).then(result=>result,error=>error);
   await until(()=>calls[0]?.log.length===1);
-  t.mock.timers.tick(120_000);
+  t.mock.timers.tick(30_000);
   await until(()=>calls.length>1||fake.children[0].signals.length>0);
   assert.equal(calls.length,1,"no second Claude Code while the stalled one runs");
   assert.deepEqual([fake.children[0].exitCode,fake.children[0].signalCode],[null,null],"it still runs");
@@ -264,7 +266,7 @@ test("Claude Code started on this machine runs hidden, and a conversation it say
   await claude.close();
 });
 
-// Stop pressed once the 2 minutes are up, while the stalled process is still closing, finds no process and no turn of the prompt: the
+// Stop pressed once that time is up, while the stalled process is still closing, finds no process and no turn of the prompt: the
 // opening is marked, so no other Claude Code opens and the prompt, which never reached Claude Code, ends cancelled.
 for(const resumed of [true,false])test(`Stop while a stalled MCP registration's process closes opens no other process and ends the prompt cancelled (${resumed?"a resumed":"a new"} conversation)`,async t=>{
   t.mock.timers.enable({apis:["setTimeout"]});
@@ -277,7 +279,7 @@ for(const resumed of [true,false])test(`Stop while a stalled MCP registration's 
     await claude.start(resumed?{providerSessionId:SOURCE}:{});
     const prompting=claude.prompt([{type:"text",text:"Continue"}]).then(result=>result,error=>error);
     await until(()=>calls[0]?.log.length===1);
-    t.mock.timers.tick(120_000);
+    t.mock.timers.tick(30_000);
     await until(()=>calls[0].closed);
     await claude.cancel();
     t.mock.timers.tick(5_000);
@@ -352,8 +354,8 @@ test("a new conversation whose MCP registration stalls once opens again under an
   await claude.start();
   const firstId=claude.sessionId,prompting=claude.prompt([{type:"text",text:"hi"}]);
   await until(()=>calls[0]?.log.length===1);
-  t.mock.timers.tick(119_999);await tick();
-  assert.equal(calls.length,1,"Claude Code has 2 minutes to connect them");
+  t.mock.timers.tick(29_999);await tick();
+  assert.equal(calls.length,1,"Claude Code has 30 s to answer for one server");
   t.mock.timers.tick(1);
   const result=await prompting;
   assert.equal(result.stopReason,"end_turn");
@@ -366,8 +368,34 @@ test("a new conversation whose MCP registration stalls once opens again under an
   await fork.start();
   const failing=fork.prompt([{type:"text",text:"Go on"}]).then(()=>null,error=>error);
   await until(()=>forked[0]?.log.length===1);
-  t.mock.timers.tick(120_000);
+  t.mock.timers.tick(30_000);
   assert.equal((await failing)?.message,TIMED_OUT);
   assert.equal(forked.length,1);
   await claude.close();await fork.close();
+});
+
+const notices=updates=>updates.filter(update=>String(update.toolCallId).startsWith("claude-notice:")).map(update=>update.title);
+test("WIRE-CLAUDE-01: a server that does not start holds a turn up for 15 seconds at most, or as long as the person set, and the turn says once which it goes on without, never in Claude Code's own words",async()=>{
+  const errors={jira:"MCP server \"jira\" connection timed out after 15000ms",docs:`401 for https://docs.example (Authorization: Bearer ${TOKEN})`},{sdk,calls}=scriptedClaudeSdk({control:{setMcpServers:servers=>({added:Object.keys(servers),removed:[],errors})}}),updates=[];
+  const claude=new ClaudeAgentSession({cwd:"/repo",env:{PATH:"x"},sdk,onUpdate:({update})=>updates.push(update),mcpServers:{jira:WORKSPACE,docs:{type:"http",url:"https://docs.example"},ok:WORKSPACE}});
+  await claude.start();await claude.prompt([{type:"text",text:"hi"}]);assert.equal(calls[0].options.env.MCP_TIMEOUT,"15000");
+  const NOTE="Went without jira: it did not start within 15 seconds. MCP_TIMEOUT in the profile's environment variables gives a slow server longer. Went without docs: it did not start.";
+  assert.deepEqual(notices(updates),[NOTE]);assert.equal(JSON.stringify(updates).includes(TOKEN),false,"what is set for a server is said nowhere");
+  // Another process says it only when it is something else.
+  claude.setPermissionMode("auto");await claude.prompt([{type:"text",text:"on"}]);assert.deepEqual([calls.length,notices(updates).length],[2,1]);delete errors.jira;claude.setPermissionMode("supervised");await claude.prompt([{type:"text",text:"on"}]);
+  assert.deepEqual(notices(updates).slice(1),["Went without docs: it did not start."]);await claude.close();
+  // One of the person's own settings, which Claude Code starts itself and lists with each turn.
+  const list=[{name:"notes",status:"failed"},{name:"wiki",status:"pending"},{name:"mail",status:"needs-auth"}],mine=scriptedClaudeSdk({init:()=>({mcp_servers:list})}),heard=[],plain=new ClaudeAgentSession({cwd:"/repo",sdk:mine.sdk,onUpdate:({update})=>heard.push(update)});
+  await plain.start();await plain.prompt([{type:"text",text:"hi"}]);assert.deepEqual(notices(heard),["Went without notes: it did not start."]);await plain.close();
+  for(const name of ["MCP_TIMEOUT",...(process.platform==="win32"?["mcp_timeout"]:[])]){const other=scriptedClaudeSdk(),slow=new ClaudeAgentSession({cwd:"/repo",env:{[name]:"60000"},sdk:other.sdk,onUpdate:()=>{},mcpServers:{jira:WORKSPACE}});await slow.start();await slow.prompt([{type:"text",text:"hi"}]);assert.deepEqual(Object.entries(other.calls[0].options.env).filter(([key])=>/^mcp_timeout$/i.test(key)),[[name,"60000"]]);await slow.close()}
+});
+
+test("WIRE-CLAUDE-01: the turn names the servers that are still starting after a second, and one whose start never ends goes on without the person's servers and says which",async t=>{
+  t.mock.timers.enable({apis:["setTimeout"]});
+  const {sdk,calls}=scriptedClaudeSdk({control:{setMcpServers:(servers,call)=>call.index===0?new Promise(()=>{}):{added:Object.keys(servers),removed:[],errors:{}}}}),updates=[],starting=()=>updates.filter(update=>update.sessionUpdate==="mcp_servers_starting").map(update=>update.servers);
+  const many=Object.fromEntries(["a","b","c","d"].map(name=>[name,WORKSPACE])),claude=new ClaudeAgentSession({cwd:"/repo",sdk,onUpdate:({update})=>updates.push(update),mcpServers:{trebell_repository:await repositoryMcp(),...many}});await claude.start();
+  const prompting=claude.prompt([{type:"text",text:"hi"}]);await until(()=>calls[0]?.log.length===1);t.mock.timers.tick(999);await tick();assert.deepEqual(starting(),[]);t.mock.timers.tick(1);await tick();assert.deepEqual(starting(),[["a","b","c","d"]]);
+  // Four local servers are two rounds of starts.
+  t.mock.timers.tick(43_999);await tick();assert.equal(calls.length,1);t.mock.timers.tick(1);assert.equal((await prompting).stopReason,"end_turn");
+  assert.deepEqual([calls.length,Object.keys(calls[1].log[0][1]),calls[1].inputs.length,starting().at(-1)],[2,["trebell_repository"],1,[]]);assert.match(notices(updates)[0],/^Went without a, b, c and d: they did not start within 15 seconds\./);await claude.close();
 });

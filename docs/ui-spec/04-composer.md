@@ -339,7 +339,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given Antigravity listing a stand-in model until its first session, when its real list comes, then the open composer shows the thread's model again and keeps the draft.
   - d. Given a dropped connection, then the draft and the keyboard stay, and Send works again once the new socket grants the harness; without the grant the thread is open for reading.
   - e. Given a Codex thread that last ran at High and Fast, then its composer shows both and the next message names High; given Default picked, then the thread goes on at its model's own level.
-  - f. Given a Claude Code turn that runs a command, when the person picks another model, then the running Claude Code is told, the note line says "Claude Code goes on with it from its next step.", the turn says "From here on Claude Code works with Claude Sonnet 5." and its line names that model; given a level picked at rest, then nothing is sent until the next message.
+  - f. Given a Claude Code turn that runs a command, when the person picks another model, then the running Claude Code is told, the note line says "Claude Code goes on with it from its next step.", the turn says "From here on Claude Code works with Claude Sonnet 5." and its line names that model; given a level picked meanwhile, then the line says "Claude Code has it, and uses it with your next message at the latest."; given one picked at rest, then nothing is sent until the next message.
 - **Test hooks:** `data-tb="composer.mode"`, `data-tb="composer.agent"`, `data-tb="composer.modelOption"` with `data-tb-option`.
 - **Sources:** `ui/src/harness-turn-options.js`; `ui/src/App.jsx:1242-1255`; `src/turn-start-params.mjs`; PRIN-NATIVE-01; LEDGER-COMP-63, LEDGER-COMP-70, LEDGER-COMP-75, LEDGER-COMP-78, LEDGER-COMP-82, LEDGER-COMP-90, LEDGER-COMP-121, LEDGER-COMP-126.
 
@@ -452,6 +452,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A message that starts with a command of the agent's own runs as a turn of its own, so during a turn it is queued, whatever the setting says, and the button reads "Queue". Its Send now is off while the turn runs and says why.
 - **Checks:**
   - a. Given a running Native turn and `followUpMode` `queue`, when the person types "Then run the tests", then the button reads "Queue"; Enter sends a submit with `followUp` `queue`, and the follow-up shows in the queue.
+  - A message sent into a turn never ends what the turn waits on. Claude Code moves a running command or subagent to the background first and reads the message at once; the command goes on as background work, with a row of its own until it is done.
   - b. Given `followUpMode` `steer`, then the button reads "Steer", and Enter sends `followUp` `steer`; the message shows inside the running turn.
   - c. Given a message sent into a turn that completes at that moment, then it starts the next turn, once, and nothing comes back; given a turn the person stopped or that failed at that moment, then the draft is back, in front of what was typed since, with the reason in the note line.
   - d. Given a follow-up with a file, when it is steered in, then the file is named under its message.
@@ -460,6 +461,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Test hooks:** `data-tb="composer.send"` with `data-tb-mode="send|queue|steer"`.
 - **Sources:** `ui/src/App.jsx:1119`, `:4577`; `src/trebell-state.mjs:23`; WIRE-SUBMIT-01; WIRE-SUBMIT-04; CONV-STOP-01; LEDGER-COMP-2, LEDGER-COMP-41, LEDGER-COMP-49, LEDGER-COMP-50.
 
+  - g. Given a Claude Code turn that waits on `npm test`, when "Use tabs" is sent into it, then `npm test` goes on in the background and Claude reads "Use tabs" at once.
 ### COMPOSER-CONTINUE-01 Carrying a stopped turn on
 
 - **Milestone:** M2.

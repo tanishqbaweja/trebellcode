@@ -22,6 +22,19 @@ export function claudeOtherModelNote({picked=null,runs=null,answered=null}={}){
   return `${claudeModelName(answered)} answered here, not ${claudeModelName(wanted)}. Claude Code changed the model by itself.`;
 }
 
+const listed=names=>names.length>1?`${names.slice(0,-1).join(", ")} and ${names.at(-1)}`:names[0];
+/**
+ * The MCP servers a turn goes on without, or "" for none. late: those that did not start in the seconds Claude Code gives one; failed: those it
+ * could not connect to. Claude Code's own words for it stay out: they can repeat what is set for a server, a token among it.
+ */
+export function claudeMissingServersNote({late=[],failed=[],seconds}){
+  const without=names=>`Went without ${listed(names)}: ${names.length>1?"they":"it"} did not start`;
+  return [
+    late.length?`${without(late)} within ${seconds} seconds. MCP_TIMEOUT in the profile's environment variables gives a slow server longer.`:"",
+    failed.length?`${without(failed)}.`:"",
+  ].filter(Boolean).join(" ");
+}
+
 // Why Claude Code did not use Fast, by its own word for it (a result's fast_mode_disabled_reason).
 const NO_FAST=new Map(Object.entries({
   free:"your plan does not include it",preference:"it is turned off in Claude Code's settings",extra_usage_disabled:"it needs extra usage, which is turned off for your account",

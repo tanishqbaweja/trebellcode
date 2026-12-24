@@ -9,7 +9,7 @@ import { attachmentLine, unsentImageLine } from "./attachment-line.mjs";
 import { bmpToPng } from "./bmp-image.mjs";
 import { claudeCapabilities, claudeModelCatalog, claudeSlashCommands } from "./claude-capabilities.mjs";
 import { claudeCommandResult, followClaudeCommand } from "./claude-command-output.mjs";
-import { claudeModelName, claudeNormalSpeedNote, claudeOtherModelNote } from "./claude-notes.mjs";
+import { claudeMissingServersNote, claudeModelName, claudeNormalSpeedNote, claudeOtherModelNote } from "./claude-notes.mjs";
 import { picturesOf } from "./tool-pictures.mjs";
 import { documentTextPath, isDocumentTextPath } from "./document-text.mjs";
 import { fileUriPath } from "./file-uri.mjs";
@@ -60,12 +60,20 @@ const CLAUDE_THREAD_TOO_LONG="Claude Code ended the turn: this thread has grown 
 const CLAUDE_CALL_DENIED="The user denied this tool call in Trebell Code, so it did not run.";
 const CLAUDE_CALL_CANCELLED="The approval for this tool call was cancelled in Trebell Code before the user answered, so it did not run.";
 const CLAUDE_QUESTIONS_UNANSWERED="The user closed these questions in Trebell Code without answering them.";
-// How long Claude Code has to answer the registration of a thread's MCP servers, which the SDK gives no deadline. Claude Code's
-// environment variable reference says it gives a server up to 30 s to start (MCP_TIMEOUT, default 30000) and starts local (stdio)
-// servers three at a time (MCP_SERVER_CONNECTION_BATCH_SIZE, default 3). Trebell's own 2 minutes is four such rounds, twelve local
-// servers that each take their whole time, where 2.1.2's 90 s held nine; a registration that runs out fails the prompt saying so.
-const MCP_ANSWER_BOUND_MS=120_000;
-export const CLAUDE_MCP_REGISTRATION_TIMED_OUT=`Claude Code did not finish connecting this thread's MCP servers within ${MCP_ANSWER_BOUND_MS/60_000} minutes. Send the message again; if it keeps timing out, check the MCP servers in Settings.`;
+// How long Claude Code gives a thread's MCP server to start before the turn goes on without it (its environment variable MCP_TIMEOUT, whose
+// own default is 30 s). Until then it answers nothing else (seen with 2.1.276), so a server that hangs holds the message for as long.
+// A value the person set for their profile holds instead. The turn names the servers still starting once MCP_SAID_MS have gone by.
+const MCP_START_MS=15_000,MCP_SAID_MS=1_000,MCP_TIMEOUT_VARIABLE="MCP_TIMEOUT";
+// How many servers Claude Code starts at a time, by its environment variable reference: local ones and remote ones side by side.
+const MCP_AT_ONCE=Object.freeze({local:3,remote:20});
+// How long it has to answer for all of them, which the SDK gives no deadline: each round of starts its whole time, and one round more.
+function mcpBoundMs(servers,startMs){
+  const all=Object.values(servers),local=all.filter(server=>!server?.type||server.type==="stdio").length,remote=all.filter(server=>["sse","http","ws"].includes(server?.type)).length;
+  return (Math.max(1,Math.ceil(local/MCP_AT_ONCE.local),Math.ceil(remote/MCP_AT_ONCE.remote))+1)*startMs;
+}
+// Trebell's own servers run in this process and answer at once. Every other one is the person's.
+const isOwnServer=server=>server?.type==="sdk";
+export const CLAUDE_MCP_REGISTRATION_TIMED_OUT="Claude Code did not finish starting this thread's MCP servers. Send the message again; if it keeps happening, check the MCP servers in Settings.";
 // What a running Claude Code can be told, of what its query was opened with (#queryKey), and how long it has to take each.
 const TOLD_LIVE=new Set(["model","effort","fast"]);
 const TELL_BOUND_MS=8_000;
@@ -73,7 +81,7 @@ function onlyTold(key,wanted){
   const now=JSON.parse(key),next=JSON.parse(wanted),differs=name=>JSON.stringify(now[name])!==JSON.stringify(next[name]);
   return key!==wanted&&[...new Set([...Object.keys(now),...Object.keys(next)])].every(name=>TOLD_LIVE.has(name)||!differs(name));
 }
-// How long a steer holds its message, counted from the steer, while the root turn's foreground subagents move to the background:
+// How long a steer holds its message, counted from the steer, while the root turn's subagents and commands move to the background:
 // Trebell's own 8 s. Claude Code moves them at once when it can, and the person's message waits no longer than that when it cannot.
 const STEER_HOLD_MS=8_000;
 // Why a call Claude Code reports did not run was a message sent into the turn or Stop (its non_execution_kind), not a refusal.
@@ -82,8 +90,8 @@ const CUT_OFF_KINDS=new Set(["interrupted","cancelled"]);
 const STOP_HOOK_LEAD="Stop says: ";
 // How a background task's end is reported (a task_notification's status).
 const TASK_ENDS=new Set(["completed","failed","stopped"]);
-// The tools that run a subagent (Agent, called Task before).
-const CLAUDE_SUBAGENT_TOOLS=new Set(["Agent","Task"]);
+// The tools that run a subagent (Agent, called Task before), and those that run a command. Claude Code can move both to the background.
+const CLAUDE_SUBAGENT_TOOLS=new Set(["Agent","Task"]),CLAUDE_COMMAND_TOOLS=new Set(["Bash","PowerShell"]);
 // The tool Claude schedules its own next turn with (/loop pacing itself), and the bounds Claude Code keeps its delay within, in seconds.
 const SCHEDULE_WAKEUP="ScheduleWakeup",WAKEUP_DELAY_BOUNDS=Object.freeze([60,3600]);
 // When a wake-up Claude scheduled fires (epoch ms): its result's scheduledFor, else its call's delay from now; null for a call that
@@ -883,9 +891,9 @@ export class ClaudeAgentSession{
     const turn=this.turn&&!this.turn.settled?this.turn:null,live=turn?.live;
     if(!turn||!live||live.closed)throw new Error("Claude Code has no running turn to steer.");
     const content=claudeUserContent(parts);this.#noteAttachments(parts);
-    // A "now" message cancels the root turn's running tool calls, a subagent it runs in the foreground among them: each moves to the
-    // background first, for at most 8 s from the steer, and its result comes in later, in a turn of its own.
-    await this.#parkForegroundSubagents(live);
+    // A "now" message cancels the root turn's running tool calls, a subagent or a command it waits on among them: each moves to the
+    // background first, for at most 8 s from the steer, and its result comes in later, in a turn of its own. So the message is read at once.
+    await this.#parkForegroundCalls(live);
     // A turn that ended meanwhile takes no steer: the message would start a turn nobody sent.
     if(turn.settled||live.closed)throw new Error("Claude Code has no running turn to steer.");
     const uuid=hasUuidForm(messageId||"")?String(messageId):randomUUID();
@@ -922,28 +930,28 @@ export class ClaudeAgentSession{
       }
     }
   }
-  // Settles once every foreground subagent of the root turn has moved to the background, or STEER_HOLD_MS after it is called. Claude
+  // Settles once every subagent and command the root turn waits on has moved to the background, or STEER_HOLD_MS after it is called. Claude
   // Code refuses a move while background tasks are turned off (CLAUDE_CODE_DISABLE_BACKGROUND_TASKS), and the steer goes all the same.
-  #parkForegroundSubagents(live){
-    const moves=Array.from(live.foregroundSubagents,callId=>this.#moveToBackground(live,callId));
+  #parkForegroundCalls(live){
+    const moves=Array.from(live.foregroundCalls,callId=>this.#moveToBackground(live,callId));
     if(!moves.length)return Promise.resolve();
     return new Promise(settle=>{
       const hold=setTimeout(settle,STEER_HOLD_MS);hold.unref?.();
       Promise.all(moves).then(()=>{clearTimeout(hold);settle()});
     });
   }
-  // Asks Claude Code once to move a subagent call to the background: while that move is open, a later steer waits on the same one
+  // Asks Claude Code once to move a call to the background: while that move is open, a later steer waits on the same one
   // instead of asking again. The move settles with Claude Code's answer, false when it refused, and is then forgotten.
   #moveToBackground(live,callId){
-    const open=live.subagentMoves.get(callId);
+    const open=live.callMoves.get(callId);
     if(open)return open;
     const move=new Promise(settle=>queueMicrotask(()=>{
       let answer;
       try{answer=live.query.backgroundTasks(callId)}catch{answer=false}
       Promise.resolve(answer).then(settle,()=>settle(false));
     }));
-    live.subagentMoves.set(callId,move);
-    move.then(()=>{if(live.subagentMoves.get(callId)===move)live.subagentMoves.delete(callId)});
+    live.callMoves.set(callId,move);
+    move.then(()=>{if(live.callMoves.get(callId)===move)live.callMoves.delete(callId)});
     return move;
   }
 
@@ -1176,7 +1184,8 @@ export class ClaudeAgentSession{
     const launched=await this.launchGate?.();
     try{return await this.#launchLive(key,options)}finally{launched?.()}
   }
-  async #launchLive(key,{reopen=true,opening=null}={}){
+  // ownServers: the thread's servers but the person's, which the last process never got started.
+  async #launchLive(key,{reopen=true,opening=null,ownServers=false}={}){
     if(opening?.stopped||this.closed)return null;
     // The process this query starts, as Trebell sees it: whether it exited, and the end of its stderr.
     const proc={child:null,exit:null,exited:false,stderrTail:""};
@@ -1198,7 +1207,7 @@ export class ClaudeAgentSession{
       ...(sdkModel(this.model)?{model:sdkModel(this.model)}:{}),
       // A Windows .cmd shim cannot be spawned directly; the SDK runs a native binary or a .js entry itself.
       pathToClaudeCodeExecutable:this.spawnProcess?this.command:resolveWindowsCommandShim(this.command,{allowScripts:true}),
-      env:{...this.env,...(waitsForServers?{[MCP_NONBLOCKING_VARIABLE]:"0"}:{}),CLAUDE_AGENT_SDK_CLIENT_APP:`trebell-code/${this.version}`},
+      env:{...this.env,...(waitsForServers?{[MCP_NONBLOCKING_VARIABLE]:"0"}:{}),...(hasVariable(this.env,MCP_TIMEOUT_VARIABLE)?{}:{[MCP_TIMEOUT_VARIABLE]:String(MCP_START_MS)}),CLAUDE_AGENT_SDK_CLIENT_APP:`trebell-code/${this.version}`},
       ...policy,
       canUseTool:(toolName,toolInput,toolOptions)=>this.#canUseTool(toolName,toolInput,toolOptions,holder.live),
       ...(this.onElicitation?{onElicitation:(request,requestOptions)=>this.#elicitation(request,requestOptions,holder.live)}:{}),
@@ -1227,22 +1236,21 @@ export class ClaudeAgentSession{
     // that wait on their subagent (no result yet); subagentMoves: the moves to the background steers asked for, by call. id: what the
     // turn keys of its background tasks' rows start with (#taskRow). costBase and modelBase: the process's running cost and per-model
     // totals as its last result gave them (#usage).
-    // telling: the end of what it is being told (#tell).
-    const live={id:randomUUID(),query:runtime,input,key,telling:Promise.resolve(),fork,proc,resumed:!fork&&this.startedOnce?this.sessionId:null,closed:false,sawInit:false,toldModel:null,echoes:false,costBase:0,modelBase:{},backgroundTasks:new Map(),subagents:new Map(),foregroundSubagents:new Set(),subagentMoves:new Map(),permissionMode:policy.permissionMode,openedPermissionMode:policy.permissionMode,failure:null,stopped:false,pump:null,workTree:new Map(),treeTimer:null,treeListing:null,treeListedAt:0};
+    // telling: the end of what it is being told (#tell). serverErrors: the MCP servers it could not start, by name, with its words for it.
+    const live={id:randomUUID(),query:runtime,input,key,telling:Promise.resolve(),fork,proc,resumed:!fork&&this.startedOnce?this.sessionId:null,closed:false,sawInit:false,toldModel:null,serverErrors:{},echoes:false,costBase:0,modelBase:{},backgroundTasks:new Map(),subagents:new Map(),foregroundCalls:new Set(),callMoves:new Map(),permissionMode:policy.permissionMode,openedPermissionMode:policy.permissionMode,failure:null,stopped:false,pump:null,workTree:new Map(),treeTimer:null,treeListing:null,treeListedAt:0};
     holder.live=live;this.live=live;
     live.pump=this.#pump(live);
     Promise.resolve(runtime.initializationResult?.()).then(init=>{
       if(init&&this.live===live)this.#publishProbe(init,INVENTORY_LIVE);
     },()=>{});
-    if(await this.#sendMcpServers(live))return live;
+    if(await this.#sendMcpServers(live,{ownServers}))return live;
     return this.#afterRegistrationStall(live,runtime,key,{reopen,opening});
   }
   // A process that did not answer the registration in time is closed, and the SDK's close is given a little time to end it. The
-  // conversation then opens once more: a resumed one only once the stalled process has exited, so two Claude Codes never resume one
-  // transcript at once; a new one (no fork) under an id of its own, since the first may already name a transcript the closed process
-  // started, which the thread then goes by (claude_session_renewed). A machine slow to start Claude Code so gets a second try before
-  // the person is asked to send the message again. Stop or close meanwhile opens nothing: the closed process is the prompt's answer,
-  // which ends it as Stop asked.
+  // conversation then opens once more, without the person's servers, since Claude Code does not say which of them it hangs on, and the turn
+  // says so: a resumed one only once the stalled process has exited, so two Claude Codes never resume one transcript at once; a new one (no
+  // fork) under an id of its own, since the first may already name a transcript the closed process started, which the thread then goes by
+  // (claude_session_renewed). Stop or close meanwhile opens nothing: the closed process is the prompt's answer, which ends it as Stop asked.
   async #afterRegistrationStall(live,runtime,key,{reopen,opening}){
     await this.#closeLive(live);
     await withTimeout(Promise.resolve().then(()=>runtime.return()),CLAUDE_CLOSE_TIMEOUT_MS).catch(()=>{});
@@ -1259,7 +1267,9 @@ export class ClaudeAgentSession{
       this.#emit({sessionUpdate:"claude_session_renewed",sessionId:this.sessionId});
     }
     // Still within the start the first open counted (#openLive).
-    return this.#launchLive(fresh?this.#queryKey():key,{reopen:false,opening});
+    const theirs=Object.keys(this.mcpServers).filter(name=>!isOwnServer(this.mcpServers[name]));
+    if(theirs.length)this.#say("servers",claudeMissingServersNote({late:theirs,seconds:this.#serverStartMs()/1000}));
+    return this.#launchLive(fresh?this.#queryKey():key,{reopen:false,opening,ownServers:true});
   }
   // Starts each Claude Code of a query (this machine's, or a remote one through spawnProcess) and notes when it exits.
   #spawner(proc){
@@ -1289,18 +1299,33 @@ export class ClaudeAgentSession{
     });
   }
   // Gives the running Claude Code the thread's MCP servers, Trebell's in-process ones among them, before its first prompt, so their
+  // How long this session's Claude Code gives a server to start.
+  #serverStartMs(){
+    const name=Object.keys(this.env||{}).find(key=>key.toUpperCase()===MCP_TIMEOUT_VARIABLE),own=name===undefined?MCP_START_MS:Number(this.env[name]);
+    return Number.isFinite(own)&&own>0?own:30_000;
+  }
   // tools are there when the turn starts. The whole map goes each time, as setMcpServers replaces the set Claude Code has. Settles true
-  // once Claude Code answers, with an error too (its init lists each server with its status, and the error, which can repeat a
-  // server's headers, is not kept), or once its process ended first; false when neither came within MCP_ANSWER_BOUND_MS.
-  #sendMcpServers(live){
-    const servers={...this.mcpServers};
+  // once Claude Code answers, whose turn names the servers it goes on without, or once its process ended first; false when neither came in
+  // time (mcpBoundMs).
+  #sendMcpServers(live,{ownServers=false}={}){
+    const servers=Object.fromEntries(Object.entries(this.mcpServers).filter(([,server])=>!ownServers||isOwnServer(server))),startMs=this.#serverStartMs();
     if(Object.keys(servers).length===0)return Promise.resolve(true);
     return new Promise(settle=>{
-      const bound=setTimeout(()=>settle(false),MCP_ANSWER_BOUND_MS);bound.unref?.();
-      const answered=()=>{clearTimeout(bound);settle(true)};
-      Promise.resolve().then(()=>live.query.setMcpServers(servers)).then(answered,answered);
-      Promise.resolve(live.pump).then(answered,answered);
-    });
+    const theirs=Object.keys(servers).filter(name=>!isOwnServer(servers[name]));let named=false;
+    const naming=theirs.length?setTimeout(()=>{named=true;this.#emit({sessionUpdate:"mcp_servers_starting",servers:theirs})},MCP_SAID_MS):null;naming?.unref?.();
+      const bound=setTimeout(()=>settle(false),mcpBoundMs(servers,startMs));bound.unref?.();
+      const answered=answer=>{clearTimeout(bound);if(answer?.errors&&!live.closed){live.serverErrors={...answer.errors};this.#missesServers(live)}settle(true)};
+      Promise.resolve().then(()=>live.query.setMcpServers(servers)).then(answered,()=>answered(null));
+      Promise.resolve(live.pump).then(()=>answered(null),()=>answered(null));
+    }).finally(()=>{clearTimeout(naming);if(named)this.#emit({sessionUpdate:"mcp_servers_starting",servers:[]})});
+  }
+  // The servers the turn goes on without, by what Claude Code answered (live.serverErrors) and by the list it starts a turn with, which holds
+  // those of the person's own settings as well: said once, and again when it changes.
+  #missesServers(live,listed=[]){
+    const late=[],failed=[];
+    for(const server of Array.isArray(listed)?listed:[]){const name=String(server?.name||"");if(server?.status==="connected")delete live.serverErrors[name];else if(name&&server.status==="failed")live.serverErrors[name]??=""}
+    for(const [name,error] of Object.entries(live.serverErrors))(/tim(?:ed|e)[ -]?out/i.test(String(error))?late:failed).push(name);
+    this.#say("servers",claudeMissingServersNote({late,failed,seconds:this.#serverStartMs()/1000}));
   }
   async #closeLive(live=this.live){
     if(!live)return;
@@ -1376,7 +1401,7 @@ export class ClaudeAgentSession{
     turn.settled=true;if(this.turn===turn)this.turn=null;
     const result=turn.result,live=turn.live,fork=live?.fork||null;
     // A turn that ended waits on no subagent call any more.
-    live?.foregroundSubagents.clear();
+    live?.foregroundCalls.clear();
     const ids={providerMessageId:turn.cursor||turn.promptUuid||null,userMessageId:turn.promptUuid||null};
     const raw=result?{...result,total_cost_usd:turn.cost}:null;
     // The turn's use of each model (#usage), which the relay records it by.
@@ -1476,7 +1501,7 @@ export class ClaudeAgentSession{
     const tool={title:this.#toolTitle(block),kind,rawInput:block.input,...(changes?{changes}:{})};
     this.tools.set(block.id,tool);
     if(tool.kind==="execute")this.#watchWork(live||this.live);
-    if(live&&CLAUDE_SUBAGENT_TOOLS.has(String(block.name))&&block.input?.run_in_background!==true)live.foregroundSubagents.add(block.id);
+    if(live&&(CLAUDE_SUBAGENT_TOOLS.has(String(block.name))||CLAUDE_COMMAND_TOOLS.has(String(block.name)))&&block.input?.run_in_background!==true)live.foregroundCalls.add(block.id);
     if(CLAUDE_TASK_TOOLS.has(String(block.name)))this.taskCalls.set(block.id,{name:String(block.name),input:block.input});
     if(block.name===SCHEDULE_WAKEUP)this.wakeupCalls.set(block.id,block.input);
     if(CLAUDE_SUBAGENT_TOOLS.has(String(block.name)))this.subagentCalls.add(block.id);
@@ -1514,7 +1539,7 @@ export class ClaudeAgentSession{
   // structured: the tool's structured result (tool_use_result); meta: Claude Code's notes on the message's results (tool_result_meta).
   #toolResult(block,live=null,{structured,meta}={}){
     if(!block?.tool_use_id)return;
-    live?.foregroundSubagents.delete(block.tool_use_id);
+    live?.foregroundCalls.delete(block.tool_use_id);
     const {printed,...tool}=this.tools.get(block.tool_use_id)||{title:"Tool",kind:"other",rawInput:{}};this.tools.delete(block.tool_use_id);this.#commandEnded(block.tool_use_id);
     if(tool.kind==="execute")this.#workEnded(live||this.live);
     const notAllowed=this.refusedCalls.get(block.tool_use_id);this.refusedCalls.delete(block.tool_use_id);
@@ -1568,6 +1593,7 @@ export class ClaudeAgentSession{
     if(type==="system"&&(subtype==="init"||subtype==="status")&&message.permissionMode)live.permissionMode=message.permissionMode;
     if(type==="system"&&subtype==="init"){
       // Claude Code reports its mode at the start of every turn; the first report is the mode it opened in, which can be a fallback
+      this.#missesServers(live,message.mcp_servers);
       // from the one asked for.
       if(!live.sawInit&&message.permissionMode)live.openedPermissionMode=message.permissionMode;
       live.sawInit=true;this.sessionId=message.session_id||this.sessionId;this.startedOnce=true;

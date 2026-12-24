@@ -546,6 +546,7 @@ const STRINGS = {
   "composer.levels.next": "This turn goes on as it is. Your next message uses it.",
   "composer.plan.prompt": "Create a clear execution plan, then carry it out.",
   "composer.slash.failed": "Could not run {command}.",
+  "composer.levels.soon": "{harness} has it, and uses it with your next message at the latest.",
   "composer.chip.uploading": "Uploading",
   "composer.chip.remove": "Remove {name}",
   "composer.chip.pasted": "Pasted text",
