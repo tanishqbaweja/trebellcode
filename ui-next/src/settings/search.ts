@@ -1,6 +1,6 @@
 import { t } from "../strings/strings";
 import type { SectionPlace } from "./sections";
-import { heldBy, nameOf, type Setting } from "./table";
+import { heldBy, nameNow, type Setting } from "./table";
 import type { Settings } from "./values";
 
 // The search of Settings (SETTINGS-SEARCH-01). A name that is the words comes first, then one that starts with them, one that holds them,
@@ -17,7 +17,7 @@ export function findSettings(query: string, settings: readonly Setting[], sectio
   const rank = (setting: Setting): number => {
     const section = sections.find(each => setting.id.startsWith(`${each.id}.`));
     if (!section) return -1;
-    const name = plainWords(nameOf(setting, values));
+    const name = plainWords(nameNow(setting, values));
     if (name === words) return 0;
     if (name.startsWith(words)) return 1;
     const places = [name, plainWords(setting.words), plainWords(setting.about ? t(setting.about, heldBy(setting, values)) : ""), plainWords(t(section.name))];

@@ -1,24 +1,28 @@
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type InputHTMLAttributes, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject, type TextareaHTMLAttributes } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, Suspense, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { useStore } from "zustand";
 import { WarningIcon } from "@phosphor-icons/react/dist/csr/Warning";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { desktopPicker, fileSource } from "../composer/browser-files";
 import { MAX_FILES } from "../composer/limits";
 import { inField } from "../keys/focus";
+import { lazyPart } from "../app/lazy-part";
 import { pressOnce } from "../press/press-once";
 import { harnessName } from "../sidebar/rows";
 import type { QuestionItem } from "../protocol/wire";
 import { threadOwner, useTrebell } from "../store/store";
 import { t } from "../strings/strings";
 import type { Approval, Decision, FileChange, Question } from "./answers";
-import { countWords, type FormSheet } from "./form-sheet";
+import { countWords } from "./form-sheet";
 import type { RequestSession } from "./inbox";
 import { questionKey, requestPress } from "./press";
 import type { QuestionSheet } from "./question-sheet";
 import { requestRows, type RequestRow } from "./rows";
 import styles from "./RequestView.module.css";
 
-/** Cards are in the first load. A thread whose screen is still loading and a thread not opened in M1 need no conversation to answer. */
+/**
+ * Cards are in the first load. A thread whose screen is still loading and a thread not opened in M1 need no conversation to answer. Only the
+ * fields of a form come with the first form that shows.
+ */
 export function ThreadRequests({ threadId, other = false }: { readonly threadId: string; readonly other?: boolean }) {
   const cards = useTrebell(state => state.requestCards[threadId]);
   const title = useTrebell(state => state.feed.records[threadId]?.title || state.threads.byId[threadId]?.name || t("sidebar.row.untitled"));
@@ -50,7 +54,8 @@ export function RequestView({ row, thread }: { readonly row: RequestRow; readonl
       onFocusCapture={() => { focused.current = true; }}
       onBlurCapture={event => { if (event.relatedTarget) focused.current = event.currentTarget.contains(event.relatedTarget); }}>
       {card.state === "kept" ? <Kept item={card.asked} /> : card.state === "waiting" ? (
-        <Waiting session={card.session} id={card.id} threadId={card.threadId} thread={thread} more={more} open={card.open === true && card.kind === "question"} />
+        // The first form's card comes with its fields, never as a title alone.
+        <Suspense fallback={null}><Waiting session={card.session} id={card.id} threadId={card.threadId} thread={thread} more={more} open={card.open === true && card.kind === "question"} /></Suspense>
       ) : card.state === "refused" ? (
         <div className={styles.line} data-tb="turn.notice" data-tb-kind="form" data-tb-tone="warning" role="status">
           <WarningIcon className={styles.warning} role="img" aria-label={t("conv.notice.warning")} focusable="false" />
@@ -82,7 +87,7 @@ const CardBelow = createContext(false);
 const Below = () => <span className={styles.below} data-tb="request.below">{t("request.below")}</span>;
 
 /** The buttons stay in view as a long card scrolls under them, so they are where the card says that it goes on. */
-function Actions({ children }: { readonly children: ReactNode }) {
+export function Actions({ children }: { readonly children: ReactNode }) {
   return <div className={styles.actions}>{useContext(CardBelow) && <Below />}{children}</div>;
 }
 
@@ -96,6 +101,8 @@ function Code({ hook, sketch = false, children }: { readonly hook: string; reado
     </div>
   );
 }
+
+const FormBody = lazyPart(async () => ({ default: (await import("./FormBody")).FormBody }));
 
 interface WaitingProps {
   readonly session: RequestSession;
@@ -145,7 +152,7 @@ function Waiting({ session, id, threadId, thread, more, open }: WaitingProps) {
   );
 }
 
-function DecisionButtons({ options, session }: { readonly options: readonly Decision[]; readonly session: RequestSession }) {
+export function DecisionButtons({ options, session }: { readonly options: readonly Decision[]; readonly session: RequestSession }) {
   const { busy, retry } = useStore(session.sending);
   const { text } = useStore(session.note);
   const choice = typeof retry?.press === "object" ? retry.press.decision : null;
@@ -227,89 +234,6 @@ function Change({ file: { path, kind, movePath, secret, added, removed, lines, m
       {lines.length > 0 && <Code hook="request.lines">{lines.map((line, at) => <span key={at} className={TONES[line[0]!]}>{line + "\n"}</span>)}</Code>}
       {more > 0 && <small data-tb="request.moreLines">{t("conv.step.cutAfter", { count: more })}</small>}
     </div>
-  );
-}
-
-/** A field for words: one line, or as many as its default has. */
-function Entry({ field: { id, type, format, required, multiline, min, max }, form, value, control }: {
-  readonly field: FormSheet["fields"][number]; readonly form: FormSheet; readonly value: unknown; readonly control: InputHTMLAttributes<HTMLInputElement> & TextareaHTMLAttributes<HTMLTextAreaElement>;
-}) {
-  const numeric = type === "number" || type === "integer";
-  return multiline ? (
-    <textarea {...control} required={required} className={styles.own} autoComplete="off" rows={3} value={String(value ?? "")} onChange={event => form.write(id, event.target.value)} />
-  ) : (
-    <input {...control} required={required} className={styles.own} autoComplete="off" value={Number.isNaN(value) ? "" : String(value ?? "")}
-      type={numeric ? "number" : format === "email" || format === "date" ? format : "text"}
-      step={type === "integer" ? 1 : numeric ? "any" : undefined} min={numeric ? min : undefined} max={numeric ? max : undefined}
-      onChange={event => form.write(id, event.target.validity.badInput ? NaN : event.target.value)} />
-  );
-}
-
-function FormBody({ form, session, busy }: { readonly form: FormSheet; readonly session: RequestSession; readonly busy: boolean }) {
-  const { values, problem } = useStore(form.draft);
-  const choice = useStore(session.sending, state => state.retry?.press);
-  const prefix = useId();
-  const error = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    // A long card has its own scroll port. Reveal the first problem without taking the keyboard on arrival or remount.
-    const note = error.current;
-    if (note?.closest("section")?.contains(document.activeElement)) note.scrollIntoView({ block: "nearest" });
-  }, [problem]);
-  return (
-    <>
-      {form.message && <p className={styles.reason} data-tb-data="">{form.message}</p>}
-      {form.fields.map((field, index) => {
-        const { id, label, description, required, type, options, own } = field;
-        const name = `${prefix}-${index}`;
-        const value = values[id];
-        const selected = Array.isArray(value) ? value : [];
-        const invalid = problem?.id === id, count = countWords(field);
-        const describedBy = (wrong: boolean) => [description && `${name}-hint`, count && `${name}-count`, wrong && `${name}-error`].filter(Boolean).join(" ") || undefined;
-        const control = { id: name, disabled: busy, "aria-invalid": invalid || undefined, "aria-describedby": describedBy(invalid) };
-        const choices = (type === "select" || type === "boolean") && options.length ? options : null;
-        const ownWrong = problem?.id === own?.id && !!own;
-        const title = <><span data-tb-data="">{label}</span>{required && <small className={styles.required}>{t("request.form.required")}</small>}</>;
-        return (
-          <div className={styles.part} data-tb="form.field" data-tb-field-id={id} key={id}>
-            {type === "multiselect" ? <div className={styles.fieldTitle} id={`${name}-label`}>{title}</div> : (
-              <label className={styles.fieldTitle} htmlFor={name}>
-                {type === "boolean" && !choices && <input {...control} type="checkbox" checked={value === true} onChange={event => form.write(id, event.target.checked)} />}
-                {title}
-              </label>
-            )}
-            {description && <small id={`${name}-hint`} data-tb-data="">{description}</small>}
-            {count && <small id={`${name}-count`} data-tb="form.count">{count}</small>}
-            {type === "multiselect" ? (
-              <fieldset {...control} className={styles.part} aria-labelledby={`${name}-label`}>
-                {options.map(option => (
-                  <label className={styles.check} key={option.value}>
-                    <input type="checkbox" checked={selected.includes(option.value)} onChange={event => form.write(id, event.target.checked
-                      ? [...selected, option.value] : selected.filter(choice => choice !== option.value))} />
-                    <span data-tb-data="">{option.label}</span>
-                  </label>
-                ))}
-              </fieldset>
-            ) : choices ? (
-              <select {...control} required={required} className={styles.own} value={String(value ?? "")} onChange={({ target }) => form.write(id, type === "boolean" && target.value ? target.value === "true" : target.value)}>
-                <option value="">{t("request.form.choose")}</option>
-                {choices.map(option => <option key={option.value} value={option.value} data-tb-data="">{option.label}</option>)}
-              </select>
-            ) : type !== "boolean" && <Entry field={field} form={form} value={value} control={control} />}
-            {own && <Entry field={own} form={form} value={values[own.id]} control={{ disabled: busy, "aria-label": own.label, placeholder: own.description || own.label, "aria-invalid": ownWrong || undefined, "aria-describedby": describedBy(ownWrong) }} />}
-            {problem && (invalid || ownWrong) && <div ref={error} id={`${name}-error`} className={styles.note} role="alert" data-tb="form.error">{problem.message}</div>}
-          </div>
-        );
-      })}
-      <Actions>
-        <button type="button" data-tb="form.cancel" disabled={busy} aria-pressed={form.consent && choice ? choice === "cancel" : undefined}
-          onClick={requestPress(() => void session.answer("cancel"))}>{t("action.cancel")}</button>
-        <button type="button" data-tb="form.decline" disabled={busy} aria-pressed={form.consent && choice ? choice === "decline" : undefined}
-          onClick={requestPress(() => void session.answer("decline"))}>{t("request.form.decline")}</button>
-        {form.consent ? <DecisionButtons options={form.consent} session={session} /> : (
-          <button type="button" data-tb="form.submit" className={styles.main} disabled={busy} onClick={requestPress(() => void session.answer("submit"))}>{t("request.question.submit")}</button>
-        )}
-      </Actions>
-    </>
   );
 }
 

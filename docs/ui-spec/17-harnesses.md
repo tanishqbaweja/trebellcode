@@ -13,6 +13,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-25 (S3-1): HARNESS-LIST-01, HARNESS-STATE-01, HARNESS-USE-01 and HARNESS-TIME-01 are built. The app's start and a harness's model list say its state too, so a composer and the sidebar have it without a question of their own. A server that is still starting is waited out by its check. In Projects the switches have a sentence of their own. Installing, updating and signing in lead to the classic UI until their items are built.
 - 2026-12-24 (S2-acp2): HARNESS-ANTIGRAVITY-01: Install and Update get Google's own program, as the list names it now, from the classic's Settings too (check g).
 - First written for `spec-M3` (M3-spec).
 
@@ -102,6 +103,8 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
 - **States:** the list: not checked yet (every row reads Checking) / checked / being checked again (the rows stand, the head reads "Refreshing") / could not be read. A row: closed / open / its action under way.
 - **Data:** S3-20. `GET /api/agent-runtimes?as=known` answers at once, in the shape the route has today (`snapshot`, `src/agent-runtime-manager.mjs:1860-1892`), with what the server knows of this computer's harnesses, and starts the checks that are due; `&refresh=1` makes every check due, reads PATH again (`:1853-1859`) and asks for the newest versions. Refresh in a row asks that harness alone: `{"action":"probe","instanceId","refresh":true}` (`src/gui-server.mjs:2618-2621`, which takes no `refresh` today) answers with its new status. To what the route answers today `as=known` adds, in each status, `state`, `why` and `note` (S3-30), `checking` and `checkedAtMs`, and in each definition `off` (S3-21), `installWith` and `installPage` (S3-22), `signInWith` (S3-26), `maker` and `terms` (S3-28), `usagePage` (S3-70, USAGE-LEFT-01), `chats` (S3-80, WELCOME-ASK-01) and `settings`. With the feature `harnesses` in its hello (WIRE-HARNESS-01), a window gets each status as its check ends, and `{"list":true}` when profiles, added harnesses or what is switched off changed, whoever changed it: it then reads the list again. A request without `as` answers as today.
 
+  The same status stands in `harnessStatus` of `GET /api/bootstrap`, for the app's default harness, and in `status` beside the answer of `GET /api/models?harness=`, for the profile whose models were asked for (WIRE-COEXIST-02).
+
   ```
   → GET /api/agent-runtimes?as=known
   ← {"definitions":[{"id":"codex","name":"Codex","off":false,"installWith":"npm","installPage":null,"installCommand":"npm install -g --allow-scripts=@openai/codex @openai/codex",
@@ -145,7 +148,7 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
   - d. Given a second read that answers 500, then the rows stay, the head says the check failed with the reason, and Retry reads again.
   - e. Given Codex with the profiles Codex (ready) and Work (signed out), then its row reads "1 of 2 profiles ready", and opened, each profile has its own state and Work has Sign in.
   - f. Given Trebell Native's row, when the person presses "Provider and key", then Models shows with the provider in view.
-- **Test hooks:** `data-tb="harness.row"` with `data-tb-harness`, `data-tb-state` and `aria-expanded`; `data-tb="harness.main"` with `data-tb-action="provider|install|page|update|signIn|addKey|replaceKey|refresh|cancel|none"`; `data-tb="harness.version"`, `data-tb="harness.runsOn"`, `data-tb="harness.about"`, `data-tb="harness.said"`, `data-tb="harness.command"`; schema `harnessChanged`.
+- **Test hooks:** `data-tb="harness.row"` with `data-tb-harness`, `data-tb-state` and `aria-expanded`; `data-tb="harness.main"` with `data-tb-action="provider|install|page|update|signIn|addKey|replaceKey|refresh|cancel|none"`; `data-tb="harness.state"`, `data-tb="harness.version"`, `data-tb="harness.newer"`, `data-tb="harness.runsOn"`, `data-tb="harness.about"`, `data-tb="harness.said"`, `data-tb="harness.command"`; `data-tb="harness.readAt"` and `data-tb="harness.refresh"` in the section's head; schema `harnessChanged`.
 - **Sources:** `src/agent-runtime-manager.mjs:38-47`, `:842-852`, `:1853-1892`; `src/path-refresh.mjs:60-73`; `src/login-shell-environment.mjs:5-23`; `ui/src/components/SettingsPage.jsx:25`, `:481-494`, `:1237-1255`; `ui/src/display-labels.js:4-36`; LEDGER-HARN-24, LEDGER-HARN-40, LEDGER-HARN-41, LEDGER-HARN-42, LEDGER-HARN-71, LEDGER-HARN-72.
 
 ### HARNESS-STATE-01 A harness's state

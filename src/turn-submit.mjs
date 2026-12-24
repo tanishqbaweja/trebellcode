@@ -198,7 +198,7 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     if(asked.speed)tiers[key]=asked.speed;else delete tiers[key];
     const picks={...saved,modelReasoningEfforts:efforts,modelServiceTiers:tiers};
     // Only the options the model offers survive turnStartParams. An empty pick must not revive another window's choices.
-    if(asked.harness==="cursor"||asked.harness==="codex")picks.modelOptionValues={[key]:asked.modelOptions};
+    if(["cursor","codex","claude"].includes(asked.harness))picks.modelOptionValues={[key]:asked.modelOptions};
     return picks;
   }
   const draftPaths=draft=>draft.attachments.map(file=>file.path);
@@ -588,7 +588,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     if(record.relay&&!thread){
       const name=harnessName(asked.harness);
       if((environmentId??null)!==null)return refuse(record,"not-yet",`${name} cannot start in another environment from this window yet. Pick a project on this computer, or use the classic window.`);
-      record.profile=harnesses.profile(asked.harness,asked.profile??null);
+      const place=projectless?null:{path:cwd,environmentId:null};record.profile=harnesses.profile(asked.harness,asked.profile??null,place);
+      if(!record.profile&&harnesses.off?.(place).includes(asked.harness))return refuse(record,"profile-unavailable",`${name} is switched off for new threads ${place?"of this project":"here"}. Pick another harness, or switch it on in Settings.`);
       if(!record.profile)return refuse(record,"profile-unavailable",`${name} has no profile turned on${asked.profile?" under that name":""}. Turn one on in Settings, then send the message again.`);
     }
     checkRuntime(record,environmentId);

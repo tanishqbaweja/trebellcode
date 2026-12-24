@@ -1,6 +1,6 @@
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { useState } from "react";
-import { readHarnessChoices, type HarnessChoice } from "../app/harness-choices";
+import type { HarnessChoice } from "../app/harness-choices";
 import type { StartIn } from "../composer/picks";
 import { Picker, type PickerOption } from "../composer/Picker";
 import { harnessWords } from "../sidebar/rows";
@@ -16,11 +16,13 @@ interface Props {
   readonly choices: readonly HarnessChoice[];
   readonly start: StartIn;
   readonly sending: boolean;
+  /** The list opens: it is read again, so a profile added in the classic UI stands in it. */
+  readonly onOpen: () => void;
   readonly onPick: (start: StartIn) => void;
 }
 
 /** The harness a new thread runs in, beside its project. A harness with several profiles has an option for each, named under it. */
-export function HarnessPicker({ choices, start, sending, onPick }: Props) {
+export function HarnessPicker({ choices, start, sending, onOpen, onPick }: Props) {
   const [open, setOpen] = useState(false);
   // The server lists the profile a harness runs in by itself first, so no profile picked is that one.
   const starts = choices.flatMap(({ harness, profiles }): Start[] => profiles.length > 1
@@ -34,7 +36,7 @@ export function HarnessPicker({ choices, start, sending, onPick }: Props) {
   return (
     <div className={styles.picker}>
       <Picker hook="start.harnessPicker" data={{ "data-tb-harness": start.harness }} listName={t("start.harness")} options={options} open={open}
-        onOpen={next => { if (next) void readHarnessChoices(); setOpen(next); }}
+        onOpen={next => { if (next) onOpen(); setOpen(next); }}
         onPick={value => { const next = starts[Number(value)]; if (next) onPick({ harness: next.harness, profile: next.profile?.id ?? null }); return true; }}
         off={sending ? t("sidebar.status.sending") : null}>
         <span className={styles.label}>{t("start.harness")}</span>

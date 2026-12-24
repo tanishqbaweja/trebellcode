@@ -1,11 +1,14 @@
 import { createStore } from "zustand/vanilla";
 import { confirmNativeProvider, resetNativeModels } from "../app/native-models";
 import type { ProviderRow } from "../app/providers";
+import { learnStatus } from "../harness/status";
 import { trebellStore } from "../store/store";
 
 interface Setup {
   /** The app's default harness, which the classic UI runs. Here it is only where a first new thread starts. */
   harness: string | null;
+  /** Its profile, by which the window knows its state (harness/status.ts); null while the server says nothing of one. */
+  profile: string | null;
   firstRunDone: boolean;
   environmentId: string | null | undefined;
   status: string;
@@ -21,7 +24,7 @@ interface Setup {
 }
 
 export const setup = createStore<Setup>(() => ({
-  harness: null, firstRunDone: false, environmentId: undefined, status: "", ready: false, starting: false, provider: null, providerName: null, needsKey: false, providers: null, refresh: "checking",
+  harness: null, profile: null, firstRunDone: false, environmentId: undefined, status: "", ready: false, starting: false, provider: null, providerName: null, needsKey: false, providers: null, refresh: "checking",
 }));
 
 /**
@@ -82,13 +85,13 @@ function applyBootstrap(data: Record<string, unknown>): void {
   const previous = setup.getState();
   const providerName = provider && provider === previous.provider ? previous.providerName : null;
   const environmentId = data.activeEnvironment === null ? null : text(record(data.activeEnvironment).id) ?? undefined;
-  const next: Partial<Setup> & Pick<Setup, "needsKey" | "harness" | "ready"> = { harness, firstRunDone: data.onboardingComplete === true, environmentId, status, ready, starting, provider, providerName, needsKey, refresh: "current" };
+  const next: Partial<Setup> & Pick<Setup, "needsKey" | "harness" | "ready"> = { harness, profile: learnStatus(data.harnessStatus)?.id ?? null, firstRunDone: data.onboardingComplete === true, environmentId, status, ready, starting, provider, providerName, needsKey, refresh: "current" };
   const usable = nativeUsable(next);
   // A thread may already be reading the first catalog. Only another provider or an unusable setup invalidates that read.
   if (previous.harness === null ? !usable : previous.provider !== provider || nativeUsable(previous) !== usable) resetNativeModels(usable, provider);
   else confirmNativeProvider(provider);
   setup.setState(next);
-  if (provider && !providerName) void readProviderName(provider, generation);
+  if (provider && (!providerName || previous.needsKey !== needsKey)) void readProviderName(provider, generation);
 }
 
 async function fetchBootstrap(signal?: AbortSignal) {

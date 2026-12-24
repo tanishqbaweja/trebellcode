@@ -1,39 +1,52 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { HARNESS_SENDERS } from "../../../src/relay-thread-view.mjs";
 import type { StartIn } from "../composer/picks";
 import type { ComposerRuntime } from "../composer/saved-picks";
+import { useKnown } from "../harness/status";
+import type { Folder } from "./projects";
 
-// Where a new thread can run (COMPOSER-HARNESS-02): Trebell Native first, then each harness the server takes messages for, with its
-// profiles that are turned on. The server reads them from the settings and starts no harness for it. A profile added in Settings shows
-// the next time the list opens.
+// Where a new thread can run (COMPOSER-HARNESS-02): Trebell Native first, then each harness the server takes messages for that is switched on
+// (HARNESS-USE-01), with its profiles that are turned on. A project can have switches of its own, so each has a list of its own, and what has
+// no project shares one. The server reads them from the settings and starts no harness for it, and tells the window when they changed.
 
 export interface HarnessChoice {
   readonly harness: ComposerRuntime;
   /** continues: the other profiles that can go on with a thread of this one. */
   readonly profiles: readonly { readonly id: string; readonly name: string; readonly continues?: readonly string[] }[];
 }
+/** The project a new thread is for; null without one. */
+type Place = Folder | null;
+const keyOf = (place: Place): string => (place ? JSON.stringify([place.environmentId, place.path]) : "");
 const everyHarness = HARNESS_SENDERS as readonly ComposerRuntime[];
-const useChoices = create<{ choices: readonly HarnessChoice[]; read: boolean }>(() => ({ choices: everyHarness.map(harness => ({ harness, profiles: [] })), read: false }));
+const EVERY: readonly HarnessChoice[] = everyHarness.map(harness => ({ harness, profiles: [] }));
+/** The lists read so far, by the project they are of. */
+const useChoices = create<Readonly<Record<string, readonly HarnessChoice[]>>>(() => ({}));
 const sends = (harness: unknown): harness is ComposerRuntime => (everyHarness as readonly unknown[]).includes(harness);
 
-export async function readHarnessChoices(): Promise<void> {
+export async function readHarnessChoices(place: Place = null): Promise<void> {
+  const query = place ? `?${new URLSearchParams({ path: place.path, ...(place.environmentId === null ? {} : { environmentId: place.environmentId }) }).toString()}` : "";
   try {
-    const response = await fetch("/api/harnesses", { cache: "no-store", headers: { accept: "application/json" } });
+    const response = await fetch(`/api/harnesses${query}`, { cache: "no-store", headers: { accept: "application/json" } });
     const answer = await response.json() as { harnesses?: HarnessChoice[] };
     const choices = response.ok && Array.isArray(answer.harnesses) ? answer.harnesses.filter(item => sends(item?.harness) && Array.isArray(item.profiles)) : [];
-    if (choices.length > 0) useChoices.setState({ choices, read: true });
+    if (choices.length > 0) useChoices.setState({ [keyOf(place)]: choices });
   } catch {
     // The names alone are enough to start in a harness's own profile. The next opening of the list reads again.
   }
 }
 
-export function useHarnessChoices(): readonly HarnessChoice[] {
-  useEffect(() => { void readHarnessChoices(); }, []);
-  return useChoices(state => state.choices);
+/** The list for a project, read again each time it changed. Until it is there every harness stands in it, with the profiles last heard of. */
+export function useHarnessChoices(place: Place = null): readonly HarnessChoice[] {
+  const key = keyOf(place), path = place?.path, environmentId = place?.environmentId ?? null;
+  const lists = useKnown(state => state.lists);
+  useEffect(() => { void readHarnessChoices(path === undefined ? null : { path, environmentId }); }, [path, environmentId, lists]);
+  const known = useChoices(state => state[key]);
+  const others = useChoices(state => state[""]);
+  return useMemo(() => known ?? EVERY.map(choice => others?.find(({ harness }) => harness === choice.harness) ?? choice), [known, others]);
 }
-/** Whether the server has said which profiles there are. */
-export const useChoicesRead = (): boolean => useChoices(state => state.read);
+/** Whether the server has said which harnesses and profiles there are for it. */
+export const useChoicesRead = (place: Place = null): boolean => useChoices(state => state[keyOf(place)] !== undefined);
 
 /**
  * Where a new draft's thread runs: the person's pick, else the harness last picked in this browser, else the app's default harness, else

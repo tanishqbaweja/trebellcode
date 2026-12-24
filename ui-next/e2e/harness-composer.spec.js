@@ -19,7 +19,7 @@ const option=(page,name)=>page.getByRole("menuitemradio",{name,exact:true});
 const focusWindow=page=>page.evaluate(()=>window.dispatchEvent(new Event("focus")));
 
 async function watch(page,{harness="cursor",setup=()=>active,grants=()=>senders,readers=()=>harnesses,models=({harness:asked})=>listOf(asked),read=thread=>thread,feed={},accepts=features,
-  live=null,history=[],queue=()=>[],settings={},choices=[{harness:"native",profiles:[]},...harnesses.map(kind=>({harness:kind,profiles:profilesOf(kind)}))],answer=()=>undefined,path=`/next/thread/${threadId}`,projects=[],limits=()=>({})}={}){
+  live=null,history=[],queue=()=>[],settings={},choices=[{harness:"native",profiles:[]},...harnesses.map(kind=>({harness:kind,profiles:profilesOf(kind)}))],answer=()=>undefined,path=`/next/thread/${threadId}`,projects=[],limits=()=>({}),efforts={}}={}){
   const key=`${harness}:openai:${model}`,profile=harness+"-default";
   const saved={modelProvider:"openai",defaultPermissionMode:"full",followUpMode:"steer",modelReasoningEfforts:{[key]:"high",[`native:openai:${model}`]:"low"},modelServiceTiers:{[key]:"fast"},
     modelOptionValues:{[key]:{context:"1m",thinking:"false"}},...settings};
@@ -42,7 +42,7 @@ async function watch(page,{harness="cursor",setup=()=>active,grants=()=>senders,
     requests.push(`${request.method()} ${at}`);
     if(at==="/api/bootstrap")return route.fulfill({json:await setup()});
     if(at==="/api/state")return route.fulfill({json:{projects,settings:saved}});
-    if(at==="/api/access-limits")return route.fulfill({json:{limits:limits(Object.fromEntries(url.searchParams))}});
+    if(at==="/api/access-limits")return route.fulfill({json:{limits:limits(Object.fromEntries(url.searchParams)),efforts}});
     if(at==="/api/harnesses")return route.fulfill({json:{harnesses:choices}});
     if(at==="/api/models"){const asked=Object.fromEntries(url.searchParams);lists.push(asked);return route.fulfill({json:await models(asked)})}
     if(at==="/api/settings"){
@@ -274,6 +274,18 @@ for(const [harness,mode] of [["claude","steer"],["muse","steer"],["grok","steer"
   expect(socket.sent("turn/interrupt")).toEqual([]);noSideEffects();
 });
 
+test("COMPOSER-HARNESS-01, WIRE-CLAUDE-01: a model, level or speed picked while Claude Code works goes to the turn that runs, as the note line and the turn's own line say, and one picked at rest goes with the next message alone",async({page})=>{
+  let changed=true;const {socket}=await watch(page,{harness:"claude",answer:method=>method==="thread/settings/update"?{thread:{id:threadId},changed}:undefined}),told=()=>socket.sent("thread/settings/update").map(({params})=>params),note=hook(page,"composer.note");
+  const pick=async(picker,choice)=>{await hook(page,"composer."+picker).click();await page.locator(`[data-tb="composer.${picker}.option"]`).filter({hasText:choice}).first().click()};
+  await composing(page,"claude");await pick("thinking","Low");await expect(hook(page,"composer.thinking")).toHaveAttribute("data-tb-level","low");expect(told()).toEqual([]);await expect(note).toHaveCount(0);
+  await input(page).fill("First");await input(page).press("Enter");const {clientMessageId}=await sentOnce(socket);running(socket,clientMessageId,"First");await expect(hook(page,"turn.working")).toHaveAttribute("data-tb-turn-id","running");
+  await pick("thinking","High");await expect(note).toHaveText("Claude Code has it, and uses it with your next message at the latest.");await pick("speed","Standard");await pick("model","Simple");await expect(note).toHaveText("Claude Code goes on with it from its next step.");
+  await expect.poll(told).toEqual([{threadId,effort:"high"},{threadId,serviceTier:null},{threadId,model:"simple",modelLabel:"Simple",effort:null,serviceTier:null}]);
+  socket.frame("trebell/turn/phase",{threadId,turnId:"running",phase:{kind:"working",startedAtMs:Date.now()},model:"simple",modelLabel:"Simple"});await expect(hook(page,"turn.meta")).toContainText("Claude Code, Simple");
+  // One it does not take waits for the next message.
+  changed=false;await pick("model","Parser Fast");await expect(note).toHaveText("This turn goes on as it is. Your next message uses it.");await input(page).fill("And the docs");await input(page).press("Enter");expect(await sentOnce(socket,2)).toMatchObject({followUp:"steer"});
+});
+
 for(const phase of ["waiting","failed"])test(`CONV-STOP-01: Stop ends exactly the running turn, once, while the setup check is ${phase}`,async({page})=>{
   let refresh=null;
   const {socket,noSideEffects}=await watch(page,{setup:()=>refresh?.promise??active});
@@ -399,6 +411,16 @@ test("COMPOSER-MODEL-01, LEDGER-COMP-75: a list that comes late reaches the open
 });
 
 const accounts=[{id:"claude-default",name:"Personal",continues:["work"]},{id:"work",name:"Work",continues:["claude-default"]},{id:"client",name:"Client folder"}];
+test("COMPOSER-HARNESS-03: a switch that would end Claude Code's background work asks first, with the keyboard on the no, and only a yes switches",async({page})=>{
+  const work=["npm run dev"],{socket}=await watch(page,{harness:"claude",choices:[{harness:"native",profiles:[]},{harness:"claude",profiles:accounts}],answer:(method,params)=>{
+    if(method!=="thread/runtimeInstance/set")return undefined;if(!params.endWork)throw rpcError("Claude Code still runs npm run dev in the background. Switching the profile ends it.",-31001,{backgroundWork:work});return {thread:storedThread(threadId)};
+  }}),asked=hook(page,"dialog.endsWork"),sent=()=>socket.sent("thread/runtimeInstance/set").map(call=>call.params);
+  await composing(page,"claude");await input(page).fill("Keep my words");const pick=async()=>{await hook(page,"composer.profile").click();await option(page,"Work").click();await expect(asked).toBeVisible()};
+  await pick();await expect(asked).toContainText("Claude Code still runs npm run dev in the background. Switching to Work ends it.");await expect(asked.getByRole("button")).toHaveText(["Keep it running","Switch and end it"]);await expect(hook(asked,"dialog.cancel")).toBeFocused();
+  await page.keyboard.press("Escape");await expect(asked).toHaveCount(0);await expect(input(page)).toHaveValue("Keep my words");await expect(hook(page,"composer.note")).toHaveCount(0);expect(sent()).toEqual([{threadId,instanceId:"work"}]);
+  work.push("Review the parser");await pick();await expect(asked).toContainText("Claude Code still runs 2 things in the background: npm run dev, Review the parser. Switching to Work ends them.");await hook(asked,"dialog.cancel").click();await expect(asked).toHaveCount(0);
+  await pick();await hook(asked,"dialog.confirm").click();await expect(asked).toHaveCount(0);await expect.poll(sent).toEqual([{threadId,instanceId:"work"},{threadId,instanceId:"work"},{threadId,instanceId:"work"},{threadId,instanceId:"work",endWork:true}]);
+});
 test("COMPOSER-HARNESS-03, LEDGER-COMP-91: a Claude Code thread goes on in another account that shares its folder, and a refusal keeps the thread, the draft and the reason",async({page})=>{
   let refuse=true;
   const {socket,lists}=await watch(page,{harness:"claude",choices:[{harness:"native",profiles:[]},{harness:"claude",profiles:accounts}],answer:method=>{
@@ -422,6 +444,18 @@ test("COMPOSER-HARNESS-03, LEDGER-COMP-91: a Claude Code thread goes on in anoth
 // ---- A new thread
 const home={path:"/next/",projects:[{id:"parser",name:"Parser tools",path:"H:/work/parser",environmentId:null,effectiveSettings:{}}]};
 const picker=page=>hook(page,"start.harnessPicker"),starts=(page,harness,profile)=>page.locator(`[data-tb="start.harness"][data-tb-harness="${harness}"]${profile?`[data-tb-profile="${profile}"]`:""}`);
+test("COMPOSER-EFFORT-01 e, f, g, COMPOSER-ACCESS-01 f: Claude Code's levels over a limit say whose it is, None and Ultracode go with the message, and Auto says that the model asks for every step and is sent all the same",async({page})=>{
+  const why="Your organization's Claude Code settings stop at High.",row={id:model,name:"Parser Fast",reasoningEfforts:["none","high","xhigh","max"],asksInAuto:true,modelOptions:[{id:"ultracode",label:"Ultracode",type:"boolean",defaultValue:"false"}]};
+  const {socket}=await watch(page,{harness:"claude",efforts:{[model]:{max:"high",why}},settings:{modelReasoningEfforts:{[`claude:openai:${model}`]:"max"},modelOptionValues:{[`claude:openai:${model}`]:{}},modelServiceTiers:{}},models:({harness})=>listOf(harness,{metadata:{agentRuntime:harness,provider:harness,models:[row,{id:"simple",name:"Simple",reasoningEfforts:["high"]}]}})});
+  await composing(page,"claude");const thinking=hook(page,"composer.thinking"),level=name=>page.locator(`[data-tb="composer.thinking.option"][data-tb-level="${name}"]`);await expect(thinking).toHaveAttribute("data-tb-level","high");
+  await thinking.click();await expect(hook(page,"composer.thinking.why")).toHaveText([why,why]);for(const [name,off] of [["none",null],["high",null],["xhigh","true"],["max","true"]])off?await expect(level(name)).toHaveAttribute("aria-disabled",off):await expect(level(name)).not.toHaveAttribute("aria-disabled");
+  await level("max").click({force:true});await expect(thinking).toHaveAttribute("data-tb-level","high");await level("none").click();await expect(thinking).toHaveText("Thinking None");
+  await page.locator('[data-tb="composer.modelOption"][data-tb-option="ultracode"]').click();await option(page,"On").click();
+  await hook(page,"composer.access").click();await expect(hook(page,"composer.access.autoNote")).toHaveText("Claude Code asks for every step with this model.");await page.locator('[data-tb="composer.access.option"][data-tb-access="auto"]').click();await expect(hook(page,"composer.note")).toHaveCount(0);
+  await input(page).fill("Which year is it?");await expect(send(page)).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");expect(await sentOnce(socket)).toMatchObject({thinking:"none",modelOptions:{ultracode:"true"},permissionMode:"auto"});
+  await hook(page,"composer.model").click();await page.locator('[data-tb="composer.model.option"][data-tb-model="simple"]').click();await hook(page,"composer.access").click();await expect(hook(page,"composer.access.option").first()).toBeVisible();await expect(hook(page,"composer.access.autoNote")).toHaveCount(0);
+});
+
 test("COMPOSER-ACCESS-01: a new thread asks for the levels of the harness, the account and the folder it would start in",async({page})=>{
   const asked=[],full="This project's Claude Code settings turn Full access off.",note=page.locator('[data-tb="composer.note"][data-tb-kind="level-off"]');
   await watch(page,{...home,harness:"claude",choices:[{harness:"native",profiles:[]},{harness:"claude",profiles:accounts}],limits:query=>{asked.push(query);return {full}}});

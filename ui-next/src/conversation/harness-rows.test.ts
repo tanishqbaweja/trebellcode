@@ -81,6 +81,8 @@ test("CONV-RETRY-01: each request a harness sends again stands where it came, co
   assert.deepEqual(kinds(store), ["ask", "turnLine", "retry-1", "intro", "tests", "retry-2", "live"]);
   assert.equal(lineOf(store)?.steps, 1);
   assert.deepEqual([live(store).state, live(store).reason, live(store).retryAtMs, live(store).words], ["retry", null, 9000, "Waiting to send the request again"]);
+  // A wait for the harness's connection sends nothing again.
+  assert.equal(live(threadWith({ status: "inProgress", items, retries: [{ ...retry("retry-1", "running", "tests", 5), connection: true }] }, "opencode")).words, "Waiting for the connection to OpenCode");
   // One that got through leaves the line to the work again.
   store.setState(withTurnRecord(store.getState(), THREAD, { id: "one", status: "inProgress", items, retries: [{ ...retry("retry-2", "recovered", "tests", 5), updatedAtMs: 6 }] }));
   assert.deepEqual(kinds(store).slice(-2), ["retry-2", "live"]);

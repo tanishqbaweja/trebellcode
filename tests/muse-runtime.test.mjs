@@ -242,6 +242,17 @@ test("Muse Code's own commands come with its model list, read on the same short 
   }finally{await plain.close()}
 });
 
+test("HARNESS-STATE-01 f and LEDGER-HARN-22: Muse Code whose model list fails says so with Muse's own reason, Refresh of its row alone lists them once it works, and listed it says that it does not say whether it is signed in",{timeout:60_000},async()=>{
+  const fixture=await museFixture("trebell-muse-known-");
+  try{
+    const failing=join(fixture.root,"serve-fails");await writeFile(failing,"3");fixture.state.settings().agentRuntimeInstances[0].environment.MUSE_FAKE_SERVE_FAIL=failing;
+    const failed=await fixture.manager.checkAgain("muse-default");
+    assert.deepEqual([failed.state,failed.why,failed.available,failed.version],["not-answering","models-unread",false,"1.4.13-R6996.1"]);assert.match(failed.said,/^Muse Code could not load its settings/);
+    await rm(failing);const ready=await fixture.manager.checkAgain("muse-default");
+    assert.deepEqual([ready.state,ready.note,ready.available],["ready","sign-in-unchecked",true],"a list that failed a moment ago is read again");
+  }finally{await fixture.close()}
+});
+
 test("a model list Muse Code could not read is kept for a minute and then read again: the polls of that minute start no host and say to press Refresh, and a session start's check reads it again at once",{timeout:60_000},async()=>{
   const fixture=await museFixture("trebell-muse-failed-list-");
   try{

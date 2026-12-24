@@ -8,6 +8,10 @@ Lines in this chapter's data and sources lines are as of `land-218` at `5262daff
 
 **Changelog.**
 
+- 2026-12-25 (S2-claude): CONV-STEP-03: an OpenCode subagent or command in the background reads running until it is done (check e). CONV-RETRY-01: a turn whose connection to OpenCode is away says so (check f).
+- 2026-12-25 (S2-claude): New: CONV-HISTORY-03, messages sent to a Claude Code conversation in a terminal are in its thread.
+- 2026-12-24 (S2-claude): CONV-NOTICE-01: a Claude Code turn no longer waits for a server that hangs, and names the ones it went without (check k).
+- 2026-12-24 (S2-claude): CONV-MSG-01: a message sent into a turn of Claude Code or Trebell Native waits in the turn until the model has it, as one into a Codex turn does (check h).
 - 2026-12-24 (M3-spec): CONV-LIMIT-01: the line names the limit and when it resets from fields, stops saying so once that time has passed, and leads to Usage. CONV-NOTICE-01: a turn says which servers it went without, and why. CONV-VIS-01 and CONV-WIDTH-01: their settings are in Settings. CONV-SCROLL-04: a thread can open at the person's last message. CONV-FOLD-01 and CONV-HISTORY-01: what a turn says whose steps were deleted, and a chat that was brought in shortened. CONV-STREAM-01: with private details covered, the last word waits until it is whole. Reason: 09-settings, USAGE-LEFT-01 (S3-2) and CONNECT-REACH-01.
 - 2026-12-24 (S2-flow): CONV-PROPOSAL-01, new: a plan a harness proposes stands in a card of its own, to copy, save, add to the project, answer point by point and carry out.
 - 2026-12-24 (S2-acp2): CONV-NOTICE-01: an MCP server that did not start, or needs a sign-in, is named once in every harness that says so (check j). CONV-LIVE-02: the live line says what a harness does as it starts with the first message (check k).
@@ -93,12 +97,12 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
 ### CONV-MSG-01 The person's message
 
 - **Milestone:** M1 (the bubble, its files and a message steered into the turn), M2 (the note on a steered message that a harness reports it never took in).
-- **What the person sees:** the message in a bubble on the right of the lane, about three quarters of the lane wide at most, its text as written (line breaks kept, in its own direction). Under the text, each file it went with by its name: a picture, a recording, a file attached or mentioned, a long pasted text kept as a file. The bubble shows the moment the person sends, before the server answers, and stays in place when the server's copy of the message takes over. A message the person steered into a running turn shows inside that turn, where it went in, marked "Sent during the turn". Trebell Native does not say whether it took a steered message in: a message steered just before a Native turn ends (by a Stop or by itself) may never reach the model, and it still reads "Sent during the turn". From M2, a harness that reports the steered messages it never took in before a Stop (Claude Code) has each say so under its text, in the server's words, and its text and files go back to the composer.
+- **What the person sees:** the message in a bubble on the right of the lane, about three quarters of the lane wide at most, its text as written (line breaks kept, in its own direction). Under the text, each file it went with by its name: a picture, a recording, a file attached or mentioned, a long pasted text kept as a file. The bubble shows the moment the person sends, before the server answers, and stays in place when the server's copy of the message takes over. A message the person steered into a running turn shows inside that turn, where it went in, marked "Sent during the turn". From M2 one that its harness has and has not read yet says so, "Waits until Claude Code reads it". A message steered just before a Trebell Native turn ends (by a Stop or by itself) can miss that turn's model, and it still reads "Sent during the turn", since the next turn has it. From M2, a harness that reports the steered messages it never took in before a Stop (Claude Code) has each say so under its text, in the server's words, and its text and files go back to the composer.
 - **States:** sending (shown at the press, the server's copy not yet come) / sent / waiting in the turn until its harness reads it / steered into the turn / not sent (the server's note, M2) / taken back (the send failed before its turn existed, so the bubble leaves and the draft goes back, WIRE-SUBMIT-04).
 - **Data:** the `userMessage` item: its text, its file parts (`localImage`, `localAudio`, `mention`, each a path and an optional name; `FILE_INPUTS`, `src/agent-relay.mjs:96-101`) and its `clientId`, which the submit stores from the window's `clientMessageId` (WIRE-SUBMIT-01; null today, `src/agent-thread-store.mjs:302`); a file's name from its path (`attachmentName`, `src/attachment-line.mjs:22`, as the classic shows it, `ui/src/App.jsx:603`); a steered message, `steer-<id>` with an id of the relay's own, added to the running turn with `item/completed` (`src/agent-relay.mjs:2863-2864`); Native keeps the steered messages it has not taken in until its turn ends and then drops them with no event (`pendingSteering`, `src/native-agent-session.mjs:945`); (M2) the note on a steered message a Stop left untaken, `item/notSent` with the server's sentence, sent only for a harness whose stopped turn names those messages (Claude Code's `notTaken`, `src/claude-agent-session.mjs:1313-1314`; `markNotTaken`, `src/agent-relay.mjs:1768-1779`); the turn's start, whose items begin with the message (`turn/started`, `src/agent-relay.mjs:2779`).
 - **Rules:**
   - The bubble shows within one frame of the press. The server's copy takes the bubble's place under the same key: the message's client id matches the item's `clientId`, or the submission's turn when the item has none (WIRE-SUBMIT-02's rule).
-  - A harness reads a message sent into its turn once the step that runs is over, which can be minutes. Where it says when (Codex), the message stands in the turn from the moment it was sent, marked "Waits until Codex reads it", and takes "Sent during the turn" in place once it was read (the item's `waits`, WIRE-SHAPE-02). When the turn ends first it was not sent: the note says so and the draft comes back.
+  - A harness reads a message sent into its turn once the step that runs is over, which can be minutes. Where it says when (Codex, Claude Code, Trebell Native), the message stands in the turn from the moment it was sent, marked "Waits until Codex reads it", and takes "Sent during the turn" in place once it was read (the item's `waits`, WIRE-SHAPE-02). When the turn ends first it was not sent: the note says so and the draft comes back.
   - The message's text is the server's copy once it comes, with secrets redacted by the server (WIRE-SHAPE-02's rule).
   - Files show by name only, the one the person attached them under and never the longer one Trebell saved them by, each with a mark of its kind; the full path is in the name's tooltip. They show the same live, after the thread is opened again and after a reload.
   - A message is never cut short; a very long one scrolls with the conversation.
@@ -113,6 +117,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - d. Given a submission that fails with `files-missing` before its turn, then the bubble leaves and the draft is back in the composer (WIRE-SUBMIT-04).
   - f. Given a message waiting for its harness to compact first, when the person reloads the window or opens the thread in another one, then both show the message on its way under the running compaction, and it goes once.
   - g. Given a Codex turn running a command, when the person sends "And the docs" into it, then the bubble stands in the turn at once and waits, also after a reload; once the command is over it reads sent during the turn. Given a second one and a Stop before Codex read it, then its note says it was not sent, live and later, and the composer holds it again.
+  - h. Given a Trebell Native turn that runs a long command, when the person sends "Also run the tests" into it, then the bubble waits until the command is over and the model gets the message, and reads sent during the turn from then on, also in a window that opens the thread meanwhile. The same for a Claude Code turn, whose own frames say when. A classic window gets what it always got.
   - e. Given a Native turn that the person stops right after steering in "Also run the tests", then the bubble stays in the turn marked "Sent during the turn", no note shows under it, live and after a reload, and the composer keeps what it held.
 - **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="userMessage"` and `data-tb-state="sending|sent|waiting|steered|notSent"`; `data-tb="message.file"` with `data-tb-file-kind="image|audio|file"`; `data-tb="message.steered"`; `data-tb="message.notSent"` (M2).
 - **Sources:** `ui/src/App.jsx:598-604`; `src/agent-relay.mjs:96-101`, `:1768-1779`, `:2833-2866`; `src/native-agent-session.mjs:945`; `src/claude-agent-session.mjs:1313-1314`; LEDGER-CONV-4, LEDGER-CONV-5, LEDGER-CONV-219, LEDGER-COMP-65.
@@ -393,6 +398,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - b. Given a Native write whose approval the person declined, then it reads declined, not failed, the fold line's count of failed steps does not count it, and it folds with the turn's other steps.
   - c. Given a turn stopped while a command runs, then the command reads stopped, live and after a reload.
   - d. Given a turn that ends while a step still reads running, then the step reads done.
+  - e. Given an OpenCode subagent that works on in the background, then its step reads running after its turn, through the next one and a reload, and done once it is.
 - **Test hooks:** `data-tb-state="running|done|failed|declined|notAllowed|notRun|awaitingApproval|stopped|pending"` on the step's row; `data-tb="step.status"`; `data-tb="step.why"`.
 - **Sources:** `ui/src/components/TurnActivityCard.jsx:66-85`; `ui/src/activity-item.js:65-76`; `ui/src/activity-details.js:41-44`; `src/agent-relay.mjs:366-377`, `:2134-2145`; LEDGER-CONV-6, LEDGER-CONV-25, LEDGER-CONV-40, LEDGER-CONV-140, LEDGER-CONV-152, LEDGER-CONV-153, LEDGER-CONV-155, LEDGER-CONV-158, LEDGER-CONV-175, LEDGER-CONV-180, LEDGER-CONV-234.
 
@@ -445,7 +451,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - the thread moving to a new session or harness, in the server's words;
   - what a harness itself tells the person (M2): a hook's reason for dropping their message, a switch to another model, a usage limit the turn waits for, a skill it had to skip, what it warns of in its settings, a line one of the person's hooks printed. It shows whole, in the harness's words, marked as a warning when it holds the message or the turn up. What it says between two turns, as when its host ended by itself, stands under the last reply, in no turn, with what the next message does, until the next turn starts;
   - that another model answered than the one the person picked, which one and why as far as the harness says, and that a turn they wanted fast ran at normal speed (M2);
-  - that one of the MCP servers the harness started did not come up, or needs a sign-in, with its name and the harness's reason (M2);
+  - that one of the MCP servers the harness started did not come up, or needs a sign-in, with its name and the harness's reason (M2). A Claude Code turn begins without a server that takes longer than 15 seconds to start, and says that of it;
   - a server the turn went without, with the reason: "Went without docs: it needs you to sign in." (M3, `conv.without.*`, CONNECT-REACH-01).
 
   Every notice stays in view after the turn folds, in its place (CONV-FOLD-02). A notice does not open, and but for a harness's own words it is one line.
@@ -472,6 +478,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - h. Given a harness that speaks the Agent Client Protocol and sends a note as its session starts and one in the middle of its reply, then the first stands first in the turn, the second after the words it came in, and the reply holds neither.
   - i. Given a Codex thread whose Codex warns of a key in its settings with each start, and a hook that prints a line in color, then each shows once in the thread, as clean text, with the file and line of the setting.
   - j. Given Claude Code, or OpenCode 1.x or 2, with one MCP server that did not start and one that needs a sign-in, then the thread's first turn names both, with the reason, and its second turn neither.
+  - k. Given a Claude Code thread with the servers docs, which hangs, and jira, then the live tool line reads "Starting the MCP servers docs, jira" after a second, the turn begins after 15 seconds at most with jira's tools, and says once that docs did not start, that it took longer than 15 seconds, and what gives a slow server longer.
 - **Test hooks:** `data-tb="turn.item"` with `data-tb-kind="context"`, `sessionHandoff` or `notice`; `data-tb="turn.notice"` with `data-tb-kind="checkpoint|context|form|harness|sessionHandoff|server"` and `data-tb-tone="info|warning"`, and on a server's `data-tb-server` and `data-tb-why`.
 - **Sources:** `src/agent-relay.mjs:436-442`, `:2783-2786`; `ui/src/turn-support.js:452-500`; WIRE-SUBMIT-02; LEDGER-CONV-57, LEDGER-CONV-61, LEDGER-CONV-76, LEDGER-CONV-90, LEDGER-CONV-91, LEDGER-CONV-183, LEDGER-CONV-218, LEDGER-CONV-258; `src/claude-notes.mjs`; `src/codex-notes.mjs`; `#note` in `src/acp-agent-session.mjs`; `#toldSpeed` in `src/native-agent-session.mjs`.
 
@@ -515,6 +522,7 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - c. Given the same waits, then no step reads failed and the rail has no tick for them.
   - d. Given (M2) an OpenCode 2 turn whose request OpenCode sends again in 30 s, then the turn shows the retry with what OpenCode says and the live tool line a clock counting down, also in a window that opens the thread meanwhile; once OpenCode answers the line reads recovered, live and after a reload.
   - e. Given a Codex turn whose model has no room, then the turn shows the wait with its clock and Stop, goes on by itself, and has no error line, live and after a reload.
+  - f. Given an OpenCode 2 turn whose connection has been away for more than ten seconds, then its retry line says that Trebell keeps trying, with no clock, the live tool line reads "Waiting for the connection to OpenCode", and the retry reads recovered once the connection is back.
 - **Test hooks:** `data-tb="turn.live"` with `data-tb-state="retry"` and `data-tb-reason="rate-limit|network|server|provider"`; `data-tb-clock` on the countdown; (M2) `data-tb="turn.retry"` with `data-tb-state="running|recovered|stopped"`, `data-tb="retry.toggle"` and `data-tb="retry.message"`.
 - **Sources:** `src/native-agent-loop.mjs:2258`; `src/agent-relay.mjs:878-904`, `:1580-1584`, `:1729-1741`, `:2203-2206`; `ui/src/activity-item.js:78-102`; WIRE-PHASE-01; WIRE-RETRY-01; LEDGER-CONV-11, LEDGER-CONV-12, LEDGER-CONV-41, LEDGER-CONV-79, LEDGER-CONV-86, LEDGER-CONV-161, LEDGER-CONV-181, LEDGER-CONV-258.
 
@@ -1048,6 +1056,20 @@ The rail (`|`) runs down the running turn's work with one tick per step; the liv
   - f. Given a thread only touched by frames among the cached ones, when the window opens one more thread than the cache holds, then that touched thread is the one dropped, and every thread the window opened stays.
 - **Test hooks:** `data-tb="lane.opening"` (LAYOUT-LOADING-01); PERF-P4's readings; the e2e suite's record of the socket's outgoing frames (PERF-P5); the store's unit tests of the cache.
 - **Sources:** `src/agent-relay.mjs:2373-2398`; as of `86814b1f`, `src/agent-relay.mjs:1812-1838` and `ui-next/src/store/timeline.ts:116-150`; LAYOUT-LOADING-01; PRIN-NATIVE-01; PERF-P4; PERF-P5.
+
+### CONV-HISTORY-03 Messages sent in a terminal
+
+- **Milestone:** M2.
+- **What the person sees:** a Claude Code thread they went on with in a terminal has those messages too, as they open it or come back to the window: each in its place, with Claude Code's reply and the time it was sent. One line under the first of them says that they were sent in Claude Code, outside Trebell Code, and how many there are. Their steps are not shown, only what was said.
+- **States:** nothing was added / added.
+- **Data:** turns of their own (WIRE-CLAUDE-02).
+- **Rules:**
+  - They are the person's own doing: the thread is not marked unseen while they look at it, and nothing announces them.
+  - They read as every other turn: they can be copied, searched, and gone on from.
+- **Checks:**
+  - a. Given a shown thread and two messages sent in a terminal, when the window gets the focus, then both show under the last turn, the first with its line, and the message being written stays.
+- **Test hooks:** `ui-next/e2e/harness-submit.spec.js`.
+- **Sources:** WIRE-CLAUDE-02.
 
 ## Requests
 

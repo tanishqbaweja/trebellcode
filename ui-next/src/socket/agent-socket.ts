@@ -15,7 +15,7 @@ export const CLIENT_NAME = "trebell-code-next";
 export const CLIENT_TITLE = "Trebell Code";
 export const PROTOCOL_VERSION = 1;
 /** The features of the protocol's version 1 the window accepts (WIRE-HELLO-01); a frame of one it does not use yet is ignored. */
-export const HELLO_FEATURES: readonly string[] = Object.freeze(["timeline", "streamIdentity", "segments", "phases", "submit", "threadFeed", "itemRead", "toolAccess"]);
+export const HELLO_FEATURES: readonly string[] = Object.freeze(["timeline", "streamIdentity", "segments", "phases", "submit", "threadFeed", "itemRead", "toolAccess", "harnesses", "jobs"]);
 /**
  * The server's requests the window answers, by method, which its hello names: the server gives the window only requests of these
  * methods. This list goes with the app's handler, never a bare socket. Unsupported forms get an explicit refusal.

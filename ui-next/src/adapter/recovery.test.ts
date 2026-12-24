@@ -50,6 +50,26 @@ test("WIRE-RESUME-01: a view with another owner is not a Native record and does 
   assert.equal(store.getState().sync.byThread[threadId], "outOfDate");
 });
 
+test("WIRE-CLAUDE-02 d: a window that comes back to a Claude Code thread has the server look at it once, and asks nothing for a thread of another harness or for none", async () => {
+  for (const [runtime, looks] of [["claude", ["trebell/thread/view"]], ["cursor", []]] as const) {
+    const store = createTrebellStore(), sent: string[] = [];
+    const thread = { id: threadId, runtime, status: { type: "idle" as const } };
+    store.setState({ threads: { byId: { [threadId]: thread }, order: [] } });
+    store.getState().patchConnection({ status: "ready", protocol: 1, features, relayThreads: [runtime] });
+    const adapter = new TimelineAdapter({ store, transport: { async request(method) { sent.push(method); return { thread }; } } });
+    adapter.connected(features);
+    adapter.comeBack();
+    adapter.openThread(threadId);
+    await settle();
+    sent.length = 0;
+    adapter.comeBack();
+    adapter.showThread(null);
+    adapter.comeBack();
+    await settle();
+    assert.deepEqual(sent, looks);
+  }
+});
+
 // The server can run more turns between sockets and pause a page while the new socket streams.
 async function opened(count: number) {
   const store = createTrebellStore();

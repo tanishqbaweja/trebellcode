@@ -1,8 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useTimes } from "../format/times";
 import { pressOnce } from "../press/press-once";
 import { t } from "../strings/strings";
+import { Aside } from "./Aside";
 import { focusControl } from "./focus";
 import styles from "./SettingsBody.module.css";
 
@@ -69,7 +69,7 @@ export interface SectionRead {
   readonly readAtMs: number | null;
   readonly failed: string | null;
 }
-/** What a section says of its own read: at the window's head beside the section's name, and over its settings. */
+/** What a section says of its own read: beside its name when it was read, with Refresh, and over its settings that it reads or could not. */
 export function ReadState({ read: { reading, readAtMs, failed }, words, onRead }: {
   readonly read: SectionRead;
   /** What it reads, and what could not be read. */
@@ -78,14 +78,16 @@ export function ReadState({ read: { reading, readAtMs, failed }, words, onRead }
 }) {
   const times = useTimes();
   const slow = useSlow(reading);
-  const head = typeof document === "undefined" ? null : document.getElementById("tb-settings-head");
   return (
     <>
-      {head && readAtMs !== null && createPortal(
-        <p className={styles.read}>
-          {reading && slow ? <span role="status" data-tb="settings.refreshing">{t("action.refresh.doing")}</span> : <span data-tb="settings.readAt">{t("settings.readAt", { time: times.clock(readAtMs) })}</span>}
-          <button type="button" className={styles.back} data-tb="settings.refresh" onClick={pressOnce(() => { if (!reading) onRead(); })}>{t("action.refresh")}</button>
-        </p>, head)}
+      {readAtMs !== null && (
+        <Aside>
+          <div className={styles.read}>
+            <span data-tb="settings.readAt">{t("settings.readAt", { time: times.clock(readAtMs) })}</span>
+            <button type="button" className={styles.back} data-tb="settings.refresh" aria-disabled={reading || undefined} onClick={pressOnce(() => { if (!reading) onRead(); })}>{t(reading && slow ? "action.refresh.doing" : "action.refresh")}</button>
+          </div>
+        </Aside>
+      )}
       {readAtMs === null && failed === null && slow && <p className={styles.quiet} role="status" data-tb="settings.reading">{words.reading}</p>}
       {failed !== null && <ReadFailed words={words.failed} reason={failed} reading={reading} onRetry={onRead} />}
     </>

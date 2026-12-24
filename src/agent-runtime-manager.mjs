@@ -10,6 +10,9 @@ import { localHomePath, placedHomeFolder } from "./local-home-path.mjs";
 import { readAgentRuntimeUsage } from "./agent-usage-limits.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
 import { redactSecretText, withoutSecretEnvironment } from "./secret-redactor.mjs";
+import { endProcessTree } from "./end-process-tree.mjs";
+import { harnessProfile } from "./harness-profile.mjs";
+import { harnessRows, harnessState } from "./harness-state.mjs";
 import { buildRuntimeEnvironment, isHarnessCredentialName, normalizeApprovedEnvironmentKeys, runtimeEnvironmentKeys, withPlacedHomeFolders } from "./runtime-environment.mjs";
 import { HARNESS_API_KEY, HARNESS_KEY_VARIABLES, HARNESS_SIGN_IN, harnessApiKeyProfileRefusal, harnessAuthMethod, harnessKeyEnvironment, harnessKeyMissingMessage, harnessRemoteKeyMessage, harnessTakesApiKey, normalizeHarnessAuthMethod } from "./harness-auth.mjs";
 import { MODEL_PROVIDERS, ProviderManager } from "./provider-manager.mjs";
@@ -20,9 +23,9 @@ import { discoverOpenCode2ModelCatalog, discoverOpenCodeModelCatalog } from "./o
 import { resolveWindowsCommandShim, windowsCommandShimTarget } from "./windows-command-shim.mjs";
 import { commandOnPath } from "./command-on-path.mjs";
 import { CLAUDE_RELEASE_CHANNELS, claudeSettingsBaseUrl, claudeUpdateChannel, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmInstallArgs, npmRecordedVersion, registryRelease, shownCommand, updaterChannelRelease } from "./harness-install-plan.mjs";
-import { codexAccountStatus, readCodexAccount } from "./codex-account-probe.mjs";
+import { CODEX_ACCOUNT_PROBE_TIMEOUT_MS, codexAccountStatus, readCodexAccount } from "./codex-account-probe.mjs";
 import { remoteCodexHomeSetup } from "./environment-app-server.mjs";
-import { claudeCapabilities, claudeModelCatalog } from "./claude-capabilities.mjs";
+import { CLAUDE_CAPABILITIES_TIMEOUT_MS, claudeCapabilities, claudeModelCatalog } from "./claude-capabilities.mjs";
 import { managedSettingsFolder } from "./claude-managed-mcp.mjs";
 import { CLAUDE_CAPABILITIES_TTL_MS } from "./claude-capabilities.mjs";
 import { defaultAcpClientCapabilities } from "./acp-client.mjs";
@@ -61,6 +64,10 @@ function remoteRuntimeSetup(instance){return instance?.kind==="codex"?remoteCode
 // and an install ask with fresh. An answer that the harness cannot run is asked again each time, as Codex's account read is, so a
 // sign-in made outside Trebell lets the next chat start; a sign-out shows at the latest a minute later.
 const PROBE_REUSE_MS=60_000;
+// How long what is known of a harness is shown without asking it again, as sections of Settings are opened and left (HARNESS-LIST-01).
+const KNOWN_REUSE_MS=10_000;
+// A check's answer as its callers get it: a copy, without what only the harness's state is worked out from (harness-state.mjs).
+const answered=value=>{if(!value?.found)return structuredClone(value);const {found,...answer}=value;return structuredClone(answer)};
 // How long a harness found missing here is kept as missing while its command is still not found (#versionCheck): Trebell's own ten
 // minutes, for an install the lookup does not see.
 const MISSING_REUSE_MS=10*60_000;
@@ -156,15 +163,6 @@ function parsedSemver(value){
   const match=String(value||"").match(/(?:^|[^0-9])v?(\d+)\.(\d+)\.(\d+)(?![0-9.-])/i);
   return match?{raw:match[0].trim().replace(/^v/i,""),major:Number(match[1]),minor:Number(match[2]),patch:Number(match[3])}:null;
 }
-async function terminateProcessTree(child){
-  if(!child)return;
-  if(process.platform==="win32"&&child.pid){
-    await new Promise(resolve=>{
-      let settled=false;const done=()=>{if(settled)return;settled=true;resolve()};
-      try{const killer=spawn("taskkill",["/PID",String(child.pid),"/T","/F"],{windowsHide:true,stdio:"ignore"});killer.once("exit",done);killer.once("error",done);setTimeout(done,2000).unref?.()}catch{done()}
-    });
-  }else try{child.kill()}catch{}
-}
 function compareSemver(a,b){
   for(const key of ["major","minor","patch"]){if(a[key]!==b[key])return a[key]<b[key]?-1:1}
   return 0;
@@ -185,6 +183,9 @@ const harnessNotFound=def=>`${def?.name||"The harness"} is not installed, or Tre
 // longer --version would only add waiting.
 const VERSION_CHECK_TIMEOUT_MS=Object.freeze({claude:30_000,opencode:10_000});
 const versionCheckTimeoutMs=kind=>VERSION_CHECK_TIMEOUT_MS[kind]||6000;
+// How many times as long as that, and as every other limit of a check, a check may take: the setting harnessCheckTime, for a slow
+// computer (docs/ui-spec/17-harnesses.md HARNESS-TIME-01, S3-36). A check answers as soon as its harness does all the same.
+const checkTime=settings=>[2,4].includes(settings?.harnessCheckTime)?settings.harnessCheckTime:1;
 // Why a --version did not answer: "missing" only when its command is not there (the spawn's own ENOENT, cmd.exe's "is not
 // recognized" line, or the 127 a shell or env exits with then), never for an ENOENT or "command not found" that a CLI which ran
 // printed itself; "timeout" when it ran out of time; "spawn" when it could not start (spawn EINVAL for a launcher Node cannot run);
@@ -202,9 +203,9 @@ function versionCheckEnded(result){
   return said?`${ended}: ${said}`:ended+".";
 }
 // What a harness whose --version timed out, exited with an error or was stopped says: that it is installed, and what its check did.
-function versionCheckMessage(def,kind,command,result){
+function versionCheckMessage(def,kind,command,result,timeoutMs=versionCheckTimeoutMs(kind)){
   const name=def?.command||String(command||"").split(/[\\/]/).pop().replace(/\.(?:exe|cmd|bat)$/i,"")||kind;
-  if(versionCheckFailure(result)==="timeout")return `${def.name} is installed but did not answer \`${name} --version\` within ${versionCheckTimeoutMs(kind)/1000} seconds.`;
+  if(versionCheckFailure(result)==="timeout")return `${def.name} is installed but did not answer \`${name} --version\` within ${timeoutMs/1000} seconds.`;
   return `${def.name} is installed but \`${name} --version\` ${versionCheckEnded(result)}`.slice(0,500);
 }
 // An answer whose --version did not answer and that says nothing of a sign-in: asking again only waits for the whole check again, so
@@ -368,6 +369,12 @@ export function openCodeServerRefused(error){
   const words=wordsWithGaps(text);
   return words.some(({word},at)=>REFUSAL_WORDS.has(word)||statusSaidAt(words,at));
 }
+// Whether nothing answered at the address of a server of the profile's own: the connection itself failed, whatever its cause.
+const NOT_REACHED=/\b(?:ECONNREFUSED|ECONNRESET|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|UND_ERR_CONNECT_TIMEOUT|fetch failed)\b/;
+function notReached(error){
+  for(let at=error,depth=0;at&&depth<5;at=at.cause,depth++)if(NOT_REACHED.test([at.code,typeof at==="string"?at:at.message].filter(Boolean).join(" ")))return true;
+  return false;
+}
 // OpenCode's own answer for a profile, from its 1.x or 2.x server: its version chooses the client, as it does for the relay and Git text.
 function readOpenCodeCatalog({version=null,...options}={}){return (String(version||"").startsWith("2.")?discoverOpenCode2ModelCatalog:discoverOpenCodeModelCatalog)(options)}
 // Where a command runs from (command-on-path.mjs), as the status checks and the install plans look for it.
@@ -420,19 +427,20 @@ export function normalizeAgentRuntime(value){
   return RUNTIMES[id]?id:"codex";
 }
 
+export {run as runHarnessProgram};
 async function run(command,args=[],{env=process.env,cwd=process.cwd(),timeoutMs=5000}={}){
   return await new Promise(resolve=>{
     let stdout="",stderr="",settled=false,timedOut=false;
     let child;
     try{
-      child=spawn(command,args,{cwd,env,windowsHide:true,stdio:["ignore","pipe","pipe"]});
+      child=spawn(command,args,{cwd,env,windowsHide:true,stdio:["ignore","pipe","pipe"],detached:process.platform!=="win32"});
     }catch(error){return resolve({ok:false,code:null,error:error.message,stdout:"",stderr:""})}
     // signal: what stopped a process that ended without an exit code (code is null then).
     const finish=(code,error=null,signal=null)=>{if(settled)return;settled=true;clearTimeout(timer);resolve({ok:code===0,code,signal,error:error?.message||null,stdout,stderr})};
     child.stdout?.on("data",chunk=>{stdout+=String(chunk);if(stdout.length>512_000)stdout=stdout.slice(-512_000)});
     child.stderr?.on("data",chunk=>{stderr+=String(chunk);if(stderr.length>512_000)stderr=stderr.slice(-512_000)});
     child.once("error",error=>{if(!timedOut)finish(null,error)});child.once("exit",(code,signal)=>{if(!timedOut)finish(code,null,signal)});
-    const timer=setTimeout(()=>{timedOut=true;void terminateProcessTree(child).finally(()=>finish(null,new Error("probe timed out")))},timeoutMs);
+    const timer=setTimeout(()=>{timedOut=true;void endProcessTree(child).finally(()=>finish(null,new Error("probe timed out")))},timeoutMs);
   });
 }
 
@@ -459,10 +467,10 @@ async function runWithInput(command,args=[],{env=process.env,cwd=process.cwd(),i
   return await new Promise(resolve=>{
     let stdout="",stderr="",settled=false,child;
     const finish=(code,error=null)=>{if(settled)return;settled=true;clearTimeout(timer);resolve({ok:code===0,code,error:error?.message||null,stdout,stderr})};
-    try{child=spawn(command,args,{cwd,env,windowsHide:true,stdio:["pipe","pipe","pipe"]})}catch(error){return resolve({ok:false,code:null,error:error.message,stdout:"",stderr:""})}
+    try{child=spawn(command,args,{cwd,env,windowsHide:true,stdio:["pipe","pipe","pipe"],detached:process.platform!=="win32"})}catch(error){return resolve({ok:false,code:null,error:error.message,stdout:"",stderr:""})}
     child.stdout?.on("data",chunk=>{stdout=(stdout+chunk).slice(-64_000)});child.stderr?.on("data",chunk=>{stderr=(stderr+chunk).slice(-64_000)});
     child.once("error",error=>finish(null,error));child.once("exit",code=>finish(code));
-    const timer=setTimeout(()=>{void terminateProcessTree(child).finally(()=>finish(null,new Error("command timed out")))},timeoutMs);
+    const timer=setTimeout(()=>{void endProcessTree(child).finally(()=>finish(null,new Error("command timed out")))},timeoutMs);
     child.stdin?.on("error",()=>{});child.stdin?.end(input);
   });
 }
@@ -520,7 +528,7 @@ export class AgentRuntimeManager{
   // refreshEnvironmentPath), which Settings' own listing does; the desktop app's server gives it, and tests their own or none.
   // claudeManagedFolder: the folder of the settings an administrator manages for Claude Code on this machine (claude-managed-mcp.mjs),
   // which a test gives as a folder of its own.
-  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,now=Date.now,runFn=run,providers=null,refreshPath=null,claudeManagedFolder=null}={}){this.state=state;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null;this.claudeManagedFolder=claudeManagedFolder||managedSettingsFolder(platform)}
+  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,now=Date.now,runFn=run,providers=null,refreshPath=null,claudeManagedFolder=null,nativeState=()=>({ready:true})}={}){this.state=state;this.nativeState=nativeState;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null;this.claudeManagedFolder=claudeManagedFolder||managedSettingsFolder(platform)}
   #providers=null;
   // A provider's key for a harness on API key (ProviderManager.keyFor): the key saved in Settings, else Native's environment variable.
   providerKey(providerId){
@@ -647,7 +655,7 @@ export class AgentRuntimeManager{
         item.autoCompactWindow=value;
       }
     }else delete item.autoCompactWindow;
-    if(index>=0)list[index]=item;else list.push(item);this.state.updateSettings({agentRuntimeInstances:list});return item;
+    if(index>=0)list[index]=item;else list.push(item);this.state.updateSettings({agentRuntimeInstances:list});this.harnessesChanged();return item;
   }
   removeInstance(id){
     const settings=this.state.settings();const target=this.instances().find(item=>item.id===id);
@@ -658,7 +666,7 @@ export class AgentRuntimeManager{
     let resetTo=null;
     if(settings.agentRuntimeInstanceId===id){resetTo=`${target.kind}-default`;patch.agentRuntimeInstanceId=resetTo}
     // instance: the profile as it was, whose Codex home of Trebell's own for an API key the server signs out (codexApiKeyLogout).
-    this.state.updateSettings(patch);return {ok:true,resetTo,kind:target.kind,instance:target};
+    this.state.updateSettings(patch);this.harnessesChanged();return {ok:true,resetTo,kind:target.kind,instance:target};
   }
   // Sets how one profile signs in (Settings' choice), changing nothing else of it: its own sign-in, or its vendor's API key.
   // Answers the profile and whether the method changed.
@@ -670,7 +678,7 @@ export class AgentRuntimeManager{
     const settings=this.state.settings(),list=Array.isArray(settings.agentRuntimeInstances)?[...settings.agentRuntimeInstances]:[];
     const index=list.findIndex(item=>item.id===target.id),item={...(index>=0?list[index]:target),auth:next};
     if(index>=0)list[index]=item;else list.push(item);
-    this.state.updateSettings({agentRuntimeInstances:list});
+    this.state.updateSettings({agentRuntimeInstances:list});this.harnessesChanged();
     // The Codex account read kept for the profile is about the home it read: the next status reads it again.
     this.#codexAccounts.clear();
     return {instance:item,changed};
@@ -871,13 +879,13 @@ export class AgentRuntimeManager{
     const key=[profile?.id||"local",instance.id,command,spawner?remoteRuntimeSetup(instance):env?.CODEX_HOME||""].join("|"),cached=this.#codexAccounts.get(key);
     if(cached?.pending)return await cached.pending;
     if(cached&&Date.now()-cached.at<CODEX_ACCOUNT_REUSE_MS)return cached.value;
-    const spawnAppServer=spawner?args=>spawner({args}):args=>spawn(command,args,{env,cwd:process.cwd(),windowsHide:true,stdio:["pipe","pipe","pipe"]});
+    const spawnAppServer=spawner?args=>spawner({args}):args=>spawn(command,args,{env,cwd:process.cwd(),windowsHide:true,stdio:["pipe","pipe","pipe"],detached:this.platform!=="win32"});
     // A local probe runs in the home the profile's app-server runs in (gui-server startAppServer): a shadow home is linked to
     // its shared home first, so Codex reads the profile's config there and never fills the shadow home with folders of its own
     // (its skills) where the shared home's links belong.
     // A profile on an API key is signed in to its own home with the key first (codexApiKeyLogin).
     const home=spawner?Promise.resolve():prepareCodexHome(this.codexHomeConfig(instance)).then(()=>this.codexApiKeyLogin(instance,{command}));
-    const pending=home.then(()=>readCodexAccount({spawnAppServer,platform:this.platform})).then(result=>({result}),error=>({error:error?.message||String(error)}));
+    const timeoutMs=CODEX_ACCOUNT_PROBE_TIMEOUT_MS*this.checkTime(),pending=home.then(()=>readCodexAccount({spawnAppServer,platform:this.platform,timeoutMs})).then(result=>({result}),error=>({error:error?.message||String(error),timedOut:error?.timedOut===true,seconds:timeoutMs/1000}));
     this.#codexAccounts.set(key,{pending});
     const value=await pending;
     if(value.result&&codexAccountStatus(value.result.account).ready)this.#codexAccounts.set(key,{at:Date.now(),value});else this.#codexAccounts.delete(key);
@@ -1285,7 +1293,7 @@ export class AgentRuntimeManager{
       else if(!waiting&&entry.notReady){entry.notReady=null;answered()}
     };
     const pending=entry.pending=Promise.resolve().then(()=>this.openCodeCatalogReader({version,command,cwd:process.cwd(),env:this.#statusEnv(this.childEnv(instance,{version})),serverUrl:instance.serverUrl||null,
-      onServerStart:start=>{entry.starting=true;Promise.resolve(start).then(isUp,()=>{})},onNotReady:notReady}));
+      slower:this.checkTime(),onServerStart:start=>{entry.starting=true;Promise.resolve(start).then(isUp,()=>{})},onNotReady:notReady}));
     this.#openCodeCatalogs.set(key,entry);
     try{
       const value=await pending;
@@ -1305,8 +1313,8 @@ export class AgentRuntimeManager{
   // meanwhile, and this long once the server answers, and any other check ends saying OpenCode is still starting (OPENCODE_STILL_STARTING)
   // while the read goes on for the next one.
   async #openCodeStatusCatalog(instance,version,{fresh=false,refresh=false,keepCatalog=false,starting=false}={}){
-    const timers=[],read={};let done=false;
-    const after=then=>{const timer=setTimeout(then,OPENCODE_STATUS_TIMEOUT_MS);timer.unref?.();timers.push(timer)};
+    const timers=[],read={},limitMs=OPENCODE_STATUS_TIMEOUT_MS*this.checkTime();let done=false;
+    const after=then=>{const timer=setTimeout(then,limitMs);timer.unref?.();timers.push(timer)};
     try{
       return await Promise.race([
         this.#openCodeCatalog(instance,{version,read,...(refresh?{reuseMs:0}:fresh&&!keepCatalog?{reuseMs:OPENCODE_CATALOG_REUSE_MS}:{reuseMs:Number.POSITIVE_INFINITY,incompleteMs:fresh?OPENCODE_CATALOG_REUSE_MS:OPENCODE_INCOMPLETE_REUSE_MS})}),
@@ -1314,7 +1322,7 @@ export class AgentRuntimeManager{
           // It ends once both have passed: the wait since it began, and the wait since the read's server came up, if it starts one.
           const fail=()=>{
             const notReady=read.entry?.notReady;
-            if(!notReady)return reject(new Error(`OpenCode did not answer within ${OPENCODE_STATUS_TIMEOUT_MS/1000} seconds.`));
+            if(!notReady)return reject(Object.assign(new Error(`OpenCode did not answer within ${limitMs/1000} seconds.`),{timedOutSeconds:limitMs/1000}));
             if(!starting)return reject(Object.assign(new Error("OpenCode is still starting."),{code:OPENCODE_STILL_STARTING}));
             notReady.then(()=>{if(!done)after(fail)});
           };
@@ -1358,22 +1366,100 @@ export class AgentRuntimeManager{
     const key=this.#probeKey(instance,environmentId),owner=this.#probeOwner(instance,environmentId),cached=this.#probes.get(key);
     // A profile on an API key whose key has gone since an answer was read is not available, whatever that answer said (#keyGate).
     if(!fresh&&cached?.pending){
-      const value=await cached.pending;if(value?.available||versionCheckOnly(value))return this.#keyGate(instance,structuredClone(value),environmentId);
+      const value=await cached.pending;if(value?.available||versionCheckOnly(value))return this.#keyGate(instance,answered(value),environmentId);
       const next=this.#probes.get(key);
-      if(next?.pending&&next.pending!==cached.pending){const answer=await next.pending;if(!(starting&&answer?.serverStarting))return this.#keyGate(instance,structuredClone(answer),environmentId)}
-    }else if(!fresh&&cached&&this.now()-cached.at<PROBE_REUSE_MS&&binarySignature(cached.binary)===cached.signature)return this.#keyGate(instance,structuredClone(cached.value),environmentId);
+      if(next?.pending&&next.pending!==cached.pending){const answer=await next.pending;if(!(starting&&answer?.serverStarting))return this.#keyGate(instance,answered(answer),environmentId)}
+    }else if(!fresh&&cached&&this.now()-cached.at<PROBE_REUSE_MS&&binarySignature(cached.binary)===cached.signature)return this.#keyGate(instance,answered(cached.value),environmentId);
     // A local binary replaced since (npm i -g, the harness's own updater) makes its version check due, so its answer is not kept
     // past that either. Read before the probe runs, so a binary replaced while it runs makes the next caller ask again.
     const binary=this.#binaryPaths(instance,environmentId),signature=binarySignature(binary);
     const pending=this.#probeNow(instance,{environmentId,fresh,refresh,keepCatalog,recheck,starting});this.#probes.set(key,{pending,owner});
     try{
-      const value=await pending;
+      const value=await pending;this.#learn(instance,environmentId,value);
       if(this.#probes.get(key)?.pending===pending){if(value?.available&&(value.versionCheckFailed||value.account?.type===CLAUDE_OWN_ENDPOINT.type||keptProbeAnswer(value))||versionCheckOnly(value))this.#probes.set(key,{at:this.now(),value,binary,signature,owner});else this.#probes.delete(key)}
-      return structuredClone(value);
+      return answered(value);
     }catch(error){
       if(this.#probes.get(key)?.pending===pending)this.#probes.delete(key);
       throw error;
     }
+  }
+  // What each profile of a harness on this computer last answered, whoever asked, with when (HARNESS-LIST-01, S3-20): Settings and Welcome
+  // show it at once, and every window that asked for harnesses is told as it changes.
+  #known=new Map();#checks=new Map();#watchers=new Set();
+  /** Calls told with {status} as what is known of a profile changes, and {list:true} as the list itself does. Gives the way to stop it. */
+  watchHarnesses(told){this.#watchers.add(told);return ()=>{this.#watchers.delete(told)}}
+  #tell(change){for(const told of [...this.#watchers])try{told(change)}catch(error){console.warn("A change of a harness was not passed on:",error?.message||error)}}
+  /** Trebell Native's provider or its key changed, or the provider refused the key or took it again. */
+  nativeChanged(){const instance=this.instances().find(item=>item.kind==="native");if(instance)this.#tell({status:this.knownStatus(instance)})}
+  /** The list changed: a profile was added, changed or removed, or a harness switched off or on. */
+  harnessesChanged(){this.#tell({list:true})}
+  #here(environmentId){const place=this.activeEnvironment(environmentId);return !place||place.type==="local"}
+  #learn(instance,environmentId,value){
+    if(!value||instance?.id==null||!this.#here(environmentId))return;
+    this.#known.set(instance.id,{value,profile:JSON.stringify(instance),at:this.now(),update:this.#known.get(instance.id)?.update??null});
+    this.#tell({status:this.knownStatus(instance)});
+  }
+  /** Whether a harness is switched off for this computer, or this profile of it is. */
+  harnessOff(instance){return instance.enabled===false||(this.state?.settings?.()?.harnessesOff??[]).includes(instance.kind)}
+  /** What is known of a profile now, with its state (harness-state.mjs). An answer about a profile that has changed since is none. */
+  knownStatus(instance){
+    // Trebell Native runs in this process: it is ready once its provider has a key, which that provider did not refuse when it was asked last.
+    if(instance.kind==="native"){
+      const {ready,provider=null,refused=null}=this.nativeState(),read=harnessState({kind:"native",keyMissing:!ready},{keyRefused:refused});
+      return {id:instance.id,kind:"native",name:RUNTIMES.native.name,available:ready,installed:true,version:null,account:null,provider,...read,said:read.said??null,detail:null,checking:false,checkedAtMs:this.now()};
+    }
+    const held=this.#known.get(instance.id),entry=held?.profile===JSON.stringify(instance)?held:null,name=RUNTIMES[instance.kind].name;
+    const value=entry&&this.#keyGate(instance,structuredClone(entry.value),null);
+    const folder=[instance.homePath,instance.shadowHomePath].some(path=>path&&localHomePath(path,{platform:this.platform}).error);
+    const {message=null,found,...status}=value||{id:instance.id,kind:instance.kind,name,available:false,installed:null,version:null,account:null};
+    const read=harnessState(value&&{...status,found:{...found,...(folder?{folder}:{})}},{off:this.harnessOff(instance)});
+    // What became of an older key stands alone, without what the server says before it.
+    const detail=read.note==="old-key"?found.keyNote:message;
+    return {...status,...read,said:read.said??null,detail:detail&&redactSecretText(detail),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:entry.update}:{})};
+  }
+  // Checks a profile where its answer is due: a harness's own older than KNOWN_REUSE_MS, any on a refresh. One that is switched off is asked
+  // only by name. The version is read again on a refresh alone, and its newest release where the last answer is gone (#updateAdvisory).
+  #check(instance,{refresh=false,asked=false}={}){
+    const running=this.#checks.get(instance.id);if(running)return running;
+    if(instance.kind==="native"||(!asked&&this.harnessOff(instance)))return null;
+    const held=this.#known.get(instance.id);
+    if(!refresh&&!asked&&held?.profile===JSON.stringify(instance)&&this.now()-held.at<KNOWN_REUSE_MS)return null;
+    if(refresh&&instance.kind==="muse")this.#museCatalogDue(instance);
+    const check=(async()=>{
+      let status=await this.probe(instance,{environmentId:null,fresh:true,refresh});
+      // A server that is still starting is waited out, so that its answer changes the state with nobody asking again.
+      if(status.serverStarting)status=await this.probe(instance,{environmentId:null,fresh:true,starting:true});
+      void this.#learnUpdate(instance,status);
+    })().catch(error=>{this.#learn(instance,null,{id:instance.id,kind:instance.kind,name:RUNTIMES[instance.kind].name,available:false,installed:true,version:null,account:null,message:String(error?.message||error),found:{version:"spawn",said:error?.message}})})
+      .finally(()=>{this.#checks.delete(instance.id);this.#tell({status:this.knownStatus(instance)})});
+    this.#checks.set(instance.id,check);return check;
+  }
+  // The newest release beside the version a check read: what is known of it now, then its answer once it comes.
+  async #learnUpdate(instance,status){
+    for(const waitMs of [0,60_000]){
+      const update=await this.#updateAdvisory(instance,status,{waitMs}).catch(()=>null),entry=this.#known.get(instance.id);
+      if(!entry||entry.profile!==JSON.stringify(instance))return;
+      if(JSON.stringify(entry.update)!==JSON.stringify(update)){entry.update=update;this.#tell({status:this.knownStatus(instance)})}
+      if(!update||update.latest)return;
+    }
+  }
+  /** What is known of a profile that runs on this computer now, or null for one that runs in another environment. */
+  statusHere(instance,environmentId){return instance&&this.#here(environmentId)?this.knownStatus(instance):null}
+  /** What is known of every harness of this computer, at once. The checks that are due go on behind it, and refresh makes each of them due. */
+  known({refresh=false}={}){
+    // The profile a harness runs in by itself stands before its others.
+    const all=this.instances(),settings=this.state?.settings?.()||{},own=new Set(Object.keys(RUNTIMES).map(harness=>harnessProfile({instances:all,settings,harness})?.id??`${harness}-default`));
+    const instances=[...all.filter(item=>own.has(item.id)),...all.filter(item=>!own.has(item.id))];
+    if(refresh)for(const instance of instances)if(!this.harnessOff(instance))this.#startReleaseRead(instance);
+    const checks=instances.map(instance=>this.#check(instance,{refresh}));
+    // One installed since Trebell started is on the PATH its installer wrote: those the checks did not find are looked for again there.
+    if(refresh)void Promise.all([this.#readPathAgain(),...checks]).then(([added])=>{if(added?.length)for(const instance of instances)if(this.#known.get(instance.id)?.value?.installed===false)this.#check(instance,{refresh:true})}).catch(()=>{});
+    return {definitions:this.definitions().map(def=>({...this.#definition(def),off:(this.state?.settings?.()?.harnessesOff??[]).includes(def.id),settings:harnessRows(def.id)})),instances:instances.map(instance=>this.#shownInstance(instance)),statuses:instances.map(instance=>this.knownStatus(instance))};
+  }
+  /** Asks one harness again, whether it is switched off or not, and answers with what is known of it then. */
+  async checkAgain(instanceId){
+    const instance=this.instances().find(item=>item.id===String(instanceId||""));if(!instance)throw new Error("Runtime profile was not found");
+    await this.#check(instance,{refresh:true,asked:true});return this.knownStatus(instance);
   }
   #probeKey(instance,environmentId=undefined){return JSON.stringify([this.activeEnvironment(environmentId)?.id||"local",instance])}
   // The runtime profile and environment an answer is about, whatever fields the profile had when it was asked (#probeKey holds them).
@@ -1405,6 +1491,13 @@ export class AgentRuntimeManager{
     return pending;
   }
   #versions=new Map();
+  /** How many times as long as usual a check may take (checkTime). */
+  checkTime(){return checkTime(this.state?.settings?.())}
+  #versionMs(kind){return versionCheckTimeoutMs(kind)*this.checkTime()}
+  // What a version check that gave no version found, for the state (harness-state.mjs).
+  #versionFound(instance,result,failure){
+    return {version:failure,seconds:this.#versionMs(instance.kind)/1000,said:failure==="spawn"?result.error||result.stderr:result.stderr||result.stdout,...(this.#unfinishedInstalls.get(instance.id)?{unfinished:true}:{})};
+  }
   // Whether each profile's last --version showed its install never finished (unfinishedInstall), which the update reading of one
   // whose version could not be read goes by.
   #unfinishedInstalls=new Map();
@@ -1430,7 +1523,7 @@ export class AgentRuntimeManager{
     const paths=this.#binaryPaths(instance,environmentId),signature=binarySignature(paths),cached=this.#versions.get(instance.id);
     const lookup=local&&!paths.length?JSON.stringify(["missing",this.executable(instance),Object.entries(this.childEnv(instance)).find(([name])=>name.toUpperCase()==="PATH")?.[1]??""]):null;
     if(!refresh&&cached&&(signature?cached.signature===signature:Boolean(lookup)&&cached.signature===lookup&&this.now()-cached.at<MISSING_REUSE_MS))return cached.result;
-    const result=await this.#run(instance,["--version"],{timeoutMs:versionCheckTimeoutMs(instance.kind),environmentId});
+    const result=await this.#run(instance,["--version"],{timeoutMs:this.#versionMs(instance.kind),environmentId});
     if(signature&&result.ok)this.#versions.set(instance.id,{signature,result});
     else if(lookup&&!result.ok&&versionCheckFailure(result)==="missing")this.#versions.set(instance.id,{signature:lookup,result,at:this.now()});
     this.#unfinishedInstalls.set(instance.id,unfinishedInstall(instance.kind,result));
@@ -1482,15 +1575,15 @@ export class AgentRuntimeManager{
       // (25 s) of its own and names the version. On a host (SSH, WSL) a failed check is unavailable as before (see below).
       if(failure&&(host||failure!=="timeout")){
         const missing=failure==="missing";
-        return {id:instance.id,kind:"codex",name:def.name,available:false,installed:!host&&!missing,authenticated:false,protocol:"codex",version:null,binary:this.executable(instance,{environmentId}),message:missing?"Codex CLI was not found. Install it (npm install -g @openai/codex), then sign in with codex login.":(checked.stderr||checked.error||"Codex CLI is unavailable").trim().slice(0,500)};
+        return {id:instance.id,kind:"codex",name:def.name,available:false,installed:!host&&!missing,authenticated:false,protocol:"codex",version:null,binary:this.executable(instance,{environmentId}),message:missing?"Codex CLI was not found. Install it (npm install -g @openai/codex), then sign in with codex login.":(checked.stderr||checked.error||"Codex CLI is unavailable").trim().slice(0,500),found:this.#versionFound(instance,checked,failure)};
       }
       const version=failure?null:(checked.stdout||checked.stderr).trim().split(/\r?\n/)[0]||null;
       const refused=this.#refusedAfterVersion(instance,environmentId,{protocol:"codex",version,binary:this.executable(instance,{environmentId})});if(refused)return refused;
       // Readiness is Codex's own account/read answer, so non-OpenAI model providers need no login.
       const probed=await this.#codexAccount(instance,environmentId);
-      if(probed.error)return {id:instance.id,kind:"codex",name:def.name,available:false,installed:true,authenticated:null,protocol:"codex",version,binary:this.executable(instance,{environmentId}),message:("Trebell Code could not read your Codex account: "+probed.error+(/[.!?]$/.test(String(probed.error).trim())?"":".")).slice(0,500)};
+      if(probed.error)return {id:instance.id,kind:"codex",name:def.name,available:false,installed:true,authenticated:null,protocol:"codex",version,binary:this.executable(instance,{environmentId}),message:("Trebell Code could not read your Codex account: "+probed.error+(/[.!?]$/.test(String(probed.error).trim())?"":".")).slice(0,500),found:{account:probed.timedOut?"timeout":"failed",seconds:probed.seconds,said:probed.error}};
       const status=codexAccountStatus(probed.result.account);
-      return {id:instance.id,kind:"codex",name:def.name,available:status.ready,installed:true,authenticated:status.authenticated,protocol:"codex",version:version??probed.result.version??null,binary:this.executable(instance,{environmentId}),message:status.message,account:{type:status.authType,label:status.label},...(failure?{versionCheckFailed:true}:{})};
+      return {id:instance.id,kind:"codex",name:def.name,available:status.ready,installed:true,authenticated:status.authenticated,protocol:"codex",version:version??probed.result.version??null,binary:this.executable(instance,{environmentId}),message:status.message,account:{type:status.authType,label:status.label},...(failure?{versionCheckFailed:true,found:this.#versionFound(instance,checked,failure)}:{})};
     }
     if(instance.kind==="muse")return this.#museStatus(instance,{environmentId,refresh:versionAgain});
     const command=this.executable(instance);
@@ -1509,7 +1602,7 @@ export class AgentRuntimeManager{
         // What the move of the old key form's key did that the person would not see (legacy-harness-key-migration.mjs) is said here,
         // on its row, until the Gemini key or Antigravity's method next changes.
         const moveNote=String(this.state?.settings?.()?.antigravityKeyNote||"").trim();
-        if(this.authMethod(instance)===HARNESS_API_KEY)return {...base,available:true,authenticated:null,account:{authMethod:ANTIGRAVITY_API_KEY_METHOD,label:"Google Gemini API key"},message:moveNote?ANTIGRAVITY_KEY_READY+" "+moveNote:ANTIGRAVITY_KEY_READY};
+        if(this.authMethod(instance)===HARNESS_API_KEY)return {...base,...(moveNote?{found:{keyNote:moveNote}}:{}),available:true,authenticated:null,account:{authMethod:ANTIGRAVITY_API_KEY_METHOD,label:"Google Gemini API key"},message:moveNote?ANTIGRAVITY_KEY_READY+" "+moveNote:ANTIGRAVITY_KEY_READY};
         const own=await antigravitySignInState({env:this.env,platform:this.platform});
         return {...base,available:own.signedIn,authenticated:own.signedIn?null:false,account:own.signedIn?{authMethod:own.method,label:"Antigravity sign-in"}:null,message:own.signedIn?ANTIGRAVITY_SIGNED_IN:ANTIGRAVITY_SIGN_IN_NEEDED};
       }
@@ -1522,17 +1615,17 @@ export class AgentRuntimeManager{
     // is not ready without its version: its 1.x and 2.x servers each speak only their own client, which the relay, Git text and its
     // model list choose by that version. Its answer is kept for a minute too (probe).
     if(!host&&(failure==="timeout"||failure==="exit")){
-      const versionless=instance.kind==="opencode",said=versionCheckMessage(def,instance.kind,command,versionResult);
-      return {id:instance.id,kind:instance.kind,name:def.name,available:!versionless,installed:true,authenticated:null,protocol:def.protocol,managed:Boolean(def.managed),binary:command,version:null,account:null,versionCheckFailed:true,message:versionless?`${/[.!?…]$/.test(said)?said:said+"."} Trebell Code needs its version (1.x or 2.x) to start it.`:said};
+      const versionless=instance.kind==="opencode",said=versionCheckMessage(def,instance.kind,command,versionResult,this.#versionMs(instance.kind));
+      return {id:instance.id,kind:instance.kind,name:def.name,available:!versionless,installed:true,authenticated:null,protocol:def.protocol,managed:Boolean(def.managed),binary:command,version:null,account:null,versionCheckFailed:true,message:versionless?`${/[.!?…]$/.test(said)?said:said+"."} Trebell Code needs its version (1.x or 2.x) to start it.`:said,found:this.#versionFound(instance,versionResult,failure)};
     }
-    if(failure)return {id:instance.id,kind:instance.kind,name:def.name,available:false,installed:!host&&failure!=="missing",authenticated:false,protocol:def.protocol,managed:Boolean(def.managed),binary:command,message:runtimeProbeFailure(def,versionResult)};
+    if(failure)return {id:instance.id,kind:instance.kind,name:def.name,available:false,installed:!host&&failure!=="missing",authenticated:false,protocol:def.protocol,managed:Boolean(def.managed),binary:command,message:runtimeProbeFailure(def,versionResult),found:this.#versionFound(instance,versionResult,failure)};
     const refused=this.#refusedAfterVersion(instance,environmentId,{protocol:def.protocol,managed:Boolean(def.managed),binary:command,version:(versionResult.stdout||versionResult.stderr).trim().split(/\r?\n/)[0]||null});if(refused)return refused;
-    let authenticated=true,account=null,message="Ready";
+    let authenticated=true,account=null,message="Ready",found=null;const slower=this.checkTime();
     if(instance.kind==="claude"){
       // `claude auth status` prints {"loggedIn":…} (exiting 1 when signed out). A check that printed nothing, or was cut off before it
       // printed that (it timed out under load or over a slow link, did not launch, or was killed), leaves the sign-in unknown, as an
       // unread Cursor or Grok sign-in is: it never tells a signed-in person to sign in, and the answer is not kept.
-      const auth=await this.#run(instance,["auth","status"],{timeoutMs:8000,environmentId}),said=String(auth.stdout||"").trim();
+      const auth=await this.#run(instance,["auth","status"],{timeoutMs:8000*slower,environmentId}),said=String(auth.stdout||"").trim();
       let answer=null;try{answer=JSON.parse(said)}catch{}
       if(answer&&typeof answer==="object"){account=answer;authenticated=Boolean(answer.loggedIn)}
       else if(!said||auth.error||auth.code===null)authenticated=null;
@@ -1547,9 +1640,9 @@ export class AgentRuntimeManager{
       // On its API key `claude auth status` reads the ANTHROPIC_API_KEY its launch has (apiKeySource), as the row then says.
       else if(this.authMethod(instance)===HARNESS_API_KEY)message="Runs on the Anthropic API key.";
     }else if(instance.kind==="cursor"){
-      let about=await this.#run(instance,["about","--format","json"],{timeoutMs:8000,environmentId});
+      let about=await this.#run(instance,["about","--format","json"],{timeoutMs:8000*slower,environmentId});
       const unsupported=/unknown (?:option|argument)|unexpected argument|unrecognized (?:option|argument)/i.test(String(about.stdout||"")+"\n"+String(about.stderr||""));
-      if(unsupported)about=await this.#run(instance,["about"],{timeoutMs:8000,environmentId});
+      if(unsupported)about=await this.#run(instance,["about"],{timeoutMs:8000*slower,environmentId});
       const parsed=parseCursorAboutResult(about);
       authenticated=parsed.authenticated;account=parsed.email?{email:parsed.email}:null;
       if(authenticated===false)message="Cursor Agent is installed but not authenticated. Run cursor-agent login.";
@@ -1561,7 +1654,7 @@ export class AgentRuntimeManager{
         authenticated=true;account={authMethod:"api_key",label:"xAI API key"};message="Runs on the xAI API key.";
       }else{
         // Each `grok models` gets GROK_MODELS_TIMEOUT_MS.
-        const signedIn=async()=>{const models=await this.#run(instance,["models"],{timeoutMs:GROK_MODELS_TIMEOUT_MS,environmentId});return models.ok?parseGrokModelsAuth((models.stdout||"")+"\n"+(models.stderr||"")):null};
+        const signedIn=async()=>{const models=await this.#run(instance,["models"],{timeoutMs:GROK_MODELS_TIMEOUT_MS*slower,environmentId});return models.ok?parseGrokModelsAuth((models.stdout||"")+"\n"+(models.stderr||"")):null};
         // Grok prints the logged-out line for an access token that has just expired, then refreshes it in the same process: a
         // second `grok models` tells that from a sign-out. One is enough, since the first had saved the refreshed token by the
         // time it exited, and a third would read the same. One that reads nothing keeps the first.
@@ -1579,16 +1672,17 @@ export class AgentRuntimeManager{
       let catalog;
       try{catalog=await this.#openCodeStatusCatalog(instance,compatibility?.version||null,{fresh,refresh,keepCatalog,starting})}
       catch(error){
-        if(instance.serverUrl&&openCodeServerRefused(error))return unavailable(openCodeServerPassword(compatibility?.version),{authenticated:false});
+        if(instance.serverUrl&&openCodeServerRefused(error))return unavailable(openCodeServerPassword(compatibility?.version),{authenticated:false,found:{list:"password"}});
         // A server still starting is not ready yet, which says nothing of whether OpenCode can list its providers: the next check, once
         // the read that goes on has OpenCode's answer, shows that answer.
         if(error?.code===OPENCODE_STILL_STARTING){const ownServer=Boolean(instance.serverUrl);return unavailable(openCodeStillStarting({ownServer}),{serverStarting:true,reason:openCodeStillStarting({ownServer,inConversation:true})})}
-        return unavailable(("OpenCode could not list its providers: "+(error?.message||String(error))).slice(0,500));
+        const seconds=error?.timedOutSeconds;
+        return unavailable(("OpenCode could not list its providers: "+(error?.message||String(error))).slice(0,500),{found:{list:seconds?"timeout":instance.serverUrl&&notReached(error)?"away":"failed",...(seconds?{seconds}:{}),said:error?.message||String(error)}});
       }
       const connected=Array.isArray(catalog?.connectedProviders)?catalog.connectedProviders.length:0,models=Array.isArray(catalog?.models)?catalog.models.length:0;
-      authenticated=openCodeCatalogReady(catalog)?true:null;account={connectedProviders:connected};message=openCodeReadiness({providers:connected,models,ownServer:Boolean(instance.serverUrl)});
+      authenticated=openCodeCatalogReady(catalog)?true:null;account={connectedProviders:connected};message=openCodeReadiness({providers:connected,models,ownServer:Boolean(instance.serverUrl)});found={providers:connected,models};
     }else if(instance.kind==="opencode"&&!instance.serverUrl){
-      const auth=await this.#run(instance,["auth","list"],{timeoutMs:10_000,environmentId});
+      const auth=await this.#run(instance,["auth","list"],{timeoutMs:10_000*slower,environmentId});
       if(auth.ok){
         const parsed=parseOpenCodeAuthList((auth.stdout||"")+"\n"+(auth.stderr||""));
         authenticated=parsed.authenticated;account={connectedProviders:parsed.connected};
@@ -1601,7 +1695,7 @@ export class AgentRuntimeManager{
     }
     const version=(versionResult.stdout||versionResult.stderr).trim().split(/\r?\n/)[0]||null;
     const compatibility=harnessReleaseSupport(instance.kind,version);
-    return {id:instance.id,kind:instance.kind,name:def.name,available:authenticated!==false,installed:true,authenticated,protocol:def.protocol,managed:Boolean(def.managed),binary:command,version,account,message,...(compatibility?{compatibility}:{})};
+    return {id:instance.id,kind:instance.kind,name:def.name,available:authenticated!==false,installed:true,authenticated,protocol:def.protocol,managed:Boolean(def.managed),binary:command,version,account,message,...(compatibility?{compatibility}:{}),...(found?{found}:{})};
   }
   // Muse Code's status check: `muse --version`, then the models a short read-only host lists. The Muse
   // Session Protocol says nothing of the sign-in and Muse lists Meta's models only once signed in, so a list with models is ready
@@ -1618,9 +1712,9 @@ export class AgentRuntimeManager{
       // Meta's launcher fetches Muse Code itself on its first run. With its updates off, as Trebell runs it (childEnv's
       // MUSE_NO_AUTO_UPDATE), a launcher that never did (an install whose first run did not finish, or a launcher a package manager
       // replaced) says only that its installed binary is missing: run once in a terminal, with its updates on, it finishes the install.
-      if(MUSE_UNFINISHED_INSTALL.test(said))return answer({available:false,installed:true,version:null,message:"Meta's launcher has not fetched Muse Code yet: run `muse --version` once in a terminal to finish the install, then press Refresh."});
+      if(MUSE_UNFINISHED_INSTALL.test(said))return answer({available:false,installed:true,version:null,message:"Meta's launcher has not fetched Muse Code yet: run `muse --version` once in a terminal to finish the install, then press Refresh.",found:{unfinished:true}});
       // What Muse printed stays out of the answer, which Settings shows.
-      return answer({available:false,installed:true,version:parseMuseVersion(said),message:checked.error==="probe timed out"?"Muse Code did not answer `muse --version` in time. Press Refresh to check it again.":`Muse Code is installed, but \`muse --version\` failed${Number.isInteger(checked.code)?` with exit code ${checked.code}`:""}. Check its executable path, or install Muse Code again.`});
+      return answer({available:false,installed:true,version:parseMuseVersion(said),message:checked.error==="probe timed out"?"Muse Code did not answer `muse --version` in time. Press Refresh to check it again.":`Muse Code is installed, but \`muse --version\` failed${Number.isInteger(checked.code)?` with exit code ${checked.code}`:""}. Check its executable path, or install Muse Code again.`,found:{...this.#versionFound(instance,checked,versionCheckFailure(checked)),said:null}});
     }
     const version=parseMuseVersion(said),compatibility=harnessReleaseSupport("muse",version),known={installed:true,version,...(compatibility?{compatibility}:{})};
     // On its API key with no key, `muse serve` would list the models of the person's own `muse login`: it does not start.
@@ -1629,10 +1723,11 @@ export class AgentRuntimeManager{
     // Settings says what failed and to press its Refresh. A refused session start and a failure's advice (withProbeAdvice) say Muse's
     // own words (reason): the conversation has no Refresh, and its next message checks again (probe's starting).
     try{catalog=await this.#museCatalog(instance,version)}
-    catch(error){const reason=String(error?.message||error).trim().slice(0,400);return answer({...known,available:false,reason,message:`Muse Code could not list its models: ${/[.!?…]$/.test(reason)?reason:reason+"."} Press Refresh to check it again.`})}
+    catch(error){const reason=String(error?.message||error).trim().slice(0,400);return answer({...known,available:false,reason,message:`Muse Code could not list its models: ${/[.!?…]$/.test(reason)?reason:reason+"."} Press Refresh to check it again.`,found:error?.timedOutSeconds?{list:"timeout",seconds:error.timedOutSeconds}:{list:"failed",said:reason}})}
     const onKey=this.authMethod(instance)===HARNESS_API_KEY;
-    if(!catalog.models.length)return answer({...known,available:false,message:onKey?"Muse Code listed no models for the Meta Model API key. Check the key, then press Refresh.":"Muse Code listed no models. Sign in with muse login, then press Refresh."});
-    return answer({...known,available:true,message:onKey?"Muse Code runs on the Meta Model API key.":"Trebell Code cannot tell whether Muse Code is signed in until a turn runs. If you have not run muse login, press Sign in."});
+    const found={models:catalog.models.length};
+    if(!catalog.models.length)return answer({...known,available:false,found,message:onKey?"Muse Code listed no models for the Meta Model API key. Check the key, then press Refresh.":"Muse Code listed no models. Sign in with muse login, then press Refresh."});
+    return answer({...known,available:true,found,message:onKey?"Muse Code runs on the Meta Model API key.":"Trebell Code cannot tell whether Muse Code is signed in until a turn runs. If you have not run muse login, press Sign in."});
   }
   #museCatalogs=new Map();
   // The models Muse Code lists (readMuseModelCatalog), read once per profile as it is set (its binary, version, environment and
@@ -1647,7 +1742,7 @@ export class AgentRuntimeManager{
     if(current?.pending)return await current.pending;
     if(current&&!current.error)return current.value;
     if(current&&this.now()-current.at<PROBE_REUSE_MS)throw current.error;
-    const pending=readMuseModelCatalog({command,env:this.#statusEnv(this.childEnv(instance)),authMethod:this.authMethod(instance),cwd:process.cwd()}),entry={key,pending,value:cached?.value||null};
+    const pending=readMuseModelCatalog({command,env:this.#statusEnv(this.childEnv(instance)),authMethod:this.authMethod(instance),cwd:process.cwd(),slower:this.checkTime()}),entry={key,pending,value:cached?.value||null};
     this.#museCatalogs.set(instance.id,entry);
     try{
       const value=await pending;
@@ -1701,7 +1796,7 @@ export class AgentRuntimeManager{
     // Build lists them in its initialize answer, with its slash commands, which a new chat's menu shows before its thread exists.
     if(instance.kind==="cursor")return this.#acpModelList(instance,status,environmentId,"Cursor",()=>withAcpProbe({
       ...this.#acpProbeOptions(instance,environmentId),capabilities:{...defaultAcpClientCapabilities(),_meta:{parameterizedModelPicker:true}},
-    },async client=>cursorModelCatalog(await client.request("cursor/list_available_models",{},60_000))));
+    },async client=>cursorModelCatalog(await client.request("cursor/list_available_models",{},60_000*this.checkTime()))));
     if(instance.kind==="grok")return this.#acpModelList(instance,status,environmentId,"Grok Build",()=>withAcpProbe({
       ...this.#acpProbeOptions(instance,environmentId),meta:GROK_INITIALIZE_META,
     },(_client,initialized)=>({...grokModelCatalog(initialized),inventory:{commands:acpCommandsFromAvailable(initialized?._meta?.availableCommands,"grok")}})));
@@ -1735,7 +1830,7 @@ export class AgentRuntimeManager{
       command,args:instance.kind==="opencode"?["acp"]:this.acpArgs(instance,"supervised",cwd),cwd,env,spawnProcess,
       processCwd:instance.kind==="antigravity"&&local&&command?dirname(command):null,
       runTempRoot:instance.kind==="antigravity"&&local?acpRuntimeTempRoot(env,"antigravity"):null,
-      timeoutMs:instance.kind==="antigravity"?90_000:60_000,
+      timeoutMs:(instance.kind==="antigravity"?90_000:60_000)*this.checkTime(),
     };
   }
   // A throwaway OpenCode session's model option; the session is deleted afterwards (over ACP when OpenCode offers it,
@@ -1744,7 +1839,7 @@ export class AgentRuntimeManager{
     let sessionId=null,deleted=false;
     try{
       return await withAcpProbe(this.#acpProbeOptions(instance,environmentId),async(client,initialized)=>{
-        const opened=await acpProbeSession(client,initialized,{cwd:client.cwd,timeoutMs:60_000});
+        const opened=await acpProbeSession(client,initialized,{cwd:client.cwd,timeoutMs:60_000*this.checkTime()});
         sessionId=opened.sessionId;deleted=opened.deleted;
         return acpSessionModelCatalog(opened.setup,{provider:"opencode",agent:"OpenCode"});
       });
@@ -1788,7 +1883,7 @@ export class AgentRuntimeManager{
         if(this.authMethod(instance)===HARNESS_API_KEY?!this.harnessKeys(instance).ready:!(await antigravitySignInState({env:this.env,platform:this.platform})).signedIn){this.#antigravityRefreshes.delete(key);return}
         const folder=await mkdtemp(join(tmpdir(),"trebell-antigravity-models-")),options=this.#acpProbeOptions(instance,environmentId);
         try{
-          const {setup,more}=await withAcpProbe(options,(client,initialized)=>afterAntigravitySignIn(client,options.env,()=>acpProbeSession(client,initialized,{cwd:folder,timeoutMs:90_000,read:antigravityModelLevels})));
+          const {setup,more}=await withAcpProbe(options,(client,initialized)=>afterAntigravitySignIn(client,options.env,()=>acpProbeSession(client,initialized,{cwd:folder,timeoutMs:options.timeoutMs,read:antigravityModelLevels})));
           this.rememberAcpSessionModels(instance,setup,{environmentId,levels:more||{}});
         }finally{await rm(folder,{recursive:true,force:true,maxRetries:10,retryDelay:200}).catch(()=>{})}
       })().catch(error=>{
@@ -1809,7 +1904,7 @@ export class AgentRuntimeManager{
   claudeCapabilities(instance,{environmentId=undefined,cwd=null,withPlanUsage=true,fresh=false,maxAgeMs=undefined}={}){
     const profile=this.activeEnvironment(environmentId),spawnProcess=this.processSpawner(instance,environmentId);
     const settingsBaseUrl=spawnProcess?null:this.#claudeSettingsBaseUrl(instance);
-    return this.claudeCapabilitiesCache.load({command:this.executable(instance,{environmentId}),cwd,env:this.#statusEnv(this.childEnv(instance)),spawnProcess,scope:spawnProcess?String(profile?.id||""):"",withPlanUsage,...(settingsBaseUrl!=null?{settingsBaseUrl}:{})},{fresh,maxAgeMs});
+    return this.claudeCapabilitiesCache.load({command:this.executable(instance,{environmentId}),cwd,env:this.#statusEnv(this.childEnv(instance)),spawnProcess,scope:spawnProcess?String(profile?.id||""):"",withPlanUsage,timeoutMs:CLAUDE_CAPABILITIES_TIMEOUT_MS*this.checkTime(),...(settingsBaseUrl!=null?{settingsBaseUrl}:{})},{fresh,maxAgeMs});
   }
   // The environment Claude Code takes its API endpoint from: the profile's, with the ANTHROPIC_BASE_URL its settings set over it.
   #claudeEndpointEnv(instance){
@@ -1885,14 +1980,17 @@ export class AgentRuntimeManager{
       const status=checked[index],update=await this.#updateAdvisory(instance,status,{waitMs}).catch(()=>null);
       return update?{...status,update}:status;
     }));
-    const publicInstances=instances.map(instance=>{
-      const {environment,...safe}=instance;
-      // signIn: how the profile signs in, and for each provider whose key it can run on whether Trebell has one (never the key).
-      return {...safe,environmentKeys:Object.keys(environment||{}),approvedEnvironmentKeys:normalizeApprovedEnvironmentKeys(instance.approvedEnvironmentKeys),...(harnessTakesApiKey(instance.kind)?{signIn:this.authSummary(instance)}:{})};
-    });
+    const definitions=this.definitions().map(def=>this.#definition(def)),active=this.activeInstance();
+    return {selectedRuntime:this.activeRuntime(),selectedInstanceId:active.id,compatibleInstanceIds:this.compatibleInstanceIds(active),capabilities:this.capabilities(active),definitions,instances:instances.map(instance=>this.#shownInstance(instance)),statuses,installs:this.installs()};
+  }
+  #shownInstance(instance){
+    const {environment,...safe}=instance;
+    // signIn: how the profile signs in, and for each provider whose key it can run on whether Trebell has one (never the key).
+    return {...safe,environmentKeys:Object.keys(environment||{}),approvedEnvironmentKeys:normalizeApprovedEnvironmentKeys(instance.approvedEnvironmentKeys),...(harnessTakesApiKey(instance.kind)?{signIn:this.authSummary(instance)}:{})};
+  }
+  #definition(def){
     // What a new install runs; an update says its own command in its status's update.
-    const installCommand=id=>id==="muse"?museInstallCommand(this.platform):INSTALLABLE_PACKAGES[id]?shownCommand("npm",npmInstallArgs(INSTALLABLE_PACKAGES[id]),this.platform)+(id==="opencode"?" (OpenCode 1.x)":""):null;
-    const definitions=this.definitions().map(def=>({...def,installable:Boolean(this.installable(def.id)),packageName:INSTALLABLE_PACKAGES[def.id]||null,installCommand:installCommand(def.id),canAuthenticate:["codex","claude","cursor","grok","opencode","antigravity","muse"].includes(def.id),apiKey:harnessTakesApiKey(def.id)}));
-    const active=this.activeInstance();return {selectedRuntime:this.activeRuntime(),selectedInstanceId:active.id,compatibleInstanceIds:this.compatibleInstanceIds(active),capabilities:this.capabilities(active),definitions,instances:publicInstances,statuses,installs:this.installs()};
+    const installCommand=def.id==="muse"?museInstallCommand(this.platform):INSTALLABLE_PACKAGES[def.id]?shownCommand("npm",npmInstallArgs(INSTALLABLE_PACKAGES[def.id]),this.platform)+(def.id==="opencode"?" (OpenCode 1.x)":""):null;
+    return {...def,installable:Boolean(this.installable(def.id)),packageName:INSTALLABLE_PACKAGES[def.id]||null,installCommand,canAuthenticate:["codex","claude","cursor","grok","opencode","antigravity","muse"].includes(def.id),apiKey:harnessTakesApiKey(def.id)};
   }
 }

@@ -15,6 +15,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - 2026-12-24 (S2-asks): REQUEST-OPEN-01: a question Codex asks without stopping shows as a card that holds nothing up. Its answer goes into the turn that runs, or as the next message.
 - 2026-12-24 (S2-asks): REQUEST-KEPT-01: what an agent asked and what the person answered stays in its turn, with the choices there were, also after a reload.
 - 2026-12-24 (S2-asks): REQUEST-QUESTION-01: a question keeps its lines and its code, a choice can carry a sketch and is picked by its number, an answer of the person's own can run over several lines and take a pasted picture, and what was written for a question that goes away moves to the composer.
+- 2026-12-25 (S2-acp2): REQUEST-REFUSE-01: Grok Build and Antigravity take a message into a running turn now (COMPOSER-FOLLOW-01), so the note of a refusal goes there too.
 - 2026-12-24 (S2-asks): REQUEST-REFUSE-01: a refusal can say why, which the agent reads in every harness, or stop the turn. A message written while a card waits can be the refusal.
 - 2026-12-24 (S2-asks): REQUEST-APPROVAL-01: a card shows the command or the files with the lines that change for every harness, names what a screen does not draw, says how much of a long command and of a scrolling part is left, and lists the access Codex asks for.
 - 2026-12-24 (S2-asks): REQUEST-LEVEL-01 gives each access level one meaning in every harness, with what each harness is told. REQUEST-LEVEL-02 says what Auto lets pass and why it asks: Trebell no longer says yes to nearly everything that Cursor, Antigravity, OpenCode and Trebell Native ask about in Auto.
@@ -328,8 +329,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   | Claude Code | with the refusal's message |
   | OpenCode 1 and 2 | with the refusal's reason |
   | Muse Code | with the refusal, where Muse's choice takes one; else into the running turn |
-  | Codex | into the running turn, right after the refusal |
-  | Cursor, Grok Build, Antigravity | as the next message, once the turn ends |
+  | Codex, Grok Build, Antigravity | into the running turn, right after the refusal |
+  | Cursor, and an Antigravity server from before Google's own program | as the next message, once the turn ends |
 
 - **Rules:**
   - The agent always gets the refusal first. A note that cannot go into the turn any more waits in the queue as the next message, and one that cannot be sent at all says so in the thread.

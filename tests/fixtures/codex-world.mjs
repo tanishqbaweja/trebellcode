@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
 import { createGuiServer, offlineE2eFetch } from "../../src/gui-server.mjs";
 import { TrebellStateStore } from "../../src/trebell-state.mjs";
+import { harnessPrograms } from "./harness-programs.mjs";
 import { nextHello, openWindow, submissionEnd, submitOf } from "./next-window.mjs";
 
 const SERVER=fileURLToPath(new URL("./codex-app-server.mjs",import.meta.url));
@@ -23,29 +24,30 @@ const lines=async path=>(existsSync(path)?await readFile(path,"utf8"):"").split(
  * scenario: scripts ({words: steps}: the steps of a turn whose message holds the words; steps: any other's), models, pace (ms between two
  * pieces of text), configWarning (what it warns of in its settings) and the ways the stand-in can misbehave. A step is one of {say, phase}, {think: [parts]}, {run: command, output, ask},
  * {edit: path, ask}, {plan: [[words, status]]}, {propose: a plan in words}, {refuse: a command its own reviewer refuses, why}, {mcp: server, tool, progress: [words], output, hold}, {request, params, then}, {retry}, {fail}, {usage}, {tell, params}, {wait: name}, {stopped: true: the turn ends as one a hook stopped does}, {die}.
- * settings: Trebell's. options: more of createGuiServer's. cleanup: runs a function once the test ends.
+ * settings: Trebell's. programs: what the other harnesses' programs answer (harness-programs.mjs); none of them is there. options: more of createGuiServer's. cleanup: runs a function once the test ends.
  */
-export async function codexWorld(cleanup,scenario={},{settings={},options={}}={}){
+export async function codexWorld(cleanup,scenario={},{settings={},programs={},options={}}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-codex-world-")),cwd=join(root,"parser"),home=join(root,"home");
   for(const folder of [cwd,join(root,"codex-home")])await mkdir(folder,{recursive:true});
   await writeFile(join(cwd,"parser.js"),"export const offset=1;\n");
   const script=next=>writeFile(join(root,"scenario.json"),JSON.stringify(next));await script(scenario);
   const bin=join(root,process.platform==="win32"?"fake-codex.cmd":"fake-codex");
   await writeFile(bin,process.platform==="win32"?`@"${process.execPath}" "${SERVER}" "${root}" %*\r\n`:`#!/bin/sh\nexec "${process.execPath}" "${SERVER}" "${root}" "$@"\n`,{mode:0o755});
+  const others=harnessPrograms(programs,[bin]);
   const env={...process.env,TREBELL_HOME:home,CODEX_HOME:join(root,"codex-home"),TREBELL_CODEX_BIN:bin,TREBELL_GUI_MOCK:"",TREBELL_E2E_OFFLINE:"",TREBELL_HISTORY_DISABLE_CLAUDE:"1"};
   delete env.CLAUDE_CONFIG_DIR;
   const state=new TrebellStateStore(env);
   // Trebell Native is the app's harness throughout: a Codex thread runs in Codex all the same.
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",activeEnvironmentId:null,onboardingComplete:true,...settings});state.touchProject(cwd,{environmentId:null});state.close();
   const closes=[];let gui=null;
-  async function start(){const [port,appPort]=await Promise.all([freePort(),freePort()]);gui=await createGuiServer({port,appPort,mock:false,env,fetchFn:offlineE2eFetch(),...options});return gui}
+  async function start(){const [port,appPort]=await Promise.all([freePort(),freePort()]);gui=await createGuiServer({port,appPort,mock:false,env,fetchFn:offlineE2eFetch(),harnessRun:others.run,...options});return gui}
   await start();
   cleanup(async()=>{for(const close of closes)await close().catch(()=>{});await gui.close();await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100})});
   const socket=path=>gui.url.replace(/^http/,"ws")+path;
   const open=async({hello={...nextHello(PERSON),harnessSends:["codex"]},...more}={})=>{const window=await openWindow(socket("/api/agent/ws"),hello,more);closes.push(()=>window.close());return window};
   const draft=(id,target,patch={})=>submitOf({clientMessageId:id,target,harness:"codex",model:"gpt-6-astra",provider:null,permissionMode:"supervised",text:"Check parser.js",...patch});
   return {
-    root,cwd,home,env,script,open,draft,url:()=>gui.url,gui:()=>gui,project:{project:{path:cwd,environmentId:null}},
+    root,cwd,home,env,script,open,draft,programs:others,url:()=>gui.url,gui:()=>gui,project:{project:{path:cwd,environmentId:null}},
     release:name=>writeFile(join(root,"release-"+name),""),
     requests:async method=>(await lines(join(root,"requests.log"))).filter(entry=>!method||entry.method===method),
     answers:()=>lines(join(root,"answers.log")),

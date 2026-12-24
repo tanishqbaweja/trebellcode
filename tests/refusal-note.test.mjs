@@ -3,7 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
-import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attachAgentRelay } from "../src/agent-relay.mjs";
@@ -19,7 +19,7 @@ import { frameIssues } from "../src/ui-protocol/index.mjs";
 import { eventually, fakeOpenCode2Client } from "./fixtures/fake-opencode2-client.mjs";
 import { openWindow } from "./fixtures/next-window.mjs";
 import { claudeResult, scriptedClaudeSdk } from "./fixtures/scripted-claude-sdk.mjs";
-import { acpRelay, onCleanup, scriptedAcp } from "./fixtures/scripted-acp.mjs";
+import { acpRelay, onCleanup, scriptedAcp, select } from "./fixtures/scripted-acp.mjs";
 
 const NOTE="Use yarn here, not npm.",slow={timeout:60_000};
 const until=async(check,what,ms=20_000)=>{const end=Date.now()+ms;for(;;){const value=await check();if(value)return value;if(Date.now()>end)throw new Error("timed out waiting for "+what);await new Promise(resolve=>setTimeout(resolve,20))}};
@@ -76,10 +76,10 @@ test("REQUEST-REFUSE-01: Trebell Native's model reads the person's note with the
 test("REQUEST-REFUSE-01: a harness that takes no reason with a refusal gets the refusal first and the note as the next message, and a stop with it ends the turn",slow,async t=>{
   const options=[{optionId:"once",name:"Allow",kind:"allow_once"},{optionId:"no",name:"Reject",kind:"reject_once"}],request={request:{method:"session/request_permission",params:{sessionId:"$sessionId",toolCall:{toolCallId:"c1",title:"npm test",kind:"execute",rawInput:{command:"npm test"}},options}}};
   const say=text=>({update:{sessionUpdate:"agent_message_chunk",content:{type:"text",text}}});
-  const fx=await scriptedAcp(t,{cancels:true,initialize:{protocolVersion:1,agentCapabilities:{}},sessionNew:{sessionId:"s-1",models:{currentModelId:"grok-build",availableModels:[]}},prompts:[{steps:[request,say("I skip it.")]},{steps:[say("With yarn, then.")]},{steps:[request,{waitForRelease:true}]}]});
+  const fx=await scriptedAcp(t,{cancels:true,initialize:{protocolVersion:1,agentCapabilities:{}},sessionNew:{sessionId:"s-1",configOptions:[select("mode","mode","agent",["agent","plan","ask"]),select("model","model","default",[["default","Auto"]])]},prompts:[{steps:[request,say("I skip it.")]},{steps:[say("With yarn, then.")]},{steps:[request,{waitForRelease:true}]}]});
   // The server starts the queue of a harness it sends to, as it does for the new UI.
-  const sends={submitServices:{models:()=>({models:[]})},harnessTextSegments:["grok"],harnessSends:["grok"]};
-  const {ws,rpc,threadStore}=await acpRelay(t,"grok",fx,sends),answers=[{decision:"decline",note:NOTE},{decision:"decline",stop:true}],asked=[];
+  const sends={submitServices:{models:()=>({models:[]})},harnessTextSegments:["cursor"],harnessSends:["cursor"]};
+  const {ws,rpc,threadStore}=await acpRelay(t,"cursor",fx,sends),answers=[{decision:"decline",note:NOTE},{decision:"decline",stop:true}],asked=[];
   ws.on("message",raw=>{const message=JSON.parse(String(raw));if(message.method==="item/tool/requestApproval"){asked.push(message.params);ws.send(JSON.stringify({id:message.id,result:answers.shift()}))}});
   const {thread}=await rpc("thread/start",{cwd:fx.root,approvalPolicy:"on-request",sandbox:"workspace-write"}),prompts=async()=>(await fx.log()).filter(entry=>entry.method==="session/prompt");
   await rpc("turn/start",{threadId:thread.id,input:[{type:"text",text:"Run the tests"}]});
@@ -93,6 +93,19 @@ test("REQUEST-REFUSE-01: a harness that takes no reason with a refusal gets the 
   await until(()=>status()&&status()!=="inProgress","the stopped turn's end");
   assert.equal(status(),"cancelled");assert.ok((await fx.log()).some(entry=>entry.method==="session/cancel"));
   assert.equal((await prompts()).length,3,"nothing more is sent");
+});
+
+test("REQUEST-REFUSE-01: a harness that takes messages into a running turn gets the refusal first and the note right after it, in the same turn",slow,async t=>{
+  const options=[{optionId:"once",name:"Allow",kind:"allow_once"},{optionId:"no",name:"Reject",kind:"reject_once"}],request={request:{method:"session/request_permission",params:{sessionId:"$sessionId",toolCall:{toolCallId:"c1",title:"npm test",kind:"execute",rawInput:{command:"npm test"}},options}}};
+  const fx=await scriptedAcp(t,{initialize:{protocolVersion:1,agentCapabilities:{}},sessionNew:{sessionId:"s-1",models:{currentModelId:"grok-build",availableModels:[]}},prompts:[{steps:[request,{waitForRelease:true}]}]});
+  const {ws,rpc,threadStore}=await acpRelay(t,"grok",fx,{submitServices:{models:()=>({models:[]})},harnessTextSegments:["grok"],harnessSends:["grok"]});
+  ws.on("message",raw=>{const message=JSON.parse(String(raw));if(message.method==="item/tool/requestApproval")ws.send(JSON.stringify({id:message.id,result:{decision:"decline",note:NOTE}}))});
+  const {thread}=await rpc("thread/start",{cwd:fx.root,approvalPolicy:"on-request",sandbox:"workspace-write"});await rpc("turn/start",{threadId:thread.id,input:[{type:"text",text:"Run the tests"}]});
+  await until(async()=>(await fx.log()).some(entry=>entry.method==="_x.ai/interject"),"the note in the turn");
+  const log=await fx.log(),answered=log.findIndex(entry=>entry.reply==="session/request_permission"),told=log.findIndex(entry=>entry.method==="_x.ai/interject");
+  assert.equal(log[answered].message.outcome.optionId,"no");assert.ok(answered<told);assert.equal(log[told].params.text,NOTE);
+  await writeFile(join(fx.root,"scenario.json.released"),"");await until(()=>threadStore.get(thread.id).turns[0]?.status==="completed","the turn's end");
+  assert.equal(threadStore.get(thread.id).turns.length,1);assert.equal((await fx.log()).filter(entry=>entry.method==="session/prompt").length,1);
 });
 
 test("REQUEST-REFUSE-01: Claude Code's and OpenCode's agents read the note in the refusal's own words",async()=>{

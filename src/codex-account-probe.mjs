@@ -1,4 +1,4 @@
-import spawn from "cross-spawn";
+import { endProcessTree } from "./end-process-tree.mjs";
 import { TREBELL_VERSION } from "./version.mjs";
 import { signInNeeded } from "./harness-status-words.mjs";
 
@@ -97,21 +97,8 @@ export function codexVersionFromUserAgent(userAgent) {
 
 async function terminate(child, platform) {
   if (!child) return;
-  if (platform === "win32" && child.pid) {
-    await new Promise(resolve => {
-      let settled = false;
-      const done = () => { if (!settled) { settled = true; resolve(); } };
-      try {
-        const killer = spawn("taskkill", ["/PID", String(child.pid), "/T", "/F"], { windowsHide: true, stdio: "ignore" });
-        killer.once("exit", done);
-        killer.once("error", done);
-        setTimeout(done, 3000).unref?.();
-      } catch { done(); }
-    });
-    return;
-  }
-  try { child.stdin?.end(); } catch {}
-  try { child.kill(); } catch {}
+  if (platform !== "win32") try { child.stdin?.end(); } catch {}
+  await endProcessTree(child, { platform });
 }
 
 // Starts `codex app-server` on stdio through `spawnAppServer(args)` (local or remote), runs initialize/initialized and
@@ -174,7 +161,7 @@ export async function readCodexAccount({ spawnAppServer, clientVersion = TREBELL
     return { userAgent: initialize?.userAgent || null, version: codexVersionFromUserAgent(initialize?.userAgent), account };
   })();
   // Out of time, in words a person reads on the Codex row: whether Codex had started (its initialize answered) and how long it was given.
-  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`Codex did not ${awaiting === "account/read" ? "answer" : "start"} within ${waitInWords(timeoutMs)}`)), timeoutMs); });
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error(`Codex did not ${awaiting === "account/read" ? "answer" : "start"} within ${waitInWords(timeoutMs)}`), { timedOut: true })), timeoutMs); });
   try {
     return await Promise.race([work, timeout, finished]);
   } finally {

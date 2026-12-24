@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { claudeUsageResponseToLimits } from "./agent-usage-limits.mjs";
 import { adminMcpFilePresent } from "./claude-managed-mcp.mjs";
+import { plainModelId } from "./claude-notes.mjs";
 import { resolveWindowsCommandShim } from "./windows-command-shim.mjs";
 
 // The capability read. Claude Code, started through its Agent SDK, answers the SDK's initialize request with its models, slash
@@ -247,16 +248,28 @@ export function claudeSlashCommands(list){
 }
 
 const CLAUDE_EFFORTS=new Set(["low","medium","high","xhigh","max"]);
+// Whether a model can answer without thinking first, by Claude Code's documentation (code.claude.com/docs/en/model-config, 2026-12-24): not
+// from Opus 5.5, Sonnet 5.5 and Haiku 5.5 on, nor the Fable models. One it does not speak of is not offered it.
+function canSkipThinking(id){
+  const [,major,minor="0"]=/^claude-(?:opus|sonnet|haiku)-(\d+)(?:-(\d+))?$/.exec(plainModelId(id))??[];
+  return major!==undefined&&(Number(major)<5||Number(major)===5&&Number(minor)<5);
+}
+// Ultracode: Claude Code plans a large task and spreads it over many agents by itself. A setting, not a level, for the models with Extra high.
+const ULTRACODE=Object.freeze({id:"ultracode",label:"Ultracode",type:"boolean",defaultValue:"false"});
 // Model rows as the Claude Code initialize answer lists them; "default" is Claude Code's own default model.
 export function claudeModelCatalog(probe){
   const rows=(Array.isArray(probe?.models)?probe.models:[]).filter(row=>row&&typeof row.value==="string"&&row.value.trim());
+  // Claude Code marks the models that have Auto. One that marks none is too old to say.
+  const saysAuto=rows.some(row=>row.supportsAutoMode===true);
   const metadata=rows.map(row=>{
     const efforts=(Array.isArray(row.supportedEffortLevels)?row.supportedEffortLevels:[]).filter(value=>CLAUDE_EFFORTS.has(value));
     return {
       id:row.value,name:String(row.displayName||row.value),provider:"claude",agent:"Claude Code",
       ...(row.description?{description:String(row.description)}:{}),
       ...(row.resolvedModel?{resolvedModel:String(row.resolvedModel)}:{}),
-      supportedReasoningEfforts:efforts,
+      supportedReasoningEfforts:[...(canSkipThinking(row.resolvedModel||row.value)?["none"]:[]),...efforts],
+      ...(efforts.includes("xhigh")?{modelOptions:[ULTRACODE]}:{}),
+      ...(saysAuto&&row.supportsAutoMode!==true?{asksInAuto:true}:{}),
       supportsFastMode:row.supportsFastMode===true,
       ...(row.supportsFastMode===true?{supportedServiceTiers:["fast"]}:{}),
     };

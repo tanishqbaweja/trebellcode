@@ -107,6 +107,12 @@
   font-size: var(--fs-small);
 }
 
+/* What a section says beside its name, where no window stands around it. */
+.aside {
+  display: flex;
+  justify-content: flex-end;
+}
+
 .differ > button,
 .link,
 .back,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { harnessStatus } from "./harnesses.mjs";
 import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT } from "../model-options.mjs";
 
 // What the new UI shares with the classic UI beside the sockets (WIRE-COEXIST-01, WIRE-COEXIST-02, WIRE-COEXIST-04): the values it
@@ -39,6 +40,8 @@ export const bootstrapResult=z.object({
   providerReady:z.boolean(),
   onboardingComplete:z.boolean().optional(),
   version:z.string().min(1),
+  // What is known of the app's default harness; null for one that runs in another environment, and none from an older server.
+  harnessStatus:harnessStatus.nullable().optional(),
 });
 
 // The new UI's own keys in the browser's storage, each starting with trebell-next: (WIRE-COEXIST-01), by the part after it.

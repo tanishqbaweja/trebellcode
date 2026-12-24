@@ -11,7 +11,7 @@ import { stepCall } from "./step-meaning.mjs";
 // limit the turn waits for. The relay files it as a call that has finished, which is how the classic card shows a row, under an id that
 // starts so (ClaudeAgentSession's notices, AcpAgentSession's). It is no work of the turn's: the new UI shows it as a notice, which stays in view.
 const NOTICE_IDS=["claude-notice:","harness-notice:","usage-limit:"];
-const isNotice=item=>item.type==="dynamicToolCall"&&item.namespace==="agent"&&NOTICE_IDS.some(prefix=>String(item.id).startsWith(prefix));
+export const isNoticeItem=item=>item.type==="dynamicToolCall"&&item.namespace==="agent"&&NOTICE_IDS.some(prefix=>String(item.id).startsWith(prefix));
 // It is a warning when it holds the person's message or the turn up, as the harness marks its own (level) and as a usage limit does.
 const noticeTone=item=>String(item.id).startsWith("usage-limit:")||["warning","error"].includes(item.rawOutput?.level)?"warning":"info";
 
@@ -38,7 +38,7 @@ export function timelineItem(item){
   if(!item||typeof item!=="object")return item;
   // A question an agent asked the person, stored with their answer on the harness's own call for it or as an item of its own.
   if(item.asked)return questionItem(item);
-  if(isNotice(item))return {type:"notice",id:item.id,title:String(item.tool||""),tone:noticeTone(item)};
+  if(isNoticeItem(item))return {type:"notice",id:item.id,title:String(item.tool||""),tone:noticeTone(item)};
   if(!isStoredList(item))return stepCall(withChanges(withCommand(item)));
   if(item.status!=="failed")return null;
   return stepCall({type:"dynamicToolCall",id:item.id,namespace:"agent",tool:"TodoWrite",arguments:item.rawInput,status:"failed",contentItems:null,success:false,rawOutput:item.rawOutput});

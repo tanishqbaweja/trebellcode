@@ -27,6 +27,8 @@ export interface NativeModels {
   readonly state: ModelsState;
   /** Another harness's list. The settings' provider is not the owner of it. */
   readonly relay?: boolean;
+  /** The harness's profile it was read of, by which its state is known (harness/status.ts). */
+  readonly profile?: string | null;
   /** The harness's own agents and commands, where it lists some. */
   readonly agents?: readonly HarnessEntry[];
   readonly commands?: readonly HarnessEntry[];

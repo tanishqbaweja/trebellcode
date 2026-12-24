@@ -1,6 +1,6 @@
-// A steer is a "now" message, which cancels the root turn's running tool calls, and a subagent the turn runs in the foreground is one
-// of them. The session first moves each such subagent to the background, for at most 8 s from the steer (STEER_HOLD_MS), so
-// typing into a running Claude turn no longer ends the subagent it was waiting on.
+// A steer is a "now" message, which cancels the root turn's running tool calls, and a subagent or a command the turn waits on is one of
+// them. The session first moves each such call to the background, for at most 8 s from the steer (STEER_HOLD_MS), so typing into a running
+// Claude turn ends neither, and Claude reads the message at once. Re-pinned: a command used to be cut off by the message.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { ClaudeAgentSession } from "../src/claude-agent-session.mjs";
@@ -28,7 +28,7 @@ function session(sdk){
 }
 const launched=claude=>()=>claude.updates.some(update=>update.toolCallId==="toolu_nested");
 
-test("a steer first moves the subagent the turn waits on to the background, then reaches the turn, and moves it only once",async()=>{
+test("a steer first moves the subagent and the command the turn waits on to the background, then reaches the turn, and moves each only once",async()=>{
   let first=null;const steers=[];
   const {sdk,calls}=scriptedClaudeSdk({control:{backgroundTasks:moved},turn:({message,index,emit})=>{
     if(index===0){first=launch({message,emit});return}
@@ -41,9 +41,9 @@ test("a steer first moves the subagent the turn waits on to the background, then
   const running=claude.prompt([{type:"text",text:"Review the parser"}]);
   await until(launched(claude));
   assert.deepEqual(await claude.steer([{type:"text",text:"Use tabs"}]),{accepted:true,pending:0});
-  assert.deepEqual(steps(calls[0]),["input:next","backgroundTasks:toolu_x","input:now"],"only the root's foreground subagent, before the steer");
+  assert.deepEqual(steps(calls[0]),["input:next","backgroundTasks:toolu_x","backgroundTasks:toolu_cmd","input:now"],"only what the root turn waits on, before the steer");
   await claude.steer([{type:"text",text:"And keep the tests"}]);
-  assert.deepEqual(steps(calls[0]),["input:next","backgroundTasks:toolu_x","input:now","input:now"],"Claude Code answered its call, so it is not moved again");
+  assert.deepEqual(steps(calls[0]),["input:next","backgroundTasks:toolu_x","backgroundTasks:toolu_cmd","input:now","input:now"],"Claude Code answered both calls, so neither is moved again");
   const outcome=await running;
   assert.equal(outcome.stopReason,"end_turn");assert.equal(outcome.providerMessageId,"assistant-steered");
   await claude.close();
@@ -59,10 +59,10 @@ test("a subagent move that hangs holds the steer at most 8 seconds",async t=>{
   let sent=false;const steering=claude.steer([{type:"text",text:"Use tabs"}]).then(result=>{sent=true;return result});
   await until(()=>steps(calls[0]).includes("backgroundTasks:toolu_x"));
   t.mock.timers.tick(7_999);await tick();
-  assert.equal(sent,false);assert.deepEqual(steps(calls[0]),["input:next","backgroundTasks:toolu_x"],"the steer waits for the move");
+  assert.equal(sent,false);assert.deepEqual(steps(calls[0]),["input:next","backgroundTasks:toolu_x","backgroundTasks:toolu_cmd"],"the steer waits for the moves");
   t.mock.timers.tick(1);
   assert.deepEqual(await steering,{accepted:true,pending:0});
-  assert.deepEqual(steps(calls[0]),["input:next","backgroundTasks:toolu_x","input:now"],"and goes after 8 s all the same");
+  assert.deepEqual(steps(calls[0]),["input:next","backgroundTasks:toolu_x","backgroundTasks:toolu_cmd","input:now"],"and goes after 8 s all the same");
   await claude.close();
 });
 
@@ -72,7 +72,7 @@ test("a move Claude Code refuses, with background tasks turned off, does not hol
   void claude.prompt([{type:"text",text:"Review the parser"}]).catch(()=>{});
   await until(launched(claude));
   assert.deepEqual(await claude.steer([{type:"text",text:"Use tabs"}]),{accepted:true,pending:0});
-  assert.deepEqual(steps(calls[0]),["input:next","backgroundTasks:toolu_x","input:now"]);
+  assert.deepEqual(steps(calls[0]),["input:next","backgroundTasks:toolu_x","backgroundTasks:toolu_cmd","input:now"]);
   await claude.close();
 });
 
@@ -87,6 +87,6 @@ test("a turn that ends while its subagent moves takes no steer, so the message n
   await until(launched(claude));
   await assert.rejects(claude.steer([{type:"text",text:"Use tabs"}]),/Claude Code has no running turn to steer\./);
   assert.equal((await running).stopReason,"end_turn");
-  assert.deepEqual(steps(calls[0]),["input:next","backgroundTasks:toolu_x"],"nothing was sent into the ended turn");
+  assert.deepEqual(steps(calls[0]),["input:next","backgroundTasks:toolu_x","backgroundTasks:toolu_cmd"],"nothing was sent into the ended turn");
   await claude.close();
 });

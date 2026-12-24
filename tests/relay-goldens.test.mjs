@@ -35,7 +35,7 @@ async function assertGoldenWithNextWindow(t,name,scenario){
   const record=await recordRelayTurn(t,scenario,{nextWindow:true});
   await assertMatchesGolden(name,record);
   const {hello,reads}=record.next;
-  assert.deepEqual(hello.result?.features,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess"],"the new UI's window says hello: "+JSON.stringify(hello));
+  assert.deepEqual(hello.result?.features,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses","jobs"],"the new UI's window says hello: "+JSON.stringify(hello));
   for(const {method,params:_params,...answer} of reads)assert.deepEqual(frameIssues({id:1,...answer},{from:"server",method}),[],method);
   return record;
 }

@@ -2,6 +2,7 @@ import { useEffect, useMemo } from "react";
 import { create, useStore } from "zustand";
 import { LOADING_MODELS, nativeModelsOf, type NativeModels } from "../composer/catalog";
 import type { ComposerRuntime } from "../composer/saved-picks";
+import { learnStatus, useStatus } from "../harness/status";
 import { setup } from "../socket/bootstrap";
 import { useTrebell } from "../store/store";
 
@@ -32,17 +33,19 @@ async function readHarnessModels(harness: ComposerRuntime, profile: string | nul
   try {
     const query = new URLSearchParams({ harness, ...(profile ? { profile } : {}) });
     const response = await fetch(`/api/models?${query.toString()}`, { cache: "no-store", headers: { accept: "application/json" } });
-    models = nativeModelsOf(await response.json().catch(() => null), response.ok, of);
+    const answer = await response.json().catch(() => null) as { readonly status?: unknown } | null;
+    models = { ...nativeModelsOf(answer, response.ok, of), profile: learnStatus(answer?.status)?.id ?? null };
   } catch (error) {
     models = nativeModelsOf({ error: error instanceof Error ? error.message : null }, false, of);
   } finally {
     reading.delete(key);
   }
-  useLists.setState({ [key]: { models: ready && models.state.state !== "ready" ? held.models : models, readAtMs: Date.now(), change } });
+  useLists.setState({ [key]: { models: ready && models.state.state !== "ready" ? { ...held.models, profile: models.profile ?? held.models.profile ?? null } : models, readAtMs: Date.now(), change } });
 }
 
 /**
- * The list for a composer that shows this harness and profile. A failed one is tried again once the app has checked its setup again.
+ * The list for a composer that shows this harness and profile. A failed one is tried again once the app has checked its setup again, or once
+ * the harness is ready.
  * profile: null for the harness's own, undefined while the thread's is not known yet, so no other profile is asked in its place.
  */
 export function useHarnessModels(harness: ComposerRuntime, profile: string | null | undefined): NativeModels {
@@ -51,7 +54,8 @@ export function useHarnessModels(harness: ComposerRuntime, profile: string | nul
   const provider = useStore(setup, state => state.provider);
   const change = useTrebell(state => state.modelChanges[harness] ?? 0);
   const wanted = harness !== "native" && profile !== undefined && refresh !== "checking";
-  useEffect(() => { if (wanted) void readHarnessModels(harness, profile, change); }, [wanted, harness, profile, refresh, change]);
   const models = useLists(state => state[keyOf(harness, profile)]?.models ?? LOADING_MODELS);
+  const works = useStatus(models.profile)?.state === "ready";
+  useEffect(() => { if (wanted) void readHarnessModels(harness, profile, change); }, [wanted, harness, profile, refresh, change, works]);
   return useMemo(() => ({ ...models, provider }), [models, provider]);
 }

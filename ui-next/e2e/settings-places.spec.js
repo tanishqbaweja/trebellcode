@@ -67,7 +67,7 @@ test("SETTINGS-SOURCE-01 a, b and c, SETTINGS-ACCESS-01: a setting a project can
 test("SETTINGS-PROJECTS-01 a to d, SETTINGS-ACCESS-01 d: Projects opens on the project used last, what it has for itself stands first, a system's value counts in its projects, and the start screen follows at once",async({page})=>{
   await app(page,async({posts,ids,sources,start})=>{
     await start();const access=hook(page,"composer.access");await expect(access).toHaveText(/Supervised/);await openSection(page,"projects");
-    await expect(hook(page,"projects.pick")).toHaveAttribute("data-tb-project",ids.parser);const all=["access.level","git.style","git.templates","git.merge","git.pull"];expect((await groups(page)).slice(1).sort()).toEqual([...all,"general"].sort());
+    await expect(hook(page,"projects.pick")).toHaveAttribute("data-tb-project",ids.parser);const all=["harness.use","access.level","git.style","git.templates","git.merge","git.pull"];expect((await groups(page)).slice(1).sort()).toEqual([...all,"general"].sort());
     await expect(source(page,"access.level")).toHaveText("As Trebell Code comes");await pick(page,"access.level",/^Auto(?!-)/);await expect(source(page,"access.level")).toHaveText("Set for parser");await expect(control(page,"access.level")).toBeFocused();
     expect((await groups(page)).slice(1,4)).toEqual(["own","access.level","general"]);await expect.poll(()=>posts).toEqual([{projectId:ids.parser,patch:{defaultPermissionMode:"auto"},resetKeys:[]}]);
     await page.keyboard.press("Escape");await expect(access).toHaveText(/Auto/);await expect(access).not.toHaveText(/Auto-accept/);await openSection(page,"projects");

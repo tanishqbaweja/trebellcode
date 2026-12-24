@@ -1,0 +1,74 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { HARNESS_NOTES, HARNESS_REASONS, HARNESS_STATES } from "../../../../src/ui-protocol/harnesses.mjs";
+import { harnessChanged, learnStatus, notReady, useKnown, type HarnessStatus } from "../../harness/status";
+import { stateAbout, stateWord } from "../../harness/words";
+import { isOwn, nameOf, PROJECT_SETTINGS, rowName, SETTINGS, type ValueSetting } from "../table";
+import { rowOf, rowOfAll, speaksFor, versionNumber } from "./row";
+
+// What a harness's row says (HARNESS-LIST-01, HARNESS-STATE-01) and its switch (HARNESS-USE-01), as the window works them out.
+const status = (more: Partial<HarnessStatus>): HarnessStatus => ({ id: "claude-default", kind: "claude", state: "ready", why: null, note: null, checking: false, checkedAtMs: 1, available: true, authenticated: true, ...more });
+const line = (more: Partial<HarnessStatus>) => { const { mark, words, version, newer, runsOn, action } = rowOf(status(more)); return [mark, words, version, newer, runsOn && ("name" in runsOn ? runsOn.name : runsOn.words), action?.does ?? null]; };
+
+test("HARNESS-STATE-01: every state has its word, its mark and the one action that helps, and only a sign-in that was read as missing offers Sign in", () => {
+  const drawn = Object.fromEntries(HARNESS_STATES.map(state => [state, [stateWord({ state }), rowOf(status({ state })).mark, rowOf(status({ state })).action?.does ?? null]]));
+  assert.deepEqual(drawn, {
+    off: ["Off", "empty", null], checking: ["Checking", "working", null], "not-installed": ["Not installed", "empty", "install"], installing: ["Installing", "working", null], "signed-out": ["Signed out", "needs", "signIn"],
+    "signing-in": ["Signing in", "working", null], "no-key": ["No API key", "needs", "addKey"], "key-refused": ["Key refused", "failed", "replaceKey"], "wrong-version": ["This version does not work here", "failed", "refresh"],
+    starting: ["Starting", "working", "refresh"], "no-models": ["No models", "needs", "refresh"], "not-answering": ["Not answering", "failed", "refresh"], ready: ["Ready", "done", null],
+  });
+});
+
+test("HARNESS-STATE-01: each reason and each note has its sentence, what the program said stands under it, and what this window has no words for is told in the server's", () => {
+  const about = (more: Partial<HarnessStatus>) => stateAbout(status(more), "OpenCode", null);
+  for (const why of HARNESS_REASONS) assert.ok(about({ state: "not-answering", why, seconds: 10 }).words, why);
+  assert.deepEqual(about({ state: "not-answering", why: "timed-out", seconds: 1 }), { words: "OpenCode did not answer in 1 second. A slow computer can need longer.", said: null });
+  assert.deepEqual(about({ state: "not-answering", why: "ended", said: "Error: no such file" }), { words: "OpenCode stopped with an error when it was checked.", said: "Error: no such file" });
+  assert.deepEqual(HARNESS_NOTES.map(note => about({ note, detail: "Your key moved to Models." })).map(({ words, said }) => [words !== null, said]), [[true, null], [true, null], [true, null], [false, "Your key moved to Models."]]);
+  assert.deepEqual([about({}), about({ state: "checking", detail: "x" }), about({ state: "wrong-version", detail: "OpenCode 3 is not supported yet." })], [{ words: null, said: null }, { words: null, said: null }, { words: null, said: "OpenCode 3 is not supported yet." }]);
+  assert.equal(about({ state: "sleeping" as "off", why: "tired" as "ended", detail: "It sleeps." }).said, "It sleeps.");
+  assert.equal(stateAbout(status({ state: "key-refused", said: "Incorrect API key" }), "Codex", "OpenAI API").words, "OpenAI API refused the saved key.");
+});
+
+test("HARNESS-LIST-01: a row has the version's number, what the harness runs on without a mail address, and Update only for a version Trebell Code can put in place", () => {
+  assert.deepEqual(["2.1.330 (Claude Code)", "codex-cli 0.181.0", "2026.12.15-1a2b3c", "grok 1.0.41 (abc)", "", null].map(versionNumber), ["2.1.330", "0.181.0", "2026.12.15-1a2b3c", "1.0.41", null, null]);
+  assert.deepEqual(line({ version: "0.181.0", account: { label: "ChatGPT Plus" }, update: { latest: "0.183.0", newer: true, canUpdate: true } }), ["done", "Ready", "0.181.0", null, "ChatGPT Plus", "update"]);
+  assert.deepEqual(line({ version: "0.181.0", account: { label: "sam@example.com" }, update: { latest: "0.183.0", newer: true, canUpdate: false } }), ["done", "Ready", "0.181.0", "0.183.0", "Signed in", null]);
+  assert.deepEqual([line({ account: { connectedProviders: 1 } })[4], line({ account: { connectedProviders: 3 } })[4], line({ note: "own-endpoint", authenticated: null })[4], line({ authenticated: null })[4]], ["1 provider", "3 providers", "An address of your own", null]);
+  // A harness that is not ready keeps its own next step, whatever is newer.
+  assert.deepEqual(line({ state: "signed-out", version: "1.0.0", update: { latest: "1.1.0", newer: true, canUpdate: true } }).slice(3), ["1.1.0", null, "signIn"]);
+});
+
+test("HARNESS-LIST-01 e: a harness with several profiles counts the ready ones of those that are on, and what one of them needs is not its row's to do", () => {
+  const work = status({ id: "work", state: "signed-out", authenticated: false }), off = status({ id: "old", state: "off" });
+  const { words, mark, action } = rowOfAll([status({}), work, off]);
+  assert.deepEqual([words, mark, action], ["1 of 2 profiles ready", "done", null]);
+  assert.deepEqual([rowOfAll([work, status({ id: "b", state: "no-key" })]).mark, rowOfAll([work, off]).words, speaksFor([work, status({})])?.id], ["needs", "Signed out", "claude-default"]);
+  assert.equal(rowOfAll([status({ state: "not-installed" }), status({ id: "b", state: "not-installed" })]).action?.does, "install");
+});
+
+test("WIRE-HARNESS-01: a status the server sends takes the place of the one before, a list that changed is counted, and anything else changes nothing", () => {
+  const before = useKnown.getState().lists;
+  harnessChanged({ status: status({ state: "starting" }) });
+  harnessChanged({ status: { id: "claude-default" } });
+  harnessChanged(null);
+  assert.deepEqual([useKnown.getState().of["claude-default"]?.state, useKnown.getState().lists], ["starting", before]);
+  harnessChanged({ list: true });
+  assert.equal(useKnown.getState().lists, before + 1);
+  assert.deepEqual([learnStatus(undefined), notReady(null), notReady(status({})), notReady(status({ state: "checking" })), notReady(status({ state: "off" })), notReady(status({ state: "no-key" }))], [null, false, false, false, false, true]);
+});
+
+test("HARNESS-USE-01: each harness but Trebell Native has its switch, all of them make one list, and a project has them as one setting", () => {
+  const own = SETTINGS.filter((setting): setting is ValueSetting => rowName(setting) === "harness.use" && !isOwn(setting));
+  assert.deepEqual(own.map(nameOf), ["Use Codex", "Use Claude Code", "Use Cursor", "Use Grok Build", "Use OpenCode", "Use Antigravity", "Use Muse Code"]);
+  const cursor = own.find(({ of }) => of === "cursor")!, change = cursor.change(false);
+  assert.ok(typeof change === "function" && cursor.follow);
+  assert.deepEqual([change({ harnessesOff: ["muse"] }), change({}), cursor.read({ harnessesOff: ["cursor"] }), cursor.read({})], [{ harnessesOff: ["cursor", "muse"] }, { harnessesOff: ["cursor"] }, false, true]);
+  // One harness follows the general list again: the rest of the place's own list stays, and one that says nothing of its own any more goes.
+  assert.deepEqual([cursor.follow({ harnessesOff: ["cursor", "muse"] }, {}), cursor.follow({ harnessesOff: ["cursor"] }, {}), cursor.follow({ harnessesOff: ["muse"] }, { harnessesOff: ["cursor", "muse"] })],
+    [{ harnessesOff: ["muse"] }, { harnessesOff: undefined }, { harnessesOff: undefined }]);
+  const all = PROJECT_SETTINGS.filter(setting => setting.project?.includes("harnessesOff"));
+  assert.deepEqual(all.map(({ id }) => id), ["harness.use"]);
+  assert.ok(!isOwn(all[0]!));
+  assert.deepEqual((all[0] as ValueSetting).change({ codex: true, claude: false, cursor: true, grok: true, opencode: true, antigravity: true, muse: false }), { harnessesOff: ["claude", "muse"] });
+});
