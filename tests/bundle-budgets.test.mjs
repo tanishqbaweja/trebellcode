@@ -254,7 +254,11 @@ test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
 // Set each limit to that measurement plus 5%, without rounding the allowance up.
 // 2026-12-24: with the threads of every harness in, and the gallery and the icon weights nobody sees out, the first load measures 492.5 /
 // 156.8 KB, within its limit, and the lazy app JS 458.6 / 152.8 KB. Its limit goes down to that plus 5%.
-const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:37.59,gzipKB:9.345},lazyJs:{rawKB:481.53,gzipKB:160.44}};
+// 2026-12-24: what a step shows, the access levels with their approval cards, kept questions, proposed plans and a turn's limits take the
+// lazy app JS to 586.7 / 199.5 KB, 65.9 / 23.8 KB of it the colours of code, which the first opened step loads, and the first load's CSS
+// from 36.5 / 9.1 to 38.9 / 9.5 KB, the approval card's. Both limits rise by that growth. The first load's JS came to 514.2 / 163.6 KB
+// and went back to 482.6 / 155.5 KB with every string put where it is used, so its limit stays.
+const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:39.99,gzipKB:9.745},lazyJs:{rawKB:609.63,gzipKB:207.14}};
 const nextBuildDir=join(repoRoot,".trebell-budgets-next"),nextOutDir=join(nextBuildDir,"ui-next-dist");
 
 test("B11-next: the new UI's bundle stays within its budget",{timeout:240_000},async()=>{
