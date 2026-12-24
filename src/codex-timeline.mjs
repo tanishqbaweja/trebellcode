@@ -145,6 +145,11 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
     expected={};
   }
   const phase=value=>{turn.phase=value;return inTurn("trebell/turn/phase",{phase:value})};
+  // The turn goes on with another model, picked by the person or by Codex: the line of the turn says so at once.
+  function another(model,modelLabel){
+    turn.model=text(model);turn.modelLabel=modelLabel;const said=phase(turn.phase??{kind:"working",startedAtMs:turn.startedAtMs});
+    return [{...said,params:{...said.params,model:turn.model,modelLabel}}];
+  }
   const running=id=>turn!==null&&turn.status==="inProgress"&&turn.id===text(id);
   // A request Codex sends again by itself (WIRE-RETRY-01): one wait, whatever it says of it, until Codex goes on with the turn or it ends.
   const waits=()=>turn.retries.at(-1)?.state==="running"?turn.retries.at(-1):null;
@@ -297,8 +302,8 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
         return kept(held?{...held,message,updatedAtMs:Math.max(at,held.updatedAtMs+1)}:{id:`retry-${turn.retries.length+1}`,message,state:"running",afterItemId:[...turn.entries.keys()].at(-1)??null,startedAtMs:at,updatedAtMs:at,retryAtMs:null});
       }
       case "model/rerouted":case "model/safetyBuffering/updated":case "model/verification":{
-        if(method==="model/rerouted"&&params.toModel){turn.model=text(params.toModel);turn.modelLabel=null}
-        return notice(`${method.split("/")[1]}-${turn.id}`,MODEL_NOTICES[method](params));
+        const moved=method==="model/rerouted"&&params.toModel?another(params.toModel,null):[];
+        return [...moved,...notice(`${method.split("/")[1]}-${turn.id}`,MODEL_NOTICES[method](params))];
       }
     }
     const delta=DELTAS[method];if(!delta)return [];
@@ -309,7 +314,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
   return {
     take,
     /** The rest of the running turn goes on with another model, as the person picked. */
-    goOnWith(model,modelLabel=null){if(!turn)return [];turn.model=text(model);turn.modelLabel=modelLabel;return notice(`model-${now()}-${++warnings}`,`From here on Codex works with ${modelLabel||model}.`)},
+    goOnWith(model,modelLabel=null){return turn?[...another(model,modelLabel),...notice(`model-${now()}-${++warnings}`,`From here on Codex works with ${modelLabel||model}.`)]:[]},
     /** What the next turn/started does not say: the model, its name and the access level the turn was asked to run with. */
     expect(fields){expected=fields},
     /** Joins a turn that already runs, with the items a page gave of it (Codex names neither it nor its open items on its own). */

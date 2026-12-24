@@ -536,6 +536,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Data:** Native's loop reports each call (`native.model.requested`, `src/native-agent-loop.mjs:2209`) and each retry, with its delay and whether it was a rate limit, the network or the provider's server (`native.model.retrying`, `:2258`); today those reach only the trace journal (`src/agent-relay.mjs:1545`), and a Native call unanswered for 30 s shows as a wait row (`:1726-1737`, `nativeProviderWaitNoticeMs` at `:907`); S1-7b.
 - **Rules:**
   - The phases of the turn's work come only from what the loop reports, never from a timer. The one phase a timer makes is `stop-unanswered`, 15 s after a Stop the turn has not answered (WIRE-PHASE-02).
+  - A turn that goes on with another model, picked by the person or by its harness, names it in `model` and `modelLabel` beside its phase. The turn's line and the live line name that one from then on.
   - Startup before `turn/started` has no turn id. Report it as a phase of the matching submission (WIRE-SUBMIT-02), never as a phase of the preceding turn.
   - For timeline windows the phases stand in for the classic's wait row and for the `error` frames with `willRetry` that Native's waits send today (`src/agent-relay.mjs:1577-1581`, the wait row at `:1735`): a window with `phases` on gets Native's waits only as `retry-wait` phases. Classic windows keep today's frames and wait row and never get a phase.
 - **Example:**
@@ -717,6 +718,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - Every connection that follows the thread is asked, a classic window too, and the first answer settles it. When Codex says it is settled, or the turn ends, the card goes.
   - A call of a window's tool goes to one window only: the one that sent the turn, else the first it reaches.
   - A device check without its proof is answered as cancelled, never as a yes.
+  - A step that Codex's own reviewer refused comes as a card too, "Codex's reviewer refused a step", with Leave it refused and Allow anyway. Codex does not wait for it: the turn goes on, a `notice` in it says what was refused and why, and the card goes once the next turn begins. A yes goes to Codex as `thread/approveGuardianDeniedAction`.
   - The access level of a message is its own. Codex cannot tell Auto-accept edits from Supervised, so the server keeps the level it was sent with and answers by that. The message names it as `_trebellPermissionMode`, which stays with Trebell.
   - Supervised asks before every command and every edit, whichever window sends: Codex is told `untrusted`, which lets only commands pass that it knows to read alone. Auto-accept edits is Codex's `on-request`: it edits and runs commands in the project's folder, and asks for what goes beyond. A message that names no level, on a thread that has none, is Supervised.
 - **Example:** none beyond WIRE-REQUEST-01's.
@@ -736,6 +738,8 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Rules:**
   - Codex keeps a thread's model, level, speed and mode, and goes on with them. A message whose level nobody picked names the thread's own while it stays on its model, else the model's own default. A speed nobody picked is not named: the thread's, or the person's own Codex settings', holds.
   - Stop waits for Codex to begin the turn, then ends it. A thread with an active goal has the goal paused first, or Codex would start its next turn.
+  - `thread/settings/update` during a turn goes to that turn as well (`turn/settings/update`), with a `model` if one was picked. `changed` in the answer says whether the turn took it, and a changed model is a `notice` in the turn.
+  - `trebell/thread/feedback` with `{threadId, reason}` has Codex send OpenAI the thread and its logs. Only the person's `/feedback` asks for it.
   - Compact runs as a turn of Codex's own.
   - A message whose answer was lost is never sent to Codex twice: the server keeps which turn took it.
   - An app-server serves its thread for as long as any window follows the thread. One window that lets the thread go, or picks another harness, profile or environment for itself, ends nobody else's turn. One that nobody follows stops after ten minutes at rest, as every harness's session does.

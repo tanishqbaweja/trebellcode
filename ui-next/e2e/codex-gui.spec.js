@@ -111,6 +111,42 @@ test("CONV-TEXT-01, CONV-LIVE-03, WIRE-CODEX-01: a plan Codex proposes streams i
   });
 });
 
+test("REQUEST-APPROVAL-01, LEDGER-REQ-22, LEDGER-PERF-26: a step Codex's reviewer refused shows in the turn, and its card allows it after all",async({page})=>{
+  await app(page,{steps:[{refuse:"npm publish",why:"It publishes to a public registry."},{say:"I left it out."}]},async w=>{
+    await draftInCodex(page,w,"Release it");await input(page).press("Enter");await expect(final(page)).toHaveText("I left it out.");
+    const card=hook(page,"request.approval");await expect(card).toContainText("Codex's reviewer refused a step");await expect(card).toContainText("It publishes to a public registry.");await expect(hook(page,"request.command")).toHaveText("npm publish");
+    await expect(hook(page,"turn.notice")).toContainText("Codex's reviewer refused: npm publish.");await card.getByRole("button",{name:"Allow anyway"}).click();await expect(card).toHaveCount(0);
+    await expect.poll(async()=>(await w.requests("thread/approveGuardianDeniedAction")).length).toBe(1);
+  });
+});
+
+test("COMPOSER-HARNESS-01, LEDGER-COMP-76: a model picked while Codex works says that the running turn takes it, and one Codex cannot change says that the next message does",async({page})=>{
+  const pick=async id=>{await hook(page,"composer.model").click();await page.locator(`[role="menuitemradio"][data-tb-model="${id}"]`).click()};
+  await app(page,{steps:[{say:"Working on it.",phase:"commentary"},{wait:"go"},{say:"Done."}]},async w=>{
+    await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Working on it.");
+    await pick("gpt-5.6-sol");await expect(hook(page,"composer.note")).toHaveText("Codex goes on with it from its next step.");await expect(hook(page,"turn.notice")).toContainText("From here on Codex works with GPT-5.6-SOL.");
+    await expect(hook(page,"turn.meta")).toContainText("GPT-5.6-SOL");await w.release("go");await expect(final(page)).toHaveText("Done.");
+  });
+  await app(page,{keepsModel:true,steps:[{say:"Working on it.",phase:"commentary"},{wait:"go"},{say:"Done."}]},async w=>{
+    await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Working on it.");
+    await pick("gpt-5.6-sol");await expect(hook(page,"composer.note")).toHaveText("This turn goes on as it is. Your next message uses it.");await w.release("go");await expect(final(page)).toHaveText("Done.");
+    await input(page).fill("And the docs");await input(page).press("Enter");await expect.poll(async()=>(await w.requests("turn/start")).map(entry=>entry.params.model)).toEqual(["gpt-6-astra","gpt-5.6-sol"]);await expect(final(page)).toHaveCount(2);
+  });
+});
+
+test("COMPOSER-SLASH-01, LEDGER-COMP-179: /feedback sends Codex's maker the thread with the person's words once, says so, and a refusal keeps the words and says why; no other harness offers it",async({page})=>{
+  await app(page,{},async w=>{
+    await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(final(page)).toHaveText("Checked.");
+    await input(page).fill("/fee");await expect(hook(page,"composer.menu.item")).toContainText(["Send OpenAI this thread and its logs, with your words"]);await input(page).fill("/feedback It stopped early");await input(page).press("Enter");
+    await expect(hook(page,"composer.note")).toHaveText("OpenAI has your feedback.");await expect(input(page)).toHaveValue("");expect((await w.requests("feedback/upload")).map(entry=>entry.params.reason)).toEqual(["It stopped early"]);
+  });
+  await app(page,{feedbackFails:"Uploads are turned off."},async w=>{
+    await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(final(page)).toHaveText("Checked.");await input(page).fill("/feedback Again");await input(page).press("Enter");
+    await expect(hook(page,"composer.note")).toContainText("Uploads are turned off.");await expect(input(page)).toHaveValue("/feedback Again");
+    await page.goto(w.url()+"/next/");await input(page).fill("/fee");await expect(hook(page,"composer.menu.item")).toHaveCount(0);
+  });
+});
+
 test("LEDGER-REC-5: a Codex that dies during a turn says so in the turn, keeps what it wrote, and the next message goes on in a new Codex",async({page})=>{
   await app(page,{scripts:{"Try again":[{say:"Back at work."}]},steps:[{say:"Half of it.",phase:"commentary"},{wait:"death"},{die:true}]},async w=>{
     await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Half of it.");await w.release("death");

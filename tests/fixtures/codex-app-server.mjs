@@ -74,6 +74,9 @@ async function step(thread,turn,given){
     const id=newId("edit"),entry={type:"fileChange",id,status:"inProgress",changes:[{path:given.edit,kind:{type:"update",move_path:null},diff:"@@ -1 +1 @@\n-export const offset=1;\n+export const offset=0;"}]};started(entry);
     if(given.ask??thread.policy==="untrusted"){const answer=await ask(thread.id,"item/fileChange/requestApproval",{turnId:turn.id,itemId:id,startedAtMs:Date.now(),reason:given.reason??null});if(turn.stop)throw new Stopped();if(!String(answer?.decision).startsWith("accept"))return completed({...entry,status:"declined"})}
     completed({...entry,status:"completed"});
+  }else if(given.refuse){
+    const action={type:"command",source:"shell",command:given.refuse,cwd:thread.cwd},at=Date.now(),said={turnId:turn.id,reviewId:newId("review"),targetItemId:null,startedAtMs:at,action};
+    send("item/autoApprovalReview/started",{...said,review:{status:"inProgress"}});send("item/autoApprovalReview/completed",{...said,completedAtMs:at+5,decisionSource:"agent",review:{status:"denied",riskLevel:"high",rationale:given.why||null}});
   }else if(given.propose){
     const id=newId("plan");started({type:"plan",id,text:""});await streamed(turn,given.propose,delta=>send("item/plan/delta",{itemId:id,delta}));completed({type:"plan",id,text:given.propose});
   }else if(given.mcp){
@@ -160,6 +163,12 @@ const METHODS={
     const turn=begin(thread,params.input,params.clientUserMessageId,scriptFor(text));tell(thread.id,"thread/settings/updated",{threadSettings:{...settingsView(thread),effort:thread.effort??null}});
     return {turn:{...turnView(turn),startedAt:scenario.queued?null:secondsNow()}};
   },
+  "turn/settings/update":params=>{
+    const live=running(params.threadId);if(scenario.keepsModel)throw refuse("step model switching is disabled");
+    if(live.turn?.id!==params.turnId)return {status:"targetUnavailable"};Object.assign(live.turn,{model:params.model||live.turn.model});return {status:"applied"};
+  },
+  "feedback/upload":params=>{if(scenario.feedbackFails)throw refuse(scenario.feedbackFails,-32603);return {threadId:params.threadId}},
+  "thread/approveGuardianDeniedAction":()=>({}),
   "turn/steer":params=>{const live=running(params.threadId);if(live.turn?.id!==params.expectedTurnId)throw refuse("no active turn to steer");live.steer(params.input,params.clientUserMessageId);return {turnId:live.turn.id}},
   "turn/interrupt":async params=>{
     const live=running(params.threadId);if(live.turn?.id!==params.turnId||live.turn.startedAt===null)throw refuse("no active turn to interrupt");

@@ -135,7 +135,9 @@ test("WIRE-CODEX-01: what the person should know is a notice in the turn: a mode
   const {timeline,say,begin,end}=followed();
   assert.deepEqual(say("mcpServer/startupStatus/updated",{turnId:undefined,name:"docs",status:"failed",trebellThreadNotice:"The MCP server docs did not start."}),[]);
   assert.deepEqual(begin().at(-1).params.item,{type:"notice",id:"mcp-start-docs",title:"The MCP server docs did not start.",tone:"warning"});
-  assert.equal(say("model/rerouted",{fromModel:"gpt-6",toModel:"gpt-5.6",reason:"highRiskCyberActivity"})[0].params.item.title,"Codex moved this turn from gpt-6 to gpt-5.6 (high risk cyber activity).");
+  const [moved,told]=say("model/rerouted",{fromModel:"gpt-6",toModel:"gpt-5.6",reason:"highRiskCyberActivity"});
+  assert.deepEqual([moved.method,moved.params.phase.kind,moved.params.model,moved.params.modelLabel],["trebell/turn/phase","working","gpt-5.6",null],"the running turn's line names it at once");
+  assert.equal(told.params.item.title,"Codex moved this turn from gpt-6 to gpt-5.6 (high risk cyber activity).");
   const buffering=showBufferingUi=>say("model/safetyBuffering/updated",{model:"gpt-6",showBufferingUi,reasons:[],useCases:[],fasterModel:"gpt-5.6"})[0].params.item;
   assert.match(buffering(true).title,/for safety .* gpt-5\.6 would answer sooner/);assert.equal(buffering(false).id,buffering(true).id,"one row, whatever its state");
   assert.match(say("model/verification",{verifications:["trustedAccessForCyber"]})[0].params.item.title,/trusted access for cyber/);

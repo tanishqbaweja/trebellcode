@@ -33,7 +33,8 @@ export const turnStarted=z.object({threadId:id,turn:timelineTurn});
 export const turnCompleted=z.object({threadId:id,turn:timelineTurn,progressWake:z.boolean().optional()});
 export const threadStatusChanged=z.object({threadId:id,status:threadStatus});
 // trebell/turn/phase: what the turn is doing now, replacing the phase before.
-export const turnPhase=z.object({...turnFrame,phase:turnPhaseValue});
+// model: the one the turn goes on with from here, where that changed on its way.
+export const turnPhase=z.object({...turnFrame,phase:turnPhaseValue,model:z.string().min(1).optional(),modelLabel:z.string().nullable().optional()});
 
 export const turnInterruptParams=z.object(turnFrame);
 // unanswered: the turn had not ended 15 s after the Stop, so Force stop is offered.
