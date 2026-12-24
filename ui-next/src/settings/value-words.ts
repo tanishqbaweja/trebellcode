@@ -16,5 +16,7 @@ export function valueWords({ control }: ValueSetting, value: SettingValue): stri
       return typeof value === "string" && value !== "" ? (control.lines === undefined ? value : t("settings.value.custom")) : t("settings.value.none");
     case "switches":
       return t("settings.value.custom");
+    case "part":
+      return String(value);
   }
 }

@@ -42,7 +42,7 @@ test("WIRE-COEXIST-01 b, LAYOUT-LOADING-01 a: on a first run the classic's light
   await expect(hook(page,"layout.shell")).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-tb-theme","light");
   let held=await storage(page);
-  expect(JSON.parse(held.local[OWN])).toEqual({mode:"light",theme:"default"});
+  expect(JSON.parse(held.local[OWN])).toEqual({mode:"light"});
   expect(held.local[CLASSIC]).toBe(classic);
   // The classic UI turns dark later: the new UI has its own key now, so it keeps light until the settings say otherwise.
   const darker=JSON.stringify({mode:"dark",theme:"midnight"});
@@ -51,7 +51,7 @@ test("WIRE-COEXIST-01 b, LAYOUT-LOADING-01 a: on a first run the classic's light
   expect(await firstFrame(page)).toEqual({theme:"light",canvas:CANVAS.light});
   held=await storage(page);
   expect(held.local[CLASSIC]).toBe(darker);
-  expect(JSON.parse(held.local[OWN])).toEqual({mode:"light",theme:"default"});
+  expect(JSON.parse(held.local[OWN])).toEqual({mode:"light"});
 });
 
 test("PRIN-LOOK-01 c: the new UI's own key wins over the classic's for the first frame",async({page})=>{

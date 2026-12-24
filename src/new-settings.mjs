@@ -39,6 +39,18 @@ export const NEW_SETTINGS=Object.freeze({
   },
 });
 
+/**
+ * The person's themes as they are stored (SETTINGS-THEMES-01). A window that knows no roles, code or from, as the classic UI's, leaves them out
+ * of what it posts: they stay as they were saved with the theme of that id.
+ */
+export function keptThemes(posted,saved){
+  const held=new Map((Array.isArray(saved)?saved:[]).map(theme=>[theme?.id,theme]));
+  return (Array.isArray(posted)?posted:[]).filter(theme=>theme&&typeof theme==="object"&&!Array.isArray(theme)).map(theme=>{
+    const before=held.get(theme.id)??{};
+    return {...theme,...Object.fromEntries(["roles","code","from"].filter(field=>!Object.hasOwn(theme,field)&&before[field]!==undefined).map(field=>[field,before[field]]))};
+  });
+}
+
 /** The patch with each of those settings as it is stored. Throws before anything of it is used. */
 export function keptSettings(patch,held){
   const next={...patch};

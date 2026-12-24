@@ -22,16 +22,17 @@ const body = () => (loaded ??= import("./SettingsBody"));
 const Section = lazyPart(async () => ({ default: (await body()).SectionBody }));
 const Results = lazyPart(async () => ({ default: (await body()).RailResults }));
 const Foot = lazyPart(async () => ({ default: (await body()).ChangedFoot }));
+const Leave = lazyPart(async () => ({ default: (await body()).Leave }));
 
 /** A section only passed on the way to another opens nothing. */
 const REST_MS = 120;
 
 export function SettingsWindow() {
-  const open = useStore(settingsWindow, state => state.open);
-  return open && createPortal(<Frame open={open} />, document.body);
+  const { open, leaving } = useStore(settingsWindow);
+  return open && createPortal(<Frame open={open} leaving={leaving !== null} />, document.body);
 }
 
-function Frame({ open }: { readonly open: OpenSettings }) {
+function Frame({ open, leaving }: { readonly open: OpenSettings; readonly leaving: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const rail = useRef<HTMLDivElement>(null);
@@ -135,7 +136,7 @@ function Frame({ open }: { readonly open: OpenSettings }) {
     <dialog ref={dialog} className={styles.window} data-tb="modal.settings" data-tb-layer="dialog" data-tb-state={state} aria-label={t("sidebar.settings")}
       onKeyDown={keys} onCancel={event => { event.preventDefault(); if (event.target === event.currentTarget) escape(); }}
       onPointerDown={(event: PointerEvent) => { outside.current = event.target === event.currentTarget; }}
-      onClick={event => { if (outside.current && event.target === event.currentTarget) pressOnce(closeSettings)(event); }}>
+      onClick={event => { if (outside.current && event.target === event.currentTarget) pressOnce(() => closeSettings())(event); }}>
       <div className={styles.frame}>
         <div ref={rail} className={styles.rail} hidden={!showsRail}>
           <div className={styles.search}>
@@ -176,7 +177,8 @@ function Frame({ open }: { readonly open: OpenSettings }) {
           </header>
           {section && shown && <Suspense fallback={null}><Section key={section.id} section={section.id} go={open.go} onReady={onReady} /></Suspense>}
         </div>
-        <button type="button" className={styles.close} data-tb="modal.close" aria-label={t("modal.close")} title={t("modal.close")} onClick={pressOnce(closeSettings)}><XIcon aria-hidden="true" focusable="false" /></button>
+        <button type="button" className={styles.close} data-tb="modal.close" aria-label={t("modal.close")} title={t("modal.close")} onClick={pressOnce(() => closeSettings())}><XIcon aria-hidden="true" focusable="false" /></button>
+        <Suspense fallback={null}>{leaving && <Leave />}</Suspense>
       </div>
     </dialog>
   );

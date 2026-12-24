@@ -46,9 +46,10 @@
 .lane {
   display: flex;
   flex-direction: column;
-  width: min(var(--lane-w), calc(100% - 2 * var(--lane-margin)));
+  width: min(var(--conv-w), calc(100% - 2 * var(--lane-margin)));
   min-height: 100%;
   margin-inline: auto;
+  font-family: var(--font-conv);
   font-size: var(--fs-conv);
   line-height: var(--lh-conv);
 }
@@ -59,7 +60,7 @@
 }
 
 .composer {
-  width: min(var(--lane-w), calc(100% - 2 * var(--lane-margin)));
+  width: min(var(--conv-w), calc(100% - 2 * var(--lane-margin)));
   margin-inline: auto;
 }
 

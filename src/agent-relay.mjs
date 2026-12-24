@@ -1604,7 +1604,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // the harness processes they started stop, and a start that returns afterwards is closed, never kept, so the turn waiting on it
   // fails instead of running in a session of the harness as it was. A start that has not launched its harness by then never does,
   // and once the relay closes no start begins.
-  const startingSessions=new Set();let sessionGeneration=0;
+  const startingSessions=new Set(),outdated=new WeakSet();let sessionGeneration=0;
   // The starts closeRuntimeSessions ended (a harness's key changed while they started), refused as a reset refuses its own.
   const endedStarts=new WeakSet();
   const restartedWhileStarting=()=>new Error("The harness was restarted while this conversation was starting.");
@@ -1702,6 +1702,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(session.dead||(!session.busy&&session.needsRelaunch(accessLevel))){await session.close().catch(()=>{});sessions.delete(thread.id);session=null}
       else session.setPermissionMode(accessLevel);
     }
+    // One that began before a change its next message takes (closeRuntimeSessions) starts again for that message.
+    if(session&&outdated.has(session)&&!session.busy){await session.close().catch(()=>{});sessions.delete(thread.id);session=null}
     if(session)return session;
     // A session keeps the thread it starts from (its history, and the handlers that answer its requests), so it is built from a copy
     // of its own, never the store's shared one.
@@ -4596,19 +4598,36 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // The next turn starts the harness again; a start this ends is refused (endedStarts). Without everywhere only the
   // sessions on this machine (here): Antigravity runs nowhere else. Answers how many sessions it closed. instanceIds: only the sessions
   // of these runtime profiles (one whose method changed, the ones on a key saved or removed), never another profile's of the kind.
-  async function closeRuntimeSessions(kind,{everywhere=false,instanceIds=null}={}){
+  // working: "goes-on" for a change that a turn takes only with the thread's next message: a session with a turn, and one that starts, is
+  // left to it and starts again after that (outdated).
+  async function closeRuntimeSessions(kind,{everywhere=false,instanceIds=null,working="stops"}={}){
     const closes=[],here=session=>everywhere||!session?.remoteIo,ids=Array.isArray(instanceIds)?new Set(instanceIds.map(String)):null;
     const ours=(runtime,harness)=>ids?Boolean(harness?.instance)&&ids.has(String(harness.instance.id)):(harness?.instance?.kind||runtime?.runtime)===kind;
     if(ids&&!ids.size)return 0;
-    for(const runtime of [...startingSessions])if(ours(runtime,startingHarnesses.get(runtime))&&here(runtime)){endedStarts.add(runtime);closes.push(runtime.close().catch(()=>{}))}
+    for(const runtime of [...startingSessions])if(ours(runtime,startingHarnesses.get(runtime))&&here(runtime)){if(working==="goes-on")outdated.add(runtime);else{endedStarts.add(runtime);closes.push(runtime.close().catch(()=>{}))}}
     for(const [threadId,session] of [...sessions]){
       if(!ours(session,sessionHarnesses.get(session))||!here(session))continue;
+      if(working==="goes-on"&&(session.busy||threadMetadata(threadId)?.status?.type==="active")){outdated.add(session);continue}
       sessions.delete(threadId);if(session.busy)try{session.cancel?.()}catch{}
       closes.push(closeThreadSession(session,threadId).catch(()=>{}).then(()=>emit("thread/closed",{threadId})));
     }
     await Promise.all(closes);return closes.length;
   }
-  return {reset:closeSessions,closeRuntimeSessions,
+  // The threads that work on a key now: Trebell Native's on the provider, and those of the harness profiles given (PROVIDER-KEY-01).
+  function workingOn({provider=null,instanceIds=[]}={}){
+    const ids=new Set(instanceIds.map(String)),picked=normalizeProviderId(state?.settings?.().modelProvider);
+    return [...sessions].filter(([threadId,session])=>{
+      const thread=threadMetadata(threadId);if(thread?.status?.type!=="active")return false;
+      return thread.runtime==="native"?provider!==null&&(thread.providerMeta?.modelProvider||picked)===provider:ids.has(String(sessionHarnesses.get(session)?.instance?.id));
+    }).map(([threadId])=>String(threadId));
+  }
+  // Ends the turns Trebell Native runs on a provider whose key has gone, as Stop ends them. Answers how many.
+  async function stopNativeTurns(provider){
+    const running=workingOn({provider});
+    await Promise.all(running.map(threadId=>request(null,"turn/interrupt",{threadId}).catch(error=>log("Could not stop a turn whose key was removed: "+(error?.message||error)))));
+    return running.length;
+  }
+  return {reset:closeSessions,closeRuntimeSessions,workingOn,stopNativeTurns,
   // A frame of the server's own for the windows whose hello switched feature on.
   tell:emitFeature,
   // What the server does with a thread by itself asks these (src/automations.mjs). windows: whether a classic window is open on this socket, and one

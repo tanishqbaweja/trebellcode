@@ -8,6 +8,7 @@ import { JobLine } from "../../settings/job/JobAction";
 import { CHANGED, SECTIONS } from "../../settings/sections";
 import { RailResults, SectionBody, SettingsList } from "../../settings/SettingsBody";
 import { PARTS, PartsContext, type OwnControl } from "../../settings/parts";
+import { Key, type HeldKey } from "../../settings/key/Key";
 import type { Setting } from "../../settings/table";
 import { settingsValues } from "../../settings/values";
 import { t } from "../../strings/strings";
@@ -42,13 +43,24 @@ const SAMPLES: readonly Setting[] = [
     off: settings => (isOn(settings) ? null : { id: "gallery.settings.off.reason", values: { name: t("gallery.settings.switch") } }),
   },
   { id: "sample.with", name: "gallery.settings.with", about, place, words, came: false, control: { kind: "switch" }, read: settings => settings["sampleWith"] === true, change: value => ({ sampleWith: value }), shows: isOn },
+  { id: "sample.key", name: "gallery.settings.key", about, place, words, control: { kind: "own", wide: true } },
   { id: "sample.own", name: "gallery.settings.own", about, place: "more", words, control: { kind: "own" }, changed: settings => settings["samplePressed"] === true },
 ];
+
+// A key as it stands without one, kept here, from a variable, refused, and with a file that cannot be read. Its service takes no key.
+const KEYS: readonly HeldKey[] = [{ from: null }, { from: "here" }, { from: "variable", variable: "SAMPLE_API_KEY" }, { from: "here", refused: "invalid x-api-key" }, { from: "here", untestable: true }, { from: null, unreadable: "keys.json (Unexpected end of JSON input)" }];
+const refuse = (): Promise<never> => Promise.reject(Object.assign(new Error("invalid x-api-key"), { code: "key-refused", reason: "invalid x-api-key", kept: false }));
+function Keys(control: OwnControl) {
+  return KEYS.map((held, at) => (
+    <Key key={at} id={`sample ${String(at)}`} service={t("gallery.settings.service")} held={held} way={() => ({ setting: "sample.key", focus: true })} name={() => ({ id: "gallery.settings.key" })} {...control}
+      onSave={refuse} onTest={() => Promise.resolve({ ok: true, reason: null })} onRemove={() => Promise.resolve()} question={{ heading: t("gallery.settings.key"), children: <p>{t("gallery.settings.about")}</p> }} />
+  ));
+}
 
 const nothing = (): void => {};
 /** One harness's row stands open. */
 const SAMPLE_WAY = { setting: "harnesses.codex", focus: false, count: 1 };
-const SAMPLE_PARTS = { ...PARTS, "sample.own": { Own: Press } };
+const SAMPLE_PARTS = { ...PARTS, "sample.own": { Own: Press }, "sample.key": { Own: Keys } };
 
 /** The harnesses a drawing without a server shows. In a browser the page reads the server's own over them. */
 function drawSampleHarnesses(): void {

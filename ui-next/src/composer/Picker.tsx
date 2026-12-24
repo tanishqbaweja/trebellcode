@@ -1,5 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { CheckIcon } from "@phosphor-icons/react/dist/csr/Check";
 import { watchMenu } from "../keys/focus";
 import { pressOnce } from "../press/press-once";
@@ -13,7 +15,9 @@ import styles from "./Picker.module.css";
 // to ask, COMPOSER-MODEL-01); ArrowUp and ArrowDown move, Home and End go to the ends, Enter or Space picks, and Escape, Tab or a press
 // outside closes it with nothing picked. Picking closes it. Closing gives the keyboard back to the button, except after a press outside,
 // which put it where it went, and a pick that moves it on (a model picked gives it to the text box). Each press acts once
-// (COMPONENT-PRESS-01). Whoever shows the picker holds whether it is open, so a send or the window's command can open it too.
+// (COMPONENT-PRESS-01). Whoever shows the picker holds whether it is open, so a send or the window's command can open it too. An option can
+// also open more of the list under it (another provider's models, PROVIDER-MODELS-01): a press or ArrowRight opens it, ArrowLeft closes it,
+// from what stands under it too, and the list stays.
 
 /** An option of the list. */
 export interface PickerOption {
@@ -26,6 +30,18 @@ export interface PickerOption {
   readonly data?: Readonly<Record<string, string>>;
   /** What it shows: its name, with a tag or a line under it. */
   readonly children: ReactNode;
+  /** What a press on it does instead of picking it. The list stays open. */
+  readonly onPress?: () => void;
+  /** Whether what stands under it shows, for one that opens more of the list. */
+  readonly expanded?: boolean;
+  /** The option it stands under, by its value. */
+  readonly under?: string;
+}
+/** Options under a heading of their own. */
+export interface PickerGroup {
+  readonly name?: string;
+  readonly heading?: ReactNode;
+  readonly options: readonly PickerOption[];
 }
 
 export interface PickerProps {
@@ -39,6 +55,8 @@ export interface PickerProps {
   /** The heading the options go under, which names their group too; none for a list of one kind. */
   readonly group?: { readonly name: string; readonly heading: ReactNode } | null;
   readonly options: readonly PickerOption[];
+  /** More options after those. */
+  readonly after?: PickerGroup | null;
   /** The options are things to do, none of which is the one picked now, so no place is kept for a check. */
   readonly actions?: boolean;
   readonly open: boolean;
@@ -64,7 +82,7 @@ const EDGE = 8;
 
 /** Places the list under its button, or over it where the window has more room above, whole inside the window, scrolling inside. */
 function place(list: HTMLElement, button: HTMLElement): void {
-  const at = button.getBoundingClientRect();
+  const at = button.getBoundingClientRect(), scrolled = list.scrollTop;
   list.style.maxHeight = "";
   const natural = list.getBoundingClientRect().height;
   const below = window.innerHeight - at.bottom - GAP - EDGE;
@@ -78,12 +96,13 @@ function place(list: HTMLElement, button: HTMLElement): void {
   const left = Math.max(EDGE, Math.min(at.left, window.innerWidth - width - EDGE));
   list.style.transform = `translate(${String(Math.round(left))}px, ${String(Math.round(top))}px)`;
   list.style.visibility = "visible";
+  list.scrollTop = scrolled;
 }
 
 const optionsIn = (list: HTMLElement | null): HTMLElement[] => [...(list?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? [])];
 
 export function Picker(props: PickerProps) {
-  const { hook, data, children, listName, group = null, options, actions = false, open, start = "checked", onOpen, onPick, off = null, tip = null, shortcut, look, labelledBy, describedBy } = props;
+  const { hook, data, children, listName, group = null, options, after = null, actions = false, open, start = "checked", onOpen, onPick, off = null, tip = null, shortcut, look, labelledBy, describedBy } = props;
   const button = useRef<HTMLButtonElement | null>(null);
   const list = useRef<HTMLDivElement | null>(null);
   const listId = `picker-${useId().replace(/[^a-zA-Z0-9_-]/g, "")}`;
@@ -117,6 +136,9 @@ export function Picker(props: PickerProps) {
     first?.focus({ preventScroll: true });
     first?.scrollIntoView({ block: "nearest" });
   }, [open, start]);
+  // A list that grew or shrank under an option that opens more of it is placed again.
+  const all = after === null ? options : [...options, ...after.options];
+  useLayoutEffect(() => { if (open && list.current && button.current) place(list.current, button.current); }, [open, all.length]);
 
   // A press outside closes it, and the keyboard stays where that press put it. A press on its own button is the button's, which closes it.
   useEffect(() => {
@@ -151,6 +173,12 @@ export function Picker(props: PickerProps) {
       event.stopPropagation();
       close();
       return;
+    } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
+      const opens = event.key === "ArrowRight", option = all[at], fold = opens || option?.expanded !== undefined ? option : all.find(each => each.value === option?.under);
+      if (fold?.expanded !== !opens) return;
+      event.preventDefault();
+      items[all.indexOf(fold)]?.focus();
+      fold.onPress?.();
     }
     if (next === null) return;
     event.preventDefault();
@@ -165,22 +193,29 @@ export function Picker(props: PickerProps) {
     }
   };
 
-  const optionList = options.map(option => (
+  const draw = (some: readonly PickerOption[]) => some.map(option => (
     <button
       key={option.value}
       type="button"
-      role={actions ? "menuitem" : "menuitemradio"}
-      aria-checked={actions ? undefined : option.checked}
+      role={actions || option.onPress ? "menuitem" : "menuitemradio"}
+      aria-checked={actions || option.onPress ? undefined : option.checked}
+      aria-expanded={option.expanded}
       aria-disabled={option.off || undefined}
       tabIndex={-1}
-      className={styles.option}
+      className={option.under === undefined ? styles.option : `${styles.option} ${styles.under}`}
       data-tb={option.hook}
       {...option.data}
-      onClick={pressOnce(() => {
-        if (!option.off) pick(option.value);
+      onClick={pressOnce(event => {
+        if (option.off) return;
+        if (!option.onPress) return pick(option.value);
+        // What it stood under keeps the keyboard when a press takes the option itself away.
+        if (option.expanded === undefined) optionsIn(list.current)[all.findIndex(each => each.value === option.under)]?.focus();
+        else event.currentTarget.focus();
+        option.onPress();
       })}
     >
-      {!actions && <CheckIcon className={styles.check} aria-hidden="true" focusable="false" />}
+      {option.expanded !== undefined ? option.expanded ? <CaretDownIcon className={styles.fold} aria-hidden="true" focusable="false" /> : <CaretRightIcon className={styles.fold} aria-hidden="true" focusable="false" />
+        : !actions && <CheckIcon className={styles.check} aria-hidden="true" focusable="false" />}
       <span className={styles.words}>{option.children}</span>
     </button>
   ));
@@ -217,13 +252,19 @@ export function Picker(props: PickerProps) {
         createPortal(
           <div ref={list} id={listId} className={styles.list} role="menu" aria-label={listName} data-tb-layer="picker" onKeyDown={onListKey}>
             {group === null ? (
-              optionList
+              draw(options)
             ) : (
               <div role="group" aria-label={group.name}>
                 <div className={styles.heading} aria-hidden="true">
                   {group.heading}
                 </div>
-                {optionList}
+                {draw(options)}
+              </div>
+            )}
+            {after && (
+              <div className={styles.after} role={after.name === undefined ? undefined : "group"} aria-label={after.name}>
+                {after.heading !== undefined && <div className={styles.heading} aria-hidden="true">{after.heading}</div>}
+                {draw(after.options)}
               </div>
             )}
           </div>,

@@ -77,7 +77,7 @@ export function Projects({ marked }: Pick<ListProps, "marked">) {
     return (
       <p className={styles.quiet} data-tb="projects.none">
         {t("settings.projects.none")}{" "}
-        <button type="button" className={styles.back} data-tb="start.openFolder" onClick={pressOnce(() => { closeSettings(); appSidebarSource().newThread("openFolder"); })}>{t("start.openFolder")}</button>
+        <button type="button" className={styles.back} data-tb="start.openFolder" onClick={pressOnce(() => closeSettings(() => appSidebarSource().newThread("openFolder")))}>{t("start.openFolder")}</button>
       </p>
     );
   }

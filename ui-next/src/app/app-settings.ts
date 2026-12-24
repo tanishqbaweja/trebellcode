@@ -1,5 +1,5 @@
 import { workspaceFetch } from "./startup-reads";
-import { applySettingsMode } from "../appearance/appearance";
+import { followLook } from "../appearance/appearance";
 import { isClock, refreshTimes, setClock } from "../format/times";
 import { setCommandRules } from "../keys/commands";
 import { nextUiOf, settingsValues } from "../settings/values";
@@ -21,6 +21,8 @@ export interface SettingsSource extends SavedPicksSource {
   read(): Promise<void>;
   /** Takes what the settings say now of what a send goes with, but for the picks this source keeps itself. */
   follow(settings: unknown): void;
+  /** Takes the picks as a pick of another provider for Trebell Native moved them: the other harnesses' stand under its name from then on. */
+  moved(settings: unknown): void;
   saveOption(model: string, option: string, value: string | null): void;
 }
 
@@ -125,6 +127,12 @@ export function createSettingsSource(fetchSettings: Fetch, onSettings?: (setting
       read = { ...savedPicksOf(settings), efforts, tiers, ...(held ? { options: held } : {}) };
       update();
     },
+    moved: settings => {
+      if (read.state !== "ready" || !settings || typeof settings !== "object") return;
+      const now = savedPicksOf({ ...settings });
+      read = { ...read, ...("modelReasoningEfforts" in settings ? { efforts: now.efforts } : {}), ...("modelServiceTiers" in settings ? { tiers: now.tiers } : {}), ...(now.options ? { options: now.options } : {}) };
+      update();
+    },
     get: () => shown,
     subscribe: listener => {
       listeners.add(listener);
@@ -178,14 +186,17 @@ export const appSavedPicks: SettingsSource = createSettingsSource(workspaceFetch
     sound: initial || "notificationSound" in settings ? settings["notificationSound"] === true : notificationSettings.sound,
   };
   if (!initial) return;
-  applySettingsMode(settings["appearanceMode"]);
+  // A mode switched while the settings were read counts over what they say.
+  followLook(settingsValues.store.getState().shown ?? settings);
   setCommandRules(settings);
-  const duration = settings["panelAnimationMs"];
-  if (typeof duration === "number") panelAnimationMs = Math.max(0, Math.min(400, duration));
+  followPanels(settings);
 });
 
 /** The composer's move to the dock uses the panel timing from the same settings read, at once by default. */
 export let panelAnimationMs = 0;
+function followPanels({ panelAnimationMs: duration }: Readonly<Record<string, unknown>>): void {
+  if (typeof duration === "number") panelAnimationMs = Math.max(0, Math.min(400, duration));
+}
 
 /**
  * Follows the settings for as long as the shell shows: what a change of them alters outside Settings, and a change another window made, which
@@ -198,6 +209,8 @@ export function watchSettings(): () => void {
     if (settings === held || settings === null) return;
     held = settings;
     appSavedPicks.follow(settings);
+    followLook(settings);
+    followPanels(settings);
     setCommandRules(settings);
     const { clock } = nextUiOf(settings);
     setClock(isClock(clock) ? clock : "computer");

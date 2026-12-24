@@ -44,9 +44,12 @@ export const bootstrapResult=z.object({
   harnessStatus:harnessStatus.nullable().optional(),
 });
 
+const tokens=z.record(z.string().min(1),z.string());
+const keptTheme=z.object({theme:z.string().min(1),tokens,name:z.string().optional(),gone:z.string().optional()});
 // The new UI's own keys in the browser's storage, each starting with trebell-next: (WIRE-COEXIST-01), by the part after it.
 export const nextStorageValues=Object.freeze({
-  appearance:z.object({mode:z.enum(["system","light","dark"]),theme:z.string().min(1)}),
+  // The look as it was worked out last (SETTINGS-LOOK-01). The older form, {mode, theme}, is still read.
+  appearance:z.object({mode:z.enum(["system","light","dark"]),theme:z.string().min(1).optional(),of:z.string().optional(),dark:keptTheme.optional(),light:keptTheme.optional(),type:tokens.optional(),density:z.enum(["comfortable","compact"]).optional(),width:z.enum(["reading","wide","full"]).optional()}),
   layout:z.object({sidebarWidth:z.number().positive(),rightPanelWidth:z.number().positive(),terminalHeight:z.number().positive()}),
   panel:z.object({state:z.enum(["closed","docked"])}),
   settings:z.object({section:z.string().min(1)}),

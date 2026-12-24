@@ -690,6 +690,8 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
     try{
       if(providerChange){
         providerResult=await api("/api/providers",{method:"POST",body:{provider:patch.modelProvider}});
+        // The other harnesses' saved picks went to the new provider's name with it.
+        patch={...patch,...providerResult.settings};
         next={...settings,...patch,modelProvider:providerResult.selected||patch.modelProvider};
       }else next=await api("/api/settings",{method:"POST",body:patch});
     }

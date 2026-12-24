@@ -14,6 +14,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-25 (S3-4): the section is built with its provider, its keys and their models, and S3-60 with it. S3-60's answers hold a little more: a pick's answer has the settings it changed (`settings`), so that the picks of the other harnesses' models that moved with it are known without another read; a provider's state says whether its models are fixed (`fixedModels`) and which variable's key counts once the saved one is removed (`variableBehind`); `GET` says in `keysUnreadable` why no key can be saved, and `keyCheck` has the refusal's `code` and `reason`. `usedBy.shortTexts` is false until short texts have a writer of their own (S3-63). PROVIDER-MODELS-01 says when another provider's models are counted under its key, and that a list that cannot be read is not said beside a key the provider refused. The models `models.own`, the prices and what new threads start with come with their groups; until then those rows are not there.
 - First written for `spec-M3` (M3-spec).
 
 ```
@@ -78,8 +79,9 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
 
   ```
   → POST /api/providers {"provider":"anthropic","answer":"native"}
-  ← {"selected":"anthropic","provider":{"id":"anthropic","name":"Anthropic API","official":true,"hasKey":true,"keySource":"settings","keyVariable":null,"keyCheck":null,"test":{"ok":true,"atMs":1766550000000,"status":200,"reason":null},"usedBy":{"native":true,"profiles":[],"shortTexts":false,"threads":0}},
-     "ready":true,"models":["claude-opus-5-5","claude-haiku-5-5"],"defaultModel":null,"metadata":{"provider":"anthropic","models":[{"id":"claude-opus-5-5","display_name":"Claude Opus 5.5"},{"id":"claude-haiku-5-5","display_name":"Claude Haiku 5.5"}]},"error":null}
+  ← {"selected":"anthropic","provider":{"id":"anthropic","name":"Anthropic API","official":true,"fixedModels":false,"hasKey":true,"keySource":"settings","keyVariable":null,"variableBehind":null,"keyCheck":null,"test":{"ok":true,"atMs":1766550000000,"status":200,"reason":null},"usedBy":{"native":true,"profiles":[],"shortTexts":false,"threads":0}},
+     "ready":true,"models":["claude-opus-5-5","claude-haiku-5-5"],"defaultModel":null,"metadata":{"provider":"anthropic","models":[{"id":"claude-opus-5-5","display_name":"Claude Opus 5.5"},{"id":"claude-haiku-5-5","display_name":"Claude Haiku 5.5"}]},"error":null,
+     "settings":{"modelProvider":"anthropic","modelReasoningEfforts":{"claude:anthropic:opus":"high"}}}
   ```
 
 - **Rules:**
@@ -89,7 +91,7 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   - A pick that fails brings the provider before back, says why in the row, and asks for nothing else (LEDGER-NATIVE-11). The open thread, its text and the sidebar stay as they are, whether a pick works or fails.
   - A provider that does not answer for its list does not undo the pick. It is saved, and the line of its models says why (PROVIDER-MODELS-01).
   - Any provider can be picked, one without a key too. New threads of Trebell Native then wait for its key.
-  - A pick changes no Thinking level, speed or option saved for another harness's models. Both UIs keep those under the provider that is picked (`modelOptionKey`, `src/model-options.mjs:16`; `ui-next/src/app/harness-models.ts:50-51`), so a pick loses them today. From S3-60 on the server moves them to the new provider's keys with the pick. A copy would fill the maps, which hold 500 entries each (`src/trebell-state.mjs:381`, `:403`, `:408`).
+  - A pick changes no Thinking level, speed or option saved for another harness's models. Both UIs keep those under the provider that is picked (`modelOptionKey`, `src/model-options.mjs:16`; `ui-next/src/app/harness-models.ts:50-51`), so a pick loses them today. From S3-60 on the server moves them to the new provider's keys with the pick, and the answer holds the maps it changed. A copy would fill the maps, which hold 500 entries each (`src/trebell-state.mjs:381`, `:403`, `:408`).
   - xAI and Meta are called through their Responses interface, as OpenAI is, with the whole conversation in each request and nothing kept on their side (`statelessResponses`; LEDGER-NATIVE-13).
 - **Checks:**
   - a. Given a fresh install, then the picker lists the nine providers in the order above by those names, OpenAI API is picked, and each entry says how its key stands (LEDGER-NATIVE-13).
@@ -129,7 +131,8 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   S3-60, in `GET` and `POST /api/providers`:
   - With `"answer":"native"` the answer's `models`, `defaultModel`, `metadata` and `error` are those of the provider the request names, `provider` is that provider's state, and no harness is asked. Without it the answer is today's: the list of the active harness and, with `select:false`, every harness's status (`src/gui-server.mjs:2792-2805`).
   - `"test":true` asks the provider for its list with the key in use and changes nothing.
-  - Each provider's state gains `test`, how its key in use did last, `{"ok","atMs","status","reason"}`, or null before it was asked. `ok` is true, false when the provider refused the key, or null when it could not be tested. It is written when the key is saved or tested, at each read of the provider's list, and when a request of a Trebell Native turn is refused with 401, and goes with the key. It gains `usedBy`, who stands on the key: `native` (it is the provider picked), `profiles` (the harness profiles set to run on it, `HARNESS_KEY_VARIABLES`, `src/harness-auth.mjs:14-29`), `shortTexts` (of any project), and `threads`, how many work on it now.
+  - `GET` says in `keysUnreadable` why no key can be saved, in words that name the file, or null.
+  - Each provider's state gains `test`, how its key in use did last, `{"ok","atMs","status","reason"}`, or null before it was asked. `ok` is true, false when the provider refused the key, or null when it could not be tested. It is written when the key is saved or tested, at each read of the provider's list, and when a request of a Trebell Native turn is refused with 401, and goes with the key. It gains `usedBy`, who stands on the key: `native` (it is the provider picked), `profiles` (the harness profiles set to run on it, `HARNESS_KEY_VARIABLES`, `src/harness-auth.mjs:14-29`), `shortTexts` (of any project), and `threads`, how many work on it now. `variableBehind` names the variable whose key counts once the saved one is removed, and `fixedModels` is true for the two services whose models are fixed here.
   - Removing a key stops the turns that run on it: those of the harnesses on it, as today (`src/gui-server.mjs:2772-2785`), and Trebell Native's on that provider, as Stop does; today those fail at their next request. With a variable's key in its place nothing is stopped.
   - A refusal has a `code`, and `kept`, whether a key saved before goes on working:
 
@@ -144,7 +147,7 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   → POST /api/providers {"provider":"anthropic","apiKey":"…","select":false,"apply":"next-message","answer":"native"}
   ← 400 {"error":"Anthropic API refused the key you typed (HTTP 401: invalid x-api-key). It was not saved, and the earlier key stays in use.","code":"key-refused","status":401,"reason":"invalid x-api-key","kept":true}
   → POST /api/providers {"provider":"openai","test":true,"answer":"native"}
-  ← {"selected":"openai","provider":{"id":"openai","name":"OpenAI API","official":true,"hasKey":true,"keySource":"settings","keyVariable":null,"keyCheck":null,"test":{"ok":true,"atMs":1766550000000,"status":200,"reason":null},"usedBy":{"native":true,"profiles":["codex-work"],"shortTexts":false,"threads":2}},"ready":true,"models":["gpt-6-luna"],"defaultModel":"gpt-6-luna","metadata":{"provider":"openai","models":[{"id":"gpt-6-luna"}]},"error":null}
+  ← {"selected":"openai","provider":{"id":"openai","name":"OpenAI API","official":true,"fixedModels":false,"hasKey":true,"keySource":"settings","keyVariable":null,"variableBehind":null,"keyCheck":null,"test":{"ok":true,"atMs":1766550000000,"status":200,"reason":null},"usedBy":{"native":true,"profiles":["codex-work"],"shortTexts":false,"threads":2}},"ready":true,"models":["gpt-6-luna"],"defaultModel":"gpt-6-luna","metadata":{"provider":"openai","models":[{"id":"gpt-6-luna"}]},"error":null}
   → POST /api/providers {"provider":"openai","apiKey":"","select":false,"answer":"native"}
   ```
 
@@ -187,7 +190,9 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   - The order is the composer's: newest first, a model's versions together (COMPOSER-MODEL-01).
   - A provider that names a model's levels is believed (xAI, Anthropic). For the others Trebell Code knows them by the model's ID. A model with none shows none.
   - Speed is Standard or Fast. Standard sends the request it sent before Fast existed. Fast is there on Anthropic for the models its list marks, else Claude Opus 5.5, 5 and 4.8, and on OpenAI for GPT-6 Luna and Sol. On Anthropic it adds fast mode's address, header and speed and nothing else; a refusal for too many requests is waited out as long as Anthropic asks and sent again fast, never at Standard. On OpenAI it asks for the faster processing. No other service is sent a speed. A turn is recorded at the speed the provider reported (LEDGER-NATIVE-12).
-  - A window keeps one list for each provider while the page is open. It takes the list that came with a pick, a saved key or a test, and drops it when that key is replaced or removed. Refresh at the section's head reads the lists that are open again. A read that fails leaves the list before in place, with when it was read.
+  - A window keeps one list for each provider while the page is open. It takes the list that came with a pick, a saved key or a test, and drops it when that key is replaced or removed. Refresh at the section's head reads the lists that are open again, and the count of the picked provider's. A read that fails leaves the list before in place, with when it was read.
+  - The line stands under the picked provider's key, and under another provider's once this window has its list: after its key was saved or tested, or its models were opened in a picker. Opening "Keys of other providers" asks no provider.
+  - A list that could not be read because the provider refused its key is said by that key's row alone (SETTINGS-ERROR-01).
   - Opening a picker asks no provider but the one in use there.
   - A list read for one provider is never shown for another (PRIN-NATIVE-01).
 - **Checks:**

@@ -26,7 +26,7 @@ test("SETTINGS-WINDOW-01 a and b, LAYOUT-MODAL-01 a: Ctrl+, opens Settings over 
   await app(page,async({posts})=>{
     await input(page).fill("Half a thought");await input(page).evaluate(el=>el.setSelectionRange(4,4));
     await openSettings(page);await expect(search(page)).toBeFocused();
-    await expect(hook(page,"settings.section")).toHaveText(["Harnesses","Git","Access","General","Projects","Storage"]);await expect(place(page,"harnesses")).toHaveAttribute("aria-current","true");await expect(modal(page).getByRole("heading",{level:3})).toHaveText(["Agents","The app","Your work"]);
+    await expect(hook(page,"settings.section")).toHaveText(["Harnesses","Models","Git","Access","General","Projects","Storage"]);await expect(place(page,"harnesses")).toHaveAttribute("aria-current","true");await expect(modal(page).getByRole("heading",{level:3})).toHaveText(["Agents","The app","Your work"]);
     await expect(modal(page).getByRole("heading",{name:"Harnesses"})).toBeVisible();await expect(hook(page,"harness.row").first()).toContainText("Trebell Native");
     // Nothing behind it takes a key: neither a command of the window nor a letter for the draft.
     await page.keyboard.press("Control+b");await expect(hook(page,"layout.sidebar")).toBeVisible();
@@ -86,7 +86,7 @@ test("SETTINGS-SAVE-01 c: a slow save says so after a moment, shows the new valu
 test("SETTINGS-SEARCH-01, SETTINGS-FOLD-01: the search shows a setting while the keyboard stays in the field, opens the fold it is in, goes into it on Enter, and Escape takes one thing away at a time",async({page})=>{
   await app(page,async()=>{
     await openGeneral(page);await expect(row(page,"general.compact")).toHaveCount(0);await expect(hook(page,"settings.more")).toHaveText("More");
-    await search(page).fill("c");await expect(hook(page,"settings.section")).toHaveCount(6);await search(page).fill("compact");
+    await search(page).fill("c");await expect(hook(page,"settings.section")).toHaveCount(7);await search(page).fill("compact");
     const result=hook(page,"settings.result");await expect(result.first()).toContainText("Compact long threads");await expect(result.first()).toHaveAttribute("aria-selected","true");
     await expect(row(page,"general.compact")).toBeInViewport();await expect(row(page,"general.compact")).toHaveAttribute("data-tb-marked","true");await expect(search(page)).toBeFocused();
     await expect(row(page,"general.compact")).not.toHaveAttribute("data-tb-marked","true",{timeout:4_000});await page.keyboard.press("Enter");await expect(control(page,"general.compact")).toBeFocused();
@@ -94,7 +94,7 @@ test("SETTINGS-SEARCH-01, SETTINGS-FOLD-01: the search shows a setting while the
     await search(page).fill("hours");await expect(result).toHaveCount(1);await search(page).fill("thread");await expect.poll(()=>result.count()).toBeGreaterThan(2);
     await page.keyboard.press("ArrowDown");await expect(result.nth(1)).toHaveAttribute("aria-selected","true");await expect(result.first()).toHaveAttribute("aria-selected","false");
     await search(page).fill("zzz");await expect(hook(page,"settings.noResult")).toHaveText("No setting matches “zzz”.");
-    await page.keyboard.press("Escape");await expect(search(page)).toHaveValue("");await expect(search(page)).toBeFocused();await expect(hook(page,"settings.section")).toHaveCount(6);
+    await page.keyboard.press("Escape");await expect(search(page)).toHaveValue("");await expect(search(page)).toBeFocused();await expect(hook(page,"settings.section")).toHaveCount(7);
     await page.keyboard.press("ArrowDown");await expect(place(page,"harnesses")).toBeFocused();await page.keyboard.press("Escape");await expect(modal(page)).toHaveCount(0);
   });
 });
