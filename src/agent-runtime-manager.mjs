@@ -1387,6 +1387,8 @@ export class AgentRuntimeManager{
   /** Calls told with {status} as what is known of a profile changes, and {list:true} as the list itself does. Gives the way to stop it. */
   watchHarnesses(told){this.#watchers.add(told);return ()=>{this.#watchers.delete(told)}}
   #tell(change){for(const told of [...this.#watchers])try{told(change)}catch(error){console.warn("A change of a harness was not passed on:",error?.message||error)}}
+  /** Trebell Native's provider or its key changed, or the provider refused the key or took it again. */
+  nativeChanged(){const instance=this.instances().find(item=>item.kind==="native");if(instance)this.#tell({status:this.knownStatus(instance)})}
   /** The list changed: a profile was added, changed or removed, or a harness switched off or on. */
   harnessesChanged(){this.#tell({list:true})}
   #here(environmentId){const place=this.activeEnvironment(environmentId);return !place||place.type==="local"}
@@ -1399,14 +1401,19 @@ export class AgentRuntimeManager{
   harnessOff(instance){return instance.enabled===false||(this.state?.settings?.()?.harnessesOff??[]).includes(instance.kind)}
   /** What is known of a profile now, with its state (harness-state.mjs). An answer about a profile that has changed since is none. */
   knownStatus(instance){
-    // Trebell Native runs in this process: it is ready once its provider has a key.
-    if(instance.kind==="native"){const {ready,provider=null}=this.nativeState();return {id:instance.id,kind:"native",name:RUNTIMES.native.name,available:ready,installed:true,version:null,account:null,provider,...harnessState({kind:"native",keyMissing:!ready}),said:null,detail:null,checking:false,checkedAtMs:this.now()}}
+    // Trebell Native runs in this process: it is ready once its provider has a key, which that provider did not refuse when it was asked last.
+    if(instance.kind==="native"){
+      const {ready,provider=null,refused=null}=this.nativeState(),read=harnessState({kind:"native",keyMissing:!ready},{keyRefused:refused});
+      return {id:instance.id,kind:"native",name:RUNTIMES.native.name,available:ready,installed:true,version:null,account:null,provider,...read,said:read.said??null,detail:null,checking:false,checkedAtMs:this.now()};
+    }
     const held=this.#known.get(instance.id),entry=held?.profile===JSON.stringify(instance)?held:null,name=RUNTIMES[instance.kind].name;
     const value=entry&&this.#keyGate(instance,structuredClone(entry.value),null);
     const folder=[instance.homePath,instance.shadowHomePath].some(path=>path&&localHomePath(path,{platform:this.platform}).error);
     const {message=null,found,...status}=value||{id:instance.id,kind:instance.kind,name,available:false,installed:null,version:null,account:null};
     const read=harnessState(value&&{...status,found:{...found,...(folder?{folder}:{})}},{off:this.harnessOff(instance)});
-    return {...status,...read,said:read.said??null,detail:message&&redactSecretText(message),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:entry.update}:{})};
+    // What became of an older key stands alone, without what the server says before it.
+    const detail=read.note==="old-key"?found.keyNote:message;
+    return {...status,...read,said:read.said??null,detail:detail&&redactSecretText(detail),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:entry.update}:{})};
   }
   // Checks a profile where its answer is due: a harness's own older than KNOWN_REUSE_MS, any on a refresh. One that is switched off is asked
   // only by name. The version is read again on a refresh alone, and its newest release where the last answer is gone (#updateAdvisory).
