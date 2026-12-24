@@ -1,4 +1,5 @@
 import { test, expect } from "@playwright/test";
+import { codexWorld } from "../../tests/fixtures/codex-world.mjs";
 import { providerStandIn, providerWorld } from "../../tests/fixtures/provider-stand-in.mjs";
 import { hook } from "./helpers.js";
 
@@ -129,11 +130,11 @@ test("PROVIDER-MODELS-01 a, b and e, LEDGER-NATIVE-7, LEDGER-NATIVE-14: the mode
   const day=86_400,now=Math.floor(Date.now()/1000);
   await app(page,async({start,standIn})=>{
     await start();await openModels(page);await expect(list(page,"openai")).toHaveText("1 model with this key");await list(page,"openai").getByRole("button").click();await expect(items(page,"openai")).toHaveText([/gpt-6-luna.*Default/]);
-    await pick(page).click();await page.getByRole("menuitemradio",{name:/^xAI API/}).click();await expect(list(page,"xai")).toHaveText("2 models with this key");await list(page,"xai").getByRole("button").click();
-    await expect(items(page,"xai")).toHaveText([/^grok-4\.7.*Low to Extra high/,/^grok-4\.5.*Low to High/]);await expect(hook(page,"settings.readAt")).toHaveText(/^Read at \d/);
-    standIn.answers.xai=()=>standIn.json({error:"Overloaded."},503);await hook(page,"settings.refresh").click();const failed=hook(list(page,"xai"),"settings.readFailed");await expect(failed).toContainText("Could not read the models of xAI.");await expect(failed).toContainText("Overloaded.");await expect(items(page,"xai")).toHaveCount(2);await expect(hook(page,"settings.refresh")).toBeFocused();
-    delete standIn.answers.xai;await hook(failed,"settings.retry").click();await expect(failed).toHaveCount(0);await expect(items(page,"xai")).toHaveCount(2);
-  },{secrets:{openai:"openai-good",xai:"xai-good"},standIn:providerStandIn({lists:{openai:[{id:"gpt-6-luna",created:now-30*day},{id:"text-embedding-4",created:now-day},{id:"gpt-6-old",created:now-90*day,shutdown_date:new Date((now-day)*1000).toISOString().slice(0,10)}]}})});
+    await pick(page).click();await page.getByRole("menuitemradio",{name:/^xAI API/}).click();await expect(list(page,"xai")).toHaveText("3 models with this key");await list(page,"xai").getByRole("button").click();
+    await expect(items(page,"xai")).toHaveText([/^grok-4\.7\s*256k context\s*Low to Extra high$/,/^grok-4\.5\s*Low to High$/,/^My Grok\s*Yours\s*grok-mine/]);await expect(hook(page,"settings.readAt")).toHaveText(/^Read at \d/);
+    standIn.answers.xai=()=>standIn.json({error:"Overloaded."},503);await hook(page,"settings.refresh").click();const failed=hook(list(page,"xai"),"settings.readFailed");await expect(failed).toContainText("Could not read the models of xAI.");await expect(failed).toContainText("Overloaded.");await expect(items(page,"xai")).toHaveCount(3);await expect(hook(page,"settings.refresh")).toBeFocused();
+    delete standIn.answers.xai;await hook(failed,"settings.retry").click();await expect(failed).toHaveCount(0);await expect(items(page,"xai")).toHaveCount(3);
+  },{secrets:{openai:"openai-good",xai:"xai-good"},settings:{customModels:[{id:"grok-mine",name:"My Grok",runtime:"native",provider:"xai"}]},standIn:providerStandIn({lists:{xai:[{id:"grok-4.5",created:1780000000,capabilities:{reasoning_effort:["low","medium","high"]}},{id:"grok-4.7",created:1789000000,context_length:256_000,capabilities:{reasoning_effort:["low","medium","high","xhigh"]}}],openai:[{id:"gpt-6-luna",created:now-30*day},{id:"text-embedding-4",created:now-day},{id:"gpt-6-old",created:now-90*day,shutdown_date:new Date((now-day)*1000).toISOString().slice(0,10)}]}})});
 });
 
 test("PROVIDER-KEY-01, WIRE-HARNESS-01: a provider picked and a key saved in another window show here with no reload, and what this window asks for itself it reads from the answer alone",async({page})=>{
@@ -146,6 +147,19 @@ test("PROVIDER-KEY-01, WIRE-HARNESS-01: a provider picked and a key saved in ano
     // The question reads how many threads work on the key now. The answer to its removal says everything else.
     expect(asked.map(({method,url})=>method+" "+url)).toEqual(["GET /api/providers","POST /api/providers"]);
   },{secrets:{anthropic:"anthropic-good"}});
+});
+
+test("PROVIDER-KEY-01 g: a key says who stands on it beside Trebell Native, the question before it goes names them and the threads that work on it now, Cancel changes nothing and Remove stops them",async({page})=>{
+  const closes=[],standIn=providerStandIn(),profile=(kind,more={})=>({id:kind+"-default",kind,displayName:kind,enabled:true,...more});
+  try{
+    const w=await codexWorld(close=>closes.push(close),{steps:[{say:"Reading it."},{wait:"never"}]},{settings:{agentRuntimeInstances:[profile("native"),profile("codex"),profile("codex",{id:"codex-work",displayName:"Work",auth:"api-key"})]},options:{fetchFn:standIn.fetchFn}});
+    await w.api("/api/providers",{provider:"openai",apiKey:"openai-good",select:false,answer:"native"});await page.goto(w.url()+"/next/");await expect(input(page)).toBeVisible();await openModels(page);
+    await expect(hook(row(page,"models.key"),"models.keyUsedBy")).toHaveText("Also used by Codex, Work.");const window=await w.open(),sent=await w.send(window,w.draft("one",w.project,{profile:"codex-work"}));expect(sent.error).toBeUndefined();
+    const ask=hook(page,"dialog.removeKey"),remove=hook(key(page,"openai"),"settings.keyRemove");await remove.click();
+    await expect(ask.locator("p")).toHaveText(["Threads of Trebell Native on OpenAI take no message until there is a key again.","No message goes to Codex, Work until there is a key again.","1 thread is working on this key and is stopped."]);
+    await hook(ask,"dialog.cancel").click();await expect(ask).toHaveCount(0);await state(key(page,"openai"),"saved");await page.waitForTimeout(200);expect(window.frames.some(frame=>frame.method==="turn/completed")).toBe(false);
+    await remove.click();await hook(ask,"dialog.confirm").click();await state(key(page,"openai"),"none");expect((await w.ended(window,sent.turnId)).status).not.toBe("completed");
+  }finally{for(const close of closes.reverse())await close()}
 });
 
 test("PROVIDER-CHOOSE-01 g, LEDGER-NATIVE-10: among the harnesses Trebell Native is part of Trebell Code, names the provider it calls and how that one's key stands, and leads to it",async({page})=>{

@@ -76,7 +76,7 @@ test("PROVIDER-START-01, WIRE-COEXIST-01: a new draft of Trebell Native starts w
 test("PROVIDER-KEY-01 h, COMPOSER-SEND-01, COMPOSER-SLASH-01, LAYOUT-NOTICES-01: a thread whose provider lost its key says so, and Configure, /model and the notice open that provider's key among the others",async({page})=>{
   await app(page,async({start,provider,turns})=>{
     await start();await pickModel(page,OPUS);await say(page,"Hello.");await provider({provider:"openai"});await provider({provider:"anthropic",apiKey:"",select:false});await page.reload();await input(page).fill("Go on");
-    await expect(note(page)).toContainText("Anthropic has no API key.");await expect(send(page)).toHaveAttribute("data-tb-reason","no-models");await expect(keyNotice(page)).toHaveCount(1);
+    await expect(note(page)).toContainText("Anthropic has no API key.");await expect(send(page)).toHaveAttribute("data-tb-reason","no-models");await expect(send(page)).toHaveAccessibleName("Anthropic has no API key.");await expect(keyNotice(page)).toHaveCount(1);
     const opened=async()=>{await expect(hook(page,"models.otherKeys")).toHaveAttribute("aria-expanded","true");await expect(field(page,"anthropic")).toBeFocused();await expect(page.locator('[data-tb-setting="models.key"][data-tb-provider="anthropic"]')).toHaveAttribute("data-tb-marked","true");await page.keyboard.press("Escape");await expect(modal(page)).toHaveCount(0)};
     await hook(page,"composer.configure").click();await opened();await keyNotice(page).getByRole("button").click();await opened();
     // Another provider's model can be picked meanwhile, and it takes the thread there.
