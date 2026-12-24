@@ -73,7 +73,7 @@ test("CONV-MSG-01, CONV-STEP-03, LEDGER-CONV-58: a message steered into a Claude
     turn:async({message,index,emit})=>{
       if(index===0){first=message;emit(calls("toolu_review","Agent",{description:"Review the parser",prompt:"Review src/parser.js for bugs",subagent_type:"code-reviewer"},"Starting a reviewer on the parser."));return}
       // The steer cancels the turn's running calls: a subagent still in the foreground would end with them, its work lost.
-      if(!moved)emit(answers("toolu_review","[Request interrupted by user for tool use]",{is_error:true}));
+      if(!moved)emit(answers("toolu_review","The reviewer was cut off.",{is_error:true}));
       emit(claudeResult(first,{subtype:"error_during_execution",is_error:true,terminal_reason:"aborted_tools",errors:[]}));
       reply(emit,message,"Switched the new code to tabs. The reviewer keeps going in the background.");
       setTimeout(()=>{emit(words(FOUND));emit(claudeResult({uuid:undefined},{result:FOUND,origin:{kind:"task-notification"}}))},400);
