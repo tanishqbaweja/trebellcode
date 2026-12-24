@@ -2280,7 +2280,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
 
   // A catalog answers for the runtime and provider selected when it was asked for: a harness switch can land while the list loads,
   // and the app keeps only a catalog named for the runtime it shows, so the payload must never name the newly selected one.
-  async function selectedModels({nativeProviderCatalog=null}={}){
+  async function selectedModels({nativeProviderCatalog=null,replyProfile=null}={}){
     const runtime=selectedAgentRuntime,provider=selectedProvider;
     const mergeCustom=catalog=>withCustomModels(catalog,{customModels:state.settings().customModels,runtime,provider});
     const finish=catalog=>{
@@ -2294,7 +2294,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       return finish(await codexNativeModelCatalog());
     }
     if(runtime!=="native"){
-      const result=await agentRuntimes.models(agentRuntimes.activeInstance());
+      const result=replyProfile?await agentRuntimes.models(replyProfile,{environmentId:null}):await agentRuntimes.models(agentRuntimes.activeInstance());
       return finish({models:result.models||[],defaultModel:result.preferred||null,metadata:{provider:runtime,agentRuntime:runtime,source:result.source,models:result.metadata||[]},error:result.error||null,...(result.inventory?{inventory:result.inventory}:{})});
     }
     if(mock) return finish({models:fakeModels(provider),defaultModel:fakeDefaultModel(provider),metadata:{provider:provider,models:fakeModels(provider).map(id=>({id,provider:provider}))}});
@@ -2317,8 +2317,18 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     read:selectedModelsPayload,scope:()=>submitScope(selectedAgentRuntime,selectedProvider),
     log:message=>{relayLog.push({at:Date.now(),stream:"Trebell Code",text:safeLogText(String(message)+"\n")});if(relayLog.length>250)relayLog.splice(0,relayLog.length-250)},
   });
-  async function selectedModelsPayload(){
-    const catalog=await selectedModels(),runtime=catalog.scope.agentRuntime;
+  // A scoped read can only narrow the current selection. In particular, activeInstance's fallback to another
+  // profile of the same kind must not result in a probe or a catalog for that other profile.
+  function replyCatalogProfile(scope){
+    const selection=state.settings();
+    if(!scope||typeof scope!=="object"||Object.keys(scope).length!==4||scope.agentRuntime!=="cursor"||selectedAgentRuntime!==scope.agentRuntime
+      ||scope.environmentId!==null||selection.activeEnvironmentId!=null||scope.provider!==selectedProvider
+      ||!scope.agentRuntimeInstanceId||scope.agentRuntimeInstanceId!==selection.agentRuntimeInstanceId)return null;
+    const active=agentRuntimes.activeInstance();
+    return active?.kind===scope.agentRuntime&&active.id===scope.agentRuntimeInstanceId&&active.enabled!==false?active:null;
+  }
+  async function selectedModelsPayload(replyProfile=null){
+    const catalog=await selectedModels({replyProfile}),runtime=catalog.scope.agentRuntime;
     return {
       ...(runtime==="native"?{provider:catalog.scope.provider}:{}),
       agentRuntime:runtime,
@@ -3835,9 +3845,20 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     }
     if(url.pathname==="/api/models"){
       const runtime=selectedAgentRuntime,provider=selectedProvider,scope=submitScope(runtime,provider);
+      const requested=url.searchParams.getAll("replyTo");
+      let replyTo=null,profile=null;
+      const changed=()=>json(res,200,{agentRuntime:runtime,ready:false,models:[],defaultModel:null,error:"The active profile changed. Reopen the thread to check its models."});
+      if(requested.length){
+        if(requested.length!==1)return changed();
+        try{replyTo=JSON.parse(requested[0])}catch{return changed()}
+        profile=replyCatalogProfile(replyTo);
+        if(!profile)return changed();
+      }
       try{
         // The list belongs to the selection at the start of the read, not to a profile picked while it loaded.
-        const payload=await selectedModelsPayload();submitCatalog.keep(scope,payload);
+        const payload=await selectedModelsPayload(profile);
+        if(profile&&!replyCatalogProfile(replyTo))return changed();
+        submitCatalog.keep(scope,payload);
         return json(res,200,payload);
       }catch(error){
         return json(res,503,{...(runtime==="native"?{provider}:{}),agentRuntime:runtime,ready:false,models:[],defaultModel:null,error:error instanceof Error?error.message:String(error)});

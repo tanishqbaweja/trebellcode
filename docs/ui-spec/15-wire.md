@@ -8,9 +8,9 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-22 (S2-3b catalog): WIRE-COEXIST-02 checks the original local selection before and after reading the models for a reply. A second window's choice cannot supply this window's list.
 - 2026-12-22 (M2 integration): WIRE-REQUEST-01 checks both negative answer shapes. Neither a decline nor a cancellation carries values from the form.
 - 2026-12-22 (U2-2): WIRE-REQUEST-01 distinguishes an ACP form's decline or cancel from the other agent-socket forms. The server's methods and routing are unchanged.
-
 - 2026-12-22 (S2-picks): WIRE-COEXIST-02 scopes external model levels by harness and Cursor's model settings by individual option. Two windows changing different fields must keep both changes.
 
 - 2026-12-22 (S2-3b review): WIRE-HELLO-01 and WIRE-SUBMIT-01 limit this grant to this computer. A fork joining startup cannot change the send's access. After restart the same profile checks apply before continuing a submitted turn.
@@ -1067,6 +1067,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - A scoped Thinking or Speed save posts exactly one map, with `x-trebell-model-picks` containing the percent-encoded JSON array of changed model keys (`harness:provider:model`). Apply just those entries to the latest map. An edited key absent from the posted map means reset. Reject unrelated fields, invalid values or a result over 500 choices before any write. Without the header the classic whole-key rule still applies.
   - Outside Native, a Thinking pick is for Claude Code, Cursor, Grok Build, OpenCode or Muse Code, and a Speed pick for Claude Code or Cursor. Validate against the harness that the key names. A saved OpenCode variant keeps its case. These edits cannot change the active profile or select a harness.
   - A Cursor model's other settings use one `modelOptionValues` map. In the same header, name the exact edits as `{model,option}` pairs, where `model` is the full model key. Reset a named option missing from that model's map. Keep every option not named, even one under the same model in an older copy of the map. Check the final result against the existing limit of 16 options per model and 500 models, then apply the whole change or none.
+  - For Reply in Cursor, `GET /api/models` takes `replyTo`, an encoded JSON object with `agentRuntime`, `agentRuntimeInstanceId`, `environmentId:null` and `provider` from the confirmed setup. Check these against the active local profile before discovery and after it answers. A mismatch yields no models, `ready:false` and a reason. Never select a different profile to satisfy a read. A request without `replyTo` keeps the original model list contract.
   - An interrupted save is not automatically repeated with a later unrelated edit. A save response acknowledges that edit alone; it can update notification preferences but cannot replace the default access level or a later pick.
 - **Example:**
 

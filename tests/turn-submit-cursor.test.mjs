@@ -506,3 +506,32 @@ test("a Native submit still works with submit alone and never touches the Cursor
   assert.ok(turn.items.some(item=>item.type==="agentMessage"&&item.text.startsWith("Mock Trebell Native reply:")));
   assert.deepEqual(await f.fx.log(),[]);
 });
+
+// A second window can change profiles while this window still has its old bootstrap. A reply's catalog must not
+// start work on a different selection or return a late list as if it had been requested on the new one.
+test("WIRE-COEXIST-02: the reply catalog is for the confirmed local Cursor profile, even during a switch",{timeout:30_000},async t=>{
+  const f=await guiFixture(t,{agentRuntimeInstanceId:other}),{api}=await f.start();
+  const scope={agentRuntime:"cursor",agentRuntimeInstanceId:profile,environmentId:null,provider:"openai"};
+  const url=target=>"/api/models?replyTo="+encodeURIComponent(JSON.stringify(target));
+  const before=f.checks()[1];
+  for(const requested of [scope,{...scope,agentRuntimeInstanceId:other,provider:"different"},{...scope,agentRuntimeInstanceId:other,environmentId:"away"}]){
+    const result=await api(url(requested));
+    assert.deepEqual(result.models,[]);assert.equal(result.ready,false);assert.ok(result.error);
+  }
+  assert.equal(f.checks()[1],before,"no model discovery on another profile");
+  for(const bad of ["/api/models?replyTo=oops",url(null),url({...scope,agentRuntimeInstanceId:other,extra:true}),url({...scope,agentRuntimeInstanceId:other})+"&replyTo=other"]){
+    const result=await api(bad);assert.equal(result.ready,false);assert.deepEqual(result.models,[]);
+  }
+  assert.equal(f.checks()[1],before,"a malformed scope must not start discovery");
+  const unscoped=await api("/api/models");assert.deepEqual(unscoped.models,["default"]);
+  await api("/api/settings",{agentRuntimeInstanceId:profile});
+  assert.deepEqual((await api(url(scope))).models,[model]);
+  const gate=Promise.withResolvers(),called=Promise.withResolvers(),manager=AgentRuntimeManager.prototype,models=manager.models;
+  t.mock.method(manager,"models",async function(...args){const value=await models.apply(this,args);called.resolve();await gate.promise;return value});
+  const waiting=api(url(scope));
+  try{await called.promise;await api("/api/settings",{agentRuntimeInstanceId:other})}finally{gate.resolve()}
+  const stale=await waiting;
+  assert.equal(stale.ready,false);assert.deepEqual(stale.models,[]);assert.ok(stale.error);
+  assert.deepEqual((await api("/api/models")).models,["default"]);
+  assert.deepEqual(await f.fx.log(),[]);
+});
