@@ -275,7 +275,9 @@ test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
 // rises by that growth. The first load's JS came to 501.3 / 162.7 KB and went to 476.9 / 154.3 KB without those cards, so its limit stays.
 // 2026-12-25: Desktop, Notifications and About with its notes of each version, its licences and its health list, and the cover of private
 // details, 9.1 / 4.2 KB, take the lazy app JS from 872.7 / 302.8 to 920.5 / 318.1 KB, and its limit rises by that growth.
-const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:42.89,gzipKB:10.245},lazyJs:{rawKB:931.53,gzipKB:320.74}};
+// 2026-12-25: installing and updating each harness from its row, what every model costs, and what a turn and its thread came to take the lazy app
+// JS from 920.5 / 318.1 to 964.7 / 334 KB, and its limit rises by that growth.
+const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:42.89,gzipKB:10.245},lazyJs:{rawKB:975.73,gzipKB:336.64}};
 const nextBuildDir=join(repoRoot,".trebell-budgets-next"),nextOutDir=join(nextBuildDir,"ui-next-dist");
 
 test("B11-next: the new UI's bundle stays within its budget",{timeout:240_000},async()=>{
