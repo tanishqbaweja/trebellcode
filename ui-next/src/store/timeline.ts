@@ -1,4 +1,4 @@
-import { isSegmentItem, isUserMessageItem, type ContextRoom, type TurnChanges, type TurnPlan, type TurnRetry, type LiveTurn, type SendOnItsWay, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type SubmitDraft, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
+import { isSegmentItem, isUserMessageItem, type ContextRoom, type TurnChanges, type TurnPlan, type TurnRetry, type LiveTurn, type SendOnItsWay, type SubmissionFailedParams, type SubmissionPhaseParams, type SubmissionReadResult, type SubmitDraft, type ThreadCost, type ThreadFeedRecord, type TimelineItem, type TimelineThread, type TimelineTurn, type TokenUsage, type TurnPhaseValue } from "../protocol/wire";
 import type { CompactionRecord, HistoryRecord, ItemRecord, ItemTimes, PendingRequest, SendRecord, SubmissionRecord, ThreadRecord, ThreadSync, TurnRecord } from "./records";
 import { CACHE_THREADS, itemKey, threadOwner, turnKey, type CacheState, type ItemsState, type TimelineSlices, type TurnItems } from "./store";
 
@@ -187,7 +187,8 @@ export function withoutThreads(state: Slices, threadIds: readonly string[]): Cha
   const openFailures = state.sync.openFailures && without(state.sync.openFailures, threadIds);
   if (sync !== state.sync.byThread || openFailures !== state.sync.openFailures) change.sync = { ...state.sync, byThread: sync, openFailures };
   const usage = without(state.usage.byThread, threadIds);
-  if (usage !== state.usage.byThread) change.usage = { byThread: usage };
+  const costs = state.usage.costs && without(state.usage.costs, threadIds);
+  if (usage !== state.usage.byThread || costs !== state.usage.costs) change.usage = { byThread: usage, ...(costs && { costs }) };
   const compactions = without(state.compactions.byThread, threadIds);
   if (compactions !== state.compactions.byThread) change.compactions = { byThread: compactions };
   const hostNotes = without(state.hostNotes.byThread, threadIds);
@@ -459,7 +460,13 @@ export function withSync(state: Slices, threadId: string, sync: ThreadSync): Cha
 }
 
 export function withUsage(state: Slices, threadId: string, turnId: string | null, usage: TokenUsage): Change {
-  return { usage: { byThread: { ...state.usage.byThread, [threadId]: { turnId, usage } } } };
+  return { usage: { ...state.usage, byThread: { ...state.usage.byThread, [threadId]: { turnId, usage } } } };
+}
+
+/** What the thread's turns came to, or null while nothing of it is counted. */
+export function withCost(state: Slices, threadId: string, cost: ThreadCost | null): Change {
+  const held = state.usage.costs ?? {};
+  return cost === null && held[threadId] === undefined ? {} : { usage: { ...state.usage, costs: cost === null ? without(held, [threadId]) : { ...held, [threadId]: cost } } };
 }
 
 /**

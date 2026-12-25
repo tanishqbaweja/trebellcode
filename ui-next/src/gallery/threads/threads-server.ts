@@ -1,5 +1,5 @@
 import type { ServerMessage } from "../../adapter/timeline-adapter";
-import type { SubmitParams } from "../../protocol/wire";
+import type { SubmitParams, ThreadCost } from "../../protocol/wire";
 import { RpcAnswerError } from "../../socket/agent-socket";
 
 // A stand-in for Trebell's server on the gallery's threads and composer pages (ThreadsPage.tsx, ComposerPage.tsx), a development tool: it
@@ -391,12 +391,16 @@ export class ThreadsServer {
     }
   }
 
-  /** The usage of the thread's turn after a model call, as Native sends it to a window with phases on (WIRE-USAGE-01). */
-  usage(threadId: string, tokenUsage: Readonly<Record<string, unknown>>): void {
+  /** The usage of the thread's turn after a model call, as Native sends it to a window with phases on (WIRE-USAGE-01), and what the thread came to. */
+  usage(threadId: string, tokenUsage: Readonly<Record<string, unknown>>, cost?: ThreadCost): void {
     const thread = this.#threads.get(threadId);
     if (!thread) return;
     const turn = thread.live ?? thread.turns[thread.turns.length - 1];
-    this.#frame("thread/tokenUsage/updated", { threadId, turnId: turn ? String(turn["id"]) : null, tokenUsage });
+    this.#frame("thread/tokenUsage/updated", { threadId, turnId: turn ? String(turn["id"]) : null, tokenUsage, ...(cost && { cost }) });
+  }
+  /** What the thread came to where that changed with no word on its tokens. */
+  cost(threadId: string, cost: ThreadCost | null): void {
+    this.#frame("trebell/thread/cost", { threadId, cost });
   }
 
   /** The server takes the Stop of the thread's running turn: the turn's stopping phase (WIRE-PHASE-02). */

@@ -55,6 +55,9 @@ export type ThreadStatusChangedParams = z.infer<typeof stream.threadStatusChange
 export type TurnPhaseParams = z.infer<typeof stream.turnPhase>;
 export type TokenUsageParams = z.infer<typeof stream.tokenUsageUpdated>;
 export type TokenUsage = TokenUsageParams["tokenUsage"];
+export type ThreadCostParams = z.infer<typeof stream.threadCostChanged>;
+/** What a thread's turns came to (USAGE-COUNT-01). */
+export type ThreadCost = z.infer<typeof timeline.threadCost>;
 
 export type ThreadFeedRecord = z.infer<typeof feed.threadRecord>;
 export type ThreadsListResult = z.infer<typeof feed.threadsListResult>;

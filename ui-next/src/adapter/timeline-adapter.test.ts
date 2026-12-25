@@ -1269,6 +1269,26 @@ test("WIRE-PHASE-01: a turn that goes on with another model names it at once, an
   assert.deepEqual(shown(), ["gpt-5.6-mini", null, "working"]);
 });
 
+test("WIRE-USAGE-01 d, USAGE-COUNT-01: what a thread came to follows its usage frames and the frames of its own, goes with a null, and is not kept of a thread the window does not hold", () => {
+  const { store, adapter } = handSocket();
+  adapter.connected(SUBMIT_FEATURES);
+  const counts = { totalTokens: 10, inputTokens: 10, cachedInputTokens: 0, cacheWriteInputTokens: 0, outputTokens: 0, reasoningOutputTokens: 0 };
+  const cost = (turn: number, thread: number) => ({ turn: { amount: turn, about: true }, thread: { amount: thread, about: true, noPrice: 0 } });
+  const used = (more: object) => adapter.receive({ method: "thread/tokenUsage/updated", params: { threadId: THREAD, turnId: "tu-1", tokenUsage: { total: counts, last: counts, modelContextWindow: null, cost: null }, ...more } });
+  const say = (threadId: string, came: object | null) => adapter.receive({ method: "trebell/thread/cost", params: { threadId, cost: came } });
+  const held = () => store.getState().usage.costs?.[THREAD] ?? null;
+  used({ cost: cost(0.1, 1.1) });
+  assert.deepEqual(held(), cost(0.1, 1.1));
+  used({});
+  assert.deepEqual(held(), cost(0.1, 1.1), "a frame that says nothing of it takes nothing back");
+  say(THREAD, cost(0.2, 2.2));
+  assert.deepEqual([held(), store.getState().usage.byThread[THREAD]?.usage.total.totalTokens], [cost(0.2, 2.2), 10]);
+  say("never-opened", cost(1, 1));
+  assert.deepEqual(Object.keys(store.getState().usage.costs ?? {}), [THREAD]);
+  say(THREAD, null);
+  assert.equal(held(), null);
+});
+
 test("WIRE-CODEX-03: a level picked in a Codex thread shows at once and is kept on the server, and what another window or Codex itself picks is read", async () => {
   const { store, adapter, of } = handSocket();
   adapter.connected(SUBMIT_FEATURES);

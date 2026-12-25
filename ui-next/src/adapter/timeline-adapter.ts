@@ -14,6 +14,7 @@ import type {
   SubmissionReadResult,
   SubmitDraft,
   SubmitParams,
+  ThreadCostParams,
   ThreadFeedRecord,
   ThreadNameUpdatedParams,
   ThreadsChangedParams,
@@ -76,6 +77,7 @@ import {
   withThreadPatch,
   withTurnOrder,
   withTurnRecord,
+  withCost,
   withUsage,
 } from "../store/timeline";
 import { placeDelta } from "./offset-rule";
@@ -1479,7 +1481,14 @@ export class TimelineAdapter {
       }
       case "thread/tokenUsage/updated": {
         const usage = params as TokenUsageParams | null;
-        if (isId(usage?.threadId) && usage.tokenUsage) this.#write(state => withUsage(state, usage.threadId, usage.turnId ?? null, usage.tokenUsage));
+        if (!isId(usage?.threadId) || !usage.tokenUsage) return;
+        this.#write(state => withUsage(state, usage.threadId, usage.turnId ?? null, usage.tokenUsage), state => (usage.cost ? withCost(state, usage.threadId, usage.cost) : {}));
+        return;
+      }
+      case "trebell/thread/cost": {
+        const came = params as ThreadCostParams | null;
+        // A price that was saved is told of many threads. The answer that opens one the window does not hold says it then.
+        if (isId(came?.threadId) && cacheHolds(this.#store.getState().cache, came.threadId)) this.#write(state => withCost(state, came.threadId, came.cost ?? null));
         return;
       }
       case "trebell/threads/changed": {
@@ -1903,6 +1912,7 @@ export class TimelineAdapter {
         this.#write(
           next => withThread(next, resumed.thread),
           next => (resumed.thread.tokenUsage ? withUsage(next, threadId, live?.id ?? null, resumed.thread.tokenUsage) : {}),
+          next => withCost(next, threadId, resumed.thread.cost ?? null),
           next => (live ? withTurnRecord(next, threadId, live) : {}),
           next => (live ? withItems(next, threadId, live.id, liveItems, "replace", { order: "server", readStarts: true }) : {}),
           next => withTurnOrder(next, threadId, page.filter(turn => endingIds.has(turn.id) || next.turns.byKey[turnKey(threadId, turn.id)]).map(turn => turn.id)),

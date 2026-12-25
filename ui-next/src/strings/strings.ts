@@ -601,6 +601,13 @@ const STRINGS = {
   "composer.context.tip": "{used} of {window} tokens in the last request, {total} in this turn so far",
   "composer.context.tipNoWindow": "{used} tokens in the last request, {total} in this turn so far",
   "composer.context.compact": "Compact the thread's context",
+  "composer.context.turnCost": "This turn cost {amount}",
+  "composer.context.turnCostAbout": "This turn cost about {amount}",
+  "composer.context.turnCostSmall": "This turn cost under $0.01",
+  "composer.context.threadCost": "This thread cost {amount} so far",
+  "composer.context.threadCostAbout": "This thread cost about {amount} so far",
+  "composer.context.threadCostSmall": "This thread cost under $0.01 so far",
+  "composer.context.threadCostLeast": "This thread cost at least {amount} so far",
 
   "sidebar.harness.connected": "Connected",
   "sidebar.harness.connecting": "Connecting",

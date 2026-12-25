@@ -1,5 +1,6 @@
+import { formatCost, underCent } from "../format/money";
 import { formatTokens } from "../format/tokens";
-import type { TokenUsage } from "../protocol/wire";
+import type { ThreadCost, TokenUsage } from "../protocol/wire";
 import { t } from "../strings/strings";
 
 // The context meter (COMPOSER-CONTEXT-01): how full the model's context window is, as a whole share (PRIN-VOICE-02), the last model
@@ -32,4 +33,16 @@ export function contextTip(reading: ContextReading): string {
   const used = formatTokens(reading.used);
   const total = formatTokens(reading.total);
   return reading.window === null ? t("composer.context.tipNoWindow", { used, total }) : t("composer.context.tip", { used, window: formatTokens(reading.window), total });
+}
+
+/** What the running or last turn and the whole thread cost, a line each while it is known. A turn that cost nothing says nothing of it. */
+export function contextCosts(cost: ThreadCost | null): readonly string[] {
+  if (cost === null) return [];
+  const { turn, thread } = cost, lines: string[] = [];
+  if (turn.amount) lines.push(underCent(turn.amount) ? t("composer.context.turnCostSmall") : t(turn.about ? "composer.context.turnCostAbout" : "composer.context.turnCost", { amount: formatCost(turn.amount) }));
+  if (!thread.amount) return lines;
+  const amount = formatCost(thread.amount);
+  // Beside a turn without a price an amount below a cent says nothing of the whole.
+  if (thread.noPrice > 0) return underCent(thread.amount) ? lines : [...lines, t("composer.context.threadCostLeast", { amount })];
+  return [...lines, underCent(thread.amount) ? t("composer.context.threadCostSmall") : t(thread.about ? "composer.context.threadCostAbout" : "composer.context.threadCost", { amount })];
 }
