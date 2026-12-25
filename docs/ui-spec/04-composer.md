@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (S2-land): COMPOSER-FOLLOW-01: a message typed before the harness's models are read goes to the thread's own model (check h). COMPOSER-SEND-01: a press on Send while the models load waits for them (check f).
 - 2026-12-25 (S3-7): COMPOSER-CONTEXT-01: the tooltip's two lines on what the turn and the thread cost are built, with when they say nothing.
 - 2026-12-25 (S3-4): COMPOSER-MODEL-01: the thread's own provider and the lines of the others are built. A picker whose own provider has no model to offer still opens where another one has a key, and says why under the name of its own. A provider's line that failed has Retry under it (`composer.model.retry`), and a model of another provider names that one for the tests.
 - 2026-12-25 (S2-claude): COMPOSER-FOLLOW-01: a message sent into an OpenCode 2 turn no longer waits for its command either (check g). COMPOSER-SLASH-01: OpenCode 2's commands run, and so do commands kept in folders (check h). COMPOSER-ATTACH-01: a picture goes as what it is, whatever its name ends with (check f).
@@ -421,8 +422,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
   With nothing typed or attached the button is Continue behind a turn that was stopped or failed (COMPOSER-CONTINUE-01), and Carry it out behind one that ended with a plan the agent proposes (CONV-PROPOSAL-01).
 
-  A send pressed while a file picked from the @ menu attaches waits for it, and its tooltip says so. A command typed out in full runs whatever Send waits for (COMPOSER-SLASH-01).
-- **States:** ready / off (with its reason) / waiting for an attaching file / sending (until the submission's turn starts).
+  A send pressed while a file picked from the @ menu attaches, or while the models load, is not lost: the button reads "Waiting", its tooltip says for what ("Sends once the models are loaded"), and the message goes by itself, once. A change of the text, the files or the destination ends the wait. A command typed out in full runs whatever Send waits for (COMPOSER-SLASH-01).
+- **States:** ready / off (with its reason) / waiting for an attaching file or for the models / sending (until the submission's turn starts).
 - **Data:** the socket's state (WIRE-SOCKET-01); the models' answer (`ready`, `error`, COMPOSER-MODEL-01); the classic's reasons, in Send's title and the status line (`ui/src/App.jsx:1184-1200`, `:1256`); the submission and its events (WIRE-SUBMIT-01, WIRE-SUBMIT-02).
 - **Rules:**
   - One press sends one submit; a double click, a second press while it is on its way, or a held Enter sends nothing more. If the button changes action while a pointer or Space is down, release it without acting. In particular, Stop cannot become Send after a refusal, a Stop cannot interrupt the next turn, and Queue cannot become an ordinary send.
@@ -439,6 +440,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - c. Given `/api/models` answering 503 with an error, then Send is off, and the note line gives the server's reason with Configure.
   - d. Given a draft, when the person double clicks Send, then one `trebell/turn/submit` is sent.
   - e. Given a failed thread read, Retry reads the same thread. No message leaves while it retries. If the harness is not yet known, read its record first without starting a harness.
+  - f. Given a thread of Codex whose models are still being read, when the person types "Hi" and presses Enter, then the button reads "Waiting", and once the models are there the message goes, once; given the text changed while it waited, then it goes with the next press.
 - **Test hooks:** `data-tb="composer.send"` with `data-tb-state="ready|off|waiting|sending"` and `data-tb-reason` (connecting, sending, empty, too-long, uploading, checking, unconfirmed, opening, open-failed, models-loading, no-models); `data-tb="composer.configure"`; `data-tb="composer.note"` with `data-tb-kind="open-failed"` and `data-tb="composer.retry"`.
 - **Sources:** `ui/src/App.jsx:1184-1200`, `:1256`; WIRE-SUBMIT-01; LEDGER-COMP-16, LEDGER-COMP-36, LEDGER-COMP-57, LEDGER-COMP-174, LEDGER-COMP-180, LEDGER-REC-1.
 
@@ -473,6 +475,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Rules:**
   - The button's word says what Enter will do; it changes with the setting, the draft and the turn's state, never while a press is on its way.
   - A follow-up is one submit with `followUp`; nothing else is sent for it.
+  - A follow-up can go before the harness's models are read. It names the model the composer shows all the same: the thread's own, or the one picked.
   - A harness that cannot take a message into its running turn (Cursor) queues it, whatever the setting says, and the button reads "Queue". Where only the program that runs cannot (the Antigravity server before Google's own program), the button reads "Steer" and the server queues the message.
   - A message sent into a turn never ends what the turn waits on. Claude Code and OpenCode 2 move a running command or subagent to the background and read the message at once; the command goes on as background work, whose step runs until it is done.
   - A message sent into a turn that has just completed goes next by itself: it starts the thread's next turn, or waits in the queue when another turn runs by then. One the agent did take in as its turn came to its end stands in that turn, which ends after it. When the person stopped that turn, or it failed, nothing starts by itself, as with the queue: the message comes back to the composer with the reason, and the next press sends it as a new message.
@@ -484,6 +487,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - d. Given a follow-up with a file, when it is steered in, then the file is named under its message.
   - e. Given `followUpMode` `steer` and a running turn, then a Claude Code, OpenCode, Muse Code, Grok Build or Antigravity draft reads "Steer", and a Cursor one "Queue".
   - g. Given a Claude Code turn that waits on `npm test`, when "Use tabs" is sent into it, then `npm test` goes on in the background and Claude reads "Use tabs" at once; the same of an OpenCode 2 turn.
+  - h. Given a window that opens on a running Codex turn and Codex's models still on their way, when "Then the docs" is queued, then the submit names the thread's own model, and the message starts the next turn on it.
   - f. Given `followUpMode` `steer`, a running Claude Code turn and Claude's command "/review", then "/review the parser" reads "Queue" and is queued, "Look at /review" reads "Steer", and the queued command's Send now is off with "/review runs as a turn of its own, once this one ends."
 - **Test hooks:** `data-tb="composer.send"` with `data-tb-mode="send|queue|steer"`.
 - **Sources:** `ui/src/App.jsx:1119`, `:4577`; `src/trebell-state.mjs:23`; WIRE-SUBMIT-01; WIRE-SUBMIT-04; CONV-STOP-01; LEDGER-COMP-2, LEDGER-COMP-41, LEDGER-COMP-49, LEDGER-COMP-50.

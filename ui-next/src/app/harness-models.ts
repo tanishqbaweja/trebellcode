@@ -40,7 +40,13 @@ async function readHarnessModels(harness: ComposerRuntime, profile: string | nul
   } finally {
     reading.delete(key);
   }
-  useLists.setState({ [key]: { models: ready && models.state.state !== "ready" ? { ...held.models, profile: models.profile ?? held.models.profile ?? null } : models, readAtMs: Date.now(), change } });
+  // A draft in the harness's own profile becomes a thread that names it. What was read is that profile's list by its name too, so the
+  // composer goes on with it, and a follow-up typed at once still has its model.
+  const keys = profile === null && models.profile ? [key, keyOf(harness, models.profile)] : [key], readAtMs = Date.now();
+  useLists.setState(lists => Object.fromEntries(keys.map(each => {
+    const before = lists[each]?.models;
+    return [each, { models: before?.state.state === "ready" && models.state.state !== "ready" ? { ...before, profile: models.profile ?? before.profile ?? null } : models, readAtMs, change }];
+  })));
 }
 
 /**

@@ -780,6 +780,8 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.off.noModels` | {harness} has no models to offer. | The note line, followed by the server's reason and Configure |
 | `composer.off.modelsFailed` | Could not load the models of {harness}. | The same, when the read fails |
 | `composer.waitingFile` | Sends once {file} is attached | Send's tooltip while a picked file attaches |
+| `composer.waitingModels` | Sends once the models are loaded | The same, once it was pressed while the models load |
+| `composer.waiting` | Waiting | The Send button from such a press on, until the message goes |
 | `composer.configure` | Configure | The note line's action, LAYOUT-MODAL-01's dialog in M1 |
 | `composer.notSent` | Your message was not sent. | The note line after a send failed, followed by the server's reason (COMPOSER-SENT-01) |
 | `composer.sendUnknown` | Trebell's server did not say whether this message went through, so its turn may still start. Your draft is kept. Check the conversation before you send it again. | The note line of a send whose submit was never answered, sent again too, or whose submission the server no longer knows after a reconnect: its draft is back in the composer (COMPOSER-SENT-01, WIRE-SUBMIT-01, WIRE-SUBMIT-05) |

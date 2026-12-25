@@ -67,6 +67,9 @@ export type ComposerButton =
   | { readonly kind: "carryOut"; readonly reason?: undefined }
   | { readonly kind: "send"; readonly mode: SendMode; readonly state: "ready" | "off" | "sending" | "waiting"; readonly reason: SendReason | null };
 
+/** Whether a press on Send does something: it sends, or while the harness's models are still being read it waits for them and sends then. */
+export const takesPress = (button: Extract<ComposerButton, { kind: "send" }>): boolean => button.state === "ready" || button.reason === "models-loading";
+
 /** The button, from the composer's status, its draft and whether the person pressed Stop for the turn that runs. */
 export function composerButton(status: ComposerStatus, draft: DraftMeasure, stopPressed = false): ComposerButton {
   const empty = draft.blank && draft.files === 0;
