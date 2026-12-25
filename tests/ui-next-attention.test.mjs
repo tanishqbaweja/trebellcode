@@ -64,9 +64,10 @@ test("PRIN-ATTENTION-01: only current requests in active threads notify when the
   settings.resolve(enabled);
   await reading;
   await settle();
+  // The window plays its own sound, so the computer's alert is always a silent one (SETTINGS-ALERTS-01).
   assert.deepEqual(notices, [
-    { id: "waiting", title: "Approval needed", body: "Renamed is waiting for your approval.", silent: false },
-    { id: "new", title: "Question for you", body: "Thread replaced is waiting for your answer.", silent: false },
+    { id: "waiting", title: "Approval needed", body: "Renamed is waiting for your approval.", silent: true },
+    { id: "new", title: "Question for you", body: "Thread replaced is waiting for your answer.", silent: true },
   ]);
 });
 

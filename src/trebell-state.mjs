@@ -9,7 +9,8 @@ import { normalizeMcpServers } from "./mcp-registry.mjs";
 import { redactSecretValue, withoutSecretEnvironment } from "./secret-redactor.mjs";
 import { normalizeRecipes } from "./recipes.mjs";
 import { normalizeProjectHooks } from "./project-hooks.mjs";
-import { CHECKPOINTS_KEPT,SqliteStateCollections,threadMetaCatalogProjection,usagePartRows } from "./sqlite-state-collections.mjs";
+import { CHECKPOINTS_KEPT,SqliteStateCollections,threadMetaCatalogProjection } from "./sqlite-state-collections.mjs";
+import { usagePartRows } from "./usage-parts.mjs";
 import { normalizeRuntimeReasoningEffort } from "./model-reasoning-effort.mjs";
 import { normalizeRuntimeModelServiceTier } from "./model-service-tier.mjs";
 import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT, normalizeModelOptionSettings } from "./model-options.mjs";
@@ -58,6 +59,8 @@ const DEFAULT_STATE = Object.freeze({
     agentRuntimeInstanceId: "codex-default",
     agentRuntimeInstances: [],
     customModels: [],
+    // Which models count as another in Usage, or not at all (src/models-count-as.mjs).
+    modelsCountAs: [],
     modelReasoningEfforts: {},
     modelServiceTiers: {},
     modelOptionValues: {},
@@ -208,7 +211,8 @@ export class TrebellStateStore {
     this.env=env;
     this.path=join(trebellHome(env),"ui-state.json");
     mkdirSync(dirname(this.path),{recursive:true});
-    this.needsRewrite=false;this.usageVersion=0;
+    // usageVersion: another number once any usage record changed, and onUsageChange is told of it.
+    this.needsRewrite=false;this.usageVersion=0;this.onUsageChange=null;
     this.state=this.#load();
     this.collections=null;
     try{
@@ -482,13 +486,17 @@ export class TrebellStateStore {
     this.#save();
     return clone(item);
   }
+  /** What an environment is called, or was before it was removed, or null. */
+  environmentName(id){return this.state.environments.find(item=>item.id===id)?.name||this.collections?.note(`placeName:${id}`)||null}
   setEnvironmentEnabled(id,enabled){
     const item=this.state.environments.find(x=>x.id===id);
     if(!item)return null;
     item.enabled=enabled!==false;item.updatedAt=Date.now();this.#save();return clone(item);
   }
   removeEnvironment(id){
-    const before=this.state.environments.length;
+    const before=this.state.environments.length,name=this.state.environments.find(x=>x.id===id)?.name;
+    // Its turns go on under its last name in Usage.
+    if(name)this.collections?.keepNote(`placeName:${id}`,String(name));
     this.state.environments=this.state.environments.filter(x=>x.id!==id);
     if(this.state.environments.length!==before)this.#save();
     return before!==this.state.environments.length;
@@ -693,7 +701,7 @@ export class TrebellStateStore {
    * harness gave one number for all its tokens. kind: compaction or text for what is no turn.
    */
   recordUsage(entry={}){
-    this.usageVersion++;const usage=entry.usage||{};const now=Number(entry.at)||Date.now();
+    const usage=entry.usage||{};const now=Number(entry.at)||Date.now();
     const record={
       id:String(entry.id||`${entry.runtime||"unknown"}:${entry.threadId||"unknown"}:${entry.turnId||"unknown"}`),
       runtime:String(entry.runtime||"unknown"),provider:entry.provider?String(entry.provider):null,model:entry.model?String(entry.model):null,
@@ -708,12 +716,13 @@ export class TrebellStateStore {
       profile:entry.profile?String(entry.profile):null,split:entry.split!==false,...(entry.kind?{kind:String(entry.kind)}:{}),
     };
     const over=previous=>previous?{...previous,...record,model:record.model||previous.model,provider:record.provider||previous.provider,environmentId:record.environmentId??previous.environmentId??null,billed:record.billed??previous.billed??null,profile:record.profile??previous.profile??null}:record;
-    if(this.collections){this.collections.putUsage(over(this.collections.usageRecord(record.id)));return clone(record)}
+    if(this.collections){this.collections.putUsage(over(this.collections.usageRecord(record.id)));this.#usageMoved();return clone(record)}
     const index=this.state.usageRecords.findIndex(item=>item.id===record.id);
     if(index>=0)this.state.usageRecords[index]=over(this.state.usageRecords[index]);
     else this.state.usageRecords.push(record);
-    this.state.usageRecords=this.state.usageRecords.sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,5000);this.#save();return clone(record);
+    this.state.usageRecords=this.state.usageRecords.sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,5000);this.#save();this.#usageMoved();return clone(record);
   }
+  #usageMoved(){this.usageVersion++;this.onUsageChange?.()}
   usage({days=30,limit=1000,environmentIds=undefined}={}){
     const horizon=Math.max(1,Math.min(3650,Number(days)||30));const since=Date.now()-horizon*86400000;
     const selected=Array.isArray(environmentIds)?new Set(environmentIds.map(normalizeEnvironmentId)):null;
@@ -735,12 +744,38 @@ export class TrebellStateStore {
   }
   /** The parts of a thread's records, a row for each (usagePartRows). usageVersion is another number once any record changed. */
   threadParts(threadId){const id=String(threadId||"");return this.collections?this.collections.threadParts(id):this.state.usageRecords.filter(item=>item.threadId===id).flatMap(usagePartRows)}
-  /** What each model used since a moment (SqliteStateCollections.usedModels). */
-  usedModels(since){
-    if(this.collections)return this.collections.usedModels(since);
-    return this.state.usageRecords.filter(({at})=>at>=since).flatMap(usagePartRows).filter(({model})=>model!==null)
-      .map(row=>({...row,day:Math.floor(row.at/86_400_000),named:row.cost_usd===null?null:Number(row.cost_usd>0),cost:row.cost_usd,last:row.at,turns:Number(row.part===0&&row.kind==="turn")}));
+  /**
+   * What was used from one moment until another, added up by steps of time and by what tells parts apart (usageGroups in src/usage-parts.mjs): the
+   * groups, and by the number each has what its key stands for. keys: those of an answer before, which are read again only for a number they lack.
+   */
+  usageGroups({from,to,step=2**52,offset=0,keys:held=null}){
+    if(this.collections){const groups=this.collections.usageGroups({from,to,step,offset});return {keys:held&&groups.every(({key})=>held.has(key))?held:this.collections.usageKeys(),groups}}
+    const keys=new Map(),groups=[],turns=new Set();
+    const first=name=>!turns.has(name)&&Boolean(turns.add(name));
+    for(const {at,part,turn_id:turn,thread_id:thread,...row} of this.state.usageRecords.filter(item=>item.at>=from&&item.at<to).flatMap(usagePartRows)){
+      const counts=part===0,of=turn?`${thread} ${turn}`:row.record_id;
+      keys.set(groups.length,row);groups.push({...row,key:groups.length,step:Math.floor((at+offset)/step),named:row.cost_usd===null?0:1+Number(row.cost_usd>0),turns:Number(counts&&first(of)),modelTurns:Number(counts&&first(`${of} ${row.model}`)),last:at});
+    }
+    return {keys,groups};
   }
+  // Without SQLite, what usageEntriesCount and newestUsageEntries (src/usage-parts.mjs) give, from the records themselves. kept: whether a part's key is asked for.
+  #usageEntries({from,to,kept}){
+    const entries=new Map();
+    for(const item of this.state.usageRecords)if(item.at>=from&&item.at<to)for(const row of usagePartRows(item)){const name=row.thread_id&&row.turn_id?`${row.thread_id} ${row.turn_id}`:row.record_id,entry=entries.get(name)??entries.set(name,{asked:false,rows:[]}).get(name);entry.rows.push(row);entry.asked||=kept(row)}
+    return [...entries.values()].filter(({asked})=>asked).map(({rows})=>rows).sort((a,b)=>Math.max(...b.map(({at})=>at))-Math.max(...a.map(({at})=>at)));
+  }
+  /** The numbers of the keys a question is about, or null for all of them: kept(key) says of each whether it is. */
+  #keysOf(kept){return [...this.collections.usageKeys()].filter(([,key])=>kept(key)).map(([id])=>id)}
+  /** How many turns, compactions and texts there are from one moment until another. kept(key): whether what a part's key stands for is asked for. */
+  usageEntriesCount({from,to,kept=null}){return this.collections?this.collections.usageEntriesCount({from,to,keys:kept&&this.#keysOf(kept)}):this.#usageEntries({from,to,kept:kept??(()=>true)}).length}
+  /** The newest of them, so many at most, each as the parts it has. */
+  newestUsageEntries({from,to,kept=null,most}){return this.collections?this.collections.newestUsageEntries({from,to,most,keys:kept&&this.#keysOf(kept)}):this.#usageEntries({from,to,kept:kept??(()=>true)}).slice(0,most)}
+  /** Every model that ever ran, each {runtime, provider, model} as often as it did another way. */
+  usedModels(){return this.collections?[...this.collections.usageKeys().values()]:this.state.usageRecords.flatMap(usagePartRows)}
+  /** How many records there are. */
+  usageCount(){return this.collections?this.collections.usageCount():this.state.usageRecords.length}
+  /** When the oldest record is from, or null. */
+  firstUsageAt(){return this.collections?this.collections.firstUsageAt():this.state.usageRecords.reduce((first,{at})=>first===null||at<first?at:first,null)}
   /** What a cost hangs on beside the public prices: the person's models with their prices, and which count as another. The same objects until one changes. */
   turnPrices(){const {customModels,modelsCountAs}=this.state.settings;return {own:Array.isArray(customModels)?customModels:NOTHING,countAs:Array.isArray(modelsCountAs)?modelsCountAs:NOTHING}}
   threadUsage(threadId,{since=0}={}){
@@ -758,9 +793,10 @@ export class TrebellStateStore {
    * sum and list too, and go once the goal has ended, so that no goal gets its budget anew. Without SQLite they go with the others.
    */
   clearUsage(){
-    this.usageVersion++;
-    if(this.collections)return this.collections.clearUsage({spared:id=>this.#goalCounts(id)});
-    const count=this.state.usageRecords.length;this.state.usageRecords=[];this.state.usageClearedAtMs=Date.now();this.#save();return count;
+    try{
+      if(this.collections)return this.collections.clearUsage({spared:id=>this.#goalCounts(id)});
+      const count=this.state.usageRecords.length;this.state.usageRecords=[];this.state.usageClearedAtMs=Date.now();this.#save();return count;
+    }finally{this.#usageMoved()}
   }
   /** When the records were last cleared, or null: chats from outside that are read again leave out what was written before. */
   usageClearedAtMs(){return this.collections?this.collections.usageClearedAtMs():this.state.usageClearedAtMs??null}
@@ -782,14 +818,14 @@ export class TrebellStateStore {
     const from=this.#usageFrom(this.state.settings.usageKeepDays,now);let removed=0;
     if(this.collections){
       if(from!==null)for(;;){
-        const took=this.collections.removeUsageBefore(from,{limit:USAGE_LOT,spared:id=>this.#goalCounts(id)});removed+=took;if(took)this.usageVersion++;
+        const took=this.collections.removeUsageBefore(from,{limit:USAGE_LOT,spared:id=>this.#goalCounts(id)});removed+=took;if(took)this.#usageMoved();
         if(took<USAGE_LOT||signal?.aborted)break;await new Promise(resolve=>setTimeout(resolve,5));
       }
       this.collections.forgetEndedGoals(id=>this.#goalCounts(id));return removed;
     }
     if(from===null)return 0;
     const kept=this.state.usageRecords.filter(item=>(item.at||0)>=from);removed=this.state.usageRecords.length-kept.length;
-    if(removed){this.usageVersion++;this.state.usageRecords=kept;this.#save()}
+    if(removed){this.state.usageRecords=kept;this.#save();this.#usageMoved()}
     return removed;
   }
   recordVerification(entry={}){

@@ -1,4 +1,5 @@
 import spawn from "cross-spawn";
+import { placedCommand } from "./command-on-path.mjs";
 
 // Ends a program that ran out of time, with everything it started. On Windows its whole tree is ended at once. Elsewhere it has to have been
 // started in a process group of its own (detached): the group is asked to end, and what is left of it after graceMs is killed. It resolves
@@ -9,7 +10,7 @@ export async function endProcessTree(child,{graceMs=2000,platform=process.platfo
   if(platform==="win32"){
     await new Promise(resolve=>{
       let settled=false;const done=()=>{if(settled)return;settled=true;resolve()};
-      try{const killer=spawn("taskkill",["/PID",String(pid),"/T","/F"],{windowsHide:true,stdio:"ignore"});killer.once("exit",done);killer.once("error",done);setTimeout(done,2000).unref?.()}catch{done()}
+      try{const killer=spawn(placedCommand("taskkill"),["/PID",String(pid),"/T","/F"],{windowsHide:true,stdio:"ignore"});killer.once("exit",done);killer.once("error",done);setTimeout(done,2000).unref?.()}catch{done()}
     });
     return;
   }

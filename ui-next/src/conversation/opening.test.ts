@@ -64,3 +64,9 @@ test("CONV-SCROLL-04 d: at the person's last message a thread opens with it 16 p
   assert.equal(lastMessagePlace([divider]), AT_END);
   assert.equal(lastMessagePlace([]), AT_END);
 });
+
+test("USAGE-TURNS-01 e: a way to a turn opens the thread with that turn's first row a little under the view's top, once its page is in", () => {
+  const way = { end: false, key: null, into: 0, turnId: "tu-15" } as const, newest = [...turn("tu-26"), ...turn("tu-27")];
+  assert.deepEqual(openingPlace(way, [...turn("tu-14"), ...turn("tu-15", 2), ...newest], history(null), true), { end: false, key: message("tu-15").key, into: -16 });
+  assert.deepEqual([openingPlace(way, newest, history("turn:tu-25"), true), openingPlace(way, newest, history(null), true)], ["seek", AT_END]);
+});

@@ -12,6 +12,7 @@ import { Shell } from "../shell/Shell";
 import { appSidebarSource, startSeenMarks } from "../sidebar/app-source";
 import { appTimeline } from "../socket/connection";
 import { selectConnectionStatus, selectPanel, useTrebell } from "../store/store";
+import { UsageWindow } from "../usage/UsageWindow";
 import { readAppSettings, watchSettings } from "./app-settings";
 import { DraftArrival } from "./draft-arrival";
 import { lazyPart } from "./lazy-part";
@@ -79,6 +80,7 @@ function AppShell({ route }: { readonly route: Exclude<Route, { readonly name: "
       <Feedback />
       <Palette />
       <SettingsWindow />
+      <UsageWindow />
     </Shell>
   );
 }

@@ -257,6 +257,7 @@ test("COMPOSER-SLASH-01: only a leading slash opens commands. The offered comman
   assert.deepEqual(commandOptions("p", true, { commandPalette: () => undefined }), ["plan", "palette"]);
   assert.deepEqual(commandOptions("com", true, {}), ["compact"]);
   assert.deepEqual(commandOptions("com", false, {}), []);
+  assert.deepEqual([commandOptions("u", false, { usage: () => undefined }), commandOptions("u", false, {})], [["usage"], []], "a page without Usage does not offer it");
 });
 
 test("COMPOSER-SLASH-01, LEDGER-COMP-66, LEDGER-COMP-71: a harness's own commands follow Trebell's, which win a name both have, and /model and /plan say what they do there", () => {

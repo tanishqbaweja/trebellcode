@@ -412,8 +412,8 @@ for(const source of ["settings","usage","version"])test(`DESKTOP-BACK-01: ${sour
   }else{
     await workspace(page);
     await hook(page,`sidebar.${source}`).click();
-    await expect(hook(page,source==="settings"?"modal.settings":"dialog.classicSettings")).toBeVisible();
-    back=hook(page,source==="settings"?"settings.classic":"dialog.confirm");
+    await expect(hook(page,`modal.${source}`)).toBeVisible();
+    back=hook(page,`${source}.classic`);
   }
   const before=page.url();
   await expect(back).toBeVisible();

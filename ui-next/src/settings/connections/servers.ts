@@ -40,6 +40,8 @@ export const connections = createReads(async (): Promise<ConnectionsResult> => {
   const began = ++clock, answer = (await ask(ROUTE)) as unknown as ConnectionsResult;
   return { ...answer, servers: answer.servers.map(server => { const newer = told.get(server.id); return newer && newer.at > began ? newer.server : server; }) };
 });
+// The search of Settings finds a server by its name, also one that was added a moment ago.
+connections.store.subscribe(({ answer }, before) => { if (answer !== null && answer !== before.answer) settingsValues.keep("agentServers", answer.servers); });
 /** Takes one server as it is now, from an answer or a push. */
 export function learnServer(server: ConnectionServer): void {
   told.set(server.id, { at: ++clock, server });

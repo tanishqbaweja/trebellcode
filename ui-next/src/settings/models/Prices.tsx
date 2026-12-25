@@ -20,7 +20,7 @@ import { useReads } from "../reads";
 import { SaveFailed } from "../SettingRow";
 import { settled } from "../settled";
 import { settingsValues } from "../values";
-import { findPrices, keyOf, numberIn, openPrice, PRICE_FIELDS, priceForms, prices, saveOf, savePrice, typedOf, typePrice, type Price, type PriceField, type PricedModel, type TypedPrice } from "./price-list";
+import { findPrices, keyOf, numberIn, openPrice, PRICE_FIELDS, priceForms, prices, saveOf, savePrice, shortWords, typedOf, typePrice, type Price, type PriceField, type PricedModel, type TypedPrice } from "./price-list";
 import body from "../SettingsBody.module.css";
 import styles from "./Models.module.css";
 
@@ -30,11 +30,6 @@ const FIELD: Readonly<Record<PriceField, readonly [name: StringId, about: String
   newInput: ["models.price.newInput", "models.price.newInput.about"], storing: ["models.price.storing", "models.price.storing.about"],
   stored: ["models.price.stored", "models.price.stored.about"], output: ["models.price.output", "models.price.output.about"],
 };
-/** A price in short: new input and output, as far as it names them. */
-export function shortWords({ newInput, output }: Pick<Price, "newInput" | "output">): string {
-  if (newInput === null) return t("models.price.shortOutput", { output: formatPrice(output ?? 0) });
-  return output === null ? t("models.price.shortInput", { newInput: formatPrice(newInput) }) : t("models.price.short", { newInput: formatPrice(newInput), output: formatPrice(output) });
-}
 
 /** What a million tokens of each kind cost, as it is typed. */
 export function PriceFields({ id, fields, readOnly, onType }: { readonly id: string; readonly fields: TypedPrice; readonly readOnly: boolean; readonly onType: (next: TypedPrice) => void }) {

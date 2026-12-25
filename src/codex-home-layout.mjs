@@ -169,10 +169,15 @@ async function namesToLink(sharedDir){
 
 // Readies a plan's homes for Codex. A plan with an error is refused before anything is made; one home needs nothing; a shadow home
 // gets the folders shared from the start made in the shared home and every shared name linked, one at a time, stopping at the first
-// refusal.
+// refusal. Two starts in one home ready it one after the other: a folder's link is a folder of its own for a moment while Windows makes it.
+const readying=new Map();
 export async function setUpCodexHomes(plan){
   if(plan?.error)throw new Error(plan.error);
   if(plan?.mode!=="authOverlay")return plan;
+  const home=resolve(String(plan.effectiveHomePath||"")),mine=(readying.get(home)??Promise.resolve()).catch(()=>{}).then(()=>setUpShadowHome(plan));readying.set(home,mine);
+  try{return await mine}finally{if(readying.get(home)===mine)readying.delete(home)}
+}
+async function setUpShadowHome(plan){
   const sharedDir=plan.sharedHomePath,shadowDir=plan.effectiveHomePath;
   if(!shadowDir)throw new Error("The Codex shadow home has no folder set.");
   if(resolve(shadowDir)===resolve(sharedDir))throw new Error(`The Codex shadow home '${shadowDir}' is the shared home '${sharedDir}' itself; it needs a folder of its own.`);

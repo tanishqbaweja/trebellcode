@@ -49,10 +49,7 @@ export async function connectWeb(makeClient,{url,headers={},fetchFn}){
 }
 
 /** Where a program is, by its path, one beside the folder it starts in, or its name on this computer's PATH; null where there is none. */
-function programAt(command,folder,env){
-  const variable=name=>Object.entries(env).find(([key])=>key.toUpperCase()===name)?.[1],path=/^\.{1,2}[\\/]/.test(command)&&folder?join(folder,command):command;
-  return commandOnPath(path,{env:{PATH:variable("PATH"),...(variable("PATHEXT")?{PATHEXT:variable("PATHEXT")}:{})}});
-}
+const programAt=(command,folder,env)=>commandOnPath(/^\.{1,2}[\\/]/.test(command)&&folder?join(folder,command):command,{env});
 /** The first words of what a server said, on one line, with the secrets in it covered. */
 export function firstWords(text,cover=words=>words){
   const line=String(text??"").split(/\r?\n/).map(part=>part.trim()).find(Boolean);

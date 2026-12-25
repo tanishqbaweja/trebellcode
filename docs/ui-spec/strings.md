@@ -8,6 +8,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 - 2026-12-25 (M4-spec): The strings of the second half of step 4: a section each for 07-terminal, 22-work, 23-recovery and 24-projects, and at the end of theirs what 02-sidebar, 03-conversation, 04-composer, 05-requests, 08-palette-and-find, 12-desktop and 13-keyboard-and-focus add; the shell, the notices, the start screen; Settings, with Dictation as a section of its own; the table of commands. Rows that change with step 4 give their later words in their last column. `log.can.fork.not` names a thread with @, as COMPOSER-MENTION-01 has it. New at the question before going back: `checkpoint.back.background`. Strings that stood here already and that these chapters need too are used again. Reason: the second half of the spec of step 4.
 - 2026-12-25 (M4-spec): The strings of the first half of step 4: a section each for 06-right-panel, 20-git and 21-browser, and what they add to the shared actions, the shell, the right panel, Settings (its sections, a slow action, General, Appearance, the table of commands) and Connections and Git. The names of four tabs that are gone went with them (Context, Goal, Agents, Runtime), and so did `settings.desktop.signIns`, which was never shown. `settings.shortcuts.cmd.copyReference`, `settings.access.browser.about` and `git.templates.about` keep their words until step 4 is built and name the ones they have from then on; How to read it says how such a row changes. Strings that stood here already and that these chapters need too are used again and name the new place. Reason: 06-right-panel, 20-git, 21-browser.
+- 2026-12-25 (S3-10): The strings of what was used, of the chart, the latest turns, the records and the closer look are used. `usage.left.classic` says of the first part of Usage that it is still the classic UI's, until it is built. `dialog.classicSettings` no longer names Usage. `composer.slash.usage` is the command that opens it. `models.countAs.done`, `.left`, `.failed` and `.noOther` say what came of counting a model as another. `models.look.shareCostSmall` is for a small share within the sentence.
 - 2026-12-25 (S3-7): Prices: `models.prices.more`, under a search that finds more than it shows; `models.price.removed`, the toast with Undo; `models.price.oneNumber`, for a model no price can turn into a cost. Storage says how many usage records went (`settings.storage.now.usage`). The strings of Usage that are used so far are in a module of their own, `ui-next/src/strings/usage.ts`, which the string module takes in.
 - 2026-12-25 (S3-1): `settings.look.contrast.softerBy` and `settings.look.contrast.strongerBy`: the slider says at every step how far it stands from the middle, where its two ends alone had a word.
 - 2026-12-25 (S3-4): `settings.key.cannotTell`, for a saved key whose test could not be made, and two of the gallery's page of Settings. The strings of a harness's key are in `ui-next/src/strings/harnesses.ts` and those of Models in `ui-next/src/strings/providers.ts`.
@@ -264,7 +265,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 | Id | Text | Where it shows |
 |---|---|---|
-| `dialog.classicSettings` | Usage and most settings are still in the classic UI in this version. | The dialog a way into a part opens that step 3 has not built yet: until its last group Usage, and a setting of a section that is not there |
+| `dialog.classicSettings` | Some settings are still in the classic UI in this version. | The dialog a way into a setting opens that step 3 has not built yet |
 | `dialog.classicSettings.open` | Open the classic UI | Its action |
 | `modal.close` | Close | The Settings and Usage modals' close button (M3) |
 
@@ -1339,6 +1340,7 @@ The context meter's share (`18%`) is a number drawn as data, marked `data-tb-dat
 | `composer.slash.planMode` | Plan first, then ask before the work starts | `/plan` on a harness with a Plan mode |
 | `composer.slash.palette` | Open the command palette | `/palette` |
 | `composer.slash.new` | Start a new thread | `/new` |
+| `composer.slash.usage` | Open Usage | `/usage` |
 | `composer.slash.feedback` | Send OpenAI this thread and its logs, with your words | `/feedback`, on a Codex thread |
 | `composer.slash.feedbackSent` | OpenAI has your feedback. | The composer's note once Codex has sent it |
 | `composer.levels.now` | {harness} goes on with it from its next step. | After a model, level or speed picked while a turn of Codex runs, or a model while one of Claude Code runs, which took it (COMPOSER-HARNESS-01) |
@@ -2809,6 +2811,7 @@ Usage and Welcome use these too, which stand elsewhere in this file: `sidebar.us
 | Id | Text | Where it shows |
 |---|---|---|
 | `usage.left` | What is left | The first part's heading, and the first value of Limits show |
+| `usage.left.classic` | What is left of your plans is still in the classic UI in this version. | In that part until it is built, with `dialog.classicSettings.open` |
 | `usage.left.reading` | Reading what is left | The part, and a card, until its first answer, from 200 ms on |
 | `usage.left.failed` | Could not read what is left. | The same when the read fails, followed by the reason and Retry |
 | `usage.limitsAs` | Limits show | The setting's name |
@@ -4338,11 +4341,16 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `models.countAs.none` | Every model counts for itself. | The list with nothing in it |
 | `models.countAs.as` | Counts as {model} | An entry; a model in the latest turns |
 | `models.countAs.not` | Not counted | The same |
+| `models.countAs.reading` | Reading the models | The list before its first answer, from 200 ms on |
 | `models.countAs.pick` | Counts as | The name of the form's second picker |
 | `models.countAs.leaveOut` | Nothing, leave it out | Its last entry |
 | `models.countAs.others` | {names} counts as this model already. | Why a model cannot count as another, for one that others count as |
 | `models.countAs.othersMany` | {names} count as this model already. | The same, with several names |
 | `models.countAs.removed` | It counts for itself again | The toast, with Undo |
+| `models.countAs.done` | It counts as {model} now | The toast after it was set in the closer look, with Undo |
+| `models.countAs.left` | It is left out of the totals now | The same for one that is left out |
+| `models.countAs.failed` | Could not read the models. | In the list, and in the closer look, followed by the reason and Retry |
+| `models.countAs.noOther` | No other model of {harness} is known here. | Where a model has none it could count as |
 
 ### A closer look (PROVIDER-LOOK-01)
 
@@ -4351,6 +4359,7 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `models.look.share` | {tokens} of all tokens, {cost} of all cost | The model's share of the whole; both are percentages |
 | `models.look.shareTokens` | {tokens} of all tokens | The same, when no cost is known |
 | `models.look.shareSmall` | Under 1% | A share that is smaller |
+| `models.look.shareCostSmall` | {tokens} of all tokens, under 1% of all cost | The model's share of the whole, where that of the cost is smaller |
 | `models.look.shareKnown` | Of the models whose cost is known. | After it, when some have none |
 | `models.look.tokens` | Tokens | The heading of the table's second column |
 | `models.look.cost` | Cost | The heading of its third |
@@ -7686,6 +7695,7 @@ The gallery (`/next/gallery`, U1-1) draws parts of the new UI for development an
 | `gallery.composer.new` | A new draft |
 | `gallery.entry.sidebar` | The sidebar with threads in every section and state |
 | `gallery.entry.settings` | The rows of Settings, each kind of control in its states |
+| `gallery.entry.usage` | The parts of Usage, each as it can stand |
 | `gallery.settings.about` | What this sample setting does. |
 | `gallery.settings.days` | A number or none |
 | `gallery.settings.days.unit` | Days |

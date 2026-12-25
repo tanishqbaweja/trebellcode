@@ -184,7 +184,8 @@ export interface LayoutState {
  */
 export type KeptPlace =
   | { readonly end: true }
-  | { readonly end: false; readonly key: string; readonly into: number; readonly turnId?: string | null; readonly line?: string | null };
+  /** key: null where the thread is to open at the turn itself. */
+  | { readonly end: false; readonly key: string | null; readonly into: number; readonly turnId?: string | null; readonly line?: string | null };
 
 /**
  * A thread as the person left it (CONV-SCROLL-04). choices: what the person opened or folded in its conversation, by the row's key: a
@@ -194,6 +195,8 @@ export type KeptPlace =
 export interface ThreadView {
   readonly choices: Readonly<Record<string, boolean>>;
   readonly place: KeptPlace | null;
+  /** How often a way led to one of its turns: its conversation opens anew then, at that turn. */
+  readonly ways?: number;
 }
 
 /**
@@ -245,6 +248,8 @@ export interface TrebellState {
   choose(threadId: string, key: string, open: boolean): void;
   /** Where the view of a thread was as the person left it (CONV-SCROLL-04). */
   rememberPlace(threadId: string, place: KeptPlace): void;
+  /** Lets a thread open at one of its turns, also one that shows already: a way from elsewhere led there (USAGE-TURNS-01). */
+  openAtTurn(threadId: string, turnId: string): void;
   /** A thread the window shows is the one read last: the window keeps its view among the VIEW_THREADS threads read last. */
   readView(threadId: string): void;
 }
@@ -384,6 +389,8 @@ export function createTrebellStore() {
         return { view: withThreadView(state.view, threadId, held => ({ ...held, choices: { ...held.choices, [key]: open } })) };
       }),
     rememberPlace: (threadId, place) => set(state => ({ view: withThreadView(state.view, threadId, held => ({ ...held, place })) })),
+    openAtTurn: (threadId, turnId) =>
+      set(state => ({ view: withThreadView(state.view, threadId, held => ({ ...held, place: { end: false, key: null, into: 0, turnId }, ways: (held.ways ?? 0) + 1 })) })),
     readView: threadId =>
       set(state => {
         const view = withThreadView(state.view, threadId, held => held);

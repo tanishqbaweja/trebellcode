@@ -1,5 +1,5 @@
 import { createServer as createNetServer } from "node:net";
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { request as httpRequest } from "node:http";
@@ -11,6 +11,7 @@ import spawn from "cross-spawn";
 import { fileUri, fileUriPath } from "./file-uri.mjs";
 import { isDocumentTextPath } from "./document-text.mjs";
 import { attachmentLine } from "./attachment-line.mjs";
+import { placedCommand } from "./command-on-path.mjs";
 import { PROMPT_TEXT_PATH } from "./prompt-attachments.mjs";
 import { retryNotice } from "./retry-notice.mjs";
 import { picturesOf } from "./tool-pictures.mjs";
@@ -107,12 +108,12 @@ async function cleanupWithin(promise,timeoutMs=1500){
 // which never reaches an error message. The URL counts once its line has ended, so a chunk boundary cannot cut it short.
 const SERVER_LISTENING=/server listening\b.*?\bon\s+(https?:\/\/[^\s]+)\s/i;
 function startupLog(output){return String(output||"").replace(/^(.*?server password\b).*$/gim,"$1 [redacted]").slice(-2000).trim()}
+// Ends a server with everything it started. Nobody waits for it: on Windows taskkill takes half a second, and each check of OpenCode ends a server.
 function stopProcessTree(child){
   if(!child||child.exitCode!==null||child.signalCode!==null)return;
-  if(process.platform==="win32"&&child.pid){
-    try{execFileSync("taskkill",["/PID",String(child.pid),"/T","/F"],{stdio:"ignore",windowsHide:true});return}catch{}
-  }
-  try{child.kill()}catch{}
+  const alone=()=>{try{child.kill()}catch{}};
+  if(process.platform!=="win32"||!child.pid)return alone();
+  try{execFile(placedCommand("taskkill"),["/PID",String(child.pid),"/T","/F"],{windowsHide:true},error=>{if(error)alone()})}catch{alone()}
 }
 // A managed 1.x server takes OPENCODE_SERVER_PASSWORD (and OPENCODE_SERVER_USERNAME, else "opencode") from the profile's environment and
 // then answers only Basic auth with them, so each of its clients sends them. A server of the
@@ -153,7 +154,7 @@ async function startServer({command="opencode",cwd,env=process.env,serverUrl=nul
 }
 async function startServerOnce({command,cwd,env,startMs}){
   const port=await freePort();const args=["serve","--hostname=127.0.0.1",`--port=${port}`];
-  const child=spawn(command,args,{cwd,env,windowsHide:true,stdio:["ignore","pipe","pipe"]});
+  const child=spawn(placedCommand(command,env),args,{cwd,env,windowsHide:true,stdio:["ignore","pipe","pipe"]});
   // Only the recent output is kept: it is just for startup errors, and the server lives as long as the session. Its stderr is kept apart
   // too: only what it says there of the database counts.
   let output="",errors="";const keep=chunk=>{output=(output+String(chunk)).slice(-8192)};

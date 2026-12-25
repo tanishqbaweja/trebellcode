@@ -67,7 +67,7 @@ test("every harness kind is named in every label map the server and the UI keep"
 });
 
 test("every harness kind is in the kind lists it belongs to: custom models, sign-in, composer choices, lazy sessions, the Settings cards and search",()=>{
-  assert.deepEqual(sorted(strings("src/custom-model-catalog.mjs","const CUSTOM_MODEL_RUNTIMES=new Set(")),sorted(ids),"custom models of every harness");
+  assert.deepEqual(sorted(strings("src/custom-model-catalog.mjs","const MODEL_HARNESSES=new Set(")),sorted(ids),"custom models of every harness");
   assert.deepEqual(sorted(strings("src/agent-runtime-manager.mjs","canAuthenticate:")),sorted(external),"every external harness signs in from Settings");
   // Trebell Native's card holds the prices of its provider's models.
   assert.deepEqual(sorted(strings("ui/src/components/SettingsPage.jsx","\"agents-models\":")),sorted(ids),"the custom models card");

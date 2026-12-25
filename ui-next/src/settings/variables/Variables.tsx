@@ -1,9 +1,10 @@
-import { useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ChangeEvent } from "react";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { holdsSecret, isSecretEnvironmentName } from "../../../../src/secret-names.mjs";
 import { Picker } from "../../composer/Picker";
 import { pressOnce } from "../../press/press-once";
+import { HiddenInput } from "../../shell/HiddenInput";
 import { t } from "../../strings/strings";
 import { Switch } from "../controls";
 import type { TypedVariable } from "../connections/put-in";
@@ -49,6 +50,10 @@ export function Variables({ rows, saved, set, wrong, off, onChange }: {
   const change = (at: number, patch: Partial<TypedVariable>): void => onChange(rows.map((row, place) => (place === at ? { ...row, ...patch } : row)));
   const line = (row: TypedVariable, at: number) => {
     const own = `${id}${String(at)}`, here = set.get(row.name), computer = row.from === "computer";
+    const value = {
+      "aria-label": t("harnesses.env.variable.value"), autoComplete: "off", spellCheck: false, "data-tb-part": "value", value: row.value, readOnly: off,
+      onChange: (event: ChangeEvent<HTMLInputElement>): void => change(at, { value: event.currentTarget.value }),
+    } as const;
     return (
       <div key={at} className={styles.variable} data-tb="connection.variable" data-tb-name={row.name} data-tb-state={row.from} data-tb-set={computer && here !== undefined ? String(here) : undefined}>
         <input type="text" aria-label={t("settings.field.name")} autoComplete="off" spellCheck={false} data-tb-part="name" value={row.name} readOnly={off} aria-invalid={(row.name !== "" && wrong.includes(row.name)) || undefined}
@@ -66,8 +71,7 @@ export function Variables({ rows, saved, set, wrong, off, onChange }: {
         </Picker>
         {!computer && (
           <>
-            <input type={row.from === "secret" ? "password" : "text"} aria-label={t("harnesses.env.variable.value")} autoComplete="off" spellCheck={false} data-tb-part="value" value={row.value} readOnly={off}
-              placeholder={row.from === "secret" && saved.has(row.name) ? t("harnesses.env.variable.saved") : undefined} onChange={event => change(at, { value: event.currentTarget.value })} />
+            {row.from === "secret" ? <HiddenInput {...value} placeholder={saved.has(row.name) ? t("harnesses.env.variable.saved") : undefined} /> : <input type="text" {...value} />}
             <span className={styles.secret}><span id={`${own}s`}>{t("harnesses.env.variable.secret")}</span><Switch on={row.from === "secret"} option="secret" labelledBy={`${own}s`} off={off} onChange={on => change(at, { from: on ? "secret" : "value" })} /></span>
           </>
         )}

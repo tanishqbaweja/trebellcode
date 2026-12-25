@@ -373,7 +373,8 @@ test("REQUEST-QUESTION-01: what the person wrote and attached to a question that
   await page.route("**/api/attachments/blob",route=>{const {name}=route.request().postDataJSON();return route.fulfill({json:{path:`H:/docs/${name}`,name,size:7}})});
   const {send,replies,resolve}=await openScript(page),input=hook(page,"composer.input");await input.fill("Then lint it.");
   send(ask("gone",question,{questions:[{id:"q1",question:"Which runner?",options:[{label:"vitest"}]},{id:"q2",question:"The key?",secret:true}]}));
-  await hook(page,"question.option").click();await hook(page,"question.own").first().fill("The one we had");await hook(page,"question.own").last().fill("sk-private");
+  await hook(page,"question.option").click();await hook(page,"question.own").first().fill("The one we had");await hook(page,"question.own").last().fill("sk-private");await expect(hook(page,"question.own").last()).toHaveValue("sk-private");
+  expect(await page.evaluate(()=>document.documentElement.outerHTML),"what is typed as a secret stands in its field alone").not.toContain("sk-private");
   const chooser=page.waitForEvent("filechooser");await hook(page,"question.attach").click();await (await chooser).setFiles({name:"run.log",mimeType:"text/plain",buffer:Buffer.from("log")});await expect(hook(page,"question.file")).toHaveText("run.log");
   // The turn that asked was stopped: the server withdraws its question.
   resolve("gone");await expect(card(page,"gone")).toHaveText("No longer waiting for an answer");

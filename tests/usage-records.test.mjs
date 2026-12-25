@@ -51,7 +51,7 @@ test("S3-73: the records of an older Trebell Code get their parts as this one fi
     put(record("d",{turnId:"compaction:native-compact-1",usage:counts(5000,900)}));
     for(let index=0;index<4996;index++)put(record(`e-${index}`,{at:NOW-DAY-index}));
   });
-  const state=w.open(),part=id=>one(w.file,"SELECT kind,runtime,profile,provider,model,environment_id AS place,speed,over_tokens AS over,billed,split,outside,new_input AS fresh,storing,stored,output,thinking,whole,cost_usd AS cost FROM state_usage_parts WHERE record_id=?",id);
+  const state=w.open(),part=id=>one(w.file,"SELECT kind,runtime,profile,provider,model,environment_id AS place,speed,over_tokens AS over,billed,split,outside,new_input AS fresh,storing,stored,output,thinking,whole,cost_usd AS cost FROM state_usage_parts JOIN state_usage_keys ON id=key_id WHERE record_id=?",id);
   assert.equal(state.usage({days:3650,limit:5000}).storedTurns,5000);assert.equal(one(w.file,"SELECT COUNT(*) AS n FROM state_usage_parts").n,5000);
   assert.deepEqual(part("a"),{kind:"turn",runtime:"native",profile:null,provider:"openai",model:"gpt-6-luna",place:null,speed:null,over:0,billed:null,split:1,outside:0,fresh:100,storing:100,stored:800,output:50,thinking:20,whole:0,cost:null});
   assert.deepEqual(part("b"),{kind:"turn",runtime:"claude",profile:"claude-default",provider:null,model:"claude-opus-5-5",place:"wsl-1",speed:null,over:0,billed:null,split:1,outside:0,fresh:6,storing:2000,stored:30_000,output:800,thinking:0,whole:0,cost:.5});
@@ -79,9 +79,30 @@ test("USAGE-COUNT-01, S3-65: a record keeps its parts, its profile and what it i
   state.recordUsage(record("tu-3",{runtime:"cursor",provider:"cursor-default",split:false,usage:counts(12_000,0),cost:{amount:.02,currency:"USD"},billed:"other"}));
   const kept=Object.fromEntries(state.usage({days:1}).records.map(({id,provider,billed,profile,split})=>[id,{provider,billed,profile,split}]));
   assert.deepEqual(kept,{"tu-1":{provider:"openai",billed:"use",profile:null,split:true},"tu-2":{provider:"codex-work",billed:"plan",profile:"codex-work",split:true},"tu-3":{provider:"cursor-default",billed:null,profile:null,split:false}});
-  assert.deepEqual(rows(w.file,"SELECT part,speed,over_tokens AS over,new_input AS fresh,stored,output,whole,cost_usd AS cost FROM state_usage_parts ORDER BY record_id,part"),[
+  assert.deepEqual(rows(w.file,"SELECT part,speed,over_tokens AS over,new_input AS fresh,stored,output,whole,cost_usd AS cost FROM state_usage_parts JOIN state_usage_keys ON id=key_id ORDER BY record_id,part"),[
     {part:0,speed:null,over:0,fresh:100,stored:0,output:10,whole:0,cost:null},{part:1,speed:"fast",over:200_000,fresh:150,stored:150,output:30,whole:0,cost:null},
     {part:0,speed:null,over:0,fresh:100,stored:0,output:10,whole:0,cost:null},{part:0,speed:null,over:0,fresh:0,stored:0,output:0,whole:12_000,cost:.02}]);
+});
+
+test("USAGE-MODELS-01, S3-74: adding up counts a turn once however many records it has, and once for each of its models, and knows a compaction from a turn",async t=>{
+  const w=await home(t),state=w.open(),haiku={runtime:"claude",model:"claude-haiku-5-5"},opus={runtime:"claude",model:"claude-opus-5-5"};
+  // A turn with a side model, one that was cut by a restart and went on, two of one id in two threads, and a compaction. The first is written again as it goes on.
+  for(const [id,more] of [["one",{turnId:"tu-1",...opus}],["one:haiku",{turnId:"tu-1",...haiku}],["one",{turnId:"tu-1",...opus,usage:counts(200,20)}],["two:until-1",{turnId:"tu-2"}],["two",{turnId:"tu-2"}],["three",{threadId:"th-2",turnId:"tu-2"}],["four",{turnId:"compaction:1",kind:"compaction"}]])state.recordUsage(record(id,more));
+  const {keys,groups}=state.usageGroups({from:0,to:NOW+1}),of=model=>groups.filter(({key})=>keys.get(key).model===model),sum=(some,name)=>some.reduce((all,group)=>all+group[name],0);
+  const turns=groups.filter(({key})=>keys.get(key).kind==="turn");
+  assert.deepEqual([sum(turns,"turns"),sum(groups,"turns")],[3,4]);assert.deepEqual(["claude-opus-5-5","claude-haiku-5-5","gpt-6-luna"].map(model=>[sum(of(model).filter(group=>turns.includes(group)),"modelTurns"),sum(of(model),"new_input")]),[[1,200],[1,100],[2,400]]);
+  // Its rows are found by an index that holds all a sum needs, in the order of their time.
+  const plan=rows(w.file,"EXPLAIN QUERY PLAN SELECT key_id,SUM(turn),SUM(model_turn),SUM(new_input),SUM(storing),SUM(stored),SUM(output),SUM(thinking),SUM(whole),SUM(cost_usd) FROM state_usage_parts INDEXED BY state_usage_parts_sums_idx WHERE at>=0 AND at<9 GROUP BY key_id").map(({detail})=>detail).join();
+  assert.match(plan,/USING COVERING INDEX state_usage_parts_sums_idx/);
+});
+
+test("S3-74: steps of time begin where their offset puts them, and what a sum is told apart by is one number whatever it is",async t=>{
+  const w=await home(t),state=w.open(),noon=Date.UTC(2026,11,20,12);
+  // 18:14 and 18:15 in UTC are 23:59 and 00:00 in Nepal, 5 hours and 45 minutes ahead.
+  for(const [id,at,more] of [["a",Date.UTC(2026,11,20,18,14)],["b",Date.UTC(2026,11,20,18,15)],["c",noon,{billed:"use"}],["d",noon,{billed:"plan",environmentId:"wsl-1"}],["e",noon,{runtime:"claude",cost:{amount:0,currency:"USD"}}],["f",noon,{runtime:"claude",cost:{amount:.5,currency:"USD"}}]])state.recordUsage(record(id,{at,...more}));
+  const {keys,groups}=state.usageGroups({from:0,to:NOW*2,step:DAY,offset:5.75*3_600_000}),day=Math.floor(noon/DAY);
+  assert.deepEqual(groups.map(({step,key,named,new_input:fresh})=>[step-day,keys.get(key).billed,keys.get(key).environment_id,named,fresh]).sort((a,b)=>String(a).localeCompare(String(b))),[[0,"plan","wsl-1",0,100],[0,"use",null,0,100],[0,null,null,0,100],[0,null,null,1,100],[0,null,null,2,100],[1,null,null,0,100]].sort((a,b)=>String(a).localeCompare(String(b))));
+  assert.equal(state.firstUsageAt(),noon);state.clearUsage();assert.deepEqual([state.usageGroups({from:0,to:NOW*2}).groups,one(w.file,"SELECT COUNT(*) AS n FROM state_usage_keys").n,state.firstUsageAt()],[[],0,null]);
 });
 
 test("USAGE-HISTORY-01 e, S3-73: records older than the time they are kept go, some at a time, with their parts, and nothing goes while they are kept for good",async t=>{

@@ -5,10 +5,11 @@ import { useTimes } from "../../format/times";
 import { pressOnce } from "../../press/press-once";
 import { Question } from "../../shell/Question";
 import { t, type StringId } from "../../strings/strings";
+import { openUsage } from "../../usage/open";
 import { startJob } from "../job/actions";
 import { JobButton, JobLine } from "../job/JobAction";
 import { jobKey, jobs } from "../job/jobs";
-import { openClassic, showSection } from "../open";
+import { showSection } from "../open";
 import type { Asked, OwnControl, Parts } from "../parts";
 import { ReadFailed, ReadState, useSlow } from "../read";
 import { useReads } from "../reads";
@@ -43,7 +44,7 @@ export function Held() {
           {line("files", t("settings.storage.held.files", { count: answer.attachments.count, size: formatSize(answer.attachments.bytes) }))}
           {line("terminals", t("settings.storage.held.terminals", { count: answer.terminalHistory.count }))}
           {line("worktrees", t("settings.storage.held.worktrees", { count: answer.worktrees.managed }), way("settings.section.git", () => showSection("git")))}
-          {line("usage", answer.usage.firstAtMs === null ? t("settings.storage.held.usageNone") : t("settings.storage.held.usage", { count: answer.usage.records, date: times.date(answer.usage.firstAtMs, Date.now()) }), way("sidebar.usage", openClassic))}
+          {line("usage", answer.usage.firstAtMs === null ? t("settings.storage.held.usageNone") : t("settings.storage.held.usage", { count: answer.usage.records, date: times.date(answer.usage.firstAtMs, Date.now()) }), way("sidebar.usage", () => openUsage("records")))}
         </ul>
       )}
     </div>

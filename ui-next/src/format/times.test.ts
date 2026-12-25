@@ -4,7 +4,7 @@ import { localeOf, setClock, setRegion, times, timesIn } from "./times";
 
 // A quarter to six in the evening, in the time zone the test runs in.
 const AT = new Date(2026, 11, 24, 17, 45).getTime();
-const plain = (text: string): string => text.replace(/[\u00a0\u202f]/g, " ");
+const plain = (text: string): string => text.replace(/[\u00a0\u2009\u202f]/g, " ");
 
 test("SETTINGS-TIME-01: times are written in English as the region of this computer writes them", () => {
   assert.deepEqual(["de-DE", "de", "en-GB", "en-US", "pt-BR", "ja-JP", undefined, "not a language"].map(localeOf), ["en-DE", "en-DE", "en-GB", "en-US", "en-GB", "en-US", "en-US", "en-US"].map((name, at) => (at === 5 ? localeOf("ja-JP") : name)));
@@ -39,6 +39,13 @@ test("SETTINGS-TIME-01: a date carries its year only when that is not this year'
   const early = new Date(2026, 11, 25, 4, 52, 57).getTime();
   assert.deepEqual([british.clock(early), british.log(early), british.coming(early, early - 20 * day)].map(plain), ["04:52", "25 Dec, 04:52:57", "25 Dec, 04:52"]);
   assert.deepEqual([timesIn("en-US").log(early), timesIn("en-US").coming(early, early - 20 * day)].map(plain), ["Dec 25, 4:52:57 AM", "Dec 25, 4:52 AM"]);
+});
+
+test("SETTINGS-TIME-01, USAGE-CHART-01: a moment gone by reads as its time today and with its date before, and a week and a month as the region writes them", () => {
+  const british = timesIn("en-GB"), day = 24 * 60 * 60_000;
+  assert.deepEqual([british.past(AT - 3_600_000, AT), british.past(AT - day, AT), british.past(new Date(2025, 11, 24, 9, 5).getTime(), AT)].map(plain), ["16:45", "23 Dec, 17:45", "24 Dec 2025, 09:05"]);
+  assert.deepEqual([british.days(new Date(2026, 11, 21).getTime(), new Date(2026, 11, 27, 23).getTime(), AT), british.month(AT)].map(plain), ["21–27 Dec", "Dec 2026"]);
+  assert.match(plain(timesIn("en-US").days(new Date(2025, 11, 29).getTime(), new Date(2026, 0, 4).getTime(), AT)), /^Dec 29, 2025 – Jan 4, 2026$/);
 });
 
 test("SETTINGS-TIME-01 a and b: the desktop app's word on the region counts before the window's language, with its clock where the person changed that alone, and a component hears of each change once", t => {
