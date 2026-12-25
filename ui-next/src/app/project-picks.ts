@@ -3,7 +3,7 @@ import { savedPicksOf, type SavedPicks, type SavedPicksSource } from "../compose
 import type { DraftRequest } from "./new-draft";
 import { readProjectSettings, type Project, type Settings } from "./projects";
 
-// Only the new draft uses scoped defaults. A model or access level the person picked still comes first in the composer, and Thinking
+// Only the new draft uses scoped defaults: what it starts with and its access level. A model or access level the person picked still comes first in the composer, and Thinking
 // and Speed still read and write the page's single settings source. Undefined means we cannot send yet, not General chat.
 export function projectPicks(global: SavedPicksSource, settings: Settings | undefined): SavedPicksSource {
   const defaults = savedPicksOf(settings);
@@ -15,9 +15,9 @@ export function projectPicks(global: SavedPicksSource, settings: Settings | unde
       const saved = global.get();
       if (previous !== saved) {
         previous = saved;
-        selected = settings === undefined ? { ...saved, defaultModel: null, defaultAccess: null, state: "loading" } : {
+        selected = settings === undefined ? { ...saved, newThread: null, defaultAccess: null, state: "loading" } : {
           ...saved,
-          defaultModel: defaults.defaultModel ?? saved.defaultModel,
+          newThread: "newThread" in settings ? defaults.newThread : saved.newThread,
           defaultAccess: "defaultPermissionMode" in settings ? defaults.defaultAccess ?? "supervised" : saved.defaultAccess,
         };
       }

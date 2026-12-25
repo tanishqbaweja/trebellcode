@@ -152,6 +152,8 @@ export interface ComposerProps {
   readonly native?: NativeSide;
   /** The settings' saved picks: the Thinking levels and Speeds kept for each model, and the default model and access level. */
   readonly saved: SavedPicksSource;
+  /** The model Settings names for new threads, where this draft starts as it says (PROVIDER-START-01). */
+  readonly namedModel?: string | null;
   /** A model list alone cannot confirm the active harness or provider. */
   readonly setupBlock?: ComposerStatus["setupBlock"];
   /** How a message sent during a turn goes: queued after it, or steered into it (followUpMode, COMPOSER-FOLLOW-01). */
@@ -289,7 +291,7 @@ export function Composer(props: ComposerProps) {
   // What the pickers show, and so what a send goes with (COMPOSER-PICKS-01): the person's picks, else the thread's own, else the defaults,
   // which only a new draft lands on.
   const provider = props.relay ? models.provider : native?.provider ?? models.provider ?? ownProvider;
-  const model = modelChoice({ catalog: models, picked: picks.model, thread: ownModel === null ? null : { id: ownModel, label: ownModelLabel }, last: lastModel, fallback: props.relay ? null : saved.defaultModel, opening: threadState !== "read" });
+  const model = modelChoice({ catalog: models, picked: picks.model, thread: ownModel === null ? null : { id: ownModel, label: ownModelLabel }, last: lastModel, named: props.namedModel ?? null, opening: threadState !== "read" });
   const shownModel = model.id === null ? null : (models.models.find(item => item.id === model.id) ?? null);
   // The working mode and the agent are the harness's own. An agent it no longer lists is not sent to it.
   const mode = props.relay?.plans ? picks.mode ?? ownMode ?? "default" : null;

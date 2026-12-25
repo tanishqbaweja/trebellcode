@@ -7,11 +7,10 @@ export { ACCESS_LEVELS, isAccessLevel, savedKey, type AccessLevel, type SavedLev
 // What the composer's pickers show, and so what a send goes with (COMPOSER-PICKS-01, COMPOSER-MODEL-01, COMPOSER-EFFORT-01,
 // COMPOSER-ACCESS-01): the model, its Thinking level and its Speed, and the access level. A pick of the person's own comes first, and no
 // answer that comes after it takes it back. Without one, a thread shows its own model and access level, those its last turn ran with; a
-// new draft, or a thread whose record names no model, lands on the last model the person used with Trebell Native, else the default
-// model, else the list's own. A new draft starts at the default access level; a thread never does, since the server makes the level a
-// send starts its turn at the thread's own: one that names no level the composer knows reads Supervised. The defaults are the settings'
-// (GET /api/settings, app-settings.ts); a project's own defaults, which come before them for a new draft in that project, are read with
-// the start screen's new draft (DECISIONS, U1-13a question 2), as no screen of M1's app has a new draft yet. A thread the window has not
+// new draft lands on the model Settings names for new threads, where it starts as that says, else on the last one the person used with that
+// harness, else on the list's own. A new draft starts at the default access level; a thread never does, since the server makes the level a
+// send starts its turn at the thread's own: one that names no level the composer knows reads Supervised. What new threads start with is the
+// settings' (GET /api/settings, app-settings.ts), and before that a project's own (project-picks.ts). A thread the window has not
 // read yet lands on no model: its own is not known until it is read. A thread whose model the list no longer offers, and a provider that
 // names no default model with several to choose from, have no model: the composer asks for one. Thinking and Speed are kept for each model
 // in the settings (saved-picks.ts) and read here with the shared modules, as the classic reads them, so a send goes with the level the
@@ -41,13 +40,13 @@ export interface ModelInputs {
   readonly thread: { readonly id: string; readonly label: string | null } | null;
   /** The last model the person used with Trebell Native. */
   readonly last: string | null;
-  /** The default model: the settings' in M1's app. */
-  readonly fallback: string | null;
+  /** The model Settings names for new threads, where a new draft starts as it says (PROVIDER-START-01). */
+  readonly named: string | null;
   /** The composer's thread is not read yet, so whether it has a model of its own is not known. */
   readonly opening?: boolean;
 }
 
-export function modelChoice({ catalog, picked, thread, last, fallback, opening = false }: ModelInputs): ModelChoice {
+export function modelChoice({ catalog, picked, thread, last, named, opening = false }: ModelInputs): ModelChoice {
   const offered = (id: string | null): NativeModel | undefined => (id === null ? undefined : catalog.models.find(model => model.id === id));
   if (catalog.state.state !== "ready") {
     // Until the list is read the picker cannot open, and names what it knows: the person's pick, else the thread's own model.
@@ -62,7 +61,7 @@ export function modelChoice({ catalog, picked, thread, last, fallback, opening =
     return own ? { id: own.id, label: own.label, source: "thread" } : { id: null, label: thread.label ?? thread.id, source: "gone" };
   }
   if (opening) return { id: null, label: null, source: "opening" };
-  const landed = offered(last) ?? offered(fallback) ?? offered(catalog.defaultModel) ?? (catalog.models.length === 1 ? catalog.models[0] : undefined);
+  const landed = offered(named) ?? offered(last) ?? offered(catalog.defaultModel) ?? (catalog.models.length === 1 ? catalog.models[0] : undefined);
   return landed ? { id: landed.id, label: landed.label, source: "landed" } : { id: null, label: null, source: "none" };
 }
 

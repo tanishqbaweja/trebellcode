@@ -384,7 +384,7 @@ test("COMPOSER-PICKS-01 a: Full access picked while the models load stays picked
   await expect(accessPicker(page)).toHaveAttribute("data-tb-access","full");
   await input(page).fill("Hi");
   await expect(sendButton(page)).toHaveAttribute("data-tb-reason","models-loading");
-  await driver(page,"settings",{defaultPermissionMode:"supervised",defaultModel:null});
+  await driver(page,"settings",{defaultPermissionMode:"supervised",newThread:null});
   await driver(page,"models","ready","");
   await expect(modelPicker(page)).toHaveAttribute("data-tb-model","gpt-6-luna");
   await expect(accessPicker(page)).toHaveAttribute("data-tb-access","full");
@@ -395,7 +395,7 @@ test("COMPOSER-PICKS-01 a: Full access picked while the models load stays picked
 
 test("COMPOSER-PICKS-01: a thread that opens slowly sends nothing at the default model and access level: until it is read Send waits and the picker names the harness alone, then the send goes with the thread's own",async({page})=>{
   await openPage(page);
-  await driver(page,"settings",{defaultPermissionMode:"full",defaultModel:"gpt-5"});
+  await driver(page,"settings",{defaultPermissionMode:"full",newThread:{harness:"native",profile:null,provider:null,model:"gpt-5"}});
   await driver(page,"slowReads","th-twenty",1_000);
   await openPlace(page,"th-twenty");
   await input(page).fill("Fix B");
@@ -423,7 +423,7 @@ test("COMPOSER-PICKS-01, COMPOSER-ACCESS-01: a thread the window knows only from
   await driver(page,"turn","th-twenty");
   await driver(page,"connect",true);
   await driver(page,"stopping","th-twenty");
-  await driver(page,"settings",{defaultPermissionMode:"full",defaultModel:"gpt-5"});
+  await driver(page,"settings",{defaultPermissionMode:"full",newThread:{harness:"native",profile:null,provider:null,model:"gpt-5"}});
   await driver(page,"holdReads","th-twenty");
   await openPlace(page,"th-twenty");
   await input(page).fill("Then the docs");
@@ -448,7 +448,7 @@ test("COMPOSER-PICKS-01, COMPOSER-ACCESS-01: a thread the window knows only from
 
 test("COMPOSER-SEND-01, COMPOSER-PICKS-01: a thread whose read failed says so in the note line with Retry, its Send off with that reason and nothing sent; Retry reads it again, and the send then goes with the thread's own model and level",async({page})=>{
   await openPage(page);
-  await driver(page,"settings",{defaultPermissionMode:"full",defaultModel:"gpt-5"});
+  await driver(page,"settings",{defaultPermissionMode:"full",newThread:{harness:"native",profile:null,provider:null,model:"gpt-5"}});
   await driver(page,"failRead","th-twenty","The thread's store could not be read.");
   await openPlace(page,"th-twenty");
   await input(page).fill("Fix B");
@@ -476,9 +476,9 @@ test("COMPOSER-SEND-01, COMPOSER-PICKS-01: a thread whose read failed says so in
   expect((await submits(page))[0].params).toMatchObject({target:{threadId:"th-twenty"},model:"gpt-5.6",permissionMode:"supervised",draft:{text:"Fix B"}});
 });
 
-test("COMPOSER-ACCESS-01, COMPOSER-PICKS-01: a new draft with nothing picked starts at the default access level and the default model, once the settings answer",async({page})=>{
+test("COMPOSER-ACCESS-01, COMPOSER-PICKS-01: a new draft with nothing picked starts at the default access level and the model Settings names for new threads, once the settings answer",async({page})=>{
   await openPage(page,"new");
-  await driver(page,"settings",{defaultPermissionMode:"auto",defaultModel:"gpt-5"});
+  await driver(page,"settings",{defaultPermissionMode:"auto",newThread:{harness:"native",profile:null,provider:null,model:"gpt-5"}});
   await expect(accessPicker(page)).toHaveAttribute("data-tb-access","auto");
   await expect(modelPicker(page)).toHaveAttribute("data-tb-model","gpt-5");
   // A thread shows its own level, those its last turn ran with, whatever the default.

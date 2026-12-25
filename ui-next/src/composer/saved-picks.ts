@@ -18,13 +18,22 @@ export interface SavedLevels {
 
 // What the composer reads and writes of Trebell's settings (WIRE-COEXIST-02): the Thinking level and the Speed kept for each model, in
 // the shape the classic writes and reads them (modelReasoningEfforts and modelServiceTiers, one entry per harness, provider and model),
-// and the default model and access level a new draft starts from (defaultModel, defaultPermissionMode). The app's source reads GET
+// and what a new draft starts with and its access level (newThread, defaultPermissionMode). The app's source reads GET
 // /api/settings and writes POST /api/settings (app/app-settings.ts); a gallery page gives its own.
+
+/** What new threads start with, where the person named it in Settings (PROVIDER-START-01). null leaves the harness its own profile, and what was used last there. */
+export interface NamedStart {
+  readonly harness: ComposerRuntime;
+  readonly profile: string | null;
+  /** Trebell Native's alone. */
+  readonly provider: string | null;
+  readonly model: string | null;
+}
 
 /** The saved picks: loading until the settings are read, failed when they could not be, which reads as nothing saved. */
 export interface SavedPicks extends SavedLevels {
   readonly state: "loading" | "ready" | "failed";
-  readonly defaultModel: string | null;
+  readonly newThread: NamedStart | null;
   readonly defaultAccess: AccessLevel | null;
   readonly followUpMode?: "queue" | "steer";
 }
@@ -41,7 +50,7 @@ export interface SavedPicksSource {
   saveOption?(model: string, option: string, value: string | null): void;
 }
 
-export const LOADING_PICKS: SavedPicks = Object.freeze({ state: "loading", efforts: Object.freeze({}), tiers: Object.freeze({}), defaultModel: null, defaultAccess: null });
+export const LOADING_PICKS: SavedPicks = Object.freeze({ state: "loading", efforts: Object.freeze({}), tiers: Object.freeze({}), newThread: null, defaultAccess: null });
 
 const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> => value !== null && typeof value === "object" && !Array.isArray(value);
 
@@ -51,16 +60,22 @@ export function savedMap(value: unknown): Readonly<Record<string, string>> {
   return Object.fromEntries(Object.entries(value).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== ""));
 }
 
-/** The saved picks the settings hold, read as the classic reads them. */
+const wordIn = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+/** What the setting newThread names, or null for what was used last. */
+export function namedStartOf(value: unknown): NamedStart | null {
+  if (!isRecord(value) || wordIn(value["harness"]) === null) return null;
+  return { harness: value["harness"] as ComposerRuntime, profile: wordIn(value["profile"]), provider: wordIn(value["provider"]), model: wordIn(value["model"]) };
+}
+
+/** The saved picks the settings hold, read as the classic reads them. Its own Default model counts in the classic alone. */
 export function savedPicksOf(settings: unknown): SavedPicks {
   const body = isRecord(settings) ? settings : {};
-  const defaultModel = typeof body["defaultModel"] === "string" && body["defaultModel"] !== "" ? body["defaultModel"] : null;
   return {
     state: "ready",
     efforts: savedMap(body["modelReasoningEfforts"]),
     tiers: savedMap(body["modelServiceTiers"]),
     ...(isRecord(body.modelOptionValues) ? { options: Object.fromEntries(Object.entries(body.modelOptionValues).map(([key, picks]) => [key, savedMap(picks)])) } : {}),
-    defaultModel,
+    newThread: namedStartOf(body["newThread"]),
     ...(body["followUpMode"] === "steer" || body["followUpMode"] === "queue" ? { followUpMode: body["followUpMode"] } : {}),
     defaultAccess: isAccessLevel(body["defaultPermissionMode"]) ? body["defaultPermissionMode"] : null,
   };
