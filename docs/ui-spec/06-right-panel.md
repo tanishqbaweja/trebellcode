@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `e903109f`.
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): PANEL-OPEN-01: what names a terminal and a conversation. PANEL-MEMORY-01: the further forms and words that wait, what Work and a project with several repositories keep. PANEL-HARNESS-01: what the second half of step 4 brings to every harness. DIFF-SCOPE-01: comparisons of models and of a helper, Review the changes, several repositories. DIFF-BACK-01, FILES-LIVE-01: several repositories. FILES-KINDS-01: what the agent reads of a document. PANEL-MAP-01: a command goes into the terminal by TERMINAL-PUT-01. Reason: 07-terminal, 22-work, 24-projects (PROJECT-REPOS-01), 03-conversation, 04-composer.
 - First written for `spec-M4` (M4-spec). What each harness can do (PANEL-HARNESS-01) is as of `e3845c6a`, which comes with step 2's last branches.
 
 ```
@@ -109,8 +110,8 @@ Lines in this chapter's data and sources lines are as of `e903109f`.
   | Files | open files | All files | the file's name, with as much of its folder as tells two of one name apart |
   | Git | pull requests, issues, commits, stashes, the form of a new pull request | The folder | number and title, a commit's short ID and first line, a stash's words, "New pull request" (GIT-TAB-01) |
   | Browser | pages | Start | the page's title, else its address (BROWSER-TAB-01) |
-  | Work | conversations beside the thread | 22-work's | 22-work |
-  | Terminal, and the drawer | terminals | none | 07-terminal |
+  | Work | conversations beside the thread | The thread | a helper's name, with the first words of its task where two bear one name; a side question's first words (AGENTS-TAB-01) |
+  | Terminal, and the drawer | terminals | none | "Terminal 2" or the name it was given, an action's name, or what it was opened for (TERMINAL-DRAWER-01) |
   | Overview, Diff, Log | nothing: they have no such row | | |
 
   A thing opened by one press takes the **glance** place, the last in the row, its name in italics, and the next one takes it over. It is **kept** by a double press on it or on where it was opened from, by a change in it, by moving it, or by Keep in its menu. Pages, terminals and conversations are kept from the start.
@@ -130,7 +131,7 @@ Lines in this chapter's data and sources lines are as of `e903109f`.
 
   An entry is moved by dragging it along the row, and closed with the middle mouse button too. `panelReopen` (Mod+Shift+O) brings back the one closed last, at its place in the row and with its scroll, then the ones before it. In the desktop app `openNext` and `openPrevious` (Mod+PageDown, Mod+PageUp) go through the entries, the first one among them.
 - **States:** no row / the row. An entry: shown / not shown / glance / kept / with words not saved / gone (what it stood for is not there any more).
-- **Data:** the entries of each thread, in `trebell-next:panel` (PANEL-MEMORY-01); what the classic has: one file, one page, one pull request (`ui/src/components/WorkspacePanel.jsx:170`, `ui/src/components/PreviewPage.jsx:62`).
+- **Data:** the entries of each thread, in `trebell-next:panel` (PANEL-MEMORY-01), those of terminals in `trebell-next:terminal` (TERMINAL-DRAWER-01); what the classic has: one file, one page, one pull request (`ui/src/components/WorkspacePanel.jsx:170`, `ui/src/components/PreviewPage.jsx:62`).
 - **Rules:**
   - A thing that is open already is shown where it stands. It gets a second entry only by "Open a second time": a file open twice has two places and one edit.
   - Entries shrink down to 88 px. Past that the row scrolls sideways under the wheel, the shown entry always in view, and a button with the count at its end opens the list of them all, with a filter (PANEL-LIST-01).
@@ -150,7 +151,7 @@ Lines in this chapter's data and sources lines are as of `e903109f`.
   - f. Given a held Delete on an entry, then one closes (COMPONENT-PRESS-01).
   - g. Given 100 files and 30 terminals open and one file more pressed, then the file not shown for the longest is gone from the row, and no terminal has ended.
   - h. Given a half-written comment on a pull request whose entry is closed, then no question comes, and the words stand in it when it opens again.
-- **Test hooks:** `data-tb="panel.open"` with `data-tb-tab`; `data-tb="panel.openItem"` with `data-tb-kind="start|file|pull|new-pull|issue|commit|stash|page|terminal|conversation"`, `data-tb-id`, `data-tb-state="shown|idle"`, `data-tb-glance`, `data-tb-unsaved` and `data-tb-gone`; `data-tb="panel.openClose"`; `data-tb="panel.openAll"` with `data-tb-count`; `data-tb="panel.openMenu"`.
+- **Test hooks:** `data-tb="panel.open"` with `data-tb-tab`; `data-tb="panel.openItem"` with `data-tb-kind="start|file|pull|new-pull|issue|commit|stash|page|terminal|conversation"`, `data-tb-id`, `data-tb-state="shown|idle"`, `data-tb-glance`, `data-tb-unsaved` and `data-tb-gone`, and `data-tb-script` for an action's terminal; `data-tb="panel.openClose"`; `data-tb="panel.openAll"` with `data-tb-count`; `data-tb="panel.openMenu"`.
 - **Sources:** `ui/src/components/RightPanel.jsx:5`; `ui/src/components/WorkspacePanel.jsx:150-153`, `:268`; COMPONENT-MENU-01; COMPONENT-PRESS-01; LEDGER-PANEL-140.
 
 ### PANEL-WAYS-01 What opens what
@@ -227,7 +228,7 @@ Lines in this chapter's data and sources lines are as of `e903109f`.
     "projects":{"local|H:/work/parser":{"atMs":1766540000000,"tab":"files"}}}
   ```
 
-  A `turnId` of null is the last turn. `shown` counts the row's first entry as 0. The record of a thread and of a project may also hold `git`, `{"parts":{"changes":true,"pulls":false},"commitWay":"push","draft":false}`: which parts of Git are open, and how the last commit and the last pull request went (GIT-TAB-01, GIT-COMMIT-01, GIT-MAKE-01). Words that wait are in the browser's database (IndexedDB) of the name `trebell-next:typed`, one record for each thing:
+  A `turnId` of null is the last turn. `shown` counts the row's first entry as 0. The record of a thread and of a project may also hold `git`, `{"parts":{"changes":true,"pulls":false},"commitWay":"push","draft":false}`: which parts of Git are open, and how the last commit and the last pull request went (GIT-TAB-01, GIT-COMMIT-01, GIT-MAKE-01). In a project with several repositories `git` also has `repository`, the one Git shows (PROJECT-REPOS-01). It may also hold `work`, `{"open":{"checks":false},"seenChecks":"vr-31"}`: which parts of Work the person folded or opened, and the last failed check they looked at (AGENTS-TAB-01). Words that wait are in the browser's database (IndexedDB) of the name `trebell-next:typed`, one record for each thing:
 
   ```
   {"about":"file|local|H:/work/parser|src/parser.js","text":"…","from":{"version":"9b1c…","text":"…"},"atMs":1766550000000}
@@ -243,7 +244,16 @@ Lines in this chapter's data and sources lines are as of `e903109f`.
   | `new-pull`, then environment, folder and branch | the form of a new pull request | GIT-MAKE-01 |
   | `merge`, then the pull request | the changed message of its merge | GIT-MERGE-01 |
   | `page`, then the page and the part | what is written at a part of a page | BROWSER-POINT-01 |
+  | `project`, then the project and the field, or `new` or `clone` | a name or a note that is not saved; the form of a new project, of a clone, whose address is left out while a password stands in it | PROJECT-PAGE-01, PROJECT-LOOK-01, PROJECT-NEW-01, PROJECT-CLONE-01 |
+  | `action` or `hook`, then the project and the action or the hook, or `new` | the form of one | PROJECT-ACTIONS-01, PROJECT-HOOKS-01 |
+  | `environment`, then the environment, or `new` | the form of a linked computer | PROJECT-ENV-01 |
   | `goal`, then the thread | the goal's fields | GOAL-EDIT-01 |
+  | `helper`, then the thread | the form of a helper | AGENTS-GIVE-01 |
+  | `task`, then the task, or `new` with the thread or the project | the form of a task on the timetable | SCHEDULE-TASK-01 |
+  | `answer`, then the thread and the item or the request | what was picked, written and attached in a card that waits, but for a part marked `secret` | REQUEST-ANSWER-01 |
+  | `drawing`, then the draft and the picture | the marks on a picture, until its message is sent | COMPOSER-DRAW-01 |
+  | `queue`, then thread and message | the change of a queued message, and the draft that waits beside it | COMPOSER-QUEUE-01 |
+  | `recipe`, then the recipe | the form of a recipe | COMPOSER-RECIPE-01 |
 
   A chapter may add a kind of its own in the same form. The draft in the message box is not one of these: it is COMPOSER-DRAFT-01's. The classic keeps an edit in the window alone, so a reload loses it (`ui/src/components/WorkspacePanel.jsx:152`).
 - **Rules:**
@@ -593,7 +603,7 @@ Lines in this chapter's data and sources lines are as of `e903109f`.
   |---|---|---|
   | `queue` | Messages wait while it works | |
   | `steering` | It takes a message into a running turn | Your message waits in the queue. |
-  | `fork` | The thread can be forked | Start a new thread and name this one with #. |
+  | `fork` | The thread can be forked | Start a new thread and name this one with @. |
   | `rewind` | It can go back to before a message | Fork the thread from an earlier reply. |
   | `compaction` | It can be compacted | It does this by itself, or a fresh start gives it room. |
   | `mcpInjection` | It gets your MCP servers | It uses the ones in its own settings. |
@@ -602,7 +612,7 @@ Lines in this chapter's data and sources lines are as of `e903109f`.
   | `detachedTasks` | It works in the background | |
   | `multiModelFanout` | It can take part in a comparison | Pick another harness for one. |
   | `backgroundProcesses` | You see what runs on after its turn | It does not say what runs on. |
-  | `delegation` | It gives work to helpers | |
+  | `delegation` | It gives work to helpers | You give work to a helper thread yourself, in Work. |
   | `harnessTools` | Its own plugins and apps are in Settings | |
   | `runtimeProfileSwitching` | The thread can go on with another profile | A thread keeps its profile. |
 - **States:** reading / read / the harness is not here any more / could not be read.
@@ -635,7 +645,7 @@ Lines in this chapter's data and sources lines are as of `e903109f`.
   | `harnessTools` | no | yes | no | no | no | no | no | no | no |
   | `runtimeProfileSwitching` | no | yes | yes | no | no | no | no | no | no |
 
-  Steps 3 and 4 change some of these on the server (CONNECT-REACH-01, AGENTS-BACKGROUND-01, CONV-FORK-01); the view follows its answer.
+  Steps 3 and 4 change some of these on the server (CONNECT-REACH-01, AGENTS-BACKGROUND-01, CONV-FORK-01); the view follows its answer. With S4-67, S4-71 and S4-73 `delegation`, `multiModelFanout` and `backgroundProcesses` become yes for every harness that takes a message, one the person added among them, and with S4-110 `fork` too. `delegation` stays no where a harness takes no MCP servers, or where there is no way back from the place it runs in (AGENTS-TOOLS-01), since its agent then has no way to ask.
 - **Rules:**
   - Everything here is the thread's own harness and profile, whatever harness the app starts new threads in. No status is borrowed from another harness or profile: with none known it reads "Checking" (LEDGER-PANEL-144).
   - The window decides nothing by a harness's name. A field that is missing or that it does not know leaves its line out.
@@ -658,7 +668,7 @@ Lines in this chapter's data and sources lines are as of `e903109f`.
 - **What the person sees:** Log's view "Map": how the project hangs together, as Trebell Code sees it for its agents. It has three parts, each read when it is opened, the first one from the start.
 
   - **Files the others rest on.** The files most used by others, in the server's order, 24 and "Show more". Each has its path, which opens it, and "12 files use it, it uses 4, 9 names in it". A field narrows the map to a matter: "What is it about, for example sign-in".
-  - **Commands of the project.** What can be run here: those the project names itself, with the file that names them, then the usual ones for what was found ("cargo test", with "Cargo.toml detected"). Each has its kind (Test, Build, Look over, Types, Tidy, Start), Copy, "Put into the terminal" (CONV-CODE-01's way: it is typed there and not run), and "Make it a project action", which opens the form of a new one with the command in it (PROJECT-ACTIONS-01).
+  - **Commands of the project.** What can be run here: those the project names itself, with the file that names them, then the usual ones for what was found ("cargo test", with "Cargo.toml detected"). Each has its kind (Test, Build, Look over, Types, Tidy, Start), Copy, "Put into the terminal" (TERMINAL-PUT-01: it is typed there and not run), and "Make it a project action", which opens the form of a new one with the command in it (PROJECT-ACTIONS-01).
   - **Checks for the changes.** What Trebell Code would check for what is not committed now: how much care the change asks for ("High care", "Some care", "Little care") and why, then each step with its command, its files, and whether it is needed or only useful. This is the plan a turn's checks go by (GOAL-CHECKS-01), and "To the checks" opens Work at Checks.
 - **States:** per part: closed / reading / read / nothing found / could not be read. The first read of a large project can take some seconds: "Reading the project" from 200 ms on, with PANEL-FAIL-01's clock.
 - **Data:** today's routes, for the folder: `GET /api/context/map?path=&q=&limit=` (`src/gui-server.mjs:3699-3705`; `repositoryMap`, `src/context-engine.mjs:1427-1437`, at most 120 files), `GET /api/context/commands` (`src/gui-server.mjs:3706-3712`; `projectCommands`, `src/context-engine.mjs:1439-1477`), `GET /api/context/verification?semantic=1` (`src/gui-server.mjs:3713-3720`; `verificationPlan`, `src/context-engine.mjs:1479-1495`; its steps and reasons, `src/verification-planner.mjs:16-87`).
@@ -993,7 +1003,8 @@ Files is a list and what is opened from it (PANEL-ROOM-01). The list has a switc
   S4-17: `trebellDesktop.files.picture(path, {width})` answers with a picture the system draws of a file (Windows and macOS, `nativeImage.createThumbnailFromPath`), or `{ok:false}` where it cannot. The file then shows as `binary`, as it does in a browser window and in another environment.
 - **Rules:**
   - What a file is comes from its name and is checked against its first bytes. A file whose name says picture and that holds text shows as text, and one with a wrong name shows as what its bytes are where that can be told.
-  - **Markdown** is drawn as a reply is (CONV-TEXT-01, CONV-TEXT-05, CONV-CODE-01), whatever its length, by its blocks near the view. Markup in it shows as text (LEDGER-PANEL-13). Links and pictures are looked for from the file's own folder and open by FILES-OPEN-01; a picture from the web waits for a press (CONV-TEXT-04). A link to a heading goes there. Lines of settings at its top (`---`) show as a small table.
+  - **A document that went with a message** has a third view while it is opened from its chip, "What the agent reads" (COMPOSER-DOCUMENT-01).
+  - **Markdown** is drawn as a reply is (CONV-TEXT-01, CONV-TEXT-05, CONV-CODE-01), whatever its length, by its blocks near the view. Markup in it shows as text, but for the few marks of CONV-TEXT-05 (LEDGER-PANEL-13). Links and pictures are looked for from the file's own folder and open by FILES-OPEN-01; a picture from the web waits for a press (CONV-TEXT-04). A link to a heading goes there. Lines of settings at its top (`---`) show as a small table.
   - **Boxes to tick:** a press on one changes that line in the file at once, by the save of FILES-EDIT-01 with its version, and a press on it again changes it back. While the file is being edited it changes the edit. Where the file cannot be edited the boxes are still.
   - **Tables:** the parting sign is worked out from the first lines: comma, semicolon, tab or bar, outside of quotes. Every row can be reached to the last one, and the count of rows stands in the foot. A column is as wide as what the read rows hold, 320 px at most, and is pulled by its border, or with Alt+Shift and an arrow in one of its cells. The cells are one stop for Tab: the arrows go from cell to cell, PageUp and PageDown by a view, Mod+Home and Mod+End to the first and the last, Shift with them marks. Marked cells copy parted by tabs. The cells of a sheet and of a database's table go the same way.
   - **Pages:** a press in the still page goes nowhere outside its folder. One that shows little without scripts says "This page may need its scripts.", beside "Open in Browser" (BROWSER-TAB-01).
@@ -1022,7 +1033,7 @@ Files is a list and what is opened from it (PANEL-ROOM-01). The list has a switc
   - m. Given an AVIF picture and an Opus sound, then the picture shows and the sound plays.
   - n. Given a file named `notes.png` that holds text, then it shows as text.
   - o. Given a deleted video, then its place says that it was not found.
-- **Test hooks:** `data-tb="files.file"` with `data-tb-kind="text|markdown|diagram|table|page|picture|sound|video|pdf|notebook|document|sheets|slides|archive|database|font|binary"`; `data-tb="files.view"` with `data-tb-value="looks|source"`; `data-tb="files.box"` with `aria-checked`; `data-tb="files.openInBrowser"`; `data-tb="files.pageNumber"`; `data-tb="files.sheet"` with `data-tb-name`; `data-tb="files.entry"` with `data-tb-path`; `data-tb="files.dbTable"` with `data-tb-name`; `data-tb="files.password"` with `data-tb-state="asks|wrong"`; `data-tb="files.part"` (what is shown in part); schemas `fileView`, `documentView`, `insideView`, `pageAddress`.
+- **Test hooks:** `data-tb="files.file"` with `data-tb-kind="text|markdown|diagram|table|page|picture|sound|video|pdf|notebook|document|sheets|slides|archive|database|font|binary"`; `data-tb="files.view"` with `data-tb-value="looks|source|agent"`; `data-tb="files.box"` with `aria-checked`; `data-tb="files.openInBrowser"`; `data-tb="files.pageNumber"`; `data-tb="files.sheet"` with `data-tb-name`; `data-tb="files.entry"` with `data-tb-path`; `data-tb="files.dbTable"` with `data-tb-name`; `data-tb="files.password"` with `data-tb-state="asks|wrong"`; `data-tb="files.part"` (what is shown in part); schemas `fileView`, `documentView`, `insideView`, `pageAddress`.
 - **Sources:** `ui/src/components/WorkspacePanel.jsx:12-84`, `:338-357`; `src/gui-server.mjs:128-160`, `:3625-3669`; `src/document-reading.mjs:1-48`; `src/document-text.mjs:1-48`; `src/local-request-guard.mjs:1-103`; `desktop/main.mjs:889-922`; CONV-TEXT-01; CONV-TEXT-04; LEDGER-PANEL-10, LEDGER-PANEL-13, LEDGER-PANEL-8.
 
 ### FILES-EDIT-01 Editing and saving a file
@@ -1113,6 +1124,7 @@ Files is a list and what is opened from it (PANEL-ROOM-01). The list has a switc
   | `files` in a frame | at most 200, each `changed`, `new`, `gone` or `moved` with `to`; more than that is `all`: true and no names |
   | `by` of a file | the turn whose step wrote it, or null where the server does not know (a command, another program, the person) |
   | `git` | null when nothing in the repository's own data changed. It is there after news from the host, a push, a new branch, a stash or a worktree too, though its four fields may read as before; `doing` is null, `merge`, `rebase`, `cherry-pick`, `revert` or `bisect` |
+  | `git` with `several` | in a project with several repositories, those four for each that counts, with `in`, its path from the project's folder (PROJECT-REPOS-01) |
 
 - **Rules:**
   - What changes within 150 ms goes in one frame, and at most four frames a second go for one folder.
@@ -1343,9 +1355,9 @@ Diff is a list and what is opened from it (PANEL-ROOM-01): the changed files (DI
   | A commit, from the branch's commits (GIT-HISTORY-01) | `commit` with `commit` | the commit before it, of a merge the first of them | it |
   | One step, only from the conversation ("See the change") | `step` with `itemId` | what stood there before the step | after it |
 
-  Other chapters give these routes a comparison of their own, which this picker does not offer: a pull request's (`pull`, GIT-CODE-01) and what each model of a comparison did (AGENTS-MODELS-01).
+  Other chapters give these routes a comparison of their own, which this picker does not offer: a pull request's (`pull`, GIT-CODE-01), what a model of a comparison did and how two of them differ (`model`, `models`, AGENTS-MODELS-01), and all that a helper changed in its own folder (`thread` with the helper's thread, AGENTS-GIVE-01). The head then names whose changes they are.
 
-  Beside it stands what it comes to: "5 files", "+120 −31". The first time in a thread, Diff opens on the last turn that changed something, or with none of those on what is not committed; after that on what it was left on. On the start screen there is no thread, so the turns and the thread are off with "Open a thread first.", and it opens on what is not committed.
+  Beside it stands what it comes to: "5 files", "+120 −31". At the head's end "Review the changes" has the thread's agent read what is not committed, whichever comparison shows (GOAL-REVIEW-01); in a narrow panel it is the first entry of the head's menu. The first time in a thread, Diff opens on the last turn that changed something, or with none of those on what is not committed; after that on what it was left on. On the start screen there is no thread, so the turns and the thread are off with "Open a thread first.", and it opens on what is not committed.
 
   Two buttons lead here from the conversation: "Open in Diff" at the end of the row of what a turn changed (CONV-CHANGES-01), and "See the change" at an opened step that changed files (CONV-STEP-02). In a General chat, where Diff is off, neither is there: the row and the step show their changes themselves.
 
@@ -1379,6 +1391,7 @@ Diff is a list and what is opened from it (PANEL-ROOM-01): the changed files (DI
   | `by` of the answer | `checkpoints`, `steps` (no checkpoint, so from what the turn's steps did) or `git` |
   | `turns` | for the picker: the turns that changed something, newest first, at most 200 |
   | `left` | what is not in the list: a `folder` with its `path`, or `too-many` with their `count` |
+  | `repository` of a file, `sums.repositories` | in a project with several repositories the one it is in, as its path from the project's folder (`web`), and how many of them changed; not there in any other (PROJECT-REPOS-01, S4-101) |
   | `problem` | null, or why a comparison that needs Git cannot be made, by the names of GIT-NONE-01 (`none`, `inside`, `missing`, `failed`, `slow`), with Git's words in `said` |
 
   `threadId` goes with every one of them, for the ticks. `spaces=0` leaves out changes of spaces (DIFF-VIEW-01). `what=turn` without a `turnId` is the newest turn that changed something. The two states of a turn, and which files count as the agent's, are CHECKPOINT-KEEP-01's; a step's come from its own record (WIRE-SHAPE-02). The base of a branch: the one of its open pull request (GIT-PULL-01), else `origin/HEAD`, else `main` or `master` (`defaultBaseBranch`, `src/source-control-service.mjs:586-591`), and from then on the one the person picked in this thread.
@@ -1396,6 +1409,7 @@ Diff is a list and what is opened from it (PANEL-ROOM-01): the changed files (DI
   - The same comparison asked again while nothing changed in the folder is answered from memory (`seq`, FILES-LIVE-01).
   - A turn's row in the conversation (WIRE-CHANGES-01) is cut at 400 lines of a file. "Open in Diff" shows all of it here (LEDGER-CONV-22).
   - In another environment everything is worked out there.
+  - In a project with several repositories the comparison is made in each that counts and shown as one list, a heading for each, with paths from the project's folder. The branch is held against each one's own main branch, and a commit is one repository's (PROJECT-REPOS-01).
 - **Checks:**
   - a. Given a turn that changed 5 files and committed them, then "The last turn" shows the 5, and "Not committed" says that everything is committed.
   - b. Given `diffToggle` for the first time in a thread, then the last turn that changed something shows; left on The branch and opened again, also after another thread and a reload, The branch shows.
@@ -1406,7 +1420,7 @@ Diff is a list and what is opened from it (PANEL-ROOM-01): the changed files (DI
   - g. Given a file another program changed during the turn, then it stands under "Changed by others meanwhile", with "Another program changed it." as its tooltip; given a thread of last week in the project's folder and 40 files that other threads changed since, then The whole thread counts the files of its own turns alone.
   - h. Given `"наброски.md"` and `my file.txt` changed, then both names read as they are.
   - i. Given 6,240 changed files, then 5,000 are listed and "1,240 more files are not listed." stands at the end.
-- **Test hooks:** `data-tb="diff"` with `data-tb-what`, `data-tb-turn-id` and `data-tb-state` (DIFF-STATE-01); `data-tb="diff.of"` (the picker), `data-tb="diff.ofItem"` with `data-tb-value="last|turn|thread|uncommitted|branch|commit|step"`; `data-tb="diff.sum"` with `data-tb-files`, `data-tb-added` and `data-tb-removed`; `data-tb="diff.newer"`, `data-tb="diff.showIt"`; `data-tb="diff.bySteps"`; `data-tb="diff.others"`; `data-tb="changes.openInDiff"` and `data-tb="step.seeChange"` in the conversation; schema `changesResult`.
+- **Test hooks:** `data-tb="diff"` with `data-tb-what`, `data-tb-turn-id` and `data-tb-state` (DIFF-STATE-01); `data-tb="diff.of"` (the picker), `data-tb="diff.ofItem"` with `data-tb-value="last|turn|thread|uncommitted|branch|commit|step"`; `data-tb="diff.sum"` with `data-tb-files`, `data-tb-added` and `data-tb-removed`; `data-tb="diff.newer"`, `data-tb="diff.showIt"`; `data-tb="diff.bySteps"`; `data-tb="diff.others"`; `data-tb="changes.openInDiff"` and `data-tb="step.seeChange"` in the conversation; `data-tb="checks.review"` (GOAL-REVIEW-01); `data-tb="diff.repository"` with `data-tb-in`; schema `changesResult`.
 - **Sources:** `src/workspace.mjs:161-286`; `src/checkpoint-service.mjs:796-826`; `src/source-control-service.mjs:166-193`, `:586-591`; `src/turn-changes.mjs:1-84`; CHECKPOINT-KEEP-01; CONV-CHANGES-01; LEDGER-CONV-22.
 
 ### DIFF-VIEW-01 The diff
@@ -1650,6 +1664,7 @@ Diff is a list and what is opened from it (PANEL-ROOM-01): the changed files (DI
   - An edit of the person's that waits for that file stays, with FILES-EDIT-01's line over it.
   - "Take back all" goes by the filter that is on, and its entry says how many: "Take back all, 4 files".
   - With remarks at a piece that is taken back, the remarks stay in the message.
+  - In a project with several repositories taking back a turn goes to each that has a checkpoint of it, as one act with one Undo; one without is named (PROJECT-REPOS-01).
 - **Checks:**
   - a. Given a turn with two pieces in `src/parser.js`, when the first is taken back, then the file has the second alone, the list reads the new counts, and Undo within 5 s brings the first back.
   - b. Given a later turn that changed the same lines, then nothing is changed, the sentence stands there, and "Show them" shows the file under Not committed.

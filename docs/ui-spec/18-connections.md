@@ -4,7 +4,7 @@ What agents can reach outside Trebell Code, and how Trebell Code works with Git.
 
 What holds for every item here:
 
-- Both sections set up this computer, whichever environment the classic UI has active. A server saved for a WSL system or a linked computer stays, goes to the threads there, and is changed in the classic UI until the Environments page (M4). Code hosts are those of this computer too.
+- Both sections set up this computer, whichever environment the classic UI has active. A server saved for a WSL system or a linked computer stays, goes to the threads there, and is changed on the page Environments (M4, PROJECT-ENV-01), until then in the classic UI. Code hosts are those of this computer too; those of another place stand on that page.
 - How a row looks, saves, says when it takes effect and goes back to how it came, a list and its entries, a key's field, a covered address, a slow action and a failure are SETTINGS-ROW-01, SETTINGS-SAVE-01, SETTINGS-CHANGED-01, SETTINGS-LIST-01, SETTINGS-KEY-01, SETTINGS-ADDRESS-01, SETTINGS-JOB-01 and SETTINGS-ERROR-01. The items here say only what they add.
 - Opening Connections starts no server and no harness. It shows what is known, with the time it is from; what has to be started for an answer starts with a press.
 - A sign-in made with a harness's or a code host's own program stays with that program. Trebell Code starts it, passes on what it asks for, and never reads or keeps what it stores.
@@ -14,6 +14,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): CONNECT-REACH-01: every thread of a harness that takes servers gets Trebell Code's own too, and a server's program starts with its first use, or with every thread where the person says so (CONNECT-SERVER-01). CONNECT-SKILLS-01: a skill can be read whole. CONNECT-SERVER-01: the sites a server's small apps may load from. CONNECT-SERVERS-01 and CONNECT-HOSTS-01: the servers and the code hosts of a WSL system or a linked computer, for the page Environments. CONNECT-REVIEW-01: a thread that is read stays on screen as it settles. A list more in Connections, the programs from outside that may use Trebell Code. Reason: 22-work (AGENTS-TOOLS-01), 16-performance (PERF-REST-01), 04-composer (COMPOSER-SKILL-01), 03-conversation (CONV-APP-01), 24-projects (PROJECT-ENV-01), 02-sidebar (SIDEBAR-AWAY-01), 12-desktop (DESKTOP-OUTSIDE-01).
 - 2026-12-25 (M4-spec): The table of Git's settings gains `git.news`, `git.afterMerge`, `git.credits`, `git.worktreeFolder`, `git.worktreeParts` and `git.branchNames`. CONNECT-HOSTS-01: Gitea's own program, a server named by hand, and which pull requests a fork shows. CONNECT-GIT-01: templates of every host, and only the ways to merge that a repository allows. CONNECT-WORKTREE-01: a rule by settled days, ignored files that keep a worktree, and a reason for each one that stays. Reason: 20-git (GIT-SYNC-01, GIT-MERGE-01, GIT-HOST-01, GIT-TEXT-01, WORKTREE-MAKE-01, WORKTREE-CLEAR-01).
 - First written for `spec-M3` (M3-spec).
 
@@ -54,6 +55,7 @@ Connections:
 | `connections.harnessServers` | Servers your harnesses bring along | list of switches, all on | `connectionSwitches` (S3-47) | First | yes | disable, hide, Codex servers, Claude Code servers, connectors | CONNECT-OWN-01 |
 | `connections.skills` | Skills | list of switches, as the harness has them | for Codex its own setting, else `connectionSwitches` (S3-47) | First | yes | SKILL.md, slash commands, abilities, disable | CONNECT-SKILLS-01 |
 | `connections.skillFolders` | More skill folders | list, none | `skillFolders` (S3-48) | More | | extra roots, shared skills, directory | CONNECT-SKILLS-01 |
+| `connections.outside` | Programs that may use Trebell Code (M4) | list, none | `outsidePrograms` (S4-140), their keys in files of their own | More | | outside, external, agent, access, script, MCP | DESKTOP-OUTSIDE-01 |
 
 Git:
 
@@ -145,7 +147,7 @@ Git:
   - The order is the one the servers were added in, and never changes with a state.
   - A change of one server never carries another's: a switch turned while a question about another server is open holds, and so does a server added in another window meanwhile (LEDGER-SET-7).
   - The list holds 100 servers. An empty one reads "No servers yet. Add one, or bring in those your harnesses already use."
-  - A server saved for a WSL system or a linked computer is not in this list, and `GET /api/connections` leaves it out.
+  - A server saved for a WSL system or a linked computer is not in this list, and `GET /api/connections` leaves it out. From M4 the same request with `environmentId` answers with that place's servers alone, and `add` takes the `environmentId` in its `server` (PROJECT-ENV-01, S4-102).
 - **Checks:**
   - a. Given an empty list, when the person adds docs with its web address, then one server is saved, and the next thread of each of the eight harnesses has docs among its servers.
   - b. Given docs switched off for Cursor, then a Cursor thread's next message goes without it and a Claude Code thread still has it; switched off altogether, no thread has it; switched on again, Cursor's switch is still off.
@@ -179,6 +181,7 @@ Git:
   | Variables | both | CONNECT-KEYS-01 | none |
   | Counts in | both | All projects, or one of them | All projects; in Projects, the project shown there |
   | Folder, under More | a program | the folder it starts in | the thread's own |
+  | Starts, under More (M4) | a program | With its first use, or With every thread; under it "One that keeps something in memory between calls should start with every thread." (PERF-REST-01) | With its first use |
   | Sent with each request, under More | a web service | headers, each a name and a value | none |
   | An app of your own, under More | a web service | CONNECT-SIGNIN-01 | none |
 
@@ -221,6 +224,8 @@ Git:
   - A web address that speaks the protocol's older form (SSE) is taken as well: Trebell Code finds out which one it is as it asks.
   - Edit never shows a secret: its field reads "A value is saved", and Save without a new one keeps it.
   - Remove takes this server alone. Cancel and Escape change nothing (LEDGER-SET-7).
+  - From M4 `starts` in `fields` is `use` or `thread` (PERF-REST-01).
+  - From M4 an opened server lists the sites its small apps may load from, each with Take back, once a person allowed one (CONV-APP-01, S4-119).
 - **Checks:**
   - a. Given the JSON of a server with `FILES_TOKEN` and `FILES_ROOT` under `env`, when it is put in, then the form has the program, its options and both variables, `FILES_TOKEN` as a Secret that shows nothing, and no request has gone; given JSON with the header `Authorization` `Bearer abc123`, then the form has that header with a variable in the secret's place, and `abc123` stands nowhere.
   - b. Given `"C:\Program Files\tool\tool.exe" --root "H:\my notes"`, then Program holds the path and Options two lines, `--root` and `H:\my notes`.
@@ -228,7 +233,7 @@ Git:
   - d. Given a program that is not on this computer, then the server is saved and its row reads Not working with "There is no program files-mcp on this computer."
   - e. Given two servers and Remove pressed on the first, then the keyboard is on Cancel; Escape keeps both; Remove takes the first, its secrets are gone from the key store, and the second is as it was, a switch of it turned meanwhile included.
   - f. Given files renamed to Files, then its secret, its switches and the names of its tools in Trebell Native are the same.
-- **Test hooks:** `settings.add`, `settings.form`, `settings.formSave`, `settings.formCancel`, `settings.fieldError`, `settings.remove` (SETTINGS-LIST-01); `data-tb="connection.putIn"` with `data-tb-kind="web|program|json|none"`; `data-tb="connection.field"` with `data-tb-field`; `data-tb="connection.variable"` with `data-tb-name` and `data-tb-state="value|computer|secret"`; `data-tb="dialog.removeServer"`.
+- **Test hooks:** `settings.add`, `settings.form`, `settings.formSave`, `settings.formCancel`, `settings.fieldError`, `settings.remove` (SETTINGS-LIST-01); `data-tb="connection.putIn"` with `data-tb-kind="web|program|json|none"`; `data-tb="connection.field"` with `data-tb-field`, from M4 also `starts`; `data-tb="connection.variable"` with `data-tb-name` and `data-tb-state="value|computer|secret"`; `data-tb="dialog.removeServer"`.
 - **Sources:** `src/mcp-registry.mjs:8-55`; `src/secret-redactor.mjs:4-19`; `ui/src/components/SettingsPage.jsx:723-757`, `:1316-1328`; HARNESS-ENV-01; SETTINGS-LIST-01; LEDGER-SET-7, LEDGER-SET-30.
 
 ### CONNECT-REACH-01 What a thread gets, and what it goes without
@@ -269,9 +274,11 @@ Git:
 - **Rules:**
   - A thread gets a server when its harness is not switched off for it and the nearest of these says on: the thread's own switch, its project's, its system's, the server's (CONNECT-SCOPE-01).
   - A server whose variable is not set, that wants a key, or that is signed out is left out and named. It is never started with an empty value. The message is never held up by it.
+  - From M4 a program is not started with the session but by the first call of one of its tools (PERF-REST-01, S4-149). A session is handed the address or the small program of S3-43 in its place, which says what the server offers as it said it last, and passes the calls on. A program that is set to start with every thread, one Trebell Code has never asked, and web services go as before. One that cannot be started then has the line of `failed` in the turn of that call, and the call fails with what it said.
   - A harness gets a server's name as it is. Codex, which takes letters, digits, `_` and `-` alone (`src/harness-text-generation.mjs:96-97`), gets `_` in place of the rest, and a number after a name its own settings have already.
   - Nothing of a server is written into a harness's own files, and no secret, ticket or sign-in is in a log, the settings file or a thread's record. What a server prints has its own secrets covered (`redactSecretText`, `src/secret-redactor.mjs:584`).
   - Short texts, checks of a harness and the reading of its models start without servers, as today.
+  - From M4 every thread of a harness that takes servers also gets Trebell Code's own, `trebell`, at an address of the same kind (AGENTS-TOOLS-01). A harness in a WSL system or on a linked computer gets it too, by the way back of AGENTS-TOOLS-01, though it is no server saved for that place. It is in no list of servers and has no switch here; `access.helpers` and `access.browser` say what is in it. No notice says that a harness went without it.
   - A thread that Trebell Code starts for an agent goes by its own project and harness.
   - A thread in a WSL system or on a linked computer gets the servers saved for that place alone, and a server of this computer is not named there as missing.
   - A request to the local address from another computer, with an `Origin`, or with a ticket that is not good any more, is refused with 403.
@@ -283,6 +290,7 @@ Git:
   - e. Given docs switched off between two messages of a Codex thread, then the second turn goes without it in the same conversation, and the turn before it ended with it.
   - f. Given every file and log written in a and d, then none holds the secret of files, the sign-in of docs or a ticket, also with a scripted harness that writes down the servers it was given.
   - g. Given a Trebell Native thread with the servers of a, then the tools and the texts its model gets equal those of today for the same servers.
+  - h. (M4) Given files that starts with its first use and a Codex thread, then no program of files runs after the first message; once its agent calls a tool of it, one does, and the call is answered.
 - **Test hooks:** `data-tb="turn.notice"` with `data-tb-kind="server"`, `data-tb-server` and `data-tb-why`; schema `noticeItem` with `without`.
 - **Sources:** `src/agent-relay.mjs:1562-1568`, `:1615-1646`, `:1786-1819`; `src/repository-mcp-process.mjs:15-34`; `src/native-mcp-broker.mjs:175-240`; `src/codex-stop-reason.mjs:38-44`; `src/gui-server.mjs:4178-4180`; CONV-NOTICE-01; WIRE-SHAPE-02; LEDGER-SET-5, LEDGER-SET-30, LEDGER-CONV-62.
 
@@ -526,7 +534,7 @@ Git:
 ### CONNECT-SKILLS-01 The skills each harness has
 
 - **Milestone:** M3.
-- **What the person sees:** "Skills" lists, harness by harness, the skills its agents can use, for the project of "Shown for" (CONNECT-OWN-01): each with its name, one line on what it does, where it is from ("Yours", "This project's", "From a plugin", "Comes with Codex", "From your organisation") and a switch. The ones that are off stay in the list. Opened, a skill shows its whole description, its folder with Open, and where it counts otherwise (CONNECT-SCOPE-01). "Find a skill" over the list narrows it by name and by what a skill does.
+- **What the person sees:** "Skills" lists, harness by harness, the skills its agents can use, for the project of "Shown for" (CONNECT-OWN-01): each with its name, one line on what it does, where it is from ("Yours", "This project's", "From a plugin", "Comes with Codex", "From your organisation") and a switch. The ones that are off stay in the list. Opened, a skill shows its whole description, its folder with Open, and where it counts otherwise (CONNECT-SCOPE-01); from M4 also "Read it", which shows what it tells the agent, whole (COMPOSER-SKILL-01). "Find a skill" over the list narrows it by name and by what a skill does.
 
   | Harness | Its skills come from | Off for all projects | Off for a project or a thread |
   |---|---|---|---|
@@ -692,6 +700,7 @@ More
   - There is no Sign out here, since other programs on this computer use the same sign-in: the host's own program does it. An account added in CONNECT-GITHUB-01 and a saved token are Trebell Code's to take away.
   - Refresh finds a program that was installed since Trebell Code started. Each host answers and fails for itself, and none reads as missing before it was asked.
   - Whether a program has the way in that the job uses is read once for each version from its own help; one without it shows the command alone.
+  - From M4 `GET /api/source-control/hosts?environmentId=` answers for a WSL system or a linked computer, by the programs there (S4-102). A sign-in there runs the host's own program in a terminal of that place, which the person sees (`run` `hostSignIn`, TERMINAL-DRAWER-01), since its page opens on this computer and its code is typed there; `signIn` as a job is for this computer alone (PROJECT-ENV-01).
 - **Checks:**
   - a. Given `gh` signed in as ada, `glab` signed out, no `tea` and no `az`, then the rows read Signed in with "ada", Signed out with Sign in, and Not installed twice, each with the command for this system.
   - b. Given GitLab signed in from the row, then the page opens once, the row waits, and it reads Signed in with the account with no press of Refresh.
@@ -891,6 +900,7 @@ More
   - A thread whose turn runs, that waits for the person or is archived is not moved; one whose turn ends later is moved then.
   - A pull request linked afterwards, or one opened again, makes a new set, and the rule counts anew.
   - The move makes no sound, no alert and no unseen mark.
+  - From M4 a thread that settles so while it is read stays on screen and says so at its end. "Settle quiet threads" is a rule of its own beside this one (SIDEBAR-AWAY-01). Which pull requests are a thread's is SIDEBAR-LINKS-01's.
   - While `serverRuns` has no `autoSettle` the row says "This works while the classic UI is open."
 - **Checks:**
   - a. Given the switch on and a thread with two pull requests, one merged and one open, then it stays; once the second is closed, it moves to Settled without a press.
@@ -920,7 +930,7 @@ More
 
 ## Later
 
-- **M4**, in other chapters: `git.worktree`, the pull requests of a thread and merging, "Connect" in the Git tab, servers of the person's own, hosts named by SSH alone, and for worktrees where they are kept, the rule by settled days, squash merges, ignored files, the last thread and the list of what went and why (20-git); the servers of a WSL system or a linked computer, on the Environments page (24-projects); a skill's whole text, and putting it into a message (04-composer).
+- **M4**, in other chapters: `git.worktree`, the pull requests of a thread and merging, "Connect" in the Git tab, servers of the person's own, hosts named by SSH alone, and for worktrees where they are kept, the rule by settled days, squash merges, ignored files, the last thread and the list of what went and why (20-git); the servers and the code hosts of a WSL system or a linked computer, on the page Environments (PROJECT-ENV-01); a skill's whole text, and putting it into a message (04-composer).
 - **M5:** the look of both sections at every size, zoom and theme; where the keyboard goes after every action.
 
 ## Carried

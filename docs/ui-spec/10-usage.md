@@ -8,12 +8,13 @@ What holds for every item here:
 - What was used is Trebell Code's own record of every turn it ran, on this computer and elsewhere. What it cost is PROVIDER-PRICE-01's.
 - Nothing reads 0, "$0.00" or none before it was read. A read that fails says what could not be read and why, once, and what was read before stays with its time (SETTINGS-ERROR-01).
 - How a setting, a covered address, a slow action and a failure look is SETTINGS-ROW-01, SETTINGS-SAVE-01, SETTINGS-ADDRESS-01, SETTINGS-JOB-01 and SETTINGS-ERROR-01. The items here say only what they add.
-- The accounts are those of this computer. One that is signed in inside a WSL system or on a linked computer shows in the classic UI until the Environments page (M4). The turns are those of every place.
+- The accounts are those of this computer, and from M4 those signed in inside a WSL system or on a linked computer, each under its place's name (PROJECT-ENV-01); until then these show in the classic UI. The turns are those of every place.
 
 Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-m3-spec`).
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): USAGE-LEFT-01: accounts signed in inside a WSL system or on a linked computer stand here under their place's name. USAGE-WINDOW-01 and USAGE-USED-01: a key opens Usage, and one switches between cost and tokens. Reason: 24-projects (PROJECT-ENV-01), 13-keyboard-and-focus (KEYS-TABLE-02).
 - First written for `spec-M3` (M3-spec).
 
 ```
@@ -80,7 +81,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
 
   | From | Goes to |
   |---|---|
-  | The sidebar's Usage; the palette's Usage | the top, with the keyboard on the window's name, so that Page Down scrolls and the first Tab is Refresh |
+  | The sidebar's Usage; the palette's Usage; from M4 a key of the person's for `usage` (KEYS-TABLE-02), which closes it too | the top, with the keyboard on the window's name, so that Page Down scrolls and the first Tab is Refresh |
   | "Usage" at a limit line (CONV-LIMIT-01) | that account's card |
   | The notice about the budget (USAGE-BUDGET-01) | the budget |
   | A setting of this window picked in Settings' search, with Enter or a click | that setting |
@@ -186,6 +187,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   |---|---|
   | `id` of an account | its first profile's; `profiles` are all that share the account |
   | `account` | HARNESS-SIGNIN-01's (S3-27) |
+  | `environmentId` | M4: null for this computer, else the WSL system or the linked computer it is signed in on (S4-102, PROJECT-ENV-01). Its `id` then begins with that ID. These cards stand after those of this computer, place by place, under the place's name |
   | `state` | `read` once there are numbers, `reading` until the first answer, else one of the table's |
   | `from`, `readAtMs` | `harness`, `turn` (it came with an answer), or null where a gateway alone tells; when it was read or came |
   | `reading` | true from the moment a read of it is asked for until its push. Refresh is through once none is |
@@ -229,6 +231,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - An answer that holds no limit is a read that worked: `nothing` where the plan counts from its first use, `no-limits` where the account has none (LEDGER-USAGE-23).
   - An account that signs in or out changes its card at once, with no press (WIRE-HARNESS-01), and one whose key, sign-in or folder changed is read anew.
   - When a turn ends on a usage limit, its harness's last reading is dropped and the account is read again at once, so the card and the thread say the same (P-282; today for Claude Code, `src/claude-agent-session.mjs:1349-1352`).
+  - From M4 the accounts of another place are asked by the harness's own program there: as the place is opened on the page Environments, with Refresh, and after a turn there, never by themselves for a place that is not in use, whose cards keep their last numbers with the time (PROJECT-ENV-01).
 - **Checks:**
   - a. Given Trebell Native as the app's harness, Codex and Claude Code signed in, Muse Code signed in with no turn yet and Cursor here, then Codex's, Claude Code's and Muse Code's cards stand in that order, the third says that it shows after its next turn, Cursor has its line and no bar, and nothing was sent to change the app's harness.
   - b. Given a Claude Code account with 12% of its five hours used and $46.31 of a spending limit of $500.00, then its card reads "88% left" and "90% left", the second with "$453.69 of $500.00 left".
@@ -472,6 +475,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - What a harness does not say of its thinking is not counted as none (LEDGER-USAGE-1): with others beside it the line reads "820k of it thinking, not counting Claude Code."
   - The places come with the sums. A read that fails keeps the ones that were there (LEDGER-USAGE-21), and a system that was removed goes on with its turns under its last name.
   - This computer is called that, also for turns from before places were kept (LEDGER-USAGE-6).
+  - From M4 the switch between cost and tokens is a command too, `usageUnit`, which works while Usage is open (KEYS-TABLE-02).
 - **Checks:**
   - a. Given the first read held, then no figure stands there and nothing says that there is none; given it answers with no turn, then the figures read 0, the cost "$0.00", and the three lists "No turns in this time." (LEDGER-USAGE-13).
   - b. Given turns 10, 12 and 40 days ago, then 30 days reads 2 turns, 7 days none, 90 days 3.
@@ -730,7 +734,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
 
 ## Later
 
-- **M4:** the limits of the plan behind a thread, beside it, in the model picker and by a command (P-395), with USAGE-PACE-01's bars and the setting's way round; going on by itself when a limit resets (P-345); accounts signed in inside a WSL system or on a linked computer; the limits and costs as commands (P-509); a key for opening Usage (P-561).
+- **M4:** the limits of the plan behind a thread, beside it (PANEL-OVERVIEW-01), in the model picker (COMPOSER-MODEL-01) and, with the costs, by a command (DESKTOP-COMMAND-01), with USAGE-PACE-01's bars and the setting's way round; going on by itself when a limit resets (CONV-LIMIT-01); accounts signed in inside a WSL system or on a linked computer (PROJECT-ENV-01).
 
 ## Carried
 

@@ -20,6 +20,7 @@ Lines in this chapter's data and sources lines are as of `e903109f` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): A project with several repositories: GIT-TAB-01's head says which one shows, GIT-COMMIT-01 commits in several, CHECKPOINT-KEEP-01 keeps all of them in one checkpoint, which CHECKPOINT-BACK-01 brings back, WORKTREE-MAKE-01 makes one folder with a worktree of each. CHECKPOINT-BACK-01: what runs in the background and ends with going back, and a session that began anew. WORKTREE-MOVE-01: it asks before a harness that starts anew ends what it runs. GIT-PULLS-01: how many wait for the person's review. WORKTREE-CLEAR-01: from when the days count, and several threads deleted at once. Reason: 24-projects (PROJECT-REPOS-01, PROJECT-MOVE-01), 03-conversation (CONV-EDIT-01, CONV-FRESH-01), 22-work (AGENTS-BACKGROUND-01), 02-sidebar.
 - First written for `spec-M4` (M4-spec). How each harness goes back (CHECKPOINT-BACK-01) is as of `e3845c6a`, which comes with step 2's last branches.
 
 ```
@@ -66,7 +67,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
 
 - **Milestone:** M4.
 - **What the person sees:** the tab is about the folder the shown thread works in, its worktree where it has one, and on the start screen about the project picked there. It opens from the branch in the header, with Ctrl+Shift+G (`source`), with `/git` and from every place that names a branch, a pull request, an issue or a commit. From the top it holds:
-  - **The head.** The branch, which opens the branches (GIT-BRANCH-01), with "Worktree" beside it in one, and in its menu Copy the branch and Copy the folder's path; how it stands to its upstream, "2 to push, 3 to bring in", whose tooltip names the upstream; when the host was asked last, "Asked at 14:05", with Refresh, which asks for news (GIT-SYNC-01) and reads what shows again; and one button for the next step, whose arrow opens the other steps.
+  - **The head.** In a project with several repositories first the one that shows, "web", which opens the list of them, each with how many files are not committed (PROJECT-REPOS-01). The branch, which opens the branches (GIT-BRANCH-01), with "Worktree" beside it in one, and in its menu Copy the branch and Copy the folder's path; how it stands to its upstream, "2 to push, 3 to bring in", whose tooltip names the upstream; when the host was asked last, "Asked at 14:05", with Refresh, which asks for news (GIT-SYNC-01) and reads what shows again; and one button for the next step, whose arrow opens the other steps.
   - **What runs or stands in the way,** each on one line under the head, and only while there is any: the job that runs in this folder (GIT-RUN-01), an agent at work, "“Write the docs” works in this folder.", and what Trebell Code tried by itself and could not do (GIT-SYNC-01).
   - **The pull request of the branch,** then the others the thread is linked to, each on the line of GIT-NEXT-01, then the thread's issues (GIT-ISSUES-01).
   - **The parts,** each under a heading that folds and says its count:
@@ -118,7 +119,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
 
   | Field | What it says |
   |---|---|
-  | `problem` | Null, or why there is nothing to show (GIT-NONE-01), with Git's own words in `said`; for `inside`, `root` is the repository around the folder |
+  | `problem` | Null, or why there is nothing to show (GIT-NONE-01), with Git's own words in `said`; for `inside`, `root` is the repository around the folder. `several` is none of these: the folder holds more than one repository that counts, and the answer has `repositories` and `shown` in place of the rest (PROJECT-REPOS-01, S4-101). The tab then asks for the one that shows, by its own path |
   | `branch`, `head`, `unborn` | The branch, null on none; the commit it is at; whether it has no commit yet |
   | `main` | The branch others go into: the one the remote's HEAD names, else the one the host names, else `main` or `master` (`defaultBaseBranch`, `src/source-control-service.mjs:586-591`) |
   | `upstream` | Null without one; `gone` once the host's branch was deleted; `ahead` and `behind`, as of the last news |
@@ -156,7 +157,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   - h. Given Trebell Code started from a Git hook, with `GIT_DIR` set, then the tab reads the shown project's repository.
   - i. Given a branch whose pull request was squashed into `main` and nothing committed since, then the next step is Clear up; given one commit since, then it is Push. Given a repository without a remote and everything committed, then there is no next step.
   - j. Given another thread that ends its turn in this folder, then the line about it goes and Pull is on again, with no press.
-- **Test hooks:** `data-tb="gitTab.head"` with `data-tb-branch` and `data-tb-next`; `data-tb="gitTab.branch"`; `data-tb="gitTab.step"` with `data-tb-next`; `data-tb="gitTab.steps"` and `data-tb="gitTab.stepsItem"` with `data-tb-step="fetch|pull|push|makePull|stash|newBranch|publish"`; `data-tb="gitTab.refresh"`; `data-tb="gitTab.busy"` with `data-tb-thread-id`; `data-tb="gitTab.self"` with `data-tb-kind="news|pull"`; `data-tb="gitTab.part"` with `data-tb-part`, `data-tb-count`, `data-tb-state="folded|reading|read|failed"` and `aria-expanded`; schema `gitState`.
+- **Test hooks:** `data-tb="gitTab.head"` with `data-tb-branch` and `data-tb-next`; `data-tb="gitTab.branch"`; `data-tb="gitTab.step"` with `data-tb-next`; `data-tb="gitTab.steps"` and `data-tb="gitTab.stepsItem"` with `data-tb-step="fetch|pull|push|makePull|stash|newBranch|publish"`; `data-tb="gitTab.refresh"`; `data-tb="gitTab.busy"` with `data-tb-thread-id`; `data-tb="gitTab.self"` with `data-tb-kind="news|pull"`; `data-tb="gitTab.part"` with `data-tb-part`, `data-tb-count`, `data-tb-state="folded|reading|read|failed"` and `aria-expanded`; `data-tb="gitTab.repository"` with `data-tb-in` and `data-tb-count`; schema `gitState`.
 - **Sources:** `ui/src/components/SourceControlPanel.jsx:43-215`, `:498-535`; `ui/src/inspector-labels.js:70-76`; `ui/src/App.jsx:5523`; `src/git-service.mjs:154-211`, `:437-471`; `src/gui-server.mjs:1093-1101`; `ui/e2e/native-source-control.spec.js`; PANEL-ROOM-01; LEDGER-PANEL-28, LEDGER-PANEL-29, LEDGER-PANEL-35, LEDGER-PANEL-37, LEDGER-PANEL-137, LEDGER-PANEL-146.
 
 ### GIT-NONE-01 A folder without Git, and Git that does not work
@@ -179,6 +180,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   - A folder where Git cannot run is never called one without a repository, and is never offered "Start with Git".
   - A project that is one folder of a larger repository is no case of this item: the tab is about the whole repository, and Changes puts what lies outside the project's folder in a group of its own (GIT-COMMIT-01).
   - A folder that is gone is PROJECT-GONE-01's.
+  - A folder that holds many repositories, none of which counts yet, reads as `none`, with "Pick the ones an agent works in." and the way to that part of the project (PROJECT-REPOS-01).
   - Diff says the same sentences in its place (DIFF-STATE-01), from the same `problem`.
 - **Checks:**
   - a. Given a folder without a repository, when "Start with Git" is pressed, then the tab shows its branch with "No commit yet", and the header names it; after the first commit both still do.
@@ -199,7 +201,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   - new files in a folder that lists leave out by its name, such as `node_modules` or `dist` (DIFF-FILES-01): one row for the folder, "New files in dist/", unticked. Its box takes them all;
   - where something was staged with Git itself: the staged files are ticked and the others are not, with "You staged 2 files, so these go in." A file staged in part goes in with its staged part, and says so, until its tick is touched.
 
-  Under the list stand the message, "What did you change?", with Write it (GIT-TEXT-01), and one button that says what it will do: "Commit 2 files". Its arrow holds three ways: Commit; Commit and push; Commit, push and make a pull request (GIT-MAKE-01). The one used last in this project is the button from then on (`git.commitWay` in the project's record of `trebell-next:panel`). Mod+Enter in the message presses it.
+  Under the list stand the message, "What did you change?", with Write it (GIT-TEXT-01), and one button that says what it will do: "Commit 2 files". Its arrow holds three ways: Commit; Commit and push; Commit, push and make a pull request (GIT-MAKE-01). In a project with several repositories it has a fourth while files are ticked in more than one, "Commit in 2 repositories", which makes a commit in each with the same message (PROJECT-REPOS-01). The one used last in this project is the button from then on (`git.commitWay` in the project's record of `trebell-next:panel`). Mod+Enter in the message presses it.
 
   On the main branch of a repository that has a remote it asks first, while that is ticked in Ask before: "Commit to main?", "Others go on from main. On a branch of its own your work stays apart until it was looked at.", with a field that holds a fitting branch name, and Commit on this branch, Commit to main and Cancel.
 
@@ -216,7 +218,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   ← … "result":{"commit":"4b77d2…","files":2,"branch":"fix-offsets"}
   ```
 
-  A `path` is written from the folder; a file elsewhere in the repository begins with `../`. `as` is `disk`, or `staged` for a file that goes in as it was staged. A moved file takes the place it left with it, and a `path` that ends with `/` is a folder's new files. When there are more files than the list holds (DIFF-SCOPE-01), `files` is null and `but` names what is not ticked: all else goes in, listed or not, but for the folders left out by name and a file whose name may hold a key, which the result names in `left`. `branch` names a new branch to make first, at the commit the folder is at. `then` is null, or `push` for Commit and push: the same job goes on with the step Pushing, and its `result` gains `pushed`, true or the refusal of GIT-RUN-01. Commit, push and make a pull request is GIT-MAKE-01's request. The server, in this order: holds the folder's branch and commit against `expects`; looks for conflict marks (GIT-CONFLICT-01); runs the project's hooks (PROJECT-HOOKS-01) and holds the branch and the commit once more; commits through an index of its own beside the repository's, made from the last commit with the files named taken in, so that Git's hooks see what goes in and nothing else; and, once Git has made the commit, brings the repository's index up for every file the commit changed, one a hook added among them, and for no other. On a refusal the repository's index is byte for byte as it was.
+  A `path` is written from the folder; a file elsewhere in the repository begins with `../`. `as` is `disk`, or `staged` for a file that goes in as it was staged. A moved file takes the place it left with it, and a `path` that ends with `/` is a folder's new files. When there are more files than the list holds (DIFF-SCOPE-01), `files` is null and `but` names what is not ticked: all else goes in, listed or not, but for the folders left out by name and a file whose name may hold a key, which the result names in `left`. `branch` names a new branch to make first, at the commit the folder is at. `then` is null, or `push` for Commit and push: the same job goes on with the step Pushing, and its `result` gains `pushed`, true or the refusal of GIT-RUN-01. Commit, push and make a pull request is GIT-MAKE-01's request. `each`, `[{"path","files","expects"}]`, takes the place of `cwd`, `files` and `expects` for a commit in several repositories, and `result` then has `each`, with a commit, or a `code` and why, for each (S4-101). The server, in this order: holds the folder's branch and commit against `expects`; looks for conflict marks (GIT-CONFLICT-01); runs the project's hooks (PROJECT-HOOKS-01) and holds the branch and the commit once more; commits through an index of its own beside the repository's, made from the last commit with the files named taken in, so that Git's hooks see what goes in and nothing else; and, once Git has made the commit, brings the repository's index up for every file the commit changed, one a hook added among them, and for no other. On a refusal the repository's index is byte for byte as it was.
 
   Undo is `{"action":"commit-undo","commit":"4b77d2…"}`: the branch goes back to the commit before, or for a repository's first commit to none, the files stay as they are, what was staged is staged again (the server keeps the index from before beside the commit's ID; where it has none, or something was staged since, the commit's own files are staged), and the message comes back into the box, over words that stand there by GIT-TEXT-01's way. It is offered until the commit was pushed or another one follows it, in the toast for five seconds and then at the commit itself (GIT-HISTORY-01). The commit that finished a merge has none.
 - **Rules:**
@@ -245,7 +247,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   - m. Given a first commit of 6,240 files, then the button counts them all but the unticked, the commit holds them, and a `.env` that was not listed stays out and is named.
   - n. Given new files in `dist/` that Git does not ignore, then Changes has "New files in dist/" unticked, and once it is ticked the commit holds them all.
   - o. Given an agent at work in the folder and the question about `main`, then Commit on this branch is off with its thread's name, and Commit to main works.
-- **Test hooks:** `data-tb="gitTab.file"` with `data-tb-path`, `data-tb-ticked="true|false"`, `data-tb-as="disk|staged"` and `data-tb-mark="key|outside|part|folder"`; `data-tb="gitTab.tick"` with `data-tb-value="all|none|thread"`; `data-tb="gitTab.message"`; `data-tb="gitTab.commit"` with `data-tb-way="commit|push|pull"` and `data-tb-count`; `data-tb="gitTab.commitWays"`; `data-tb="gitTab.commitRefused"` with `data-tb-code`; `data-tb="dialog.commitMain"` with `data-tb="gitTab.newBranch"`; `data-tb="toast.undo"`.
+- **Test hooks:** `data-tb="gitTab.file"` with `data-tb-path`, `data-tb-ticked="true|false"`, `data-tb-as="disk|staged"` and `data-tb-mark="key|outside|part|folder"`; `data-tb="gitTab.tick"` with `data-tb-value="all|none|thread"`; `data-tb="gitTab.message"`; `data-tb="gitTab.commit"` with `data-tb-way="commit|push|pull"` and `data-tb-count`; `data-tb="gitTab.commitWays"`; `data-tb="gitTab.commitEach"` with `data-tb-count`; `data-tb="gitTab.commitRefused"` with `data-tb-code`; `data-tb="dialog.commitMain"` with `data-tb="gitTab.newBranch"`; `data-tb="toast.undo"`.
 - **Sources:** `src/git-service.mjs:492-531`; `src/source-control-service.mjs:331-341`; `src/routine-command.mjs:125-134` (`namesSecret`); `ui/src/components/SourceControlPanel.jsx:237-259`, `:525-528`; SETTINGS-ASK-01; DIFF-FILES-01; LEDGER-PANEL-50, LEDGER-PANEL-53.
 
 ### GIT-TEXT-01 Texts written for the person
@@ -723,6 +725,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   - A part that fails of several at once stops nothing: its row says why, and stays picked.
   - The server looks for the open pull request of each thread's branch by itself, at the pace of SETTINGS-BACKGROUND-01, less often where a host does not answer (`src/branch-pull-request-sweep.mjs:4-10`), and pushes what changed.
   - Keys: the field, the views and filters, then the list as one stop. Space picks, Enter opens. At 480 px a row stands on two lines, the title on the first.
+  - The server counts, over what it keeps of all lists, the pull requests that wait for the person's review and gives the number as `asked` (WIRE-PULL-01), which the page's button at the sidebar's foot carries (SIDEBAR-FOOTER-01).
 - **Checks:**
   - a. Given three projects, one of them signed out, then the page lists the pull requests of two and names the third with Connect.
   - b. Given a project without an open pull request and `https://github.com/other/thing/pull/7`, merged a year ago, pasted into the field, then "Open #7" opens it.
@@ -1277,7 +1280,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   |---|---|
   | every file of the repository that Git keeps or would take, new ones too, as Git stores them; files in Git LFS among them | what Git ignores, such as `node_modules` or `.env`, unless somebody added it all the same |
   | what was staged | files outside the repository |
-  | the branch and the commit | the files of another repository inside it that is no submodule |
+  | the branch and the commit | the files of another repository inside it that is no submodule. In a project with several repositories one checkpoint has a part for each that counts (PROJECT-REPOS-01) |
   | submodules that hold work of their own, on this computer | submodules, in a WSL system and on a linked computer |
 
   **Whose a change is.** Between the two states a changed file counts as the agent's, but for three kinds, which count as others' (`by`, DIFF-SCOPE-01):
@@ -1301,6 +1304,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
 
     Without `as` the route answers as today. `paths` names the first 500. `commits` are those the folder gained while the turn ran that its own steps made. The branch at `after` is the one the thread worked on last (GIT-BRANCH-01). `POST /api/verification/plan-turn` plans for `own` alone, where today it takes every file that differs (`changedPaths`, `src/checkpoint-service.mjs:796-826`; `src/gui-server.mjs:3733-3773`).
   - **A file that Git ignores and that was added all the same.** The capture begins from the last commit, so such a file, staged and not committed yet, was left out, and going back deleted it. It now takes in every path the repository's own index names, whatever `.gitignore` says.
+  - **A project with several repositories** has one checkpoint for all: its record has `parts`, one for each that counts, with `in`, `root`, `before`, `after`, `own`, `others` and `commits`, in place of these on the record itself (S4-101). A part that could not be saved has `failed`, why, and the others stand.
 - **Rules:**
   - A message waits 30 seconds for its checkpoint at most. On this computer a capture that takes longer goes on for up to 10 minutes only to read the files, so that the next one is quick, one at a time for each repository; the turn runs without a checkpoint and says why (`CHECKPOINT_CAPTURE_LIMIT_MS`, `src/checkpoint-service.mjs:38-45`).
   - The 200 newest of all threads are kept. One that goes, and those of a deleted thread, take their refs out of the repository, so Git can free the room (`src/checkpoint-service.mjs:57-66`, `:455-490`).
@@ -1327,7 +1331,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
 - **What the person sees:** "Edit from here" at one of their messages (CONV-EDIT-01) asks once: "Go back to before this message?", and says what will go:
   - "Its turn and the 2 after it go from this thread, and its words come back into the message box."
   - a tick, "Put the files back too", with "5 files" that opens their names, and under it what will stay as it is and why;
-  - where there are any: "2 helpers that started since then are stopped.", "1 note Claude made since then goes too."
+  - where there are any: "2 helpers that started since then are stopped.", "1 note Claude made since then goes too.", and for a harness whose session ends with going back, "1 program that runs in the background is stopped."
 
   "Go back" does it, Cancel is under the keyboard first, and Escape changes nothing.
 
@@ -1351,7 +1355,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
 - **Data:** S4-46. What the question says comes from `GET /api/checkpoints/back?threadId=th-41&turnId=tu-7`:
 
   ```
-  ← {"turnId":"tu-7","turns":3,"can":true,"why":null,"helpers":2,"notes":1,"commits":{"count":2,"branch":"fix-offsets"},
+  ← {"turnId":"tu-7","turns":3,"can":true,"why":null,"helpers":2,"notes":1,"background":0,"commits":{"count":2,"branch":"fix-offsets"},
      "files":{"can":true,"ticked":true,"all":true,"count":5,"paths":[{"path":"src/parser.mjs","why":null},{"path":"notes.md","why":"outside"}],"stay":[],"without":0,"why":null}}
   ```
 
@@ -1383,10 +1387,11 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   - Ignored files, the person's branch and their commits stay. A commit the agent made in a turn that goes stays on the branch, and the question says so: "2 commits of these turns stay on fix-offsets."
   - Submodules and files Git was told to overlook go back too, and a restore never goes into a submodule the checkpoint did not hold (`src/checkpoint-service.mjs:34-37`, `:848-862`).
   - A message that was sent again after a Stop while Claude Code still connected its servers, and one OpenCode never answered, can be gone back to as any other: each turn has the point it goes back to from its start.
-  - A message from before the thread's session became a new one, as after a move (WORKTREE-MOVE-01) or with another harness (AGENTS-HAND-01), is gone back to as in Grok Build: the next message begins a session that is handed the turns that stay (today's way in Claude Code and OpenCode, `heldConversationStart`, `src/agent-relay.mjs:889`).
+  - A message from before the thread's session became a new one, as after a move (WORKTREE-MOVE-01, PROJECT-MOVE-01), a fresh start (CONV-FRESH-01) or with another harness (AGENTS-HAND-01), is gone back to as in Grok Build: the next message begins a session that is handed the turns that stay (today's way in Claude Code and OpenCode, `heldConversationStart`, `src/agent-relay.mjs:889`).
   - A session Claude Code no longer takes a copy of is not lost: the thread is as it was, turns and all, and says so.
   - Steps that were deleted to save room do not come back (SETTINGS-STORAGE-01).
   - The keyboard starts on Cancel, the tick is next, then the names, then Go back. At its end it is in the message box, behind the words that came back.
+  - In a project with several repositories the files go back in each that has a part in the checkpoint; one whose part was not saved is named in the question, and its files stay (PROJECT-REPOS-01).
 - **Checks:**
   - a. Given a Trebell Native thread in its own worktree, when the person goes back to its second message with the tick on, then the turns from it on are gone, the files are as they were then, and its words are in the message box.
   - b. Given Cancel, Escape, a double click and a held Enter on "Edit from here", then nothing changed and one question showed.
@@ -1407,7 +1412,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   - q. Given three turns that go in the project's folder, the second without a checkpoint, then what the first and the third changed goes back, what the second changed stays, and the question says that one turn has none.
   - r. Given the window reloaded while it goes back, then the thread is as the server left it, the message's words are in the message box, and Diff has the files that went back.
   - s. Given a thread in `packages/core` of a worktree of its own, then the tick is on, and with it the worktree is as the checkpoint has it.
-- **Test hooks:** `data-tb="dialog.back"` with `data-tb-turns`; `data-tb="checkpoint.files"` with `aria-checked`, `data-tb-count`, `data-tb-all` and `data-tb-why`; `data-tb="checkpoint.names"`, `data-tb="checkpoint.stays"` with `data-tb-path`; `data-tb="checkpoint.also"` with `data-tb-kind="helpers|notes|commits|without"`; `data-tb="composer.note"` with `data-tb-kind="files-back"` and `data-tb="checkpoint.bringBack"`; `data-tb="checkpoint.refused"` with `data-tb-reason`; schemas `backQuestion`, `backParams`, `backResult`.
+- **Test hooks:** `data-tb="dialog.back"` with `data-tb-turns`; `data-tb="checkpoint.files"` with `aria-checked`, `data-tb-count`, `data-tb-all` and `data-tb-why`; `data-tb="checkpoint.names"`, `data-tb="checkpoint.stays"` with `data-tb-path`; `data-tb="checkpoint.also"` with `data-tb-kind="helpers|notes|background|commits|without"`; `data-tb="composer.note"` with `data-tb-kind="files-back"` and `data-tb="checkpoint.bringBack"`; `data-tb="checkpoint.refused"` with `data-tb-reason`; schemas `backQuestion`, `backParams`, `backResult`.
 - **Sources:** `ui/src/turn-support.js:785-830`; `ui/src/edit-from-here.js`; `src/checkpoint-service.mjs:220-254`, `:831-976`; `src/agent-relay.mjs:860-930`, `:4181-4227`; `src/claude-agent-session.mjs:1039-1049`; `src/gui-server.mjs:3485-3525`; `ui/e2e/native-rewind.spec.js`; CONV-EDIT-01; COMPOSER-CONTEXT-01; LEDGER-CONV-109, LEDGER-CONV-114 to LEDGER-CONV-119, LEDGER-CONV-144, LEDGER-CONV-169.
 
 ## Worktrees
@@ -1444,6 +1449,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   - One that cannot be made leaves nothing behind, no folder and no branch (`takeBackWorktreeAdd`, `src/git-service.mjs:733-750`), and the draft comes back with why.
   - Claude Code in a worktree reads the project's settings, plugins, hooks and servers from the project's own folder, those that are not in Git too: the session names it as the place of its settings (`projectConfigRoot` of its SDK). So what the worktree's branch changes in `.claude` counts once it is in that folder. It is held against a live thread when it is built.
   - It works in a WSL system and on a linked computer the same, in a folder there.
+  - **In a project with several repositories** the worktree is one folder of the same shape, with a worktree of each that counts in its place, all on a branch of the same name; what lies beside them is not in it, and the picker's tooltip says so (`worktree.beside`). When one of them cannot be made, none is. The answer of `make` has `parts`, `[{"in","path","branch"}]`, and every look at such a worktree, for its state, for what is nowhere else and to clear it, looks into each (PROJECT-REPOS-01, S4-101).
 - **Checks:**
   - a. Given `parser` on `main` and New worktree picked, when "Offsets for tabs" is sent, then the thread works in `parser-offsets-for-tabs` on `offsets-for-tabs`, `parser` is as before, and the header names the branch.
   - b. Given "From release" with its newest state, then the first commit of the new branch is the one the host has for `release`.
@@ -1511,6 +1517,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   - Its terminals stay where they are, and new ones start in the new folder. Its earlier checkpoints belong to the folder they were made in: going back to a message from before the move offers the conversation alone.
   - A file both this thread and somebody else changed stays in both places and is named.
   - Moving to another project is PROJECT-MOVE-01's.
+  - What runs in the background goes on, but for what ends with the harness's process where that has to start anew for the new folder, as Claude Code's does (Trebell Native's and Codex's never do). Then the move asks first, "Claude Code starts anew for this, and 2 things it runs end.", with Cancel, which has the keyboard, and "Start anew" (AGENTS-BACKGROUND-01, as PROJECT-MOVE-01 has it). The request is refused with `background-runs` and `entries` until it carries `"endBackground":true`.
 - **Checks:**
   - a. Given a thread in `parser` with five files of its own and one of the person's, all not committed, when it moves with the tick, then the worktree has the five, `parser` has the one, and Undo brings the five back.
   - b. Given a turn that runs, then the move waits for its end, and Cancel calls it off.
@@ -1519,7 +1526,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   - e. Given an agent at Supervised that calls the tool, then a card asks, and after a yes the next message works in the worktree.
   - f. Given Trebell Code ended in the middle of a move, either way, then every file is in one of the two folders at least, and the thread works where its record says.
   - g. Given the way back from a worktree with a `.env` that the project's folder does not have, then the form names it before anything moves; Undo after it has the worktree and the project's branch as they were.
-- **Test hooks:** `data-tb="worktree.move"` with `data-tb-to="worktree|project"` and `data-tb-state="form|waiting|running|refused"`; `data-tb="worktree.take"` with `aria-checked` and `data-tb-count`; `data-tb="worktree.bring"`; `data-tb="turn.item"` with `data-tb-kind="sessionHandoff"`.
+- **Test hooks:** `data-tb="worktree.move"` with `data-tb-to="worktree|project"` and `data-tb-state="form|waiting|running|refused"`; `data-tb="worktree.take"` with `aria-checked` and `data-tb-count`; `data-tb="worktree.bring"`; `data-tb="turn.item"` with `data-tb-kind="sessionHandoff"`; `data-tb="dialog.startAnew"` with `data-tb-for="move"`.
 - **Sources:** none in the classic; `src/agent-relay.mjs:1944-1995`; SIDEBAR-MENU-01; AGENTS-TOOLS-01; DIFF-BACK-01.
 
 ### WORKTREE-LIST-01 The worktrees of a project
@@ -1570,7 +1577,7 @@ All stand in Settings, in the section Git (18-connections), but the first, which
   - **With the last thread.** The question before a thread is deleted (SIDEBAR-DELETE-01) has a tick when nothing else uses its worktree: "Remove its worktree too, 1.2 GB". It is ticked when "Once its last thread is deleted" is, else not. When the worktree holds work that is nowhere else the tick is off, and says what: "It holds 2 files that are not committed, so it stays." Files Git ignores that are nowhere else leave the tick on and are named under it. Several threads deleted at once have one tick for all, with how many worktrees go and how many stay.
   - **What went and what stayed.** Under the button in Settings and at the foot of Worktrees in Git stands the last run: "Yesterday, 3:05: 3 worktrees went, 2.1 GB won back. 2 stayed." It opens to a line for each, with its rule or its reason, and to the 20 runs before.
 - **States:** no rule / rules set / a run under way / its result / a worktree that stays, with why.
-- **Data:** S4-49. `worktreeCleanup.rules` gains `worktreeSettledDays`, null or a whole number from 0 to 3650, and `worktreeKeepIgnored`, false as it comes. A save that names neither, as the classic's, leaves them as they are. The days count from `sectionEnteredAt` of a settled thread, for a worktree with several threads from the last one settled, and only while all of them are. The question's facts come from `GET /api/worktrees?threadId=…`, `{"worktree":{"path","bytes","work":{"files":2,"commits":0},"ignored":[".env"],"others":0}}`, and `thread/delete` takes `"worktree":true`: the thread goes at once, and the worktree as a job of the kind `worktree.remove`, whose failure is a notice. `GET /api/worktrees/cleared` answers `{"runs":[{"atMs","by":"hour|button|delete","removed":[{"path","branch","rule","bytes"}],"stayed":[{"path","reason","facts"}]}]}`; each run is made from what the cleaner found (`results`, CONNECT-WORKTREE-01), whose entries gain `rule`, `branch`, `bytes` and `facts`.
+- **Data:** S4-49. `worktreeCleanup.rules` gains `worktreeSettledDays`, null or a whole number from 0 to 3650, and `worktreeKeepIgnored`, false as it comes. A save that names neither, as the classic's, leaves them as they are. The days count from the time a settled thread went there (`section.sinceMs` in its record, WIRE-FEED-03, SIDEBAR-AWAY-01), for a worktree with several threads from the last one settled, and only while all of them are. The question's facts come from `GET /api/worktrees?threadId=…`, `{"worktree":{"path","bytes","work":{"files":2,"commits":0},"ignored":[".env"],"others":0}}`, and `trebell/threads/do` with `delete` takes `worktrees`, for one thread or many (SIDEBAR-BULK-01, S4-103), as `thread/delete` takes `"worktree":true`: the thread goes at once, and the worktree as a job of the kind `worktree.remove`, whose failure is a notice. `GET /api/worktrees/cleared` answers `{"runs":[{"atMs","by":"hour|button|delete","removed":[{"path","branch","rule","bytes"}],"stayed":[{"path","reason","facts"}]}]}`; each run is made from what the cleaner found (`results`, CONNECT-WORKTREE-01), whose entries gain `rule`, `branch`, `bytes` and `facts`.
 
   **How merged is told,** the first that holds, against the branch it was made from as the host has it (GIT-SYNC-01's news):
 
