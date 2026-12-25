@@ -32,7 +32,9 @@ test("CONNECT-REACH-01 c, CONV-NOTICE-01: a turn says in one line which server i
     const under=()=>page.locator('[data-tb="turn.item"]').evaluateAll(items=>items.map(item=>item.dataset.tbKind).slice(0,4));expect(await under()).toEqual(["userMessage","context","notice","notice"]);
     await say("Go on.");await expect(gone(page)).toHaveCount(2);await page.reload();await expect(input(page)).toBeVisible();await expect(gone(page)).toHaveCount(2);expect(await under()).toEqual(["userMessage","context","notice","notice"]);
     // With its key the thread has it, and without it again that is news.
-    await change({action:"key",id,value:"right-key-1"});await say("And now?");await expect(line(page,"tracker")).toHaveCount(1);
-    await change({action:"key",id,value:null});await say("Once more.");await expect(line(page,"tracker")).toHaveCount(2);await expect(line(page,"tracker").last()).toHaveText("Went without tracker: KEY is not set.");
+    // Only the rows in view are drawn, so each turn is looked at while it is the last one.
+    const lastTurn=()=>page.locator('[data-tb="turn.item"]').evaluateAll(items=>{const kinds=items.map(item=>[item.dataset.tbKind,item.innerText.trim()]);return kinds.slice(kinds.findLastIndex(([kind])=>kind==="userMessage")).filter(([kind])=>kind==="notice").map(([,text])=>text)});
+    await change({action:"key",id,value:"right-key-1"});await say("And now?");expect(await lastTurn()).toEqual([]);
+    await change({action:"key",id,value:null});await say("Once more.");expect(await lastTurn()).toEqual(["Went without tracker: KEY is not set."]);
   });
 });
