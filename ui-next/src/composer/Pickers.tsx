@@ -58,6 +58,22 @@ export interface ModelPickerProps extends PickerState {
   readonly onPick: (model: string, provider?: string) => boolean;
   /** Shows where the harness gets a newer version, which some models need. */
   readonly onNeeds?: () => void;
+  /** In Settings, where a list is read as it opens and not before (PROVIDER-MODELS-01). */
+  readonly setting?: SettingModel;
+}
+/** What the picker of a model is like as a setting's control. */
+export interface SettingModel {
+  /** Its button's data-tb hook with its other data-tb attributes, its look, and what names it. */
+  readonly hook: string;
+  readonly data?: Readonly<Record<string, string>>;
+  readonly look?: string | undefined;
+  readonly labelledBy?: string;
+  readonly describedBy?: string | undefined;
+  /** What its button says. */
+  readonly words: ReactNode;
+  /** An entry before the models, for none of them picked. */
+  readonly first?: string;
+  readonly off?: boolean;
 }
 
 /** Why there is no model to pick, as Send's reasons say it; null once the list is read and offers models. */
@@ -98,10 +114,10 @@ function ProviderLine({ name, models }: { readonly name: string; readonly models
   );
 }
 
-export function ModelPicker({ models, others = [], onLook, onRead, keyless = null, choice, harness, asking, open, onOpen, onPick, onNeeds }: ModelPickerProps) {
+export function ModelPicker({ models, others = [], onLook, onRead, keyless = null, choice, harness, asking, open, onOpen, onPick, onNeeds, setting }: ModelPickerProps) {
   const none = modelsOff(models, harness, keyless);
   // The models of another provider can be picked although the one in use has none.
-  const off = others.length > 0 && models.state.state !== "loading" ? null : none;
+  const off = setting ? (setting.off === true ? "" : null) : others.length > 0 && models.state.state !== "loading" ? null : none;
   // Which providers' lines are open: none each time the list opens.
   const [opened, setOpened] = useState<readonly string[]>([]);
   useEffect(() => {
@@ -143,7 +159,10 @@ export function ModelPicker({ models, others = [], onLook, onRead, keyless = nul
     },
     children: <><span data-tb-data="">{name}</span><span className={styles.note}>{t("composer.model.needs", { harness, version: from })}</span></>,
   }));
-  const options = [...models.models.map(model => option(model)), ...toCome];
+  const before: readonly PickerOption[] = setting?.first === undefined ? [] : [{ value: "", checked: choice.id === null, hook: "composer.model.option", data: { "data-tb-model": "" }, children: setting.first }];
+  // As a setting's control the list opens before it is read, and says so in the models' place.
+  const unread: readonly PickerOption[] = !setting || none === null ? [] : [{ value: "\n", checked: false, off: true, children: <span className={styles.note} role="status">{models.state.state === "failed" && models.state.reason ? <>{none} <span data-tb-data="">{models.state.reason}</span></> : none}</span> }];
+  const options = [...before, ...models.models.map(model => option(model)), ...unread, ...toCome];
   const lines = others.flatMap(({ id, models: theirs }): readonly PickerOption[] => {
     const shows = opened.includes(id), name = providerWords(id);
     const state = !shows ? "closed" : { loading: "reading", ready: "open", failed: "failed", empty: "failed" }[theirs.state.state];
@@ -160,11 +179,11 @@ export function ModelPicker({ models, others = [], onLook, onRead, keyless = nul
   });
   return (
     <Picker
-      hook="composer.model"
-      data={{ "data-tb-model": choice.id ?? "" }}
-      shortcut="modelPicker"
+      hook={setting?.hook ?? "composer.model"}
+      data={{ "data-tb-model": choice.id ?? "", ...setting?.data }}
+      {...(setting ? { look: setting.look, describedBy: setting.describedBy, ...(setting.labelledBy === undefined ? {} : { labelledBy: setting.labelledBy }) } : { shortcut: "modelPicker" })}
       listName={harness}
-      group={provider === null ? null : { name: t(provider), heading: <>{t(provider)}{none !== null && <span className={styles.note}>{none}</span>}</> }}
+      group={provider === null ? null : { name: t(provider), heading: <>{t(provider)}{none !== null && !setting && <span className={styles.note}>{none}</span>}</> }}
       options={options}
       after={lines.length > 0 ? [{ options: lines }] : undefined}
       open={open}
@@ -172,9 +191,9 @@ export function ModelPicker({ models, others = [], onLook, onRead, keyless = nul
       onOpen={onOpen}
       onPick={value => { const [model = "", of] = value.split("\n"); return onPick(model, of); }}
       off={off}
-      tip={tip}
+      tip={setting ? null : tip}
     >
-      <span className={styles.value}>{words}</span>
+      {setting ? setting.words : <span className={styles.value}>{words}</span>}
       <Caret />
     </Picker>
   );

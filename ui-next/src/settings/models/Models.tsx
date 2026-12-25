@@ -22,6 +22,8 @@ import { savers, settingsValues } from "../values";
 import { ModelsLine, openLists } from "./List";
 import { OwnModels } from "./Own";
 import { Prices } from "./Prices";
+import { START_PARTS } from "./Start";
+import { TextsBelow, TextsPick } from "./TextWriters";
 import { refreshPrices } from "./price-list";
 import { pickedProvider } from "./table";
 import body from "../SettingsBody.module.css";
@@ -211,6 +213,8 @@ export function ModelsHead() {
 export const MODELS_PARTS: Readonly<Record<string, Parts>> = {
   "models.provider": { Pick: ProviderPick },
   "models.key": { Line: PickedUsedBy, Own: PickedKey, Below: UnderKey },
+  "models.start": START_PARTS,
+  "models.shortTexts": { Pick: TextsPick, Below: TextsBelow },
   "models.own": { Own: OwnModels },
   "models.prices": { Own: Prices },
 };

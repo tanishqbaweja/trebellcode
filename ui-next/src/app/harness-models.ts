@@ -4,7 +4,7 @@ import { LOADING_MODELS, nativeModelsOf, type NativeModels } from "../composer/c
 import type { ComposerRuntime } from "../composer/saved-picks";
 import { learnStatus, useStatus } from "../harness/status";
 import { setup } from "../socket/bootstrap";
-import { useTrebell } from "../store/store";
+import { trebellStore, useTrebell } from "../store/store";
 import { joins } from "./own-models";
 
 // The models, agents and commands of each harness profile the page has shown a composer for (COMPOSER-MODEL-01). A list belongs to one
@@ -56,6 +56,11 @@ async function readHarnessModels(harness: ComposerRuntime, profile: string | nul
   }
   useLists.setState({ [key]: { models: ready && models.state.state !== "ready" ? { ...held.models, profile: models.profile ?? held.models.profile ?? null } : models, readAtMs: Date.now(), change } });
 }
+
+/** What the window has of a harness's models, or null. It reads nothing. */
+export const useHeldModels = (harness: ComposerRuntime, profile: string | null): NativeModels | null => useLists(state => state[keyOf(harness, profile)]?.models ?? null);
+/** Reads a harness's models, unless a list of them is here that is fresh. */
+export const readModelsOf = (harness: ComposerRuntime, profile: string | null): void => void readHarnessModels(harness, profile, trebellStore.getState().modelChanges[harness] ?? 0);
 
 /**
  * The list for a composer that shows this harness and profile. A failed one is tried again once the app has checked its setup again, or once

@@ -2886,6 +2886,7 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `models.texts.provider.about` | Your changes go to {provider} for this. | Under it, with a model picked |
 | `models.texts.program` | A program on this computer | Its third value |
 | `models.texts.program.about` | Your changes stay on this computer. | Under it |
+| `models.texts.address` | Address | The field of a program's address |
 | `models.texts.asking` | Asking the program for its models | Under the address, once one was typed |
 | `models.texts.noModels` | It lists no models. | The same |
 | `models.texts.answered` | It answered in {duration}. | After Test |
