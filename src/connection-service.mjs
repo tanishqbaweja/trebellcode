@@ -1,6 +1,6 @@
 import { ConnectionSecrets } from "./connection-secrets.mjs";
 import { ConnectionRefused, filledIn, sessionEntries, withAdded, withEntry, withFields, withRemoved } from "./connections.mjs";
-import { localHomePath } from "./local-home-path.mjs";
+import { placedHomeFolder } from "./local-home-path.mjs";
 import { askServer, meant } from "./mcp-ask.mjs";
 import { SettingNotSaved } from "./new-settings.mjs";
 import { trebellHome } from "./paths.mjs";
@@ -73,7 +73,7 @@ export class Connections{
     this.#asking.delete(id);this.learned(id,outcome);
   }
   #askNow(server,filled){
-    const home=trebellHome(this.env),folder=filled.folder?localHomePath(filled.folder):null,hasKey=server.kind==="web"&&server.headers.some(({value})=>value.includes("${"));
+    const home=trebellHome(this.env),folder=filled.folder?placedHomeFolder(filled.folder):null,hasKey=server.kind==="web"&&server.headers.some(({value})=>value.includes("${"));
     return this.ask(server,{...filled,...(folder?{folder}:{})},{env:this.baseEnv(),folder:home,version:this.version,fetchFn:this.fetchFn,cover:text=>this.cover(text),hasKey})
       .catch(error=>{this.log("Could not ask an MCP server: "+this.cover(error?.message??error));return {state:"failed",why:"refused",facts:{},said:null,tools:null}});
   }
