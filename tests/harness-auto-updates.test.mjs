@@ -50,6 +50,14 @@ test("HARNESS-AUTO-01 c: a release that fails is tried again after a day, three 
   await w.pass(DAY+60_000);assert.equal(await w.version("claude"),"2.1.332");
 });
 
+test("HARNESS-AUTO-01: one that the person cancels while it waits comes a day later, and one they install themselves has nothing to come at once",slow,async t=>{
+  const gate=Promise.withResolvers(),w=await world(t,{here:{claude:"2.1.330",grok:"1.0.41"}},{out:{claude:{"2.1.330":30,"2.1.331":9},grok:{"1.0.41":30,"1.0.42":1}}});await w.checked("claude","grok");
+  // npm is busy with what the person pressed.
+  w.npmFails=()=>gate.promise;const pressed=w.press("grok");w.auto.look();const mine=await until(()=>w.jobs.list().find(job=>job.self),"its own update");assert.equal(mine.state,"waiting");w.jobs.cancel(mine.id);await until(()=>w.says("claude")?.fromMs,"the day after");
+  assert.ok(Math.abs(w.says("claude").fromMs-(w.start+DAY))<2000);assert.ok(w.says("grok").fromMs);gate.resolve(null);await w.end(pressed);assert.equal(w.says("grok"),null);assert.deepEqual(w.installed(),["@xai-official/grok@1.0.42"]);
+  w.npmFails=()=>null;await w.pass(DAY+60_000);assert.equal(await w.version("claude"),"2.1.331");
+});
+
 test("HARNESS-AUTO-01: nothing comes by itself for a harness that is switched off, while the switch is off, or from a tool that can ask for a permission, and what was seen first counts where no day is known",slow,async t=>{
   const w=await world(t,{here:{claude:"2.1.330",codex:"0.181.0"},settings:{harnessAutoUpdate:false}},{out:{claude:{"2.1.330":30,"2.1.331":9},codex:{"0.181.0":30,"0.183.0":9}}});await w.checked("claude","codex");
   w.auto.look();assert.deepEqual([w.says("claude"),w.next(),w.jobs.list()],[null,null,[]]);

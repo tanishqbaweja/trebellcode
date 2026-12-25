@@ -143,4 +143,3 @@ test("SETTINGS-LOOK-01 e, SETTINGS-TYPE-01 f: the first frame has the kept look'
   assert.deepEqual(frame(look,true),{theme:"dark",hook:"dark",colorScheme:"dark",tokens:{...type,"--canvas":"#06070d"},density:"compact"});
   assert.deepEqual(frame(look,false).tokens,{...type,"--canvas":"#ffffff"});assert.equal(frame({mode:"dark"},false).tokens,undefined);
 });
-

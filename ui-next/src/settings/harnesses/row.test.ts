@@ -29,6 +29,7 @@ test("HARNESS-STATE-01: each reason and each note has its sentence, what the pro
   assert.deepEqual(HARNESS_NOTES.map(note => about({ note, detail: "Your key moved to Models." })).map(({ words, said }) => [words !== null, said]), [[true, null], [true, null], [true, null], [false, "Your key moved to Models."]]);
   assert.deepEqual([about({}), about({ state: "checking", detail: "x" }), about({ state: "wrong-version", detail: "OpenCode 3 is not supported yet." })], [{ words: null, said: null }, { words: null, said: null }, { words: null, said: "OpenCode 3 is not supported yet." }]);
   assert.deepEqual((["too-old", "too-new", "fault"] as const).map(why => about({ state: "wrong-version", why, version: "opencode 3.1.0" }).words), ["OpenCode 3.1.0 is older than Trebell Code can use.", "OpenCode 3.1.0 is newer than Trebell Code can use.", "OpenCode 3.1.0 has a fault that stops it here."]);
+  assert.deepEqual(about({ state: "installing", work: "install", detail: "Codex CLI was not found." }), { words: null, said: null }, "what the check before said is over");
   assert.equal(about({ state: "sleeping" as "off", why: "tired" as "ended", detail: "It sleeps." }).said, "It sleeps.");
   assert.equal(stateAbout(status({ state: "key-refused", said: "Incorrect API key" }), "Codex", "OpenAI API").words, "OpenAI API refused the saved key.");
 });
