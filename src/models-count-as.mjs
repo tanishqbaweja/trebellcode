@@ -1,4 +1,5 @@
 import { MODEL_HARNESSES } from "./custom-model-catalog.mjs";
+import { MODEL_PRICES } from "./model-prices.mjs";
 import { MODEL_PROVIDERS } from "./provider-manager.mjs";
 
 // Which models count as another in the totals of Usage, or not at all (docs/ui-spec/19-providers.md PROVIDER-SAME-01, S3-66): the setting
@@ -25,4 +26,22 @@ export function withCountAs(settings,{action,of,as=null}={},{nameOf=({model})=>m
   }
   const entry={harness,provider,model,as},at=all.findIndex(held=>beside(held)&&held.model===model);
   return {modelsCountAs:at<0?[...all,entry]:all.map((held,index)=>index===at?entry:held)};
+}
+
+/**
+ * The models the setting can be about, by their names: {harness, provider, id, name, mine}. used: every one that ever ran ({runtime, provider, model}).
+ * own: the person's models. lists: every list of models the server has read. mine: it ran, or the person added it. The others are there for a model to
+ * count as.
+ */
+export function countableModels({used=[],own=[],lists=[],nameOf=({model})=>model}={}){
+  const models=new Map(),add=(harness,named,id,mine)=>{
+    if(!id||!MODEL_HARNESSES.has(harness))return;
+    const provider=harness==="native"?named??null:null,key=JSON.stringify([harness,provider,id]),held=models.get(key);
+    if(held)held.mine||=mine;else models.set(key,{harness,provider,id,name:nameOf({runtime:harness,provider,model:id}),mine});
+  };
+  for(const {runtime,provider,model} of used)add(runtime,provider,model,true);
+  for(const {runtime,provider,id} of own)add(runtime,provider,id,true);
+  for(const {agentRuntime,provider,models:listed} of lists)for(const id of listed??[])add(agentRuntime,provider,id,false);
+  for(const {provider,model} of MODEL_PRICES)add("native",provider,model,false);
+  return [...models.values()].sort((a,b)=>a.name.localeCompare(b.name,"en")||a.id.localeCompare(b.id,"en"));
 }

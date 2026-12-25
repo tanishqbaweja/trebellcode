@@ -1,5 +1,5 @@
 import { modelNames } from "./model-names.mjs";
-import { MODEL_PRICES } from "./model-prices.mjs";
+import { MODEL_PRICES, PRICES_AS_OF } from "./model-prices.mjs";
 import { costBy, countedAs, countedPrice, groupCost, priceAt, PRICED_KINDS } from "./turn-cost.mjs";
 import { usagePartRows } from "./usage-parts.mjs";
 import { pieces, usageSpan } from "./usage-times.mjs";
@@ -55,8 +55,9 @@ export async function usageSummary({state,time="30d",zone="UTC",place=null,now=D
     if(spent.amount===null&&of.split===1){noPrice.turns+=its;noPrice.models.set(name,noPrice.models.get(name)??model())}
     const part=bars[bar].harnesses[harness]??={tokens:0,cost:null,about:false,noPrice:0};
     part.tokens+=used;if(spent.amount===null)part.noPrice+=its;else{part.cost=(part.cost??0)+spent.amount;part.about||=spent.about}
-    const row=models.get(name)??models.set(name,{...model(),turns:0,noCost:0,onPlan:0,lastAtMs:0,named:0,tokens:noTokens(),cost:{amount:null,about:false},kinds:{newInput:0,storing:0,stored:0,output:0},counted:new Set()}).get(name);
-    row.turns+=modelTurns;if(spent.amount===null)row.noCost+=modelTurns;if(of.billed==="plan")row.onPlan+=modelTurns;addTokens(row.tokens,group);addCost(row.cost,spent);
+    const row=models.get(name)??models.set(name,{...model(),turns:0,noCost:0,onPlan:0,lastAtMs:0,named:0,tokens:noTokens(),cost:{amount:null,about:false,tokens:0},kinds:{newInput:0,storing:0,stored:0,output:0},counted:new Set()}).get(name);
+    // cost.tokens: those of the turns whose cost is known, by which a million of them has a price.
+    row.turns+=modelTurns;if(spent.amount===null)row.noCost+=modelTurns;else row.cost.tokens+=used;if(of.billed==="plan")row.onPlan+=modelTurns;addTokens(row.tokens,group);addCost(row.cost,spent);
     // Once a harness named one sum for a turn of it, what the model cost cannot be told by kind.
     if(spent.kinds&&row.kinds)for(const kind of PRICED_KINDS)row.kinds[kind]+=spent.kinds[kind];else if(spent.amount)row.kinds=null;
     if(group.last>=row.lastAtMs){row.lastAtMs=group.last;row.named=group.named}
@@ -75,7 +76,7 @@ export async function usageSummary({state,time="30d",zone="UTC",place=null,now=D
   for(const {environment_id:id} of keys.values())seen.add(id);
   const listOf=map=>[...map.values()],rows=listOf(models).map(({kinds,named,counted,...row})=>{
     const counts=countedPrice({runtime:row.harness,provider:row.provider,model:row.id,at:now},prices),by=row.id===null?null:costBy(row.harness,named,counts);
-    return {...row,cost:{...row.cost,kinds:row.cost.amount===null?null:kinds},price:by&&{by,...(counts?.price??Object.fromEntries(PRICED_KINDS.map(kind=>[kind,null])))},countedIn:[...counted]};
+    return {...row,cost:{...row.cost,kinds:row.cost.amount===null?null:kinds},price:by&&{by,maker:by==="public"?counts.listed.provider:null,...(counts?.price??Object.fromEntries(PRICED_KINDS.map(kind=>[kind,null])))},countedIn:[...counted]};
   });
   // Nothing was used in that time, which costs nothing.
   if(!models.size)cost.amount=0;
@@ -85,6 +86,6 @@ export async function usageSummary({state,time="30d",zone="UTC",place=null,now=D
     records:{count:state.usageCount(),firstAtMs,keepDays:state.settings().usageKeepDays??null},
     noPrice:{turns:noPrice.turns,models:listOf(noPrice.models)},oneNumber:{turns:oneNumber.turns,harnesses:[...oneNumber.harnesses]},noThinking:[...unsaid],
     places:[...seen].sort((a,b)=>Number(a!==null)-Number(b!==null)||String(a).localeCompare(String(b),"en")).map(id=>({id:placeName(id),name:id===null?null:places(id)??id})),
-    bars,models:rows.sort((a,b)=>(b.cost.amount??-1)-(a.cost.amount??-1)||allTokens(b.tokens)-allTokens(a.tokens)),
+    pricesAsOf:PRICES_AS_OF,bars,models:rows.sort((a,b)=>(b.cost.amount??-1)-(a.cost.amount??-1)||allTokens(b.tokens)-allTokens(a.tokens)),
   };
 }

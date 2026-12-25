@@ -6,6 +6,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
+import { PRICES_AS_OF } from "../src/model-prices.mjs";
 import { usageSummary } from "../src/usage-sums.mjs";
 import { usageSummaryResult } from "../src/ui-protocol/index.mjs";
 
@@ -43,7 +44,7 @@ test("USAGE-USED-01 d and e, PROVIDER-PRICE-01, P-191: the cost says what is wor
   sums=await w.sums();near(sums.cost.amount,9.1+.8+2.5);assert.deepEqual([sums.cost.about,sums.cost.onPlans,sums.cost.onPlansAbout,sums.noPrice.turns],[true,9.1,false,1]);
   w.turn("d",{runtime:"codex",provider:"codex-default",model:"gpt-6-luna",usage:counts(1_000_000),billed:"plan"});sums=await w.sums();near(sums.cost.onPlans,9.2);assert.equal(sums.cost.onPlansAbout,true);
   w.state.updateSettings({customModels:[own("native","hcnsec","glm-5.3",[.6,null,null,2.2],"GLM")]});sums=await w.sums();near(sums.cost.amount,9.1+3.3+.1+2.8);assert.deepEqual(sums.noPrice,{turns:0,models:[]});
-  const row=sums.models.find(({id})=>id==="glm-5.3");assert.deepEqual([row.name,row.price],["GLM",{by:"yours",newInput:.6,storing:null,stored:null,output:2.2}]);
+  const row=sums.models.find(({id})=>id==="glm-5.3");assert.deepEqual([row.name,row.price],["GLM",{by:"yours",maker:null,newInput:.6,storing:null,stored:null,output:2.2}]);
 });
 
 test("USAGE-COUNT-01 h: a turn that came with one number is in the tokens alone, and no matter of a price",async t=>{
@@ -89,11 +90,13 @@ test("PROVIDER-LOOK-01 a, b and d: a model's row holds what a closer look at it 
   const w=await home(t);w.state.updateSettings({customModels:[own("native","openai","gpt-6-luna",[.25,null,.025,2])]});
   w.turn("a",{usage:counts(2_200_000,100_000,2_000_000),at:NOW-DAY});w.turn("b",{runtime:"claude",provider:"claude-default",model:"claude-opus-5-5",usage:counts(1000,100),cost:{amount:4.1,currency:"USD"},billed:"plan"});
   w.turn("c",{provider:"hcnsec",model:"glm-5.3"});const {models}=await w.sums(),[opus,luna,glm]=models;
-  assert.deepEqual([opus.cost,opus.price.by,opus.onPlan,opus.turns],[{amount:4.1,about:false,kinds:null},"harness",1,1]);
+  assert.deepEqual([opus.cost,opus.price.by,opus.onPlan,opus.turns],[{amount:4.1,about:false,tokens:1100,kinds:null},"harness",1,1]);
   assert.deepEqual([luna.tokens,luna.turns,luna.noCost,luna.lastAtMs],[{newInput:200_000,storing:0,stored:2_000_000,output:100_000,whole:0},1,0,NOW-DAY]);near(luna.cost.amount,.3);for(const [kind,amount] of Object.entries({newInput:.05,storing:0,stored:.05,output:.2}))near(luna.cost.kinds[kind],amount,kind);
-  assert.deepEqual([glm.cost,glm.noCost,glm.price],[{amount:null,about:false,kinds:null},1,null]);
+  assert.deepEqual([glm.cost,glm.noCost,glm.price],[{amount:null,about:false,tokens:0,kinds:null},1,null]);
   // Of a model's turns some can have a cost and others none.
-  w.turn("d",{runtime:"opencode",provider:"opencode-default",model:"local/qwen",cost:{amount:.7,currency:"USD"}});w.turn("e",{runtime:"opencode",provider:"opencode-default",model:"local/qwen"});const qwen=(await w.sums()).models.find(({id})=>id==="local/qwen");assert.deepEqual([qwen.turns,qwen.noCost,qwen.cost.amount],[2,1,.7]);
+  w.turn("d",{runtime:"opencode",provider:"opencode-default",model:"local/qwen",cost:{amount:.7,currency:"USD"}});w.turn("e",{runtime:"opencode",provider:"opencode-default",model:"local/qwen"});const qwen=(await w.sums()).models.find(({id})=>id==="local/qwen");assert.deepEqual([qwen.turns,qwen.noCost,qwen.cost.amount,qwen.cost.tokens],[2,1,.7,1000]);
+  // A public price says whose it is, and of which day.
+  w.turn("f",{runtime:"codex",provider:"codex-default",model:"gpt-6-sol"});const sums=await w.sums(),sol=sums.models.find(({id})=>id==="gpt-6-sol");assert.deepEqual([sol.price,sums.pricesAsOf],[{by:"public",maker:"openai",newInput:2,storing:2.5,stored:.2,output:10},PRICES_AS_OF]);
 });
 
 test("PROVIDER-SAME-01 a, b and c: a model that counts as another is in that one's row and at its price, for past turns too, and one that is left out is in no sum, bar or row",async t=>{

@@ -515,6 +515,8 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   ← 400 {"error":"gpt-6-luna counts as another model itself.","code":"counts-as-other","field":"as"}
   ```
 
+  `GET /api/models-count-as` answers the same list with the models a pick can be about, `{"harness":"codex","provider":null,"id":"gpt-6-luna","name":"GPT-6 Luna","mine":true}`: `mine` for one that ran or that the person added, and the others its harness or provider is known to have.
+
   It is changed on this route alone (`src/models-count-as.mjs`): `POST /api/settings` leaves it as it is. A refusal names the model as the pickers do.
 
   | `code` | `field` | When |
@@ -535,7 +537,7 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   - b. Given the preview without a price, then its turns now have GPT-6 Luna's; given a cost its harness named, then that stays.
   - c. Given `test-model` left out, then no figure, bar or row of Usage has it, and the latest turns show it with "Not counted".
   - d. Given A counting as B, then B is not offered a model to count as, and A is not offered as one others count as.
-- **Test hooks:** `settings.list` with `data-tb-setting="models.countAs"`; `settings.entry` with `data-tb-entry` and `data-tb-state="counts-as|left-out"`; `data-tb="models.countAsPick"`; `settings.fieldError`; schema `modelsCountAsResult`.
+- **Test hooks:** `settings.list` with `data-tb-setting="models.countAs"`; `settings.entry` with `data-tb-entry` and `data-tb-state="counts-as|left-out"`; `data-tb="models.countAsPick"`; `settings.fieldError`; schemas `modelsCountAsResult` and `countableModelsResult`.
 - **Sources:** `src/trebell-state.mjs:634-674`; `ui/src/components/UsagePage.jsx:173-177`; USAGE-COUNT-01; USAGE-MODELS-01.
 
 ### PROVIDER-LOOK-01 A closer look at one model

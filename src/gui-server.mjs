@@ -39,7 +39,7 @@ import { withNormalizedModelCapabilities } from "./model-capabilities.mjs";
 import { withCustomModels } from "./custom-model-catalog.mjs";
 import { withOwnModel } from "./own-models.mjs";
 import { priceRows, USED_DAYS } from "./price-rows.mjs";
-import { withCountAs } from "./models-count-as.mjs";
+import { countableModels, withCountAs } from "./models-count-as.mjs";
 import { modelNames } from "./model-names.mjs";
 import { usageSummary } from "./usage-sums.mjs";
 import { USAGE_TIMES } from "./usage-times.mjs";
@@ -3168,6 +3168,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const {customModels}=state.updateSettings(withOwnModel(state.settings(),await readJsonBody(req,64*1024),{listed:modelListed}));
         costsMoved();return json(res,200,{customModels});
       }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(error?.code?{code:error.code}:{}),...(error?.field?{field:error.field}:{})})}
+    }
+    if(url.pathname==="/api/models-count-as"&&req.method==="GET"){
+      const {own,countAs}=state.turnPrices(),lists=knownLists();
+      return json(res,200,{modelsCountAs:countAs,models:countableModels({used:state.usedModels(),own,lists,nameOf:modelNames({own,lists})})});
     }
     if(url.pathname==="/api/models-count-as"&&req.method==="POST"){
       try{

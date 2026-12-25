@@ -750,6 +750,8 @@ export class TrebellStateStore {
   usageEntriesCount({from,to,kept=null}){return this.collections?this.collections.usageEntriesCount({from,to,keys:kept&&this.#keysOf(kept)}):this.#usageEntries({from,to,kept:kept??(()=>true)}).length}
   /** The newest of them, so many at most, each as the parts it has. */
   newestUsageEntries({from,to,kept=null,most}){return this.collections?this.collections.newestUsageEntries({from,to,most,keys:kept&&this.#keysOf(kept)}):this.#usageEntries({from,to,kept:kept??(()=>true)}).slice(0,most)}
+  /** Every model that ever ran, each {runtime, provider, model} as often as it did another way. */
+  usedModels(){return this.collections?[...this.collections.usageKeys().values()]:this.state.usageRecords.flatMap(usagePartRows)}
   /** How many records there are. */
   usageCount(){return this.collections?this.collections.usageCount():this.state.usageRecords.length}
   /** When the oldest record is from, or null. */

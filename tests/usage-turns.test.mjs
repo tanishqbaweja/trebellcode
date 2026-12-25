@@ -5,10 +5,11 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { withCountAs } from "../src/models-count-as.mjs";
+import { countableModels, withCountAs } from "../src/models-count-as.mjs";
+import { modelNames } from "../src/model-names.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { usageTurns } from "../src/usage-turns.mjs";
-import { frameIssues, modelsCountAsResult, usageSummaryResult, usageTurnsResult } from "../src/ui-protocol/index.mjs";
+import { countableModelsResult, frameIssues, modelsCountAsResult, usageSummaryResult, usageTurnsResult } from "../src/ui-protocol/index.mjs";
 import { nextHello, openWindow } from "./fixtures/next-window.mjs";
 import { providerWorld } from "./fixtures/provider-stand-in.mjs";
 
@@ -51,6 +52,13 @@ test("PROVIDER-SAME-01 a to d: one entry is set, changed in its place and taken 
   assert.deepEqual((await w.turns()).turns.map(({models:[{name,counts,as}]})=>[name,counts,as]),[["gpt-6-luna-preview","as","GPT-6 Luna"],["test-model","not",null]]);
 });
 
+test("PROVIDER-SAME-01: a pick can be about every model that ran or that the person added, and it can count as any other its harness or provider is known to have",()=>{
+  const own=[{runtime:"native",provider:"meta",id:"muse-spark-1.3",name:"Spark",inputPrice:1}],lists=[{agentRuntime:"codex",provider:null,models:["gpt-6-luna","gpt-6-sol"]}];
+  const models=countableModels({used:[{runtime:"codex",provider:"codex-default",model:"gpt-6-luna-preview"},{runtime:"codex",provider:"codex-work",model:"gpt-6-luna-preview"},{runtime:"codex",provider:"codex-default",model:null},{runtime:"codex",provider:"codex-default",model:"gpt-6-sol"}],own,lists,nameOf:modelNames({own,lists})});
+  assert.deepEqual(models.filter(({harness})=>harness==="codex"),[["gpt-6-luna","GPT-6 Luna",false],["gpt-6-sol","GPT-6 Sol",true],["gpt-6-luna-preview","gpt-6-luna-preview",true]].map(([id,name,mine])=>({harness:"codex",provider:null,id,name,mine})));
+  assert.deepEqual(models.filter(({provider,mine})=>provider==="meta"&&mine).map(({id,name})=>[id,name]),[["muse-spark-1.3","Spark"]]);assert.ok(models.some(({provider,id,mine})=>provider==="openai"&&id==="gpt-6-luna"&&!mine));
+});
+
 test("S3-66, S3-74, S3-75, WIRE-USAGE-02 b and d, USAGE-WINDOW-01 f: over the wire a turn that ends is in the sums and the latest turns by its thread's name, and the windows with the feature hear of it, once in two seconds at most",LONG,async t=>{
   const w=await providerWorld(cleanup=>t.after(cleanup),{settings:{modelProvider:"anthropic"},secrets:{anthropic:"anthropic-good"}}),url=w.url.replace(/^http/,"ws")+"/api/agent/ws",usage=await openWindow(url,nextHello()),without=await openWindow(url,{...nextHello(),accepts:nextHello().accepts.filter(feature=>feature!=="usage")});t.after(()=>Promise.all([usage.close(),without.close()]));
   const told=window=>window.frames.filter(({method})=>method==="trebell/usage/changed"),read=async(what,more="")=>(await w.ask(`/api/usage/${what}?time=24h&zone=Asia/Kathmandu${more}`)).body;
@@ -62,6 +70,7 @@ test("S3-66, S3-74, S3-75, WIRE-USAGE-02 b and d, USAGE-WINDOW-01 f: over the wi
   await new Promise(resolve=>setTimeout(resolve,2300));assert.ok([1,2].includes(told(usage).length-before),`${told(usage).length-before} frames`);assert.deepEqual(told(without),[]);
   const set=await w.ask("/api/models-count-as",{action:"set",of:{harness:"native",provider:"anthropic",model:"claude-opus-5-5"},as:null});modelsCountAsResult.parse(set.body);assert.deepEqual([set.status,(await read("summary")).turns,(await read("turns")).turns[0].models[0].counts],[200,0,"not"]);
   const refused=await w.ask("/api/models-count-as",{action:"set",of:{harness:"native",provider:"anthropic",model:"x"},as:"claude-opus-5-5"});assert.deepEqual([refused.status,refused.body],[400,{error:"Claude Opus 5.5 is left out of the totals itself.",code:"counts-as-other",field:"as"}]);
+  const countable=(await w.ask("/api/models-count-as")).body;countableModelsResult.parse(countable);assert.deepEqual([countable.modelsCountAs,countable.models.filter(({mine})=>mine).map(({id})=>id)],[set.body.modelsCountAs,["claude-opus-5-5"]]);
   // The setting changes on its own route alone.
   await w.ask("/api/settings",{modelsCountAs:[]});assert.equal((await w.settings()).modelsCountAs.length,1);
   for(const wrong of ["time=2d","zone=Middle/Earth"])assert.equal((await w.ask(`/api/usage/summary?${wrong}`)).status,400);
