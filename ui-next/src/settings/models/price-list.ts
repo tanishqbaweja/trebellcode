@@ -85,7 +85,7 @@ settingsWindow.subscribe(({ open }, before) => {
 
 // A price goes to a route that changes one model's and nothing else, and the list is read again before it counts as saved.
 savers["ownModel"] = async change => {
-  await ask("/api/own-models", change);
+  settingsValues.learn(await ask("/api/own-models", change) as { readonly customModels: readonly unknown[] });
   await prices.read();
 };
 const SAVES = "models.prices/";

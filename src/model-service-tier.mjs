@@ -104,6 +104,7 @@ export function codexConfiguredServiceTier(row={},configTier=null){
 }
 
 // The Speed picker shows the tier the turn sends, else the tier Codex runs without one.
+/** @param {string|null} configured @param {object} [metadata] @param {string|null} [custom] @returns {string} */
 export function codexServiceTierPickerValue(configured,metadata={},custom=null){
   return codexServiceTierForTurn({configured,custom,metadata})||codexDefaultServiceTier(metadata);
 }

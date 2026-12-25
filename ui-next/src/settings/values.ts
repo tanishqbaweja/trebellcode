@@ -222,6 +222,13 @@ export function createValues(transport: Transport, now: () => number = Date.now,
       elsewhere = { ...elsewhere, [key]: value };
       draw();
     },
+    /** Takes what the answer of a route of its own says some of the settings are now. */
+    learn(some: Patch): void {
+      if (saved === null) return;
+      answers += 1;
+      saved = withPatch(saved, some);
+      draw();
+    },
     /** Shows a change that may go on, as a slider's under the hand, and saves it once it has rested, also when Settings closed meanwhile. */
     move(id: string, patch: Making, name: StringId, named?: StringValues): void {
       clearTimeout(moving.get(id)?.timer);

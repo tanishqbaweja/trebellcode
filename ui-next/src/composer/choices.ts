@@ -102,14 +102,20 @@ export interface ThinkingChoice {
 export interface EffortLimit { readonly max: string; readonly why: string }
 export type EffortLimits = Readonly<Record<string, EffortLimit>>;
 
+/** The levels offered for a model of the person's own that Codex does not list, which names none for it (PROVIDER-OWN-01). */
+export const CODEX_LEVELS: readonly string[] = ["minimal", "low", "medium", "high", "xhigh"];
+
 /** Thinking for a model (COMPOSER-EFFORT-01), or null for none: no model chosen, or one that takes no level, which shows no Thinking. */
 export function thinkingChoice(saved: SavedLevels, provider: string | null, model: NativeModel | null, runtime: ComposerRuntime = "native", limits: EffortLimits = {}): ThinkingChoice | null {
   if (model === null) return null;
-  const levels = supportedReasoningEfforts(runtime, provider, model.id, model.row) as string[];
+  const listed = supportedReasoningEfforts(runtime, provider, model.id, model.row) as string[];
+  const levels = listed.length === 0 && runtime === "codex" && model.row["custom"] === true ? CODEX_LEVELS : listed;
   if (levels.length === 0) return null;
+  // What the person gave a model of Codex's in Settings is where it stands until they pick another here.
+  const own = runtime === "codex" && levels.includes(String(model.row["effort"])) ? String(model.row["effort"]) : null;
   const picker = reasoningEffortPicker({ modelReasoningEfforts: saved.efforts }, runtime, provider, model.id, model.row) as { value: string; defaultOption: boolean; defaultLevel: string | null };
-  const level = levels.includes(picker.value) ? picker.value : "", limit = limits[model.id], at = limit ? levels.indexOf(limit.max) : -1;
-  const choice = { levels, offersDefault: picker.defaultOption, measured: picker.defaultLevel };
+  const level = levels.includes(picker.value) ? picker.value : (own ?? ""), limit = limits[model.id], at = limit ? levels.indexOf(limit.max) : -1;
+  const choice = { levels, offersDefault: picker.defaultOption && own === null, measured: own ?? picker.defaultLevel };
   if (!limit || at < 0) return { ...choice, level };
   // A level over the limit is not run, so the one that is shows in its place.
   const over = levels.slice(at + 1);
@@ -137,8 +143,8 @@ export function speedChoice(saved: SavedLevels, provider: string | null, model: 
   if (tiers.length === 0) return null;
   const configured = (configuredModelServiceTier({ modelServiceTiers: saved.tiers }, runtime, provider, model.id) as string | null) ?? "";
   if (runtime === "codex") {
-    const shown = codexServiceTierPickerValue(configured, model.row) as string;
-    return { tiers, tier: shown === CODEX_STANDARD_SERVICE_TIER ? "" : shown, sends: codexServiceTierForTurn({ configured, metadata: model.row }),
+    const custom = typeof model.row["serviceTier"] === "string" ? model.row["serviceTier"] : null, shown = codexServiceTierPickerValue(configured, model.row, custom) as string;
+    return { tiers, tier: shown === CODEX_STANDARD_SERVICE_TIER ? "" : shown, sends: codexServiceTierForTurn({ configured, custom, metadata: model.row }),
       names: Object.fromEntries(tiers.map(tier => [tier, modelServiceTierLabel(runtime, tier, model.row) as string])), standard: CODEX_STANDARD_SERVICE_TIER };
   }
   const tier = tiers.includes(configured) ? configured : "";

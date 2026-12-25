@@ -3,6 +3,7 @@ import { create, useStore } from "zustand";
 import { LOADING_MODELS, nativeModelsOf, type NativeModels } from "../composer/catalog";
 import { setup } from "../socket/bootstrap";
 import { takeNativeModels, useCatalog, useNativeModels } from "./native-models";
+import { joins } from "./own-models";
 
 // The models of every provider Trebell Native can call (PROVIDER-MODELS-01). The list of the one picked in Settings is native-models.ts's.
 // Beside it a window keeps one for each other provider while the page is open, reads it only when a composer runs on it or the person
@@ -58,6 +59,20 @@ export async function readProviderModels(provider: string, again = false): Promi
   change(provider, { models: own, readAtMs: Date.now(), reading: false, failed });
   if (picked) takeNativeModels(own, provider);
 }
+
+joins.add(() => {
+  const picked = setup.getState().provider, native = useCatalog.getState().models;
+  const held = new Map(Object.entries(useLists.getState()).filter(([, { models }]) => models.state.state === "ready").map(([id]) => [id, turns.get(id) ?? 0]));
+  if (picked !== null && native.state.state === "ready") held.set(picked, turns.get(picked) ?? 0);
+  for (const [provider, turn] of held) {
+    fetch(`/api/models?harness=native&provider=${encodeURIComponent(provider)}&kept=1`, { cache: "no-store", headers: { accept: "application/json" } }).then(async response => {
+      const models = { ...nativeModelsOf(await response.json().catch(() => null), response.ok), provider };
+      if (models.state.state !== "ready" || turn !== (turns.get(provider) ?? 0)) return;
+      if (useLists.getState()[provider]) change(provider, { models });
+      if (provider === setup.getState().provider && useCatalog.getState().models === native) takeNativeModels(models, provider);
+    }).catch(() => {});
+  }
+});
 
 /** What the window has of a provider's models. It reads nothing. */
 export function useListOf(provider: string): ListedModels {

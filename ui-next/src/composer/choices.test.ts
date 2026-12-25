@@ -41,6 +41,19 @@ test("COMPOSER-EFFORT-01, LEDGER-COMP-67, LEDGER-COMP-134: Codex's speeds go by 
   assert.deepEqual(speedChoice(saved("default"), "openai", own, "codex"), { ...shape, tier: "", sends: "default" });
 });
 
+test("PROVIDER-OWN-01 a: a model the person added for Codex stands at the level and speed they gave it until another is picked, and has Codex's usual levels, as Codex names none for it", () => {
+  const row = (more: Record<string, unknown>) => ({ id: "luna", label: "Luna", row: { id: "luna", ...more } }), at = (level: string): SavedLevels => ({ efforts: { "codex:openai:luna": level }, tiers: {} });
+  const own = row({ custom: true, effort: "low", serviceTier: null }), five = ["minimal", "low", "medium", "high", "xhigh"];
+  assert.deepEqual(thinkingChoice(NOTHING, "openai", own, "codex"), { levels: five, offersDefault: false, measured: "low", level: "low" });
+  assert.equal(thinkingChoice(at("high"), "openai", own, "codex")?.level, "high");
+  assert.deepEqual(thinkingChoice(NOTHING, "openai", row({ custom: true, effort: null }), "codex"), { levels: five, offersDefault: true, measured: null, level: "" });
+  // One Codex lists keeps its own levels and speeds.
+  const listed = row({ supportedReasoningEfforts: ["low", "high"], serviceTiers: [{ id: "priority", name: "Fast" }], effort: "high", serviceTier: "fast" });
+  assert.deepEqual(thinkingChoice(NOTHING, "openai", listed, "codex"), { levels: ["low", "high"], offersDefault: false, measured: "high", level: "high" });
+  assert.deepEqual([speedChoice(NOTHING, "openai", listed, "codex")?.tier, speedChoice({ efforts: {}, tiers: { "codex:openai:luna": "default" } }, "openai", listed, "codex")?.tier], ["priority", ""]);
+  assert.equal(thinkingChoice(NOTHING, "openai", row({ supportedReasoningEfforts: ["low", "high"], effort: "max" }), "codex")?.level, "", "a level its model does not take is none");
+});
+
 test("COMPOSER-EFFORT-01: identical model ids in Cursor and Native have distinct levels and only advertised relay options", () => {
   const key = "cursor:openai:gpt-6-luna", other = "native:openai:gpt-6-luna";
   const saved = { efforts: { [key]: "high", [other]: "max" }, tiers: { [other]: "fast" } };
