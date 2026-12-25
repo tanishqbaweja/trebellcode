@@ -282,7 +282,9 @@ test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
 // 2026-12-25: the Usage window with its chart and its lists, and the list of MCP servers with its form, take the lazy app JS from 1009.8 / 348.7 to
 // 1119.2 / 389 KB, and its limit rises by that growth. The first load's JS came to 490.1 / 158.8 KB and went to 488.9 / 158.4 KB without the question
 // before an update, so its limit stays.
-const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:42.89,gzipKB:10.245},lazyJs:{rawKB:1130.23,gzipKB:391.64}};
+// 2026-12-25: signing in to every harness in its row, its accounts and running on a key, and the line for a server a turn went without, take the lazy app
+// JS from 1119.2 / 389 to 1156.1 / 400.9 KB, and its limit rises by that growth.
+const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:42.89,gzipKB:10.245},lazyJs:{rawKB:1167.13,gzipKB:403.54}};
 const nextBuildDir=join(repoRoot,".trebell-budgets-next"),nextOutDir=join(nextBuildDir,"ui-next-dist");
 
 test("B11-next: the new UI's bundle stays within its budget",{timeout:240_000},async()=>{
