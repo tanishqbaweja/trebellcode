@@ -64,6 +64,7 @@ export const desktopCapturer={getSources:async()=>[]};
 export const screen={getPrimaryDisplay:()=>({workAreaSize:{width:1600,height:1000},scaleFactor:1})};
 export const clipboard={readText:()=>"",writeText(){}};
 export const globalShortcut={register:()=>true,unregister(){}};
+export const powerMonitor={on(){},off(){},isOnBatteryPower:()=>false,getSystemIdleState:()=>"active"};
 `;
 const UPDATER="module.exports={autoUpdater:{on(){},checkForUpdates:async()=>null}};\n";
 const GUI_SERVER=String.raw`

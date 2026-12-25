@@ -440,6 +440,8 @@ require("node:module").syncBuiltinESMExports();
 desktopCapturer.getSources=async()=>snapshotPlan.noSource?[]:[{name:"Notes - Notepad",thumbnail:nativeImage.createFromDataURL("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")}];
 globalShortcut.register=(accelerator,handler)=>{if(!readable(accelerator))throw new TypeError("Error processing argument at index 0, conversion failure from "+accelerator);if(snapshotPlan.taken.has(accelerator))return false;snapshotPlan.shortcuts.set(accelerator,handler);snapshotPlan.shortcut=handler;return true};
 globalShortcut.unregister=accelerator=>{snapshotPlan.shortcuts.delete(accelerator)};
+// A hidden run holds its keys itself and never takes one of the computer's (desktop/main.mjs, __trebellKeys): the plan plays the system there.
+let hiddenKeys=null;Object.defineProperty(globalThis,"__trebellKeys",{get:()=>hiddenKeys,set(keys){hiddenKeys=Object.assign(keys,{register:globalShortcut.register,unregister:globalShortcut.unregister})}});
 Notification.isSupported=()=>true;Notification.prototype.show=function(){snapshotPlan.notified++;snapshotPlan.said.push(this.title+": "+this.body)};
 `;
 

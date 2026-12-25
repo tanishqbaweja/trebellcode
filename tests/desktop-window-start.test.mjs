@@ -51,7 +51,7 @@ export class BrowserWindow extends EventEmitter{
     this.webContents=contents;
   }
   removeMenu(){}isDestroyed(){return this.destroyed}isMinimized(){return false}isMaximized(){return false}isVisible(){return this.shown}isFocused(){return false}
-  show(){this.shown=true}hide(){this.shown=false}focus(){}restore(){}minimize(){}maximize(){}unmaximize(){}
+  hookWindowMessage(){}show(){this.shown=true}hide(){this.shown=false}focus(){}restore(){}minimize(){}maximize(){}unmaximize(){}
   async loadURL(url){this.url=url;setImmediate(()=>{this.webContents.emit("did-navigate");this.emit("ready-to-show")})}
   close(){
     const event={defaultPrevented:false,preventDefault(){this.defaultPrevented=true}};this.emit("close",event);if(event.defaultPrevented)return;
@@ -69,6 +69,7 @@ export const desktopCapturer={getSources:async()=>[]};
 export const screen={getPrimaryDisplay:()=>({workAreaSize:{width:1600,height:1000},scaleFactor:1})};
 export const clipboard={readText:()=>"",writeText(){}};
 export const globalShortcut={register:()=>true,unregister(){}};
+export const powerMonitor={on(){},off(){},isOnBatteryPower:()=>false,getSystemIdleState:()=>"active"};
 const made=()=>({windows:fake.created.length,shown:fake.created.map(item=>item.shown),guiServers:fake.guiServers});
 const settled=async()=>{for(let waited=0;waited<10_000;waited+=50){if(fake.created.length&&fake.created.every(item=>item.url))break;await delay(50)}await delay(400)};
 async function person(){
@@ -81,7 +82,7 @@ async function person(){
 `;
 const UPDATER="module.exports={autoUpdater:{on(){},checkForUpdates:async()=>null}};\n";
 const GUI_SERVER=String.raw`
-export async function createGuiServer(){globalThis.__desktopFake.guiServers++;await new Promise(resolve=>setTimeout(resolve,50));return {url:"http://127.0.0.1:9/",close:async()=>{}}}
+export async function createGuiServer(){globalThis.__desktopFake.guiServers++;await new Promise(resolve=>setTimeout(resolve,50));return {url:"http://127.0.0.1:9/",power(){},close:async()=>{}}}
 `;
 // The login shell's read, which takes TREBELL_FAKE_LOGIN_SHELL_MS, as a slow profile's does.
 const LOGIN_SHELL=String.raw`
