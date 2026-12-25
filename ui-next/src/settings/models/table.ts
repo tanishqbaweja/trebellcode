@@ -18,5 +18,6 @@ export const MODELS: readonly Setting[] = [
     id: "models.key", name: "harnesses.key", about: "models.key.about", namedBy: settings => ({ provider: providerWords(pickedProvider(settings)) }), place: "first", control: { kind: "own", wide: true },
     words: "token secret credential OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY GOOGLE_API_KEY XAI_API_KEY META_API_KEY AGENTROUTER_API_KEY JUSTWORKER_API_KEY JUST_WORKER_API_KEY HCNSEC_API_KEY HNSEC_API_KEY VYCEAI_API_KEY VYCE_API_KEY",
   },
+  { id: "models.own", name: "models.own", about: "models.own.about", place: "first", control: { kind: "own", wide: true }, words: "add a model custom ID nickname rename effort" },
   { id: "models.prices", name: "models.prices", about: "models.prices.about", place: "first", control: { kind: "own", wide: true }, words: "cost price dollars tokens billing expensive" },
 ];

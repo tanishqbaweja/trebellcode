@@ -42,6 +42,11 @@ export const LEVEL_NAMES: Readonly<Record<string, StringId>> = Object.freeze({
 
 /** The string of an id's name among names, or null for an id Trebell has no name for, or none. */
 export const nameOf = (names: Readonly<Record<string, StringId>>, id: string | null | undefined): StringId | null => (id && Object.hasOwn(names, id) ? (names[id] ?? null) : null);
+/** A Thinking level by its name, or as its id comes. */
+export function levelWords(level: string): string {
+  const name = nameOf(LEVEL_NAMES, level);
+  return name === null ? level : t(name);
+}
 /** A provider's name in a sentence, or its id where Trebell has none for it. */
 export function providerWords(id: string): string {
   const name = nameOf(PROVIDER_NAMES, id);

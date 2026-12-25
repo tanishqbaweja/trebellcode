@@ -20,6 +20,7 @@ import { ReadState } from "../read";
 import { useReads } from "../reads";
 import { savers, settingsValues } from "../values";
 import { ModelsLine, openLists } from "./List";
+import { OwnModels } from "./Own";
 import { Prices } from "./Prices";
 import { refreshPrices } from "./price-list";
 import { pickedProvider } from "./table";
@@ -210,5 +211,6 @@ export function ModelsHead() {
 export const MODELS_PARTS: Readonly<Record<string, Parts>> = {
   "models.provider": { Pick: ProviderPick },
   "models.key": { Line: PickedUsedBy, Own: PickedKey, Below: UnderKey },
+  "models.own": { Own: OwnModels },
   "models.prices": { Own: Prices },
 };
