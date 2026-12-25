@@ -30,7 +30,7 @@ export function createHarnessAutoUpdates({runtimes,update,atWork,wanted,resting=
   }
   // auto: when a newer release comes by itself, what it waits for, or why it could not be put in place. then: when that is another answer, or null.
   function fate(instance){
-    const held=known(instance,runtimes.knownStatus(instance).update.latest),{outAtMs=null,asks=false}=runtimes.releaseOf(instance),from=(outAtMs??held.seenAtMs)+OUT_FOR,again=held.failed&&held.failed.atMs+DAY;
+    const held=known(instance,runtimes.knownStatus(instance).update.latest),{outAtMs=null,asks=false}=runtimes.releaseOf(instance),from=Math.max((outAtMs??held.seenAtMs)+OUT_FOR,held.notBeforeMs??0),again=held.failed&&held.failed.atMs+DAY;
     // What can ask for a password, or for Windows' permission, needs a person there.
     if(asks)return {auto:{waits:"press"},then:null};
     if(held.failed&&(held.tries>=TRIES||now()<again))return {auto:held.failed,then:held.tries>=TRIES?null:again};
@@ -46,13 +46,16 @@ export function createHarnessAutoUpdates({runtimes,update,atWork,wanted,resting=
     wake(due?LOOK_AGAIN:days.length?Math.min(...days)-now():null);
   }
   async function put(instance){
-    running=true;
+    running=true;const {latest}=runtimes.knownStatus(instance).update,held=known(instance,latest);
     try{
-      const {latest}=runtimes.knownStatus(instance).update,held=known(instance,latest),job=await update(instance);
+      const job=await update(instance);
       if(job?.state==="done"){delete held.failed;held.updated={version:String(job.result?.version??latest),atMs:now()}}
       else if(job?.state==="failed"){const {code,message,facts}=job.error;held.tries++;held.failed={failed:message,code,...(facts?{facts}:{}),atMs:now()}}
+      // Whoever cancelled it did not want it now.
+      else held.notBeforeMs=now()+DAY;
       save();
-    }finally{running=false;look()}
+    }catch(error){held.notBeforeMs=now()+DAY;console.warn("A harness could not be updated by itself:",error?.message||error)}
+    finally{running=false;look()}
   }
   return {
     look,

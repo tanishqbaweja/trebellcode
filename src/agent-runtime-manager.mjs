@@ -1594,9 +1594,9 @@ export class AgentRuntimeManager{
     }catch{}
     return null;
   }
-  #byItself(instance,{current}){
+  #byItself(instance,{current,newer}){
     const auto=this.#auto.get(instance.id),updated=this.updatedOf(instance);
-    return {...(auto?{auto}:{}),...(updated&&updated.version===current?{updatedAtMs:updated.atMs,updatedBy:"self"}:{})};
+    return {...(auto&&newer?{auto}:{}),...(updated&&updated.version===current?{updatedAtMs:updated.atMs,updatedBy:"self"}:{})};
   }
   /** What is known of a profile that runs on this computer now, or null for one that runs in another environment. */
   statusHere(instance,environmentId){return instance&&this.#here(environmentId)?this.knownStatus(instance):null}
