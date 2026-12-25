@@ -100,7 +100,7 @@ export function listFrom(entries){
 /** The list with one entry of the view changed, added or, with entry null, taken away. runtime says which harness is meant, whatever the id ends in. */
 export function withEntry(list,{id,runtime,entry}){
   const found=viewed(list).find(item=>item.harness===runtime&&[item.entry.id,item.server.id,`${item.server.id}:${runtime}`].includes(id)),next=entry&&asRead({...entry,id,runtime});
-  if(entry&&!next)throw new ConnectionRefused("nothing-found",null,"This is neither a web address, nor a command, nor the JSON of a server.");
+  if(entry&&!next)throw entry.type==="http"?new ConnectionRefused("bad-address","url","Use a plain http:// or https:// address without a user name, a password or a key in it."):new ConnectionRefused("no-command","command","Name the server and its program.");
   if(!found){
     if(!next)return list;
     const longer=withNew(list,next);if(longer.length>Math.max(MOST_SERVERS,list.length))throw tooMany();

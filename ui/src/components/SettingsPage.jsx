@@ -730,6 +730,13 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
       ?`MCP server ${action}. Trebell Native threads reload MCP tools before their next turn.`
       :`MCP server ${action}. New or resumed sessions will receive the change.`;
   }
+  // One entry goes at a time: the server keeps one list for every harness, and mcpServers is its view of it, whatever changed there meanwhile.
+  async function saveMcp({id,runtime},entry,action){
+    try{
+      const {mcpServers}=await api("/api/connections",{method:"POST",body:{action:"entry",id,runtime,entry}});
+      onSettings({...settingsRef.current,mcpServers},["mcpServers"]);setMcpMessage(mcpSavedMessage(action));return true;
+    }catch(error){setMcpMessage(error?.message||String(error))}
+  }
   async function addMcpServer(){
     const type=mcpDraft?.type==="http"?"http":"stdio";
     if(!mcpDraft?.name?.trim()||(type==="http"?!mcpDraft?.url?.trim():!mcpDraft?.command?.trim()))return;
@@ -737,26 +744,16 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
     const entry=type==="http"
       ?{id:`mcp-${crypto.randomUUID()}`,name:mcpDraft.name.trim(),runtime:selectedAgent,environmentId:null,enabled:true,type:"http",url:mcpDraft.url.trim(),bearerTokenEnv:mcpDraft.bearerTokenEnv?.trim()||null}
       :{id:`mcp-${crypto.randomUUID()}`,name:mcpDraft.name.trim(),runtime:selectedAgent,environmentId,enabled:true,type:"stdio",command:mcpDraft.command.trim(),args:mcpArgs(mcpDraft.argsText),env:[]};
-    try{
-      const next=await save({mcpServers:[...(settings.mcpServers||[]),entry]});
-      // The server drops entries it cannot run (an HTTP URL that is not plain http(s), or carries credentials or token parameters), so the draft stays open instead of reporting a save.
-      if(Array.isArray(next?.mcpServers)&&!next.mcpServers.some(item=>item.id===entry.id)){setMcpMessage(type==="http"?"Save failed: use a plain http:// or https:// URL without a user name, password or token parameters.":"Save failed: Trebell could not use this MCP server for the selected runtime.");return}
-      setMcpDraft(null);setMcpMessage(mcpSavedMessage("saved"));
-    }catch(error){setMcpMessage(error?.message||String(error))}
+    if(await saveMcp(entry,entry,"saved"))setMcpDraft(null);
   }
-  async function toggleMcpServer(server){
-    setMcpMessage("");
-    try{await save({mcpServers:(settings.mcpServers||[]).map(item=>item.id===server.id?{...item,enabled:item.enabled===false}:item)});setMcpMessage(mcpSavedMessage(server.enabled===false?"enabled":"disabled"))}
-    catch(error){setMcpMessage(error?.message||String(error))}
+  function toggleMcpServer(server){
+    setMcpMessage("");saveMcp(server,{...server,enabled:!server.enabled},server.enabled?"disabled":"enabled");
   }
   // A removed server cannot be brought back from here, so Remove asks first, in the app's dialog; Cancel keeps it.
   async function removeMcpServer(server){
     if(!await askConfirm(`Remove the MCP server “${server.name}”? This cannot be undone: its ${server.type==="http"?"URL":"command"} and settings are lost.`,{confirm:"Remove server"}))return;
     setMcpMessage("");
-    // The servers as they are once the person answers: a change that landed while the question was open (another server's Disable)
-    // stays.
-    try{await save({mcpServers:(settingsRef.current.mcpServers||[]).filter(item=>item.id!==server.id)});setMcpDraft(current=>current?.id===server.id?null:current);setMcpMessage(mcpSavedMessage("removed"))}
-    catch(error){setMcpMessage(error?.message||String(error))}
+    if(await saveMcp(server,null,"removed"))setMcpDraft(current=>current?.id===server.id?null:current);
   }
   async function setBackgroundMode(enabled){
     const previous=Boolean(settings.backgroundMode);setSettingsError("");

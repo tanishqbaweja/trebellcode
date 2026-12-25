@@ -1,4 +1,5 @@
 import { test,expect } from "@playwright/test";
+import { routeMcpEntries } from "./mcp-entries.js";
 import { mkdirSync } from "node:fs";
 import { chmod,mkdir,mkdtemp,readFile,rm,writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -69,6 +70,7 @@ async function routeMuseApp(page,harness){
   await page.route(/\/api\/runtime$/,async route=>json(route,{agentRuntime:"muse",agentRuntimeInstanceId:"muse-default",agentRuntimeStatus:await manager.probe("muse"),provider:"openai",providerReady:true,appServerReady:true,appServerExitCode:null,activeEnvironment:null,appServerError:null,logs:[]}));
   await page.route(/\/api\/state$/,route=>json(route,{settings,projects:[project],activeProjectId:project.id,threadMeta:{}}));
   await page.route(/\/api\/settings$/,route=>route.request().method()==="POST"?json(route,Object.assign(settings,route.request().postDataJSON()||{})):json(route,settings));
+  await routeMcpEntries(page,()=>settings);
   await page.route(/\/api\/models$/,route=>json(route,{agentRuntime:"muse",ready:true,models:listed.models,defaultModel:listed.preferred||null,metadata:{provider:"muse",agentRuntime:"muse",source:listed.source,models:listed.metadata},error:listed.error||null}));
   await page.route(/\/api\/agent-runtimes$/,async route=>json(route,await manager.snapshot(route.request().method()==="GET"?{refresh:true}:{})));
   await page.route(/\/api\/providers$/,route=>json(route,{ready:true,providers:[]}));

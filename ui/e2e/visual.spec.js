@@ -1,5 +1,6 @@
 import { test,expect } from "@playwright/test";
 import { mkdirSync } from "node:fs";
+import { routeMcpEntries } from "./mcp-entries.js";
 import { mkdir,mkdtemp,rm,writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -558,7 +559,7 @@ test("settings loads provider and runtime catalogs only on relevant sections",as
 test("ACP MCP settings persist runtime-scoped stdio servers",async({page})=>{
   test.setTimeout(35_000);
   let settings={onboardingComplete:true,appearance:"dark",appearanceMode:"dark",panelAnimationMs:0,agentRuntime:"cursor",agentRuntimeInstanceId:"cursor-default",modelProvider:"openai",activeEnvironmentId:null,mcpServers:[]};
-  const settingsPosts=[];
+  const settingsPosts=[],sent=await routeMcpEntries(page,()=>settings);
   await page.route(/\/api\/bootstrap$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({mock:true,provider:"openai",providerReady:true,agentRuntime:"cursor",agentRuntimeReady:true,appServerReady:true,wsUrl:null,cwd:process.cwd(),platform:process.platform,version:"mcp-settings-fixture",runtimeCapabilities:{queue:true,fork:"runtime",mcpInjection:true,clientFilesystem:true,clientTerminal:true,detachedTasks:true,multiModelFanout:true}})}));
   await page.route(/\/api\/state$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({settings,projects:[],threadMeta:{}})}));
   await page.route(/\/api\/settings$/,route=>{
@@ -583,11 +584,11 @@ test("ACP MCP settings persist runtime-scoped stdio servers",async({page})=>{
   await card.getByLabel("MCP server executable").fill("workspace-mcp");
   await card.getByLabel("MCP server arguments").fill("--stdio\n--workspace");
   await card.getByRole("button",{name:"Save MCP server",exact:true}).click();
-  const saved=settingsPosts.at(-1)?.mcpServers?.[0];
+  const saved=sent.at(-1).entry;
   expect(saved).toMatchObject({name:"Workspace tools",runtime:"cursor",environmentId:null,enabled:true,type:"stdio",command:"workspace-mcp",args:["--stdio","--workspace"],env:[]});
   await expect(card).toContainText("Workspace tools");
   await card.getByRole("button",{name:"Disable",exact:true}).click();
-  expect(settingsPosts.at(-1)?.mcpServers?.[0]?.enabled).toBe(false);
+  await expect.poll(()=>sent.at(-1)).toMatchObject({action:"entry",runtime:"cursor",entry:{name:"Workspace tools",enabled:false}});expect(settingsPosts.some(patch=>"mcpServers" in patch)).toBe(false);
   await expect(card.getByRole("button",{name:"Enable",exact:true})).toBeVisible();
   await page.setViewportSize({width:1280,height:800});
   const metrics=await page.locator(".settings-page").evaluate(node=>({client:node.clientWidth,scroll:node.scrollWidth}));expect(metrics.scroll).toBeLessThanOrEqual(metrics.client+1);
@@ -597,7 +598,7 @@ test("ACP MCP settings persist runtime-scoped stdio servers",async({page})=>{
 test("Trebell Native HTTP MCP settings persist only a bearer environment reference",async({page})=>{
   test.setTimeout(35_000);
   let settings={onboardingComplete:true,appearance:"dark",appearanceMode:"dark",panelAnimationMs:0,agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"openai",activeEnvironmentId:null,mcpServers:[]};
-  const settingsPosts=[];
+  const settingsPosts=[],sent=await routeMcpEntries(page,()=>settings);
   await page.route(/\/api\/bootstrap$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({mock:true,provider:"openai",providerReady:true,agentRuntime:"native",agentRuntimeReady:true,appServerReady:true,wsUrl:null,cwd:process.cwd(),platform:process.platform,version:"native-http-mcp-fixture",runtimeCapabilities:{queue:true,fork:true,rewind:true,compaction:true,mcpInjection:true,dynamicTools:true,languageIntelligence:true,clientFilesystem:true,clientTerminal:true,usageReporting:true,contextReporting:true,detachedTasks:true,multiModelFanout:true,backgroundProcesses:true,nativeQueue:true,nativeHistoryPagination:true,steering:true,delegation:true}})}));
   await page.route(/\/api\/state$/,route=>route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({settings,projects:[],threadMeta:{}})}));
   await page.route(/\/api\/settings$/,route=>{
@@ -619,8 +620,8 @@ test("Trebell Native HTTP MCP settings persist only a bearer environment referen
   await card.getByLabel("MCP server URL").fill("https://mcp.example.test/mcp");await card.getByLabel("MCP bearer token environment variable").fill("MCP_ACCESS_TOKEN");
   await expect(card).toContainText("stores only the variable name");await page.setViewportSize({width:1280,height:800});await card.screenshot({animations:"disabled",path:auditDir+"settings-native-http-mcp-editor-dark-1280x800.png"});
   await page.evaluate(()=>{document.documentElement.dataset.mode="light"});await card.screenshot({animations:"disabled",path:auditDir+"settings-native-http-mcp-editor-light-1280x800.png"});
-  await card.getByRole("button",{name:"Save MCP server",exact:true}).click();const saved=settingsPosts.at(-1)?.mcpServers?.[0];
-  expect(saved).toMatchObject({name:"Remote docs",runtime:"native",environmentId:null,enabled:true,type:"http",url:"https://mcp.example.test/mcp",bearerTokenEnv:"MCP_ACCESS_TOKEN"});expect(saved).not.toHaveProperty("token");expect(saved).not.toHaveProperty("bearerToken");expect(JSON.stringify(settingsPosts)).not.toContain("fixture-http-secret");
+  await card.getByRole("button",{name:"Save MCP server",exact:true}).click();const saved=sent.at(-1).entry;
+  expect(saved).toMatchObject({name:"Remote docs",runtime:"native",environmentId:null,enabled:true,type:"http",url:"https://mcp.example.test/mcp",bearerTokenEnv:"MCP_ACCESS_TOKEN"});expect(saved).not.toHaveProperty("token");expect(saved).not.toHaveProperty("bearerToken");expect(JSON.stringify([settingsPosts,sent])).not.toContain("fixture-http-secret");
   await expect(card).toContainText("Remote docs");await expect(card).toContainText("bearer from MCP_ACCESS_TOKEN");
 });
 
