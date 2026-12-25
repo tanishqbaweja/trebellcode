@@ -243,7 +243,8 @@ export function ComposerGalleryPage() {
   // The list the page offers once ready, and the models as the composer sees them: that list, or a state with none to offer.
   const listed = useRef<NativeModels>(nativeModelsOf(CATALOG, true));
   const [models, setModels] = useState<NativeModels>(listed.current);
-  const named = useSyncExternalStore(listener => session.settings.subscribe(listener), () => session.settings.get().newThread);
+  const startNow = () => session.settings.get().newThread;
+  const named = useSyncExternalStore(listener => session.settings.subscribe(listener), startNow, startNow);
   const [followUpMode, setFollowUpMode] = useState<"queue" | "steer">("queue");
   const [inBrowser, setInBrowser] = useState(false);
   const handle = useRef<VirtualListHandle | null>(null);

@@ -45,7 +45,8 @@ function useNow(): { readonly start: NamedStart; readonly words: string; readonl
   const folder = useFolder(), choices = useHarnessChoices(folder), read = useChoicesRead(folder), { picks } = appComposerSession();
   const active = useStore(setup, defaultStart), picked = useStore(setup, state => state.provider), rows = useStore(setup, state => state.providers) ?? NO_ROWS;
   // The model used last can change while the row stands there: another window sends too.
-  useSyncExternalStore(listener => picks.subscribeLast(listener), () => picks.lastModel("native"));
+  const lastNow = (): string | null => picks.lastModel("native");
+  useSyncExternalStore(listener => picks.subscribeLast(listener), lastNow, lastNow);
   const { harness, profile } = startOf(choices, undefined, null, picks.lastStart, active, read), native = harness === "native";
   const last = picks.nativeStart(picked), provider = !native ? null : last !== null && rows.find(({ id }) => id === last)?.hasKey === false ? picked : last;
   const listed = useListOf(provider ?? ""), held = useHeldModels(harness, profile), list = native ? listed.models : held;
