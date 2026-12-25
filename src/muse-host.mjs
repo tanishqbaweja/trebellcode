@@ -1,6 +1,7 @@
 import { realpath } from "node:fs/promises";
 import spawn from "cross-spawn";
 import { agentLogExcerpt, extendAgentLog } from "./agent-log.mjs";
+import { placedCommand } from "./command-on-path.mjs";
 import { normalizePermissionMode } from "./permission-policy.mjs";
 import { buildRuntimeEnvironment } from "./runtime-environment.mjs";
 
@@ -271,7 +272,7 @@ export class MuseHost{
   }
 
   #spawn(){
-    const child=this.spawnFn(this.command,this.args,{cwd:this.cwd,env:this.env,windowsHide:true,stdio:["pipe","pipe","pipe"],detached:this.platform!=="win32"});
+    const child=this.spawnFn(this.spawnFn===spawn?placedCommand(this.command,this.env,this.platform):this.command,this.args,{cwd:this.cwd,env:this.env,windowsHide:true,stdio:["pipe","pipe","pipe"],detached:this.platform!=="win32"});
     this.child=child;
     // A failed spawn (ENOENT; on Windows cross-spawn reports a launcher that found no command the same way) and the end of the
     // process both settle exited, the first one winning. An error from a process still running (a signal it refused) does not.

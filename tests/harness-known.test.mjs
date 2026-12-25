@@ -48,9 +48,19 @@ test("HARNESS-LIST-01 a, WIRE-HARNESS-01 a and d: the list answers at once, ever
   assert.equal(JSON.stringify(await w.api("/api/agent-runtimes")).includes('"found"'),false);assert.equal(JSON.stringify(all.statuses).includes('"found"'),false);
 });
 
+test("HARNESS-LIST-01 g: the list is answered before the harnesses are asked, and each is asked in a turn of its own, so that whoever comes meanwhile is answered between two of them",async t=>{
+  // The start of a program holds the server up. Here each takes a tenth of a second of it.
+  const holds=()=>{for(const end=performance.now()+100;performance.now()<end;);},programs=["codex","claude","cursor-agent","grok","opencode","muse"];
+  const w=await world(t,{answers:Object.fromEntries(programs.map(name=>[`${name} --version`,()=>{holds();return said("1.0.0")}]))});
+  const asked=()=>w.ran.filter(([what])=>what.endsWith("--version")).length,{statuses}=await w.known(),begun=asked();
+  assert.equal(statuses.filter(status=>status.checking).length,7);assert.ok(begun<=2,`${begun} had been asked by the time the list came`);
+  await w.api("/api/settings");assert.ok(asked()<programs.length,"another request does not wait for all of them");
+  await settled(w,"codex","claude","cursor","grok","opencode","muse");
+});
+
 test("HARNESS-LIST-01 b and c, HARNESS-STATE-01: what is known stands while it is fresh, a refresh asks each harness again, and one alone can be asked",async t=>{
   const w=await world(t,{answers:{"claude --version":said("2.1.330 (Claude Code)"),"claude auth":said('{"loggedIn":false}')}});
-  await w.known();assert.equal((await settled(w,"claude","grok")).of("claude").state,"signed-out");
+  await w.known();assert.equal((await settled(w,"codex","claude","cursor","grok","opencode","antigravity","muse")).of("claude").state,"signed-out");
   w.ran.length=0;await w.known();await w.known();await new Promise(resolve=>setTimeout(resolve,100));assert.deepEqual(w.ran,[],"nothing is asked twice in ten seconds");
   w.answers["claude auth"]=said('{"loggedIn":true}');w.answers["grok --version"]=said("grok 1.0.41");w.answers["grok models"]=said("You are logged in with grok.com.\nAvailable models:\n");
   const {status}=await w.api("/api/agent-runtimes",{action:"probe",instanceId:"claude-default",refresh:true});assert.deepEqual([status.state,status.checking],["ready",false]);
