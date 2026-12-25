@@ -1,0 +1,345 @@
+/* One server on one line, which opens in its place: its mark, its name, its state, its tools and where it is stand in columns, the same in every row. */
+.list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.servers {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+  width: 100%;
+}
+
+.servers > ul {
+  justify-self: stretch;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 0 var(--space-3);
+  align-items: center;
+  margin-inline: calc(-1 * var(--space-3));
+  padding-inline-end: var(--space-3);
+  border-radius: var(--radius-ctl);
+}
+
+.row + .row {
+  border-top: var(--border-w) solid var(--border);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+.row[data-tb-marked] {
+  background: var(--raised);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: var(--sidebar-mark) minmax(0, 9rem) minmax(0, 7.5rem) minmax(0, 5rem) minmax(0, 1fr);
+  gap: 0 var(--space-3);
+  align-items: center;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--space-1) 0 var(--space-1) var(--space-3);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text-2);
+  text-align: start;
+  cursor: pointer;
+}
+
+.facts > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.facts:hover .name {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.name {
+  color: var(--text);
+}
+
+.where {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Nothing is known, or no agent gets it: a ring with nothing in it. */
+.ring::before {
+  inset: var(--border-w);
+  border: var(--border-w) solid var(--text-3);
+}
+
+.main {
+  min-height: 28px;
+  padding: 0 var(--space-3);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.main:hover {
+  background: var(--raised);
+}
+
+.panel,
+.row > form,
+.failed {
+  grid-column: 1 / -1;
+  padding: 0 var(--space-3) var(--space-4) calc(var(--sidebar-mark) + 2 * var(--space-3));
+}
+
+.panel {
+  display: grid;
+  gap: var(--space-3);
+  color: var(--text-2);
+}
+
+.panel p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.said {
+  display: block;
+  font: var(--fs-small) / var(--lh-ui) var(--font-mono);
+}
+
+.asked {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+/* The switch of each harness, in two columns while there is room. */
+.harnesses {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: 0 var(--space-6);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.harnesses legend {
+  padding: 0;
+  color: var(--text);
+}
+
+.harnesses > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--row-h);
+}
+
+.harnesses small {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.setUp {
+  font: var(--fs-small) / var(--lh-ui) var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-4);
+  align-items: center;
+}
+
+.last {
+  margin-inline-start: auto;
+}
+
+/* The form, a field on each line with what is said of it under it. */
+.form {
+  display: grid;
+  gap: var(--space-3);
+  justify-self: stretch;
+  color: var(--text-2);
+}
+
+.lines {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.lines > div {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  align-items: start;
+}
+
+.lines > div > div {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.lines > div > :first-child {
+  color: var(--text);
+  line-height: 32px;
+}
+
+.lines > div > :first-child:has(+ textarea[data-tb="connection.putIn"]) {
+  line-height: var(--lh-ui);
+}
+
+.lines input,
+.lines textarea {
+  width: 100%;
+  max-width: 30rem;
+  min-height: 32px;
+  padding: 0 var(--space-2);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.lines textarea {
+  padding-block: 5px;
+  font: var(--fs-small) / 20px var(--font-mono);
+  resize: vertical;
+}
+
+.lines [aria-invalid] {
+  border-color: var(--fail);
+}
+
+.headers {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.headers > div {
+  display: grid;
+  grid-template-columns: minmax(7rem, 11rem) minmax(6rem, 1fr) auto;
+  gap: var(--space-2);
+  align-items: center;
+  width: 100%;
+}
+
+.wrong {
+  margin: 0;
+  color: var(--text);
+  scroll-margin-block-end: var(--space-4);
+}
+
+/* Which of several servers a refusal is about. */
+.whose {
+  display: block;
+  font-weight: var(--fw-strong);
+}
+
+.found {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.found legend {
+  padding: 0 0 var(--space-1);
+  color: var(--text);
+}
+
+.found label {
+  display: grid;
+  grid-template-columns: auto minmax(0, 9rem) minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+  min-height: var(--row-h);
+  color: var(--text);
+}
+
+.found small {
+  overflow: hidden;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fold {
+  display: flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--space-2);
+  min-height: var(--row-h);
+  margin-inline-start: calc(-1 * var(--space-1));
+  padding: 0 var(--space-2) 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.fold:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.fold svg {
+  width: var(--ic);
+  height: var(--ic);
+}
+
+.save {
+  height: 32px;
+  padding: 0 var(--space-4);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.save[aria-disabled] {
+  color: var(--text-3);
+  cursor: default;
+}
+
+@media (width <= 720px) {
+  .facts {
+    grid-template-columns: var(--sidebar-mark) minmax(0, 1fr) auto;
+  }
+
+  .facts .tools,
+  .facts .where {
+    grid-column: 2;
+  }
+
+  .lines > div {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lines > div > div {
+    grid-column: 1;
+  }
+
+  .panel,
+  .row > form,
+  .failed {
+    padding-inline-start: var(--space-3);
+  }
+}

@@ -3,6 +3,7 @@
 // against them on its way to the store. The development build checks every frame with the schemas themselves (dev-check.ts).
 
 import type { z } from "zod";
+import type * as connections from "../../../src/ui-protocol/connections.mjs";
 import type * as feed from "../../../src/ui-protocol/feed.mjs";
 import type * as harnesses from "../../../src/ui-protocol/harnesses.mjs";
 import type * as items from "../../../src/ui-protocol/items.mjs";
@@ -68,6 +69,10 @@ export type ThreadNameUpdatedParams = z.infer<typeof feed.threadNameUpdated>;
 
 /** What models cost (PROVIDER-PRICE-01). */
 export type ModelPrices = z.infer<typeof usage.modelPricesResult>;
+
+/** An MCP server of the person's with what is known of it, and the list of them (CONNECT-SERVERS-01). */
+export type ConnectionServer = z.infer<typeof connections.connectionServer>;
+export type ConnectionsResult = z.infer<typeof connections.connectionsResult>;
 
 /** A slow action the server runs (SETTINGS-JOB-01). */
 export type Job = z.infer<typeof jobs.job>;

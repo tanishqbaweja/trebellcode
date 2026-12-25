@@ -2,6 +2,7 @@ import { createContext, useContext, type ComponentType } from "react";
 import { ABOUT_PARTS } from "./about/About";
 import { ACCESS_PARTS } from "./access/lines";
 import { LOOK_PARTS } from "./appearance/parts";
+import { CONNECTIONS_PARTS } from "./connections/Connections";
 import { DESKTOP_PARTS } from "./desktop/Desktop";
 import { GENERAL_PARTS } from "./general/lines";
 import { GIT_PARTS } from "./git/style";
@@ -43,7 +44,7 @@ export interface Parts {
   /** What asks before a picked value is saved, where saving it does what cannot be undone. For a value that needs no question it answers yes by itself. */
   readonly Ask?: ComponentType<Asked>;
 }
-export const PARTS: Readonly<Record<string, Parts>> = { ...MODELS_PARTS, ...GIT_PARTS, ...ACCESS_PARTS, ...GENERAL_PARTS, ...LOOK_PARTS, ...PROJECTS_PARTS, ...STORAGE_PARTS, ...NOTIFICATIONS_PARTS, ...DESKTOP_PARTS, ...ABOUT_PARTS };
+export const PARTS: Readonly<Record<string, Parts>> = { ...MODELS_PARTS, ...CONNECTIONS_PARTS, ...GIT_PARTS, ...ACCESS_PARTS, ...GENERAL_PARTS, ...LOOK_PARTS, ...PROJECTS_PARTS, ...STORAGE_PARTS, ...NOTIFICATIONS_PARTS, ...DESKTOP_PARTS, ...ABOUT_PARTS };
 export const PartsContext = createContext(PARTS);
 const NONE: Parts = {};
 export const useParts = (setting: string): Parts => useContext(PartsContext)[setting] ?? NONE;

@@ -3,6 +3,7 @@ import { t, type StringId, type StringValues } from "../strings/strings";
 import { ABOUT } from "./about/table";
 import { ACCESS } from "./access/table";
 import { LOOK } from "./appearance/table";
+import { CONNECTIONS } from "./connections/table";
 import { DESKTOP } from "./desktop/table";
 import { GENERAL } from "./general/table";
 import { GIT } from "./git/table";
@@ -106,7 +107,7 @@ export interface OwnSetting extends Described {
 }
 export type Setting = ValueSetting | OwnSetting;
 
-export const SETTINGS: readonly Setting[] = [...HARNESSES, ...MODELS, ...GIT, ...ACCESS, ...GENERAL, ...LOOK, ...(inDesktop() ? NOTIFICATIONS : []), ...SHORTCUTS, ...(inDesktop() ? DESKTOP : []), ...PROJECTS, ...STORAGE, ...LABS, ...ABOUT];
+export const SETTINGS: readonly Setting[] = [...HARNESSES, ...MODELS, ...CONNECTIONS, ...GIT, ...ACCESS, ...GENERAL, ...LOOK, ...(inDesktop() ? NOTIFICATIONS : []), ...SHORTCUTS, ...(inDesktop() ? DESKTOP : []), ...PROJECTS, ...STORAGE, ...LABS, ...ABOUT];
 /** What Projects shows for a place. The switches of the harnesses are one setting there, since a place has its own list of them or none. */
 export const PROJECT_SETTINGS: readonly Setting[] = [HARNESSES_OF_A_PROJECT, ...SETTINGS.filter(setting => setting.project && !setting.of)];
 

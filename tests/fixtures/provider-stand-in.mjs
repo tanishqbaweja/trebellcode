@@ -56,14 +56,16 @@ async function freePort(){const server=createServer();await new Promise((resolve
 
 /**
  * The real GUI server with every provider played by a stand-in (providerStandIn) and Trebell Native as the app's harness. cleanup: runs a
- * function once the test ends. env and settings: more of the server's. secrets: what provider-secrets.json holds, an object or its text.
+ * function once the test ends. env and settings: more of the server's. secrets: what provider-secrets.json holds, an object or its text. files: other
+ * files that are there as it starts, their texts by name.
  */
-export async function providerWorld(cleanup,{env={},settings={},secrets=null,standIn=providerStandIn(),mock=false}={}){
+export async function providerWorld(cleanup,{env={},settings={},secrets=null,files={},standIn=providerStandIn(),mock=false}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-providers-")),home=join(root,"home"),cwd=join(root,"parser");
   for(const folder of [home,cwd,join(root,"codex")])await mkdir(folder);
   await writeFile(join(cwd,"parser.js"),"export const offset=1;\n");
   const serverEnv={...process.env,TREBELL_HOME:home,CODEX_HOME:join(root,"codex"),TREBELL_HISTORY_DISABLE_CLAUDE:"1",TREBELL_GUI_MOCK:"",TREBELL_E2E_OFFLINE:"",...NO_KEYS,...env};delete serverEnv.CLAUDE_CONFIG_DIR;
   if(secrets!==null)await writeFile(join(home,"provider-secrets.json"),typeof secrets==="string"?secrets:JSON.stringify(secrets));
+  for(const [name,text] of Object.entries(files))await writeFile(join(home,name),text);
   const state=new TrebellStateStore(serverEnv);state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",activeEnvironmentId:null,onboardingComplete:true,...settings});state.touchProject(cwd,{environmentId:null});state.close();
   const [port,appPort]=await Promise.all([freePort(),freePort()]),gui=await createGuiServer({port,appPort,mock,env:serverEnv,fetchFn:standIn.fetchFn}),windows=[];
   cleanup(async()=>{for(const window of windows)await window.close().catch(()=>{});await gui.close();await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100})});

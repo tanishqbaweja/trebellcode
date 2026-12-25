@@ -2509,6 +2509,7 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `connections.servers` | MCP servers | The setting's name |
 | `connections.servers.about` | Programs and web services that give agents more tools. One list for every harness. | Its sentence |
 | `connections.servers.reading` | Reading the servers | The list before its first answer, from 200 ms on |
+| `connections.servers.failed` | Could not read the servers. | The list, followed by the reason and Retry |
 | `connections.servers.none` | No servers yet. Add one, or bring in those your harnesses already use. | The list, read and empty |
 | `connections.servers.add` | Add a server | The list's last line, and the form's name |
 | `connections.tools` | one: {count} tool; other: {count} tools | A row, once the server was asked |
@@ -2567,6 +2568,7 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 
 | Id | Text | Where it shows |
 |---|---|---|
+| `connections.key.removeAsk` | Remove the key of {server}? | The question before a web service's key goes |
 | `connections.key.remove` | Threads go without {server} until a key is saved again. | Before a key goes |
 | `connections.variable.set` | Set on this computer | A variable as on this computer that is there |
 | `connections.variable.notSet` | Not set on this computer | The same, for one that is not |

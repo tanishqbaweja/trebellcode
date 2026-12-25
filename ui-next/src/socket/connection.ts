@@ -8,6 +8,7 @@ import { followAttention } from "../shell/attention";
 import { trebellStore } from "../store/store";
 import { followNative, readBootstrap } from "./bootstrap";
 import { AgentSocket, ANSWERED_REQUESTS, HELLO_FEATURES, RpcUnansweredError } from "./agent-socket";
+import { pushed } from "./pushed";
 
 // The app's connection to Trebell's server: the agent socket, opened on the page's own origin whatever the active harness is (M1,
 // WIRE-SOCKET-01), and the server's version from /api/bootstrap, read once as the app starts and kept so the error screen asks for
@@ -86,6 +87,7 @@ export function startConnection(): () => void {
         if (status?.kind === "native") followNative(status);
       }
       else if (message.method === "trebell/job/changed") withJobs(jobs => jobs.learnFrom(message.params));
+      else pushed.get(message.method)?.(message.params);
       adapter.receive(message);
     },
   });
