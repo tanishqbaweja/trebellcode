@@ -24,6 +24,16 @@ test("Codex shadow home shares state but keeps auth private",async()=>{
   }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
 });
 
+test("two starts that ready one Codex shadow home at the same moment both find it ready",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"trebell-codex-shadow-twice-")),shared=join(root,"shared");
+  try{
+    for(let round=0;round<5;round++){
+      const shadow=join(root,"shadow-"+round),made=await Promise.all(Array.from({length:8},()=>prepareCodexHome({homePath:shared,shadowHomePath:shadow})));
+      assert.equal(made.length,8);assert.ok((await lstat(join(shadow,"sessions"))).isSymbolicLink());
+    }
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:250})}
+});
+
 test("Codex shadow home refuses shared/private path conflicts",async()=>{
   const root=await mkdtemp(join(tmpdir(),"trebell-codex-shadow-conflict-")),shared=join(root,"shared"),shadow=join(root,"shadow");
   try{
