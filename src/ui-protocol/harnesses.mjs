@@ -28,12 +28,20 @@ export const harnessUpdate=z.object({
   /** The version it runs came by itself, and when. */
   updatedAtMs:z.number().optional(),updatedBy:z.literal("self").optional(),
 });
+/** What a profile runs on, as its harness says it (HARNESS-SIGNIN-01, S3-27). label: the plan, the provider by its id for a key, or a cloud's or a provider's name. */
+export const harnessAccount=z.object({
+  by:z.enum(["sign-in","key","service","endpoint","provider"]),label:z.string().min(1).nullable(),
+  /** The account's mail address, which a window keeps covered (SETTINGS-ADDRESS-01), and its team's or company's name. count: how many providers an OpenCode has. */
+  address:z.string().min(1).nullable(),organization:z.string().min(1).nullable(),count:z.int().positive().optional(),
+  /** The program is signed in with it in a terminal too; it is signed out before another account; the program has no command to sign out. */
+  everywhere:z.literal(true).optional(),oneAtATime:z.literal(true).optional(),signsOut:z.literal(false).optional(),
+});
 export const harnessStatus=z.object({
   id:z.string().min(1),kind:z.string().min(1),state,why:why.nullable(),note:note.nullable(),
   /** The limit a check ran out of; what the program printed or its provider said; a sentence of the server's for a why the window does not know. */
   seconds:z.number().positive().optional(),said:z.string().nullable().optional(),detail:z.string().nullable().optional(),
-  checking:z.boolean(),checkedAtMs:z.number().nullable(),available:z.boolean(),version:z.string().nullable().optional(),
-  /** While its state is installing: which slow action of its program is on its way. */
+  checking:z.boolean(),checkedAtMs:z.number().nullable(),available:z.boolean(),version:z.string().nullable().optional(),account:harnessAccount.nullable().optional(),
+  /** While its state is installing: which slow action of its program is on its way. A sign-in is a state of its own. */
   work:z.enum(["install","update","remove"]).optional(),
   update:harnessUpdate.nullable().optional(),
   /** While its state is wrong-version: the release to install in place of this one, where one is known. */

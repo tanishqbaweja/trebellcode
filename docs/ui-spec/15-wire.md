@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (S3-12): WIRE-JOB-01: `needs` says when the program opened its page itself (`opened`) and when it takes the address the browser ended on in place of a code (`address`). WIRE-HARNESS-01: a status names its profile's account in one form for every harness (`account`, S3-27).
 - 2026-12-25 (S3-7): WIRE-USAGE-01: `cost` is built, on the frame and on the thread an answer opens, for windows with `phases` alone. A frame of its own says it where it changes with no word on the tokens, `trebell/thread/cost`: as a turn's record stands (Grok Build gives its tokens with its answer, and no usage frame), a price is saved, or records are cleared.
 - 2026-12-25 (S3-9): WIRE-HARNESS-01: a status names the slow action of its program (`work`) and Trebell Code's own copy of it (`copy`). WIRE-JOB-01: a job that one press started with others names its place among them (`batch`).
 - 2026-12-25 (S3-1): WIRE-COEXIST-02: `POST /api/shortcuts` is built (S3-14), and no window sends the whole list of shortcuts any more. The stored look (`trebell-next:appearance`) holds what each mode shows over the look's own colours.

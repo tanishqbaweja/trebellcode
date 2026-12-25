@@ -41,6 +41,9 @@ export class TerminalManager extends EventEmitter{
     this.env=env;this.persist=persist!==false;this.historyPath=join(trebellHome(env),"terminal-history.json");this.saveTimer=null;
     this.closed=false;this.child=null;this.cleanups=new Set();
     this.sessions=new Map(); this.pending=new Map(); this.nextRid=1; this.clients=new Map(); this.exitWaiters=new Map();
+    // What came of a terminal before create() has its session, by its id: a server that was busy reads the worker's answer and the
+    // terminal's first output in one go.
+    this.early=new Map();
     // The worker (a Node process with node-pty and a console host, about 60 MB) starts with the first terminal: the history and
     // the session listings need none.
     this.#loadHistory();
@@ -86,18 +89,7 @@ export class TerminalManager extends EventEmitter{
       if(msg.type==="response"){
         const pending=this.pending.get(msg.rid); if(!pending) return; this.pending.delete(msg.rid);
         msg.ok?pending.resolve(msg.result):pending.reject(new Error(msg.error||"Terminal worker failed"));
-      }else if(msg.type==="output"){
-        const session=this.sessions.get(msg.id); if(!session) return;
-        // Output is appended as it comes and the buffer cut back to its limits only once it is a tenth over them: cutting on
-        // every message re-split the whole buffer each time, which held the event loop for up to a second on a long run of output.
-        session.bufferLines??=session.buffer.split("\n").length; session.bufferBytes??=Buffer.byteLength(session.buffer,"utf8");
-        session.buffer+=msg.data; session.bufferBytes+=Buffer.byteLength(msg.data,"utf8"); session.updatedAt=Date.now();
-        for(let at=msg.data.indexOf("\n");at>=0;at=msg.data.indexOf("\n",at+1))session.bufferLines++;
-        if(session.bufferLines>MAX_LINES*1.1||session.bufferBytes>MAX_BYTES*1.1){session.buffer=trimBuffer(session.buffer);session.bufferLines=session.buffer.split("\n").length;session.bufferBytes=Buffer.byteLength(session.buffer,"utf8")}
-        this.#scheduleSave();
-        this.emit("output",msg.id,msg.data);
-        for(const ws of this.clients.get(msg.id)||[]) if(ws.readyState===ws.OPEN&&!ws.watchOnly) ws.send(JSON.stringify({type:"output",data:msg.data}));
-      }else if(msg.type==="exit")this.#exited(msg.id,msg.exitCode,msg.signal);
+      }else if(!this.sessions.has(msg.id)&&this.early.has(msg.id))this.early.get(msg.id).push(msg);else this.#heard(msg);
     });
     this.child.stderr?.on("data",chunk=>this.emit("workerError",String(chunk)));
     const child=this.child;
@@ -120,6 +112,20 @@ export class TerminalManager extends EventEmitter{
       if(running.length)this.#saveHistory();
     });
   }
+  // Output of a terminal, or its end.
+  #heard(msg){
+    if(msg.type==="exit")return this.#exited(msg.id,msg.exitCode,msg.signal);
+    const session=this.sessions.get(msg.id); if(msg.type!=="output"||!session) return;
+    // Output is appended as it comes and the buffer cut back to its limits only once it is a tenth over them: cutting on
+    // every message re-split the whole buffer each time, which held the event loop for up to a second on a long run of output.
+    session.bufferLines??=session.buffer.split("\n").length; session.bufferBytes??=Buffer.byteLength(session.buffer,"utf8");
+    session.buffer+=msg.data; session.bufferBytes+=Buffer.byteLength(msg.data,"utf8"); session.updatedAt=Date.now();
+    for(let at=msg.data.indexOf("\n");at>=0;at=msg.data.indexOf("\n",at+1))session.bufferLines++;
+    if(session.bufferLines>MAX_LINES*1.1||session.bufferBytes>MAX_BYTES*1.1){session.buffer=trimBuffer(session.buffer);session.bufferLines=session.buffer.split("\n").length;session.bufferBytes=Buffer.byteLength(session.buffer,"utf8")}
+    this.#scheduleSave();
+    this.emit("output",msg.id,msg.data);
+    for(const ws of this.clients.get(msg.id)||[]) if(ws.readyState===ws.OPEN&&!ws.watchOnly) ws.send(JSON.stringify({type:"output",data:msg.data}));
+  }
   // A session's program ended: the session stays as stopped history, and its waiters and open sockets hear the exit.
   #exited(id,exitCode,signal,{save=true}={}){
     const session=this.sessions.get(id); if(session){session.running=false;session.exitCode=exitCode;session.updatedAt=Date.now();}
@@ -139,11 +145,11 @@ export class TerminalManager extends EventEmitter{
   // command started (on Windows, its shell's process tree, also a program started off its console). A terminal a person types into
   // (a tab, a sign-in) ends as a terminal's close does: the programs on its console end, and a window program started from it runs on.
   async create({cwd,displayCwd=null,cols=120,rows=32,shell=null,args=null,name=null,env=null,replaceEnv=false,endsTree=false,environmentId=null,environmentName="Local machine",environmentType="local"}={}){
-    const id=randomUUID();
-    const result=await this.#rpc("create",{id,cwd,cols,rows,shell,args,env,replaceEnv:Boolean(replaceEnv),endsTree:Boolean(endsTree)});
+    const id=randomUUID(),early=[];this.early.set(id,early);
+    const result=await this.#rpc("create",{id,cwd,cols,rows,shell,args,env,replaceEnv:Boolean(replaceEnv),endsTree:Boolean(endsTree)}).finally(()=>this.early.delete(id));
     const session={id,name:name||"Terminal",cwd:displayCwd||cwd||process.cwd(),environmentId:environmentId||null,environmentName:environmentName||"Local machine",environmentType:environmentType||"local",cols,rows,pid:result.pid,endsTree:Boolean(endsTree),buffer:"",running:true,exitCode:null,createdAt:Date.now(),updatedAt:Date.now()};
     Object.assign(session,{workerPid:this.child?.pid,startedFrom:result.startedFrom,startedTo:result.startedTo});
-    this.sessions.set(id,session);this.#saveHistory();
+    this.sessions.set(id,session);this.#saveHistory();for(const msg of early)this.#heard(msg);
     // Keep the original action ancestry in memory only. No raw process details go to the tab or its history.
     if(process.platform==="win32"&&session.endsTree&&this.child){
       const tree=await this.#rpc("startupTree",{id},3000).catch(()=>[]);

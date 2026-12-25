@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 **Changelog.**
 
+- 2026-12-25 (S3-12): SETTINGS-JOB-01: `needs` has `opened` and `address`, and an answer the program could not take is refused while the job goes on waiting.
 - 2026-12-25 (S3-1): SETTINGS-ACCESS-01: "Pictures from the web", new, since a site whose pictures show by themselves could not be taken back. SETTINGS-WINDOW-01: a section opens at its top.
 - 2026-12-25 (S3-1): SETTINGS-PRIVATE-01 is built. The browser itself lays the bars over the text that is there, so no part of the window draws one and nothing in the page changes: the hook `cover` is gone, a screen reader reads the text as it is, and a selection shows on the bar. New are the tooltip, a chart in its frame, what shows while the cover loads and when it cannot (check e). SETTINGS-REPORT-01: the answer with the facts holds no `app`, since the window knows whether it is the desktop app or a browser tab, and a list of harnesses that could not be read says so (`settings.about.health.failed`). SETTINGS-LICENCES-01 is built on the two reads the classic UI has.
 - 2026-12-25 (S3-1): SETTINGS-ACCESS-01's switches, SETTINGS-DESKTOP-01, SETTINGS-ALERTS-01, SETTINGS-BACKGROUND-01, SETTINGS-ABOUT-01 and the region of SETTINGS-TIME-01 are built. A worktree Trebell made goes by its project's switches, not by the copy it holds. Windows keeps the region's name beside its short time, and both are read from there, since what Electron reads does not follow a change. The state of an update says which step failed. What the desktop app cannot read stands in the place of the section's rows.
@@ -369,7 +370,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | `percent` | The share from 0 to 100, or null when it is not known |
   | `startedAtMs`, `endedAtMs` | The server's times |
   | `canCancel` | Whether Cancel shows |
-  | `needs` | While `needs-you`: `{"open","paste","show"}`: the page to open, or null; whether the program takes a pasted code; a code the person types on that page, or null. Null in every other state, so a sign-in's page is gone from the job with its end, and it is never logged |
+  | `needs` | While `needs-you`: `{"open","paste","show"}`: the page to open, or null; whether the program takes a pasted code; a code the person types on that page, or null; `"opened":true` when the program opened the page itself, so that no window does; and `"address":true` when what it takes is the address the browser ended on. Null in every other state, so a sign-in's page is gone from the job with its end, and it is never logged |
   | `batch` | For one of several that one press started: `{"id","number","all"}`, which of how many it is (HARNESS-UPDATE-01). Left out for any other |
   | `self` | `true` for one that Trebell Code started by itself (HARNESS-AUTO-01). Its failure stands in its row alone, with no notice |
   | `result`, `error` | At the end: what the action's chapter says of it; or `{"code","message","facts"}`, `code` null when Trebell Code has no words of its own for it, `facts` what its words name (the sizes of "not enough room", for example), left out when they name nothing |
@@ -386,7 +387,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - The page is not scrolled or moved to a job's end once the person has gone on (a scroll, a press or a key since they started it).
   - A clock counts from `startedAtMs` through the server's clock (PRIN-THIN-01).
   - After a reconnect the window reads `GET /api/jobs` once, so an end it missed is said then.
-  - `POST /api/jobs` answers with the job. An id the server does not know is refused with 404 and `"code":"no-job"`; an answer for a job that waits for none, with 409 and `"code":"not-waiting"`; a cancel of one that cannot be stopped, with 409 and `"code":"cannot-cancel"`. A cancel of one that has ended changes nothing.
+  - `POST /api/jobs` answers with the job. An id the server does not know is refused with 404 and `"code":"no-job"`; an answer for a job that waits for none, with 409 and `"code":"not-waiting"`; one the job cannot take, with 400 and a code of its chapter, while it goes on waiting (`wrong-address`, HARNESS-SIGNIN-01); a cancel of one that cannot be stopped, with 409 and `"code":"cannot-cancel"`. A cancel of one that has ended changes nothing.
 - **Example:**
 
   ```

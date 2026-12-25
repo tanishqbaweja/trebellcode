@@ -35,20 +35,14 @@ export function createHarnessJobs({jobs,runtimes,use,platform=process.platform})
   const waiting=({target})=>`Waiting for ${runtimes.nameOf(target.harness)}`;
   // Why it did not work, as the window words it, with what the program said.
   const failure=error=>error instanceof InstallFailure?new JobFailure(error.said??error.message,{code:error.code,facts:error.facts}):error;
-  // What goes on with each profile's program and what waits for it, in the order they go: the profile says the first of them.
-  const going=new Map(),of=id=>going.get(id)??[];
-  const show=instances=>{for(const instance of instances)runtimes.setWork([instance],of(instance.id)[0]?.work??null)};
   // work: install, update or remove. Every profile that runs the program is told of it, and asked again once it ended, however it did.
   function start(instance,work,{step,together,batch=null,self=false,run}){
-    const shared=runtimes.onSameProgram(instance),mine={work,job:null};
-    const job=jobs.start({kind:`harness.${work}`,target:{harness:instance.kind,profile:instance.id},step,canCancel:true,together:[`harness:${instance.kind}`,...together],waiting,batch,self,over:()=>{for(const {id} of shared)going.set(id,of(id).filter(each=>each!==mine));show(shared)},run:async act=>{
+    const shared=runtimes.onSameProgram(instance);let ended;
+    return jobs.start({kind:`harness.${work}`,target:{harness:instance.kind,profile:instance.id},step,canCancel:true,together:[`harness:${instance.kind}`,...together],waiting,batch,self,begun:()=>{ended=runtimes.beginWork(shared,work)},over:()=>ended(),run:async act=>{
       try{return await run(act,shared)}
       catch(error){throw act.signal.aborted?error:failure(error)}
       finally{await runtimes.askAfresh(shared,instance.id)}
     }});
-    // A second press gives the job that goes on already.
-    if(!of(instance.id).some(each=>each.job===job.id)){mine.job=job.id;for(const {id} of shared)going.set(id,[...of(id),mine]);show(shared)}
-    return job;
   }
   /** Installs a harness that is not here, or updates one that is. version: the release to put in place of the newest. self: no person pressed for it. */
   function install(instance,{version=null,batch=null,self=false}={}){

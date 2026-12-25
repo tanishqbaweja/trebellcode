@@ -101,15 +101,18 @@ async function terminate(child, platform) {
   await endProcessTree(child, { platform });
 }
 
-// Starts `codex app-server` on stdio through `spawnAppServer(args)` (local or remote), runs initialize/initialized and
-// account/read, then stops the process tree. Resolves {version, userAgent, account} or rejects with the failure.
-export async function readCodexAccount({ spawnAppServer, clientVersion = TREBELL_VERSION, timeoutMs = CODEX_ACCOUNT_PROBE_TIMEOUT_MS, platform = process.platform } = {}) {
+/**
+ * Runs work with a short `codex app-server` on stdio, which spawnAppServer(args) starts (here or on a host), and stops it with all it started. work
+ * gets the server once it is initialized: request(method, params), heard(method, told) for what it says by itself, and its userAgent. It has
+ * timeoutMs to start and to finish the work, until the work calls takesTime().
+ */
+export async function withCodexAppServer({ spawnAppServer, clientVersion = TREBELL_VERSION, timeoutMs = CODEX_ACCOUNT_PROBE_TIMEOUT_MS, platform = process.platform } = {}, work) {
   if (typeof spawnAppServer !== "function") throw new Error("spawnAppServer is required");
   let child;
   try { child = spawnAppServer(["app-server"]); }
   catch (error) { throw Object.assign(new Error(error?.message || String(error)), { codexSpawnFailed: true }); }
   let buffer = "", stderr = "", timer = null;
-  const pending = new Map();
+  const pending = new Map(), listeners = new Map();
   const failAll = error => {
     for (const { reject } of pending.values()) reject(error);
     pending.clear();
@@ -138,7 +141,8 @@ export async function readCodexAccount({ spawnAppServer, clientVersion = TREBELL
       if (!line) continue;
       let message;
       try { message = JSON.parse(line); } catch { continue; }
-      if (message?.id === undefined || message?.method) continue;
+      if (message?.method) { if (message.id === undefined) listeners.get(message.method)?.(message.params ?? {}); continue; }
+      if (message?.id === undefined) continue;
       const waiter = pending.get(message.id);
       if (!waiter) continue;
       pending.delete(message.id);
@@ -146,29 +150,35 @@ export async function readCodexAccount({ spawnAppServer, clientVersion = TREBELL
       else waiter.resolve(message.result);
     }
   });
-  let nextId = 1, awaiting = null;
+  let nextId = 1, started = false;
   const send = message => child.stdin.write(JSON.stringify(message) + "\n");
   const request = (method, params) => new Promise((resolve, reject) => {
     const id = nextId++;
-    awaiting = method;
     pending.set(id, { resolve, reject });
     try { send({ id, method, params }); } catch (error) { pending.delete(id); reject(error); }
   });
-  const work = (async () => {
+  const working = (async () => {
     const initialize = await request("initialize", { clientInfo: { name: "trebell-code", title: "Trebell Code", version: clientVersion }, capabilities: { experimentalApi: true } });
     send({ method: "initialized" });
-    const account = await request("account/read", {});
-    return { userAgent: initialize?.userAgent || null, version: codexVersionFromUserAgent(initialize?.userAgent), account };
+    started = true;
+    return await work({ request, userAgent: initialize?.userAgent || null, heard: (method, told) => listeners.set(method, told), takesTime: () => clearTimeout(timer) });
   })();
   // Out of time, in words a person reads on the Codex row: whether Codex had started (its initialize answered) and how long it was given.
-  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error(`Codex did not ${awaiting === "account/read" ? "answer" : "start"} within ${waitInWords(timeoutMs)}`), { timedOut: true })), timeoutMs); });
+  const timeout = new Promise((_, reject) => { timer = setTimeout(() => reject(Object.assign(new Error(`Codex did not ${started ? "answer" : "start"} within ${waitInWords(timeoutMs)}`), { timedOut: true })), timeoutMs); });
   try {
-    return await Promise.race([work, timeout, finished]);
+    return await Promise.race([working, timeout, finished]);
   } finally {
     clearTimeout(timer);
-    failAll(new Error("Codex account probe finished"));
+    working.catch(() => {});
+    failAll(new Error("Codex's app-server was stopped"));
     if (!exited) await terminate(child, platform);
     // Wait for the process to go away so its CODEX_HOME files are released before the caller moves on.
     await Promise.race([exit, new Promise(resolve => setTimeout(resolve, 3000).unref?.())]);
   }
+}
+
+// What account/read says in a profile's home, from a short app-server of its own. Resolves {version, userAgent, account} or rejects with
+// the failure.
+export function readCodexAccount(options) {
+  return withCodexAppServer(options, async ({ request, userAgent }) => ({ userAgent, version: codexVersionFromUserAgent(userAgent), account: await request("account/read", {}) }));
 }

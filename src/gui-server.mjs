@@ -65,6 +65,7 @@ import { Jobs, answerJobs } from "./jobs.mjs";
 import { startStorageJob } from "./storage-jobs.mjs";
 import { createHarnessAutoUpdates } from "./harness-auto-updates.mjs";
 import { createHarnessJobs } from "./harness-jobs.mjs";
+import { answerSignIn, createHarnessSignIn } from "./harness-sign-in.mjs";
 import { HARNESS_MODELS, modelsToCome } from "./harness-releases.mjs";
 import { ThreadDatabase } from "./thread-database.mjs";
 import { ensureDocumentText, extractedDocumentText } from "./document-text.mjs";
@@ -523,6 +524,7 @@ const CODEX_SERVER_TURN_METHODS=new Set(["thread/verification/continue","thread/
 const startsCodexTurn=method=>CODEX_TURN_START_METHODS.has(method)||CODEX_SERVER_TURN_METHODS.has(method);
 
 const MOCK_DEFAULT_MODEL="test/coding-fast";
+const ANTIGRAVITY_SIGNING_IN="Antigravity is already signing in, which can take up to 5 minutes. Finish it in the browser page Antigravity opened, or try again once that sign-in has ended.";
 function fakeModels(provider=DEFAULT_MODEL_PROVIDER){
   if(provider==="agentrouter") return ["gpt-5.6-sol","gpt-6-astra","claude-opus-4-8","claude-opus-5","deepseek-v4-flash"];
   if(provider==="justworker") return ["claude-opus-4-8"];
@@ -700,6 +702,7 @@ export function claudeSessionsPlace({homePath=null,configDir=null,environment=nu
   return remote?`${home?home.replace(/[\\/]+$/,"")+"/projects":"~/.claude/projects"} in ${remote.name}`:join(home||join(homedir(),".claude"),"projects");
 }
 // harnessRun: the process runner of the harness checks (AgentRuntimeManager's runFn), which a test gives to count what they start.
+// harnessSignInTimes: how long a sign-in inside the app may take (harness-sign-in.mjs), which a test makes short.
 // pathRefresh: Settings' own listing of the harnesses reads PATH again where installers write it (path-refresh.mjs), in env itself: the
 // desktop app's server, whose env is its own process's, asks for it; a mock or offline server never reads the machine's.
 // stopConfirmMs: how long a Stop waits for the stopped turn to end before it is answered as unanswered, which offers Force stop.
@@ -710,7 +713,7 @@ export function claudeSessionsPlace({homePath=null,configDir=null,environment=nu
 // mockAgentRelay: a mock server attaches its agent relay too, with the mock Native provider, which reaches no network. The new UI's e2e
 // environment asks for it (TREBELL_GUI_MOCK_AGENT_RELAY=1, ui-next/playwright.config.mjs), as the new UI opens the agent socket on its
 // own origin and, with no relay, its handshake hung until the window gave it up. The classic UI's e2e server does not ask for it.
-export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,stopConfirmMs=15_000,retryStallMs=15*60_000,busyWaitsMs=undefined,backgroundClock={},devOrigins=[],mockAgentRelay=env.TREBELL_GUI_MOCK_AGENT_RELAY==="1",pathRefresh=false}={}){
+export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,harnessSignInTimes={},stopConfirmMs=15_000,retryStallMs=15*60_000,busyWaitsMs=undefined,backgroundClock={},devOrigins=[],mockAgentRelay=env.TREBELL_GUI_MOCK_AGENT_RELAY==="1",pathRefresh=false}={}){
   const offlineE2E=env.TREBELL_E2E_OFFLINE==="1"||process.env.TREBELL_E2E_OFFLINE==="1";
   if(offlineE2E&&!mock)throw new Error("Offline browser E2E forbids starting a real Trebell provider or Codex app-server.");
   const fetchImpl=offlineE2E?offlineE2eFetch(fetchFn):fetchFn;
@@ -1453,7 +1456,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     await Promise.all([...codexAppServers.keys()].filter(key=>!key.startsWith("git-text:")&&ids.has(String(codexAppServers.get(key)?.runtimeInstanceId||""))).map(key=>releaseCodexServerKey(key)));
     if(!appServer.idle&&codexAppServers.get(appServer.poolKey)!==appServer){appServer={logs:[],idle:true};appServerStart=null;if(agentRuntimes.activeRuntime()==="codex")await catalogUnlessHeld(catalogAppServer())}
   }
-  // What runs in harness profiles of this computer, for an install, update or removal of their program (harness-jobs.mjs).
+  // What runs in harness profiles of this computer, for an install, update or removal of their program (harness-jobs.mjs) and for their account
+  // (harness-sign-in.mjs).
   const profileIds=instances=>new Set(instances.map(({id})=>String(id)));
   const codexServersOf=ids=>[...codexAppServers].filter(([key,server])=>!key.startsWith("git-text:")&&!server?.environment&&ids.has(String(server?.runtimeInstanceId||""))).map(([key])=>key);
   const harnessUse={
@@ -1473,6 +1477,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(!appServer.idle&&codexAppServers.get(appServer.poolKey)!==appServer){appServer={logs:[],idle:true};appServerStart=null}
       await Promise.all(closes);
     },
+    // Everything in them ends, turns too. Answers how many threads worked.
+    async stop(instances){
+      const ids=[...profileIds(instances)],working=harnessUse.working(instances);
+      await agentRelay?.closeRuntimeSessions?.(null,{instanceIds:ids});await restartCodexProfileServers(ids);return working;
+    },
     async changed(instances){
       const [{kind}]=instances;for(const key of [...harnessCatalogs.keys()])if(JSON.parse(key)[0]===kind)harnessCatalogs.delete(key);
       agentRuntimes.forgetProbes(instances.map(({id})=>id));
@@ -1482,6 +1491,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     },
   };
   const harnessJobs=createHarnessJobs({jobs,runtimes:agentRuntimes,use:harnessUse});
+  const harnessSignIn=createHarnessSignIn({jobs,runtimes:agentRuntimes,use:harnessUse,version:TREBELL_VERSION,serverEnv:env,times:harnessSignInTimes});
   // Harnesses that keep themselves up to date: look() goes through what is newer, after each look for new releases (HARNESS-AUTO-01).
   const harnessAutoUpdates=createHarnessAutoUpdates({runtimes:agentRuntimes,env,update:instance=>jobs.end(harnessJobs.install(instance,{self:true}).id),
     atWork:()=>(agentRelay?.atWorkAnywhere?.()??0)+codexRunningTurns.size+codexUnnamedTurns.size,wanted:()=>state.settings().harnessAutoUpdate===true&&state.settings().backgroundChecks?.harnessVersions!==false,resting:()=>background.resting()});
@@ -2862,6 +2872,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(url.pathname==="/api/agent-runtime-auth"&&req.method==="POST"){
       try{
         const body=await readJsonBody(req),action=String(body.action||"login");
+        // The new UI signs in and out inside the app, on this computer (harness-sign-in.mjs). Antigravity signs in once at a time, whichever UI asked.
+        if(body.job===true||action==="logout"||action==="ways"){
+          if(antigravitySignIn&&agentRuntimes.instances().find(item=>item.id===body.instanceId)?.kind==="antigravity")throw new Error(ANTIGRAVITY_SIGNING_IN);
+          const {status,value}=await answerSignIn(harnessSignIn,agentRuntimes,body);return json(res,status,value);
+        }
         // method: how a profile signs in (Settings' choice: "sign-in", its own login, or "api-key", its vendor's key).
         if(action!=="login"&&action!=="method")throw new Error("Unsupported runtime authentication action");
         if(action==="method"){
@@ -2896,7 +2911,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           // the token it keeps. A sign-in to another method stops the chats open on the one before (the relay's closeRuntimeSessions),
           // and the answer says how many (stoppedChats). One sign-in at a time ("already in progress").
           if(mock)return json(res,200,{ok:true,authenticated:true,auth:{runtime:"antigravity",instanceId:instance.id,methodId:"oauth-personal",methodName:"Log in with Google"},agentSnapshot:await agentRuntimes.snapshot()});
-          if(antigravitySignIn)throw new Error("Antigravity is already signing in, which can take up to 5 minutes. Finish it in the browser page Antigravity opened, or try again once that sign-in has ended.");
+          if(antigravitySignIn||agentRuntimes.workOf(instance)==="signIn")throw new Error(ANTIGRAVITY_SIGNING_IN);
           if(environmentId)throw new Error("Antigravity signs in on this computer only. Choose Local machine in Environments to sign in.");
           const signingIn=antigravitySignIn=signInAntigravityProfile(agentRuntimes,instance,{methodId:typeof body.authMethodId==="string"?body.authMethodId:null,version:TREBELL_VERSION});
           let signed;try{signed=await signingIn}finally{if(antigravitySignIn===signingIn)antigravitySignIn=null}
