@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdir, readFile, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { Connections } from "../src/connection-service.mjs";
 import { ConnectionSecrets } from "../src/connection-secrets.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
@@ -38,6 +39,14 @@ test("CONNECT-KEYS-01 a, CONNECT-SERVER-01, WIRE-CONNECT-01 a and d: a program a
   // The classic UI's entries are the list's view. Removed, its secret goes too.
   assert.deepEqual(settings.mcpServers.map(({runtime,enabled})=>[runtime,enabled]),["native","claude","cursor","grok","antigravity","muse"].map(runtime=>[runtime,true]));
   assert.deepEqual((await w.change({action:"remove",id})).body,{removed:id});assert.deepEqual([(await w.list()).servers,await holding(w.home,SECRET)],[[],[]]);
+});
+
+test("CONNECT-SERVER-01: a program starts in the folder its set-up names, ~ in it for the person's own, and in Trebell Code's where it names none",LONG,async t=>{
+  const w=await world(t),window=await w.open(),startedIn=async folder=>{
+    const file=join(w.root,"in.json"),{command,args}=programDoing("writes",file),{id}=(await w.change({action:"add",server:{name:"files",kind:"program",command,args,...(folder===null?{}:{folder})}})).body.server;
+    await w.told(window,id,"works");const {cwd}=JSON.parse(await readFile(file,"utf8"));await w.change({action:"remove",id});window.frames.length=0;return cwd.toLowerCase();
+  };
+  assert.equal(await startedIn(w.cwd),resolve(w.cwd).toLowerCase());assert.equal(await startedIn("~"),resolve(homedir()).toLowerCase());assert.equal(await startedIn(null),resolve(w.home).toLowerCase());
 });
 
 test("CONNECT-KEYS-01 c: a web service that wants a key says so, a wrong key is refused in its words and not kept, one nobody could test neither, and a right one has it work",LONG,async t=>{
