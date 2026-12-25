@@ -116,7 +116,7 @@ export function HealthList() {
         <ul className={styles.plain}>
           {answer.harnesses.map(entry => {
             const { profile, harness, name, version, state, pid, checkedAtMs, lines, detail } = entry, { words, said } = stateAbout({ ...entry, detail } as unknown as HarnessStatus, name, null);
-            return <Entry key={profile} id={profile} name={harness === "native" ? harnessWords(harness) : name} state={[stateWord({ state }), version, pid === null ? null : t("settings.about.health.process", { number: pid }), looked(checkedAtMs)]} about={words} said={said} lines={lines} notes={notesOf(entry)} data={{ "data-tb-harness": harness, "data-tb-state": state }} />;
+            return <Entry key={profile} id={profile} name={harness === "native" ? harnessWords(harness) : name} state={[stateWord({ state }), version, pid === null ? null : t("settings.about.health.process", { number: String(pid) }), looked(checkedAtMs)]} about={words} said={said} lines={lines} notes={notesOf(entry)} data={{ "data-tb-harness": harness, "data-tb-state": state }} />;
           })}
           <Entry id="provider" name={providerWords(answer.provider.id)} state={[stateWord({ state: answer.provider.state }), looked(answer.provider.checkedAtMs)]} said={answer.provider.detail} lines={answer.harnesses.find(({ harness }) => harness === "native")?.lines ?? []} notes={[t("settings.about.health.native")]} data={{ "data-tb-provider": answer.provider.id, "data-tb-state": answer.provider.state }} />
           <Entry id="trebell" name={t("settings.about.health.trebell")} state={[]} lines={answer.trebell} notes={[]} data={{ "data-tb-harness": "trebell" }} />

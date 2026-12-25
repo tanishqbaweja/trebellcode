@@ -51,6 +51,25 @@ p {
   scrollbar-color: var(--border-strong) transparent;
 }
 
+/* The bars over private details (SETTINGS-PRIVATE-01), which src/private/cover.ts lays over the text itself. The last word of a growing text is
+   not drawn until it is whole. No words show while the search for them is on its way, and a selection leaves the bars as they are. */
+::highlight(tb-cover) {
+  background-color: var(--border-strong);
+  color: transparent;
+}
+
+::highlight(tb-wait) {
+  color: transparent;
+}
+
+:root[data-tb-private] ::selection {
+  background-color: color-mix(in srgb, var(--focus-ring) 35%, transparent);
+}
+
+:root[data-tb-private="starting"] body {
+  visibility: hidden;
+}
+
 /* An appearance change swaps every colour in one frame, with no transition (PRIN-LOOK-01): src/appearance/appearance.ts sets this for
    the two frames of a switch. */
 :root[data-theme-switching] *,

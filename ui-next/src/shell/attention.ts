@@ -1,6 +1,7 @@
 import { alertSettings, readAppSettings } from "../app/app-settings";
 import type { ThreadFeedRecord } from "../protocol/wire";
 import type { TrebellStore } from "../store/store";
+import { forOthers } from "../private/switch";
 import { t } from "../strings/strings";
 import { desktopPart } from "./desktop";
 import { soundFor } from "./sounds";
@@ -41,7 +42,7 @@ async function notify(store: TrebellStore, record: ThreadFeedRecord): Promise<vo
   const current = store.getState().feed.records[record.id];
   if (!current?.attention || current.attention.id !== record.attention?.id || noticeKind(current) !== kind) return;
   const [title, body] = words[kind];
-  const thread = current.title?.trim() || t("sidebar.row.untitled");
+  const thread = await forOthers(current.title?.trim() || t("sidebar.row.untitled"));
   const ended = kind === "finished" || kind === "failed" ? "done" : "waits";
   if (alertSettings.sounds) soundFor(ended, alertSettings.picked[ended]);
   if (!alertSettings.alerts) return;

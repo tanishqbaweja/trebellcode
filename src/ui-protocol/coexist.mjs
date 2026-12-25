@@ -63,4 +63,5 @@ export const nextStorageValues=Object.freeze({
   panel:z.object({state:z.enum(["closed","docked"])}),
   settings:z.object({section:z.string().min(1)}),
   update:z.object({dismissed:z.string().min(1)}),
+  private:z.object({on:z.boolean()}),
 });

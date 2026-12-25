@@ -49,6 +49,11 @@ export const GENERAL: readonly Setting[] = [
     words: "clock 12 hours 24 hours AM PM date region",
   },
   {
+    id: "general.private", name: "settings.general.private", about: "settings.general.private.about", place: "first", came: false, control: { kind: "switch" },
+    read: settings => nextUiOf(settings)["coverPrivate"] === true, change: value => ({ nextUi: { coverPrivate: value === true ? true : null } }),
+    words: "privacy stream record share screen hide mail",
+  },
+  {
     id: "general.continue", name: "settings.general.continue", about: "settings.general.continue.about", place: "first", came: false, control: { kind: "switch" },
     read: settings => settings["continueThreadsAfterRestart"] === true, change: value => ({ continueThreadsAfterRestart: value }),
     words: "resume recover crash reboot",

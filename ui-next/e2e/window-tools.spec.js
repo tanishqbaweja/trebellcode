@@ -270,3 +270,8 @@ test("SETTINGS-ALERTS-01 a, c and d: a turn that finished well calls nobody once
   await setting("alerts.finished").click();await setting("alerts.sounds").click();await expect(setting("alerts.sounds")).toHaveAttribute("aria-checked","false");change("west",{attention:attention("seen","finished")});await page.waitForTimeout(100);
   await page.evaluate(()=>{window.focused=false});change("west",{attention:attention("later","finished")});await expect.poll(()=>notices(page)).toEqual([failed,{id:"later",title:"Turn finished",body:"Thread west finished its turn.",silent:true}]);expect(await played(page)).toEqual(["knock.ogg"]);
 });
+
+test("SETTINGS-PRIVATE-01: while private details are covered an alert has blocks in the place of an address in the thread's title",async({page})=>{
+  const {change}=await open(page,{settings:{nextUi:{coverPrivate:true}}});await expect(page.locator("html")).toHaveAttribute("data-tb-private","true");change("west",{title:"Mail ada@example.com",attention:attention("mail","finished")});
+  await expect.poll(()=>notices(page)).toEqual([{id:"mail",title:"Turn finished",body:"Mail █████ finished its turn.",silent:true}]);
+});

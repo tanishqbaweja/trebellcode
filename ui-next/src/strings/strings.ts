@@ -866,6 +866,8 @@ const STRINGS = {
   "notice.update.action": "Restart to update",
   "notice.update.out": "Trebell Code {version} is out.",
   "notice.update.out.action": "What is new",
+  "palette.cmd.coverPrivate": "Cover private details",
+  "palette.cmd.showPrivate": "Show private details",
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

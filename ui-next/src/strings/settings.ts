@@ -522,4 +522,6 @@ export const SETTINGS_STRINGS = {
   "settings.about.health.harness": "Failed turns of {harness}, and what Trebell Code said of it, show here.",
   "settings.about.health.record": "{harness} keeps its own record in {folder}.",
   "settings.about.health.codex": "What Codex printed goes when Trebell Code ends.",
+  "settings.general.private": "Cover private details",
+  "settings.general.private.about": "Lays a bar over mail and network addresses, keys and sums of money, for when you share your screen. What you copy or send stays the same.",
 } as const satisfies Record<string, StringEntry>;

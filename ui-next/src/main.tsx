@@ -16,11 +16,13 @@ import { startWorkspace } from "./app/Startup";
 import { loadCards, loadThreadScreen } from "./app/thread-screen";
 import { startAppearance } from "./appearance/appearance";
 import { loadMarkdown } from "./markdown/load";
+import { startPrivate } from "./private/switch";
 import { startRouter } from "./router/router";
 import { t } from "./strings/strings";
 
 document.title = t("app.name");
 startAppearance();
+startPrivate();
 startRouter();
 // The Markdown renderer starts loading as the app boots, so it is there before the first reply draws (PERF-P7); so does a thread's
 // screen, so it is there before the first thread opens, and the cards of what a harness asks, which need no more than themselves.

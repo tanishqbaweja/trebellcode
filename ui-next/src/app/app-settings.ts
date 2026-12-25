@@ -3,6 +3,7 @@ import { followLook } from "../appearance/appearance";
 import { isClock, refreshTimes, setClock, setRegion, type Region } from "../format/times";
 import { setCommandRules } from "../keys/commands";
 import { nextUiOf, settingsValues, type Settings } from "../settings/values";
+import { coverPrivate } from "../private/switch";
 import { desktopPart } from "../shell/desktop";
 import { soundsOf } from "../shell/sounds";
 import { LOADING_PICKS, savedKey, savedMap, savedPicksOf, withSaved, type ComposerRuntime, type SavedPicks, type SavedPicksSource } from "../composer/saved-picks";
@@ -191,6 +192,7 @@ export const appSavedPicks: SettingsSource = createSettingsSource(workspaceFetch
   // A pick save answers with the shared settings too.
   followAlerts(settings);
   if (!initial) return;
+  coverPrivate(nextUiOf(settingsValues.store.getState().shown ?? settings)["coverPrivate"] === true);
   // A mode switched while the settings were read counts over what they say.
   followLook(settingsValues.store.getState().shown ?? settings);
   setCommandRules(settings);
@@ -218,7 +220,8 @@ export function watchSettings(): () => void {
     followPanels(settings);
     followAlerts(settings);
     setCommandRules(settings);
-    const { clock } = nextUiOf(settings);
+    const { clock, coverPrivate: covers } = nextUiOf(settings);
+    coverPrivate(covers === true);
     setClock(isClock(clock) ? clock : "computer");
   };
   const stop = settingsValues.store.subscribe(follow);
