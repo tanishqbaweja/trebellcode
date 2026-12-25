@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (S3-10): WIRE-USAGE-02: the feature `usage` is there with `{"records":true}`, for the sums and the latest turns. Its other members come with S3-70 and S3-78.
 - 2026-12-25 (S3-7): WIRE-USAGE-01: `cost` is built, on the frame and on the thread an answer opens, for windows with `phases` alone. A frame of its own says it where it changes with no word on the tokens, `trebell/thread/cost`: as a turn's record stands (Grok Build gives its tokens with its answer, and no usage frame), a price is saved, or records are cleared.
 - 2026-12-25 (S3-9): WIRE-HARNESS-01: a status names the slow action of its program (`work`) and Trebell Code's own copy of it (`copy`). WIRE-JOB-01: a job that one press started with others names its place among them (`batch`).
 - 2026-12-25 (S3-1): WIRE-COEXIST-02: `POST /api/shortcuts` is built (S3-14), and no window sends the whole list of shortcuts any more. The stored look (`trebell-next:appearance`) holds what each mode shows over the look's own colours.
@@ -137,7 +138,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `harnesses` | `trebell/harness/changed`, `trebell/codex/said` (M3) | WIRE-HARNESS-01 | S3-20, S3-34 |
   | `addedHarnesses` | The harnesses the person added: their definitions, profiles and threads, and sends to them (M3) | HARNESS-ADD-01 | S3-35 |
   | `connections` | `trebell/connection/changed` (M3) | WIRE-CONNECT-01 | S3-42 |
-  | `usage` | `trebell/usage/changed` (M3) | WIRE-USAGE-02 | S3-70, S3-78 |
+  | `usage` | `trebell/usage/changed` (M3) | WIRE-USAGE-02 | S3-74, S3-70, S3-78 |
 
 - **States:** classic (before the answer, or a window that never says hello) / timeline (from the answer on, with its features).
 - **Data:** today the relay's `initialize` reads none of its params (`src/agent-relay.mjs:2289`) and `emit` sends one frame to every window (`:1740-1750`); the flag kept per window and the frames shaped per window are S1-6; `serverNowMs` is the server's clock as it answers (S1-6). As of `d6177073`: the hello's params with `answers` (`helloParams`, `src/ui-protocol/hello.mjs:16`), answered and kept with the socket (`answerHello`, `src/window-hello.mjs:27-42`; the relay's hello, `src/agent-relay.mjs:3116-3118`). As of `86814b1f`: the agent socket's features (`AGENT_SOCKET_FEATURES`, `src/window-hello.mjs:17`); each frame shaped for each window by its features (`emit`, `src/agent-relay.mjs:1812-1838`), ids and offsets for a window with `streamIdentity` (`toIdentityWindows`, `:117`), and Native's segments and reasoning items sent only to windows with `segments` (`emitSegment`, `:1842-1845`).
@@ -895,10 +896,15 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - After `{"records":true}` a window reads the sums and the latest turns again while Usage is open, and nothing else. After a reconnect it reads what it shows once.
   - No key, no sign-in and no text of a thread is in any of it.
   - A window that did not take `usage` gets none of this.
-- **Example** (a list for now: with its schemas, S3-70, it moves into a block, which the wire test then checks):
+- **Example:**
+
+  ```
+  ← {"method":"trebell/usage/changed","params":{"records":true}}
+  ```
+
+  The others are a list for now: with their schemas, S3-70, they move into the block, which the wire test checks.
   - `← {"method":"trebell/usage/changed","params":{"account":{"id":"codex-work","harness":"codex","profiles":["codex-work"],"account":{"by":"sign-in","label":"ChatGPT Plus","address":"sam@example.com","organization":null},"maker":"OpenAI","page":"https://chatgpt.com/codex/settings/usage","state":"read","from":"harness","readAtMs":1766550000000,"reading":false,"failure":null,"limits":[{"id":"codex:primary","windowMins":300,"month":false,"money":false,"name":null,"model":null,"usedPercent":65,"amount":null,"startsAtMs":1766543700000,"resetsAtMs":1766561700000,"then":null}],"gateway":null,"stop":null,"credits":{"kind":"none"},"resets":null}}}`
   - `← {"method":"trebell/usage/changed","params":{"gone":"claude-work"}}`
-  - `← {"method":"trebell/usage/changed","params":{"records":true}}`
   - `← {"method":"trebell/usage/changed","params":{"budget":{"amount":50,"currency":"USD","used":40.1,"about":true,"noPrice":0,"startsAtMs":1764527400000,"resetsAtMs":1767205800000,"at":80}}}`
 
 - **Checks:**
@@ -906,7 +912,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - b. Given five turns that end within a second, then a window gets at most two `{"records":true}`.
   - c. Given an account pushed while a read sent before it is on its way, when that read lands with an older `readAtMs`, then the pushed one stays shown.
   - d. Given a classic window, then it gets no frame of this method.
-- **Test hooks:** schema to come with S3-70: `usageChanged`.
+- **Test hooks:** schema `usageChanged`, so far of `records`; the others to come with S3-70.
 - **Sources:** USAGE-LEFT-01; USAGE-WINDOW-01; USAGE-BUDGET-01; WIRE-HELLO-01; `src/window-hello.mjs:17-42`.
 
 ### WIRE-JOB-01 `trebell/job/changed`

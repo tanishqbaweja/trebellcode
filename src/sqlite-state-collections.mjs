@@ -4,7 +4,7 @@ import { dirname,join } from "node:path";
 import { trebellHome } from "./paths.mjs";
 import { writeSubmitReceipt } from "./sqlite-agent-thread-store.mjs";
 import { boundedText, compactThreadSnapshot } from "./thread-snapshot.mjs";
-import { createUsageParts, fillUsageParts, firstUsageAt, pruneUsageKeys, threadUsageParts, usageGroups, usageKeys, usagePartsBehind, usagePartsWriter } from "./usage-parts.mjs";
+import { createUsageParts, fillUsageParts, firstUsageAt, newestUsageEntries, pruneUsageKeys, threadUsageParts, usageEntriesCount, usageGroups, usageKeys, usagePartsBehind, usagePartsWriter } from "./usage-parts.mjs";
 
 const require=createRequire(import.meta.url);
 // usage: how many of its records one answer holds at most. Every record itself is kept (USAGE-HISTORY-01). A Trebell Code from before that keeps
@@ -190,6 +190,8 @@ export class SqliteStateCollections{
   threadParts(threadId){return this.#withDb(db=>threadUsageParts(db,String(threadId)))}
   usageGroups(span){return this.#withDb(db=>usageGroups(db,span))}
   usageKeys(){return this.#withDb(usageKeys)}
+  usageEntriesCount(span){return this.#withDb(db=>usageEntriesCount(db,span))}
+  newestUsageEntries(span){return this.#withDb(db=>newestUsageEntries(db,span))}
   firstUsageAt(){return this.#withDb(firstUsageAt)}
 
   // ---- How long the records are kept

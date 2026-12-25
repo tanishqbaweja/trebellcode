@@ -373,7 +373,7 @@ async function assertNewWindowReadsSegments(t,scenario,golden,fixture){
   assert.ok(feed.length>=1,"the feed's changes of the scenario's threads");
   for(const frame of feed)assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
   assert.deepEqual(raw.frames.filter(isFeedFrame),[],"the classic window gets none of them");
-  assert.deepEqual(hello.result?.features,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses","jobs"],"the new UI's window says hello: "+JSON.stringify(hello));
+  assert.deepEqual(hello.result?.features,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses","jobs","usage"],"the new UI's window says hello: "+JSON.stringify(hello));
   // The reply items the stored thread's final segments hold (WIRE-SEGMENT-03): a final segment that was not replaced names one.
   const stored=fixture({cwd:"/fixture"}),held=new Set(segmentsOf(stored).filter(item=>item.phase==="final"&&!item.superseded&&item.reply).map(item=>item.reply.itemId));
   assert.ok(held.size>=2,"the fixture's final segments hold replies");

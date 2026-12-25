@@ -2234,7 +2234,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // The cost once the turn that runs used so much, as its record will hold it (keepUse), or null while nothing was counted.
   function costSoFar(threadId,turnId,use){
     if(!threadCosts)return null;
-    const thread=threadMetadata(threadId);threadCosts.runs(threadId,turnId,{runtime:thread?.runtime,provider:agentProviderIdentity(thread),model:thread?.model||null,at:now(),cost:null,...use});
+    const thread=threadMetadata(threadId),identity=agentProviderIdentity(thread),native=thread?.runtime==="native";
+    threadCosts.runs(threadId,turnId,{runtime:thread?.runtime,provider:identity,model:thread?.model||null,environmentId:thread?.providerMeta?.environmentId??null,billed:native?"use":sessions.get(threadId)?.__billed??null,profile:native?null:identity,at:now(),cost:null,...use});
     return threadCosts.of(threadId);
   }
   // The speed a model call of Native's ran at, as its provider reported it: fast, or null for any other.
@@ -4702,7 +4703,12 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   return {reset:closeSessions,closeRuntimeSessions,
     /** A price was saved, or usage records went: the windows are told what their threads came to where that is another now. */
-    costsChanged:()=>threadCosts?.changed(),atWorkIn,atWorkAnywhere,workingOn,stopNativeTurns,
+    costsChanged:()=>threadCosts?.changed(),
+    /** What the turns that run used so far, as records of theirs, for Usage. */
+    runningUse:()=>threadCosts?.running()??[],
+    /** What a thread is called, an archived one too, or null once it is gone. */
+    threadTitle:threadId=>threadFeed.title(threadId),
+    atWorkIn,atWorkAnywhere,workingOn,stopNativeTurns,
   // A frame of the server's own for the windows whose hello switched feature on.
   tell:emitFeature,
   // What the server does with a thread by itself asks these (src/automations.mjs). windows: whether a classic window is open on this socket, and one

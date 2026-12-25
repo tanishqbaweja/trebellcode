@@ -51,3 +51,13 @@ export const usageSummaryResult=z.object({
     price:four.extend({by:z.enum(["harness","yours","public"])}).nullable(),countedIn:z.array(name.nullable()),
   })),
 });
+/** GET /api/usage/turns (USAGE-TURNS-01, S3-75): the newest 100, and how many there are. counts: whether a model counts as itself, as another (as) or not at all. */
+export const usageTurnsResult=z.object({all:count,turns:z.array(z.object({
+  id:name,kind:z.enum(["turn","compaction","text"]),threadId:name.nullable(),turnId:name.nullable(),title:z.string().nullable(),atMs:z.number(),place:name,harness:name,profile:name.nullable(),
+  tokens:count,cost:z.object({amount:dollars,about:z.boolean()}),
+  models:z.array(z.object({id:name.nullable(),name:name.nullable(),provider:name.nullable(),tokens:spent,cost:z.object({amount:dollars,about:z.boolean()}),counts:z.enum(["itself","as","not"]),as:name.nullable()})).min(1),
+}))});
+/** POST /api/models-count-as (PROVIDER-SAME-01, S3-66). */
+export const modelsCountAsResult=z.object({modelsCountAs:z.array(z.object({harness:name,provider:name.nullable(),model:name,as:name.nullable()}))});
+/** trebell/usage/changed (WIRE-USAGE-02), as far as it is built: records were kept or went, or what they come to is another now. */
+export const usageChanged=z.object({records:z.literal(true)});

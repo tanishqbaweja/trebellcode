@@ -84,9 +84,11 @@ export function fillUsageParts(db,most){
 /** Lets go of the names no part goes by any more. */
 export const pruneUsageKeys=db=>db.exec("DELETE FROM state_usage_keys WHERE id NOT IN (SELECT DISTINCT key_id FROM state_usage_parts)");
 
-/** A thread's parts, in the order of their turns. */
-export const threadUsageParts=(db,threadId)=>db.prepare(`SELECT p.record_id,p.part,p.at,p.thread_id,p.turn_id,${SUMMED.map(name=>`p.${name}`).join(",")},${KEY.map(name=>`k.${name}`).join(",")}
-  FROM state_usage_parts p JOIN state_usage_keys k ON k.id=p.key_id WHERE p.thread_id=? AND p.outside=0 ORDER BY p.at,p.record_id,p.part`).all(threadId);
+// Parts with what their keys stand for, in the order of their turns.
+const partsWhere=(db,where)=>db.prepare(`SELECT p.record_id,p.part,p.at,p.thread_id,p.turn_id,${SUMMED.map(name=>`p.${name}`).join(",")},${KEY.map(name=>`k.${name}`).join(",")}
+  FROM state_usage_parts p JOIN state_usage_keys k ON k.id=p.key_id WHERE ${where} ORDER BY p.at,p.record_id,p.part`);
+/** A thread's parts. */
+export const threadUsageParts=(db,threadId)=>partsWhere(db,"p.thread_id=? AND p.outside=0").all(threadId);
 
 // A step, a key and what is known of the cost in one number, by which SQLite adds up four times as fast as by several columns.
 const KEYS_MOST=2**22,KNOWN=3;
@@ -107,3 +109,18 @@ export function usageGroups(db,{from,to,step=2**52,offset=0}){
 export const usageKeys=db=>new Map(db.prepare(`SELECT id,${KEY.join(",")} FROM state_usage_keys`).all().map(({id,...key})=>[id,key]));
 /** The time of the first part, or null. */
 export const firstUsageAt=db=>db.prepare("SELECT MIN(at) AS at FROM state_usage_parts").get().at;
+
+const ofKeys=keys=>keys===null?"":` AND key_id IN (${keys.map(Number).filter(Number.isSafeInteger).join(",")||"NULL"})`;
+/** How many turns, compactions and texts there are from one moment until another, each once, of the keys given or of all for null. */
+export const usageEntriesCount=(db,{from,to,keys=null})=>Number(db.prepare(`SELECT SUM(turn) AS n FROM state_usage_parts INDEXED BY state_usage_parts_sums_idx WHERE at>=? AND at<?${ofKeys(keys)}`).get(from,to).n)||0;
+/** The newest of them, so many at most, each as all the parts it has: [[part, ...], ...]. */
+export function newestUsageEntries(db,{from,to,keys=null,most}){
+  const page=db.prepare(`SELECT p.record_id,p.thread_id,p.turn_id FROM (SELECT rowid AS id FROM state_usage_parts INDEXED BY state_usage_parts_sums_idx WHERE at>=? AND at<?${ofKeys(keys)} ORDER BY at DESC LIMIT 300 OFFSET ?) newest JOIN state_usage_parts p ON p.rowid=newest.id ORDER BY p.at DESC`);
+  const byTurn=partsWhere(db,"p.thread_id=? AND p.turn_id=?"),byRecord=partsWhere(db,"p.record_id=?"),found=new Map();
+  for(let past=0;found.size<most;past+=300){
+    const rows=page.all(from,to,past);
+    for(const {record_id:record,thread_id:thread,turn_id:turn} of rows){const name=thread&&turn?`${thread} ${turn}`:record;if(found.size<most&&!found.has(name))found.set(name,thread&&turn?byTurn.all(thread,turn):byRecord.all(record))}
+    if(rows.length<300)break;
+  }
+  return [...found.values()];
+}

@@ -14,6 +14,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-25 (S3-10): PROVIDER-SAME-01: `POST /api/models-count-as` is built (S3-66), with its four refusals. A model that is left out is none that others can count as either.
 - 2026-12-25 (S3-7): PROVIDER-PRICE-01: the list of public prices is there (S3-64), from the makers' pages of this day, each named beside its prices. A fourth length joined the three, 100,000 tokens, from which Claude Haiku 5.5 costs more. A model's first row counts for every day before the next, as its maker's page names no older price; a name a maker took back and answers with a newer model has its price from that day on, and none before it. `turnCost` works out every cost: a long prompt at Fast whose maker names no price for both counts at Fast's, and a cost a harness names in another currency than dollars is not taken for one.
 - 2026-12-25 (S3-7): PROVIDER-PRICE-01: Prices is in the section, after the keys until the settings between them come. A model keeps its place while Settings is open, two of one name show their IDs, and what was typed for a price stays as in any form. Put back and Remove go at once, with Undo.
 - 2026-12-25 (S3-7): PROVIDER-PRICE-01: `GET /api/model-prices` is built, and of S3-61 the part that changes one model's price. A row says besides whether the price is the person's for that very model (`own`), and whether its harness gave one number for the tokens of each turn (`oneNumber`), which no price can turn into a cost: such a model does not stand among those that lack one, and its form says so. `listed` is gone, as nothing in Prices hangs on it. OpenCode says 0 for a model it knows no price of and for one a plan covers, so a price goes before its 0. Finding asks the providers with a key for their lists, and starts no harness. An entry made for a price alone is marked `added: false`, so that a price brings no model into a list.
@@ -513,6 +514,15 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   ← {"modelsCountAs":[{"harness":"codex","provider":null,"model":"gpt-6-luna-preview","as":"gpt-6-luna"}]}
   ← 400 {"error":"gpt-6-luna counts as another model itself.","code":"counts-as-other","field":"as"}
   ```
+
+  It is changed on this route alone (`src/models-count-as.mjs`): `POST /api/settings` leaves it as it is. A refusal names the model as the pickers do.
+
+  | `code` | `field` | When |
+  |---|---|---|
+  | `no-model` | `model` | the entry names no model, or a harness or provider Trebell Code does not know |
+  | `no-target` | `as` | it would count as itself, or as nothing that was named |
+  | `counts-as-other` | `as` | that one counts as another itself, or is left out |
+  | `others-count-as` | `model` | others count as this one already |
 
 - **Rules:**
   - It counts in every total Usage makes, the figures, the chart, the models, the closer look and a budget, for past turns as for new ones. Taking an entry away brings everything back.
