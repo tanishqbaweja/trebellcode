@@ -1,0 +1,32 @@
+/* What is held stands over the settings, a line each. It keeps room for its five lines, so that the settings do not move as they come. */
+.held {
+  display: grid;
+  gap: var(--space-1);
+  align-content: start;
+  min-height: calc(5lh + 4 * var(--space-1));
+  margin-bottom: var(--space-3);
+  color: var(--text-2);
+}
+
+.held ul {
+  display: grid;
+  gap: var(--space-1);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.held li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+.held li > :first-child {
+  color: var(--text);
+}
+
+.last {
+  margin-top: var(--space-4);
+  color: var(--text-2);
+}

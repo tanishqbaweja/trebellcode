@@ -469,6 +469,24 @@ test("REQUEST-PLACE-01: an approval the server asks as a fresh page connects sho
   await expect(card(page,"early")).toHaveText("Allowed once");
 });
 
+test("REQUEST-PLACE-01, LEDGER-PERF-6: a card shows and is answered while its thread's screen still loads, and once the window stands with no code left to load",async({page})=>{
+  const screen=Promise.withResolvers(),{again,send,replies}=await openScript(page),later=/\/assets\/[^/]+\.js$/;
+  again.push(ask("early",approval,{reason:"Run the parser tests",command:"npm test"}));
+  await page.route(/\/assets\/ThreadScreen-[^/]+\.js$/,async route=>{await screen.promise;await route.continue()});
+  try{
+    await page.reload();
+    await expect(card(page,"early")).toHaveAttribute("data-tb-state","waiting");await expect(hook(page,"thread")).toHaveCount(0);
+    await option(page,"early","accept").press("Enter");
+    await expect.poll(()=>replies).toEqual([{connection:1,id:"early",result:{decision:"accept"}}]);
+  }finally{screen.resolve()}
+  await expect(hook(page,"thread")).toBeVisible();await expect(card(page,"early")).toHaveText("Allowed once");
+  // As after an update of Trebell while its window stays open: what is not in by now cannot be had.
+  const asked=[];await page.route(later,route=>{asked.push(route.request().url());return route.abort()});
+  send(ask("late",approval,{reason:"Remove the build",command:"npm run clean"}));
+  await expect(card(page,"late")).toHaveAttribute("data-tb-state","waiting");await option(page,"late","decline").press("Enter");
+  await expect.poll(()=>replies.length).toBe(2);expect([replies[1].id,replies[1].result,asked]).toEqual(["late",{decision:"decline"},[]]);
+});
+
 test("REQUEST-QUESTION-01: answers work before the file helper loads, and a cancelled picker cannot attach to the next question",async({page})=>{
   const start=Promise.withResolvers(),release=Promise.withResolvers(),finished=Promise.withResolvers();
   let loads=0,uploads=0;

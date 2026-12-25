@@ -242,3 +242,14 @@ test("COMPOSER-PICKS-01: with the settings unreadable a pick still shows and goe
   assert.deepEqual(calls.map(call => call.method), ["GET", "GET"]);
   assert.equal(source.get().tiers["native:openai:gpt-6-luna"], "fast");
 });
+
+test("PROVIDER-CHOOSE-01 f: the levels another harness's models were given go along when another provider is picked for Trebell Native, and a pick saved after that keeps them", async () => {
+  const { fetch, calls } = server(), source = createSettingsSource(fetch), read = source.read();
+  calls[0]?.answer(200, { modelProvider: "openai", modelReasoningEfforts: { "claude:openai:opus": "high", "native:openai:gpt-6-luna": "low" }, modelServiceTiers: { "cursor:openai:composer-2": "fast" } });
+  await read;
+  let woken = 0; source.subscribe(() => { woken += 1; });
+  source.moved({ modelProvider: "anthropic", modelReasoningEfforts: { "claude:anthropic:opus": "high", "native:openai:gpt-6-luna": "low" } });
+  assert.deepEqual([source.get().efforts, source.get().tiers, woken], [{ "claude:anthropic:opus": "high", "native:openai:gpt-6-luna": "low" }, { "cursor:openai:composer-2": "fast" }, 1]);
+  source.saveThinking("anthropic", "claude-opus-5-5", "max"); await settled();
+  assert.deepEqual(calls[1]?.body, { modelReasoningEfforts: { "claude:anthropic:opus": "high", "native:openai:gpt-6-luna": "low", "native:anthropic:claude-opus-5-5": "max" } });
+});

@@ -1,11 +1,14 @@
 import { useSyncExternalStore } from "react";
-import { conditionNames, evaluateWhen, KEYBINDING_CONTEXTS, normalizeKeybindingRules, shortcutMatches } from "../../../ui/src/keybindings.js";
+import { conditionNames, evaluateWhen, KEYBINDING_CONTEXTS, shortcutMatches } from "../../../ui/src/keybindings.js";
+import { rulesOf } from "./rules";
 
 // Share the classic's parser and defaults, but only bind commands whose surfaces exist here (KEYS-TABLE-01). Preparing the rules once
 // when the settings arrive keeps plain typing in a field away from the table, including the validation of a person's conditions.
 const COMMANDS = ["newChat", "commandPalette", "projectSearch", "sidebarToggle", "threadStop", "steerQueued", "threadSettle", "threadPin", "threadPrevious", "threadNext", "rightPanelToggle",
   "rightPanelClose", "rightPanelMaximize", "settings", "undoThreadAction", "modelPicker", "cycleAppearance"] as const;
 export type CommandId = (typeof COMMANDS)[number];
+/** Whether the new UI has what a command does. */
+export const hasCommand = (id: string): boolean => (COMMANDS as readonly string[]).includes(id);
 export type KeyContext = Readonly<Record<string, boolean>>;
 
 interface ParsedKey {
@@ -102,7 +105,7 @@ function readable(when: string): boolean {
 
 function prepare(settings: object): Rule[] {
   const rules: Rule[] = [];
-  for (const rule of normalizeKeybindingRules(settings)) {
+  for (const rule of rulesOf(settings as Readonly<Record<string, unknown>>)) {
     const command = COMMANDS.find(id => id === rule.command);
     const parsed = parseKey(rule.key);
     if (command && parsed && !MODIFIER.test(parsed.key) && readable(rule.when)) rules.push({ ...rule, command, parsed });

@@ -21,16 +21,25 @@ export function localeOf(language: string | undefined): string {
   return first?.type === "month" ? "en-US" : "en-GB";
 }
 
+/** The region picked on this computer, and whether its clock has 12 hours: a person can change that alone. */
+export interface Region {
+  readonly locale: string;
+  readonly hour12: boolean;
+}
+
 const DAY = 24 * 60 * 60_000;
 let clock: Clock = "computer";
-let locale = localeOf(typeof navigator === "undefined" ? undefined : navigator.language);
+/** What the desktop app read of it. A browser tab knows its own first language alone. */
+let region: Region | null = null;
+const language = (): string | undefined => region?.locale ?? (typeof navigator === "undefined" ? undefined : navigator.language);
+let locale = localeOf(language());
 let zone = "";
 const formats = new Map<string, Intl.DateTimeFormat>();
 const listeners = new Set<() => void>();
 
 /** Looks again at how this computer writes times: its region and its time zone can change while the app is open. */
 export function refreshTimes(): void {
-  const nextLocale = localeOf(typeof navigator === "undefined" ? undefined : navigator.language);
+  const nextLocale = localeOf(language());
   const nextZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const same = nextLocale === locale && (nextZone === zone || zone === "");
   zone = nextZone;
@@ -44,12 +53,30 @@ function changed(): void {
   for (const listener of [...listeners]) listener();
 }
 
+/** Takes the region the desktop app read. */
+export function setRegion(next: Region): void {
+  const same = region?.hour12 === next.hour12;
+  region = next;
+  refreshTimes();
+  if (!same) changed();
+}
+/** The clock to write with: the person's, or the computer's own where it is not the one its region has. */
+function clockNow(): Clock {
+  if (clock !== "computer" || !region) return clock;
+  const own = new Intl.DateTimeFormat(locale, { hour: "numeric" }).resolvedOptions().hour12 === true;
+  return own === region.hour12 ? "computer" : region.hour12 ? "12h" : "24h";
+}
+
 /** The clock the person picked in Settings. */
 export function setClock(next: Clock): void {
   if (next === clock) return;
   clock = next;
   changed();
 }
+
+/** Whether a region writes 04:52 and not 4:52, which it forgets where a time is asked for by its parts. */
+const leadingNought = (region: string | undefined): boolean =>
+  new Intl.DateTimeFormat(region, { timeStyle: "short" }).formatToParts(new Date(2000, 0, 1, 4)).some(({ type, value }) => type === "hour" && value.length === 2);
 
 // One format is made once for each way of writing: making one takes longer than using it a thousand times. The region's own styles carry its
 // clock, a leading nought and all, so with another clock the time is asked for by its parts.
@@ -59,9 +86,10 @@ function written(at: Date, options: Intl.DateTimeFormatOptions, given?: string):
   if (!format) {
     const { timeStyle, dateStyle, ...parts } = options;
     const timed = timeStyle !== undefined || parts.hour !== undefined;
-    const asked: Intl.DateTimeFormatOptions = !timed || clock === "computer" ? options : {
+    const shown = given === undefined ? clockNow() : clock;
+    const asked: Intl.DateTimeFormatOptions = !timed || shown === "computer" ? (parts.hour === undefined ? options : { ...options, hour: leadingNought(given ?? locale) ? "2-digit" : "numeric" }) : {
       ...(dateStyle ? { day: "numeric", month: "short", year: "numeric" } : {}), ...parts, minute: "2-digit",
-      ...(clock === "12h" ? { hour: "numeric", hourCycle: "h12" } : { hour: "2-digit", hourCycle: "h23" }),
+      ...(shown === "12h" ? { hour: "numeric", hourCycle: "h12" } : { hour: "2-digit", hourCycle: "h23" }),
     };
     formats.set(key, (format = new Intl.DateTimeFormat(given ?? locale, asked)));
   }
@@ -74,6 +102,8 @@ export interface Times {
   readonly clock: (atMs: number) => string;
   /** 24 Dec 2026, 17:46, for a tooltip. */
   readonly full: (atMs: number) => string;
+  /** 24 Dec, 17:46:09, for a line of a log: only there a time has seconds. */
+  readonly log: (atMs: number) => string;
   /** Thu, 24 Dec. */
   readonly day: (atMs: number) => string;
   /** A date as a list shows it: the day and the month, and the year when it is not this year's. */
@@ -87,6 +117,7 @@ export interface Times {
 export const timesIn = (given?: string): Times => ({
   clock: atMs => written(new Date(atMs), { timeStyle: "short" }, given),
   full: atMs => written(new Date(atMs), { dateStyle: "medium", timeStyle: "short" }, given),
+  log: atMs => written(new Date(atMs), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }, given),
   day: atMs => written(new Date(atMs), { weekday: "short", day: "numeric", month: "short" }, given),
   date: (atMs, nowMs) => {
     const at = new Date(atMs);

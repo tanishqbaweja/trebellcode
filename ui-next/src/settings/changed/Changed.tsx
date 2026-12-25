@@ -15,7 +15,7 @@ import styles from "../SettingsBody.module.css";
 // in Projects. What the person filled in, such as keys, servers and models, is no change and is never emptied by it.
 
 const changedOnes = (values: Settings): readonly ValueSetting[] => present(SETTINGS, values).filter((setting): setting is ValueSetting => !isOwn(setting) && isChanged(setting, values));
-const putBack = (settings: readonly ValueSetting[]): void => settingsValues.saveAll(settings.map(setting => ({ id: setting.id, patch: setting.change(setting.came), name: setting.name, named: setting.named })));
+const putBack = (settings: readonly ValueSetting[]): void => settingsValues.saveAll(settings.map(setting => ({ id: setting.id, patch: setting.change(setting.came), name: setting.name, named: setting.named, alone: setting.alone })));
 
 /** The rail's foot: how many settings are not as they came. */
 export function ChangedFoot({ open, onOpen }: { readonly open: boolean; readonly onOpen: () => void }) {
@@ -70,8 +70,8 @@ function ChangedItem({ setting, values, onGone }: { readonly setting: ValueSetti
     <li className={styles.row} data-tb="settings.changedItem" data-tb-setting={rowName(setting)} data-tb-harness={setting.of} data-tb-id={id}>
       <div className={styles.words}>
         <button type="button" className={styles.link} onClick={pressOnce(() => showSection(sectionOf(id), { setting: id, focus: true }))}>{nameOf(setting)}</button>
-        <p>{t("settings.changed.now", { value: valueWords(setting, setting.read(values)) })}</p>
-        <p>{t("settings.changed.came", { value: valueWords(setting, came) })}</p>
+        <p>{t("settings.changed.now", { value: valueWords(setting, setting.read(values), values) })}</p>
+        <p>{t("settings.changed.came", { value: valueWords(setting, came, values) })}</p>
       </div>
       <div className={styles.control}>
         <button type="button" className={styles.back} data-tb="settings.putBack" onClick={pressOnce(() => { onGone(); putBack([setting]); })}>{t("action.putBack")}</button>

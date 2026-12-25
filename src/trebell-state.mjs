@@ -1,5 +1,5 @@
 import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { trebellHome } from "./paths.mjs";
@@ -14,7 +14,8 @@ import { normalizeRuntimeModelServiceTier } from "./model-service-tier.mjs";
 import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT, normalizeModelOptionSettings } from "./model-options.mjs";
 import { harnessTurnOptions } from "./turn-start-params.mjs";
 import { DEFAULT_MODEL_PROVIDER, normalizeProviderId } from "./provider-manager.mjs";
-import { harnessList, keptSettings, SettingNotSaved } from "./new-settings.mjs";
+import { harnessList, keptSettings, keptThemes, NEW_SETTINGS, SettingNotSaved } from "./new-settings.mjs";
+import { toolsOff } from "./tool-switches.mjs";
 import { isRetiredProviderSelection, migrateLegacyProjectSettings, migrateLegacyProviderSettings, migrateLegacyQueueItems } from "./legacy-provider-migration.mjs";
 
 const DEFAULT_STATE = Object.freeze({
@@ -128,6 +129,8 @@ function normalizePullRequestViewedFiles(value){
   return out;
 }
 function normalizeEnvironmentId(value){const text=String(value??"").trim();return text||null}
+// A folder as two spellings of it compare: Git writes this computer's with forward slashes, and Windows reads its names in any case.
+const folderOf=(path,environmentId)=>environmentId?String(path).replace(/\\/g,"/").replace(/(.)\/+$/,"$1"):process.platform==="win32"?resolve(String(path)).toLowerCase():resolve(String(path));
 function normalizeCloneJob(value){
   if(!value||typeof value!=="object")return null;
   const status=["running","cancelling","completed","failed","cancelled"].includes(String(value.status))?String(value.status):"failed";
@@ -151,6 +154,8 @@ export const PROJECT_SCOPED_SETTING_KEYS=Object.freeze([
   "sourceControlCustomInstructions",
   "sourceControlFollowTemplates",
   "harnessesOff",
+  "agentBrowser",
+  "agentComputer",
 ]);
 function normalizeScopedSetting(key,value){
   if(key==="defaultModel"){const text=String(value??"").trim();return text||null}
@@ -165,6 +170,7 @@ function normalizeScopedSetting(key,value){
   if(key==="sourceControlFollowTemplates")return value!==false;
   if(key==="autoPull")return Boolean(value);
   if(key==="harnessesOff")return harnessList(value);
+  if(key==="agentBrowser"||key==="agentComputer")return value!==false;
   return undefined;
 }
 function normalizeScopedObject(value={}){
@@ -303,12 +309,23 @@ export class TrebellStateStore {
       sourceControlCustomInstructions:normalizeScopedSetting("sourceControlCustomInstructions",this.state.settings.sourceControlCustomInstructions),
       sourceControlFollowTemplates:normalizeScopedSetting("sourceControlFollowTemplates",this.state.settings.sourceControlFollowTemplates),
       harnessesOff:normalizeScopedSetting("harnessesOff",this.state.settings.harnessesOff),
+      agentBrowser:normalizeScopedSetting("agentBrowser",this.state.settings.agentBrowser),
+      agentComputer:normalizeScopedSetting("agentComputer",this.state.settings.agentComputer),
     };
     const id=normalizeEnvironmentId(environmentId);if(!id)return clone(base);
     return {...clone(base),...clone(this.state.settings.environmentDefaults?.[id]||{})};
   }
   /** The harnesses that are off for new threads of a project, or of a General chat with no path (HARNESS-USE-01). */
   harnessesOffIn({path=null,environmentId=null}={}){return (path?this.projectSettings(path,environmentId).effective:this.environmentDefaults(environmentId)).harnessesOff}
+  /**
+   * The groups of Trebell's own tools that agents are kept from in a folder, or in a General chat with no path (SETTINGS-ACCESS-01). A worktree
+   * Trebell made goes by the project it was made from: it holds that project's settings as they were then.
+   */
+  toolsOffIn({path=null,environmentId=null}={}){
+    const id=normalizeEnvironmentId(environmentId),at=folder=>folder?this.state.projects.find(project=>normalizeEnvironmentId(project.environmentId)===id&&folderOf(project.path,id)===folderOf(folder,id)):undefined;
+    const here=at(path),project=at(here?.managedWorktree?.root)??here;
+    return toolsOff(project?this.projectSettings(project.path,id).effective:this.environmentDefaults(id));
+  }
   projectSettings(path,environmentId=null){
     const project=this.project(path,environmentId);const defaults=this.environmentDefaults(environmentId);const overrides={...(project?.settingsOverrides||{})};
     if(project){
@@ -325,7 +342,7 @@ export class TrebellStateStore {
     if(!id){
       const direct={};
       for(const [key,value] of Object.entries(clean))direct[key==="defaultWorkspaceMode"?"defaultWorkspaceMode":key]=value;
-      for(const key of resetKeys||[])if(PROJECT_SCOPED_SETTING_KEYS.includes(key))direct[key]=clone(DEFAULT_STATE.settings[key==="defaultWorkspaceMode"?"defaultWorkspaceMode":key]);
+      for(const key of resetKeys||[])if(PROJECT_SCOPED_SETTING_KEYS.includes(key))direct[key]=clone(Object.hasOwn(NEW_SETTINGS,key)?NEW_SETTINGS[key].came:DEFAULT_STATE.settings[key]);
       return this.updateSettings(direct);
     }
     const all={...(this.state.settings.environmentDefaults||{})};const current={...(all[id]||{})};
@@ -423,6 +440,7 @@ export class TrebellStateStore {
       patch={...patch,modelServiceTiers:normalized};
     }
     if("modelOptionValues" in patch)patch={...patch,modelOptionValues:normalizeModelOptionSettings(patch.modelOptionValues)};
+    if("customThemes" in patch)patch={...patch,customThemes:keptThemes(patch.customThemes,this.state.settings.customThemes)};
     if("panelAnimationMs" in patch){const value=Math.round(Number(patch.panelAnimationMs)||0);patch={...patch,panelAnimationMs:Math.max(0,Math.min(400,value))}}
     // What cannot be written is not kept either, or the server would work with values that are gone at its next start.
     const held=this.state.settings;this.state.settings={...held,...patch};

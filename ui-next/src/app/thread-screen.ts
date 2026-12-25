@@ -4,3 +4,5 @@
 
 /** Loads the thread's screen; every call after the first is given the same module. */
 export const loadThreadScreen = () => import("../screens/ThreadScreen");
+/** Loads the cards of what a harness asks, which the thread's route shows until that screen is in. */
+export const loadCards = () => import("../requests/RequestView");

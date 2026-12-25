@@ -56,6 +56,8 @@ export interface TurnRecord {
   readonly retries?: readonly TurnRetry[];
   /** The turn failed for want of room, and its harness went on by itself in the turn after it (WIRE-LIMIT-01). */
   readonly wentOn?: boolean;
+  /** How many of its steps the rule of Storage deleted, and when (SETTINGS-STORAGE-01). */
+  readonly stepsRemoved?: { readonly count: number; readonly atMs: number };
   /** What the turn did to files (WIRE-CHANGES-01), once it ended; null or absent for one that changed none. */
   readonly changes?: TurnChanges | null;
 }

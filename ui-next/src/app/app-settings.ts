@@ -1,8 +1,11 @@
 import { workspaceFetch } from "./startup-reads";
-import { applySettingsMode } from "../appearance/appearance";
-import { isClock, refreshTimes, setClock } from "../format/times";
+import { followLook } from "../appearance/appearance";
+import { isClock, refreshTimes, setClock, setRegion, type Region } from "../format/times";
 import { setCommandRules } from "../keys/commands";
-import { nextUiOf, settingsValues } from "../settings/values";
+import { nextUiOf, settingsValues, type Settings } from "../settings/values";
+import { coverPrivate } from "../private/switch";
+import { desktopPart } from "../shell/desktop";
+import { soundsOf } from "../shell/sounds";
 import { LOADING_PICKS, savedKey, savedMap, savedPicksOf, withSaved, type ComposerRuntime, type SavedPicks, type SavedPicksSource } from "../composer/saved-picks";
 
 // Thinking and Speed saves still post one map in the classic shape (WIRE-COEXIST-02). Only the model keys in the header
@@ -21,6 +24,8 @@ export interface SettingsSource extends SavedPicksSource {
   read(): Promise<void>;
   /** Takes what the settings say now of what a send goes with, but for the picks this source keeps itself. */
   follow(settings: unknown): void;
+  /** Takes the picks as a pick of another provider for Trebell Native moved them: the other harnesses' stand under its name from then on. */
+  moved(settings: unknown): void;
   saveOption(model: string, option: string, value: string | null): void;
 }
 
@@ -125,6 +130,12 @@ export function createSettingsSource(fetchSettings: Fetch, onSettings?: (setting
       read = { ...savedPicksOf(settings), efforts, tiers, ...(held ? { options: held } : {}) };
       update();
     },
+    moved: settings => {
+      if (read.state !== "ready" || !settings || typeof settings !== "object") return;
+      const now = savedPicksOf({ ...settings });
+      read = { ...read, ...("modelReasoningEfforts" in settings ? { efforts: now.efforts } : {}), ...("modelServiceTiers" in settings ? { tiers: now.tiers } : {}), ...(now.options ? { options: now.options } : {}) };
+      update();
+    },
     get: () => shown,
     subscribe: listener => {
       listeners.add(listener);
@@ -163,8 +174,14 @@ export function createSettingsSource(fetchSettings: Fetch, onSettings?: (setting
   };
 }
 
-/** Do not notify until the settings read tells us the person has not turned notifications off. */
-export let notificationSettings = { enabled: false, sound: false };
+/** What calls the person while they are elsewhere (SETTINGS-ALERTS-01). Nothing does until the settings say that they have not switched it off. */
+export let alertSettings = { alerts: false, sounds: false, finished: true, picked: soundsOf({}) };
+let alertsBy: Settings = {};
+/** Takes what these settings say of it. What an answer leaves out stays: a save elsewhere cannot undo a choice to mute. */
+function followAlerts(settings: Settings): void {
+  alertsBy = { ...alertsBy, ...Object.fromEntries(Object.entries(settings).filter(([key]) => ["notifications", "notificationSound", "nextUi"].includes(key))) };
+  alertSettings = { alerts: alertsBy["notifications"] !== false, sounds: alertsBy["notificationSound"] === true, finished: nextUiOf(alertsBy)["alertFinished"] !== false, picked: soundsOf(alertsBy) };
+}
 
 // The read the app starts with goes out before anything can be changed here.
 const firstRead = settingsValues.reading();
@@ -172,20 +189,21 @@ const firstRead = settingsValues.reading();
 /** The app's saved picks, read and written through the server's settings. */
 export const appSavedPicks: SettingsSource = createSettingsSource(workspaceFetch, (settings, initial) => {
   if (initial) firstRead(settings);
-  // A pick save answers with the shared settings too. A missing field on a save cannot undo a choice to mute notices.
-  notificationSettings = {
-    enabled: initial || "notifications" in settings ? settings["notifications"] !== false : notificationSettings.enabled,
-    sound: initial || "notificationSound" in settings ? settings["notificationSound"] === true : notificationSettings.sound,
-  };
+  // A pick save answers with the shared settings too.
+  followAlerts(settings);
   if (!initial) return;
-  applySettingsMode(settings["appearanceMode"]);
+  coverPrivate(nextUiOf(settingsValues.store.getState().shown ?? settings)["coverPrivate"] === true);
+  // A mode switched while the settings were read counts over what they say.
+  followLook(settingsValues.store.getState().shown ?? settings);
   setCommandRules(settings);
-  const duration = settings["panelAnimationMs"];
-  if (typeof duration === "number") panelAnimationMs = Math.max(0, Math.min(400, duration));
+  followPanels(settings);
 });
 
 /** The composer's move to the dock uses the panel timing from the same settings read, at once by default. */
 export let panelAnimationMs = 0;
+function followPanels({ panelAnimationMs: duration }: Readonly<Record<string, unknown>>): void {
+  if (typeof duration === "number") panelAnimationMs = Math.max(0, Math.min(400, duration));
+}
 
 /**
  * Follows the settings for as long as the shell shows: what a change of them alters outside Settings, and a change another window made, which
@@ -198,8 +216,12 @@ export function watchSettings(): () => void {
     if (settings === held || settings === null) return;
     held = settings;
     appSavedPicks.follow(settings);
+    followLook(settings);
+    followPanels(settings);
+    followAlerts(settings);
     setCommandRules(settings);
-    const { clock } = nextUiOf(settings);
+    const { clock, coverPrivate: covers } = nextUiOf(settings);
+    coverPrivate(covers === true);
     setClock(isClock(clock) ? clock : "computer");
   };
   const stop = settingsValues.store.subscribe(follow);
@@ -208,7 +230,12 @@ export function watchSettings(): () => void {
     void settingsValues.refresh();
   };
   window.addEventListener("focus", focused);
+  // The desktop app reads the region of the computer itself, and tells of a change while the window stays in front.
+  const region = desktopPart<{ get(): Promise<Region>; onChanged(changed: (region: Region) => void): () => void }>("region");
+  void region?.get().then(setRegion, () => {});
+  const stopRegion = region?.onChanged(setRegion);
   return () => {
+    stopRegion?.();
     stop();
     window.removeEventListener("focus", focused);
   };

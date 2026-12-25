@@ -11,6 +11,7 @@ import { t, type StringId } from "../strings/strings";
 import { ConversationRowView, ConversationScopeContext, type ConversationScope } from "./ConversationRow";
 import { estimateRow, laneWidth } from "./estimate";
 import { openAtOf, visibilityOf } from "../settings/next-ui";
+import { useReading } from "../shell/lane";
 import { settingsValues, useSettings } from "../settings/values";
 import { keptPlace, lastMessagePlace, openingPlace } from "./opening";
 import { threadRowsSelector, type ConversationRow } from "./rows";
@@ -91,9 +92,13 @@ function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = c
   const scope = useMemo<ConversationScope>(() => ({ store, threadId, breaks, onDraw, onParse, onForceStop, onCompose }), [store, threadId, breaks, onDraw, onParse, onForceStop, onCompose]);
   // The lane's width: the reading width until the list is laid out, then as wide as the list allows. A new width is a new estimate
   // function, with which the list estimates again the rows it has not measured.
-  const [lane, setLane] = useState(() => laneWidth(0));
-  const onWidth = useCallback((width: number) => setLane(laneWidth(width)), []);
-  const estimate = useMemo(() => (row: ConversationRow) => estimateRow(row, store.getState(), lane), [store, lane]);
+  // So is a new look: a wider lane, larger text or closer lines (SETTINGS-TYPE-01).
+  const [listPx, onWidth] = useState(0);
+  const look = useReading();
+  const estimate = useMemo(() => {
+    const lane = laneWidth(listPx, look.widest);
+    return (row: ConversationRow) => (row.kind === "text" || row.kind === "message" ? estimateRow(row, store.getState(), lane / look.size) * look.size * look.line : estimateRow(row, store.getState(), lane));
+  }, [store, listPx, look]);
   const own = useRef<VirtualListHandle | null>(null);
   const list = handle ?? own;
   // The rows of this drawing, for the list's reports about it, which come before this component's own effects run.

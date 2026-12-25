@@ -20,11 +20,16 @@ import {
 } from "./workspace.mjs";
 import { spawn } from "node:child_process";
 import { codexBin, codexHome, packageRoot, trebellHome } from "./paths.mjs";
+import { createAbout } from "./about-service.mjs";
+import { createReleaseCheck } from "./release-notes.mjs";
 import { settingsSources } from "./settings-sources.mjs";
+import { createTurnTools, threadStartWithout } from "./tool-switches.mjs";
 import { stateFileUnreadableMessage, TrebellStateStore } from "./trebell-state.mjs";
 import { CheckpointService } from "./checkpoint-service.mjs";
 import { TerminalManager } from "./terminal-manager.mjs";
 import { EnvironmentManager, remoteTransportEnvironment } from "./environment-manager.mjs";
+import { withShortcuts } from "./shortcuts.mjs";
+import { fetchThemes, searchThemes } from "./theme-library.mjs";
 import { interactiveTerminalCommand } from "./terminal-command.mjs";
 import { startRemoteAppServer } from "./environment-app-server.mjs";
 import { DEFAULT_MODEL_PROVIDER, MODEL_PROVIDERS, ProviderManager, normalizeProviderId } from "./provider-manager.mjs";
@@ -35,7 +40,8 @@ import { withCustomModels } from "./custom-model-catalog.mjs";
 import { AgentRuntimeManager, normalizeAgentRuntime } from "./agent-runtime-manager.mjs";
 import { ANTIGRAVITY_API_KEY_METHOD, prepareAntigravityHome, signInAntigravityProfile } from "./antigravity-auth.mjs";
 import { codexSkillIn, createHarnessSkills } from "./harness-skills.mjs";
-import { HARNESS_KEY_VARIABLES, harnessAuthMethod } from "./harness-auth.mjs";
+import { keyRefusal, pickOfProvider, profilesOnKey } from "./provider-answers.mjs";
+import { harnessAuthMethod } from "./harness-auth.mjs";
 import { migrateHarnessSecrets } from "./legacy-harness-key-migration.mjs";
 import { AgentThreadStore } from "./agent-thread-store.mjs";
 import { importClaudeHistory, publicHistoryCandidate, scanLocalAgentHistory } from "./agent-history-import.mjs";
@@ -125,6 +131,7 @@ import {
 } from "./source-control-service.mjs";
 import { prViewedKey, updateViewedRecord, viewedStates } from "./pr-viewed-state.mjs";
 import { buildPullRequestLink, linkedPullRequestTerminalStatus, normalizePullRequestIdentity, parsePullRequestUrl, pullRequestForBranch, pullRequestIdentityKey } from "./pr-link-utils.mjs";
+import { branchReviewEvery, createBackgroundChecks, linkedPullRequestsDue } from "./background-checks.mjs";
 import { createBranchPullRequestSweep } from "./branch-pull-request-sweep.mjs";
 import { commitSubjectIn } from "./commit-subject.mjs";
 import { CODEX_SOCKET_FEATURES, answerHello } from "./window-hello.mjs";
@@ -696,7 +703,7 @@ export function claudeSessionsPlace({homePath=null,configDir=null,environment=nu
 // mockAgentRelay: a mock server attaches its agent relay too, with the mock Native provider, which reaches no network. The new UI's e2e
 // environment asks for it (TREBELL_GUI_MOCK_AGENT_RELAY=1, ui-next/playwright.config.mjs), as the new UI opens the agent socket on its
 // own origin and, with no relay, its handshake hung until the window gave it up. The classic UI's e2e server does not ask for it.
-export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,stopConfirmMs=15_000,retryStallMs=15*60_000,busyWaitsMs=undefined,devOrigins=[],mockAgentRelay=env.TREBELL_GUI_MOCK_AGENT_RELAY==="1",pathRefresh=false}={}){
+export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,stopConfirmMs=15_000,retryStallMs=15*60_000,busyWaitsMs=undefined,backgroundClock={},devOrigins=[],mockAgentRelay=env.TREBELL_GUI_MOCK_AGENT_RELAY==="1",pathRefresh=false}={}){
   const offlineE2E=env.TREBELL_E2E_OFFLINE==="1"||process.env.TREBELL_E2E_OFFLINE==="1";
   if(offlineE2E&&!mock)throw new Error("Offline browser E2E forbids starting a real Trebell provider or Codex app-server.");
   const fetchImpl=offlineE2E?offlineE2eFetch(fetchFn):fetchFn;
@@ -707,6 +714,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const nextDist=String(env.TREBELL_UI_NEXT_DIST||"").trim()?resolve(String(env.TREBELL_UI_NEXT_DIST).trim()):resolve(packageRoot,"ui-next","dist");
   // The server keeps one sqlite connection for its state (closed in close()) instead of opening one per read or write.
   const state=new TrebellStateStore(env,{keepConnection:true});
+  const checkReleases=createReleaseCheck({current:TREBELL_VERSION,fetchImpl});
+  // What Trebell looks at by itself, at the person's pace, and never while they want it to rest (SETTINGS-BACKGROUND-01).
+  const background=createBackgroundChecks({settings:()=>state.settings(),log:(name,error)=>says(name,error?.message||String(error)),...backgroundClock});
   // After the settings migration above: delete what retired model providers left under the Trebell home.
   removeRetiredProviderData(env,{log:message=>console.error(message)});
   const eventJournal=new EventJournal(env);
@@ -769,7 +779,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       enabled:profile?.enabled!==false,
     }:{id:null,name:"Local machine",type:"local"},effectiveSettings:state.projectSettings(project.path,project.environmentId).effective};
   }
-  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{}),nativeState:()=>({ready:providerReady(),provider:selectedProvider})});
+  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,releasesAge:()=>background.age("harnessVersions"),...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{}),nativeState:()=>({ready:providerReady(),provider:selectedProvider,refused:nativeRefusal()})});
   // Settings' Antigravity sign-in that runs, whichever window asked: one at a time (/api/agent-runtime-auth).
   let antigravitySignIn=null;
   const codexThreadModels=new Map();
@@ -787,6 +797,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   let selectedAgentRuntime=normalizeAgentRuntime(state.settings().agentRuntime);
   if(state.settings().agentRuntime!==selectedAgentRuntime) state.updateSettings({agentRuntime:selectedAgentRuntime,agentRuntimeInstanceId:`${selectedAgentRuntime}-default`});
   let selectedProvider=normalizeProviderId(state.settings().modelProvider);
+  // What the provider picked for Trebell Native said as it refused the saved key, or null. A window that asked for harnesses is told as that,
+  // the provider or whether there is a key changes (WIRE-HARNESS-01).
+  function nativeRefusal(){const test=providers.keyTest(selectedProvider);return test?.ok===false?test.reason||`HTTP ${test.status}`:null}
+  const nativeStands=()=>JSON.stringify([selectedProvider,providerReady(),nativeRefusal()]);
+  let nativeTold=nativeStands();
+  function tellNative(){const now=nativeStands();if(now===nativeTold)return;nativeTold=now;agentRuntimes.nativeChanged()}
+  providers.onKey=tellNative;
   if(state.settings().modelProvider!==selectedProvider) state.updateSettings({modelProvider:selectedProvider});
   // A model whose list names no window is not asked again before each of its turns (native-context-windows.mjs).
   const nativeWindows=nativeContextWindows({models:provider=>mock?{metadata:[]}:providers.models(provider)});
@@ -796,6 +813,18 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // What the harness relay says of the harnesses it runs (Claude Code, Trebell Native and the others), kept apart from the Codex
   // app-server's output, which goes with its process.
   const relayLog=[];
+  // What Trebell Code itself has to say of its own work, by the part that says it. The classic UI shows it among the lines of Codex's
+  // app-server, and About keeps it also while there is none (SETTINGS-REPORT-01).
+  const ownLog=[];
+  function says(stream,message){
+    const line={at:Date.now(),stream,text:safeLogText(String(message).replace(/\n*$/,"\n"))};
+    ownLog.push(line);if(ownLog.length>250)ownLog.splice(0,ownLog.length-250);
+    appServer?.logs?.push(line);
+  }
+  // A line of a log as the person reads it: without secrets, and with their home folder as ~.
+  const hideHomes=text=>redactSecretText(text,{environment:env,redactHomes:true,forPeople:true});
+  /** The names every person's harnesses have, which name nobody. */
+  const harnessNames=new Set(["Codex","Claude Code","Cursor","Grok Build","OpenCode","Antigravity","Muse Code","Trebell Native","Local machine"]);
   // Settings' runtime log for a harness other than Codex: what the relay said, and each failure its turns reported (the error words
   // the conversation showed), by the harness's name, with a note of what the log holds and where the harness keeps its own record.
   function runtimeLogFor(instance){
@@ -1087,7 +1116,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     return items;
   }
   const syncBranchPullRequests=createBranchPullRequestSweep({
-    state,pullRequestForBranch,inEnvironment:inSourceControlEnvironment,repositoryIdentity:sourceControlRepositoryIdentity,listPullRequests,
+    state,intervalOf:meta=>branchReviewEvery(meta,background.every),pullRequestForBranch,inEnvironment:inSourceControlEnvironment,repositoryIdentity:sourceControlRepositoryIdentity,listPullRequests,
   });
   function remoteEnvironmentProfile(environmentId){
     const profile=environmentId?environments.get(environmentId):null;
@@ -1268,7 +1297,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const storageCleanup=new StorageCleanupService({state,env,terminals,worktreeCleanup,database:threadDatabase,threads:agentThreads,
     // Old steps are never taken from a pinned thread, nor from one whose turn runs.
     spared:threadId=>Boolean(agentRelay)&&(agentRelay.section(threadId)==="Pinned"||agentRelay.running(threadId)),log:message=>{cleanupLogs.push({at:Date.now(),stream:"storage-cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
-  const cloneJobs=new CloneJobService({state,environments,env,log:message=>appServer?.logs?.push({at:Date.now(),stream:"clone",text:safeLogText(String(message)+"\n")})});
+  const cloneJobs=new CloneJobService({state,environments,env,log:message=>says("clone",message)});
   await cloneJobs.recoverInterrupted();
   const codexAppServers=new Map(),codexAppServerStarts=new Map(),codexThreadServerKeys=new Map(),codexThreadReleases=new Map();
   // "Allow session" on a Codex approval, by thread and permission mode (codex-session-approvals.mjs): a thread's session that ends (it
@@ -1405,6 +1434,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(!appServer.idle&&codexAppServers.get(appServer.poolKey)!==appServer){appServer={logs:[],idle:true};appServerStart=null}
     if(appServer.idle&&(mock||agentRuntimes.activeRuntime()==="codex"))await catalogUnlessHeld(catalogAppServer());
     return stopped;
+  }
+  // The same for a change that ends no turn that runs (a new key): an app-server that works stops once its last turn has ended, and the
+  // next message starts another (codexHeldReleases).
+  async function renewCodexProfileServers(instanceIds){
+    const ids=new Set([...instanceIds||[]].map(String));if(!ids.size)return;
+    await Promise.all([...codexAppServers.keys()].filter(key=>!key.startsWith("git-text:")&&ids.has(String(codexAppServers.get(key)?.runtimeInstanceId||""))).map(key=>releaseCodexServerKey(key)));
+    if(!appServer.idle&&codexAppServers.get(appServer.poolKey)!==appServer){appServer={logs:[],idle:true};appServerStart=null;if(agentRuntimes.activeRuntime()==="codex")await catalogUnlessHeld(catalogAppServer())}
   }
   // A thread's app-server the relay found hung (its connection never opened, or it never answered its initialize, in time: codex-relay
   // retireTarget) leaves the pool and stops. It stayed there while its process lived and answered /readyz, so every request for its
@@ -1731,7 +1767,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(nextTurnId)await requestUpstream("turn/interrupt",{threadId,turnId:nextTurnId},route);
       const meta=state.threadMeta(threadId);
       eventJournal.record({runtime:"codex",provider:codexRuntimeProvider(threadId),environmentId:meta?.environmentId??state.settings().activeEnvironmentId??null,threadId,category:"budget",name:"goal.budget_paused",status:"blocked",data:{reason:gate.reason,timeExhausted:gate.timeExhausted,turnExhausted:gate.turnExhausted,toolCallExhausted:gate.toolCallExhausted,costExhausted:gate.costExhausted,interruptedTurnId:nextTurnId}});
-    }catch(error){appServer?.logs?.push({at:Date.now(),stream:"relay",text:safeLogText("Could not pause the Codex goal over budget: "+(error?.message||String(error))+"\n")})}
+    }catch(error){says("relay","Could not pause the Codex goal over budget: "+(error?.message||String(error)))}
   }
   // A Codex goal still active once Codex has started no turn for it within the grace after a completed one reads Paused, not Active
   // with nothing running (codex-goal-continuation.mjs). The pause goes on the connection of a window still there of those that saw the
@@ -1784,7 +1820,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       relay.broadcast("thread/goal/updated",{threadId,goal:mirrorCodexGoal(threadId,paused?.goal||null,{patch:{pauseReason:"continuationExpired"}})});
       eventJournal.record({runtime:"codex",provider:codexRuntimeProvider(threadId),environmentId:meta.environmentId??state.settings().activeEnvironmentId??null,threadId,turnId,category:"goal",name:"goal.continuation_expired",status:"paused",data:{completedTurnId:turnId,graceMs:CODEX_GOAL_CONTINUATION_GRACE_MS,owed}});
       forgetCodexGoalWait(threadId);
-    }catch(error){appServer?.logs?.push({at:Date.now(),stream:"relay",text:safeLogText("Could not pause the Codex goal Codex stopped working toward: "+(error?.message||String(error))+"\n")})}
+    }catch(error){says("relay","Could not pause the Codex goal Codex stopped working toward: "+(error?.message||String(error)))}
     finally{codexGoalPausing.delete(pausing);written?.()}
   }
   function durableCodexContinuity(threadId){
@@ -2115,10 +2151,26 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // names its turn and its item is known again, by the whole of it: ids start again with a new app-server, and one that names no step could
   // be a new one, which is judged anew at the level of now.
   const codexAnswered=new Map();
+  // Whether agents may use Trebell's browser and this computer, where each Codex thread works; a sub-agent's is its parent's (SETTINGS-ACCESS-01).
+  // Codex keeps the tools a thread started with, so a call of one that is off is answered here, as a window that has none answers it.
+  const codexTurnTools=createTurnTools(threadId=>{
+    let meta=state.threadMeta(threadId);
+    for(let depth=0;meta&&meta.parentThreadId&&depth<8;depth++)meta=state.threadMeta(meta.parentThreadId)||meta;
+    return state.toolsOffIn({path:meta?.cwd??null,environmentId:meta?.environmentId??null});
+  });
+  function refuseCodexToolThatIsOff(message){
+    const result=message?.method==="item/tool/call"?codexTurnTools.refusal(message.params):null;
+    return result&&{handled:true,result};
+  }
+  function withCodexToolsAllowed(message){
+    if(message?.method!=="thread/start")return message;
+    const params=message.params||{},environmentId=params._trebellEnvironmentId===undefined?state.settings().activeEnvironmentId??null:params._trebellEnvironmentId;
+    return {...message,params:threadStartWithout(params,state.toolsOffIn({path:params.cwd??null,environmentId}))};
+  }
   async function resolveCodexServerRequest(message,{targetUrl=""}={}){
     const {turnId,itemId}=message?.params||{},key=turnId&&itemId?createHash("sha256").update(JSON.stringify([targetUrl,message.id,message.method,message.params])).digest("base64"):null;
     if(key&&codexAnswered.has(key))return codexAnswered.get(key);
-    const answer=await resolveCodexRepositoryTool(message)||resolveCodexFullAccessToolCall(message)||resolveCodexServerApproval(message);
+    const answer=refuseCodexToolThatIsOff(message)||await resolveCodexRepositoryTool(message)||resolveCodexFullAccessToolCall(message)||resolveCodexServerApproval(message);
     if(key&&answer?.handled){codexAnswered.set(key,answer);if(codexAnswered.size>200)codexAnswered.delete(codexAnswered.keys().next().value)}
     return answer;
   }
@@ -2153,7 +2205,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const knowledge=await repositoryKnowledge.context({projectPath,environmentId:meta?.environmentId??null,query,limit:12,refresh:true});
         if(knowledge.context)additionalContext={...additionalContext,"trebell.repository_knowledge":{kind:"application",value:knowledge.context}};
       }catch(error){
-        appServer?.logs?.push({at:Date.now(),stream:"repository-knowledge",text:safeLogText((error?.message||String(error))+"\n")});
+        says("repository-knowledge",error?.message||String(error));
       }
     }
     if(additionalContext===params.additionalContext)return message;
@@ -2166,7 +2218,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   async function transformCodexClientMessage(message){
     // The level is the one the message names, else the thread's: a check or a delegated task that the server starts goes on in it.
     const {_trebellPermissionMode,threadId}=message?.params||{},level=_trebellPermissionMode||(threadId?state.threadMeta(String(threadId))?.permissionProfile:null)||"supervised";
-    return withCodexContextPieces(await withCodexGoalContext(withCodexRepositoryTools(withCodexReviewer(withCodexAuto(withCodexSupervision(withCodexFullAccessPolicy(message),level),level),level))));
+    return withCodexContextPieces(await withCodexGoalContext(withCodexRepositoryTools(withCodexToolsAllowed(withCodexReviewer(withCodexAuto(withCodexSupervision(withCodexFullAccessPolicy(message),level),level),level)))));
   }
   // The Codex turns each thread runs, as the relay sees them pass (turn/started, or a turn-start's answer, until turn/completed, or a
   // read of the thread that finds it idle), and the threads whose files Edit from here is restoring: the restore refuses a thread that
@@ -2228,7 +2280,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(turns.size)return;
     codexRunningTurns.delete(id);
     // An app-server whose release waited for this turn stops now, unless a turn of another thread still runs on it.
-    const key=codexThreadServerKeys.get(id);if(key&&codexHeldReleases.has(key))void releaseCodexServerKey(key).catch(()=>{});
+    // The thread's next message waits for that and goes to another (codexThreadReleases).
+    const key=codexThreadServerKeys.get(id);if(key&&codexHeldReleases.has(key))void releaseCodexThreadServer(id).catch(()=>{});
   }
   // A turn runs in the thread now, in any window: a relay harness's (Trebell Native, Claude Code, the ACP harnesses) or a Codex turn
   // that runs or whose start is on its way.
@@ -2488,8 +2541,31 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(isRetiredProviderModel(model))throw Object.assign(new Error("Trebell Native cannot use this thread's model because it is no longer available. Choose another model and send again."),{retryable:false});
     // The one provider turn the benchmark runner sends too (native-provider-turn.mjs): the shared transport options and reasoning
     // context, and a draft's stream observer passed as options only.
-    return sharedNativeProviderTurn(providers,request,{provider});
+    const refused=providers.watchTurn(provider);
+    return sharedNativeProviderTurn(providers,request,{provider}).catch(error=>{refused(error);throw error});
   }
+  // A provider's state for a window: its key's, how that key did last, and who stands on it (PROVIDER-KEY-01). Mock mode asks no provider,
+  // so a key saved there works.
+  function providerState(id){
+    const {name,official,hasKey,keySource,keyVariable,keyCheck,test}=providers.status(id),profiles=profilesOnKey(agentRuntimes.instances(),id).filter(item=>item.enabled!==false).map(item=>item.id);
+    const inCodex=[...codexRunningTurns.keys()].filter(threadId=>profiles.includes(String(state.threadMeta(threadId).runtimeInstanceId||""))).length;
+    return {id,name,official,fixedModels:Boolean(providers.get(id).staticModels),hasKey,keySource,keyVariable,variableBehind:providers.variableBehind(id),keyCheck,test:mock&&hasKey?{ok:true,atMs:Date.now(),status:200,reason:null}:test,
+      usedBy:{native:id===selectedProvider,profiles,shortTexts:false,threads:(agentRelay?.workingOn?.({provider:id,instanceIds:profiles}).length||0)+inCodex}};
+  }
+  // What About tells when something is wrong (src/about-service.mjs). Codex and its app-server write to one log with Trebell's messages.
+  const about=createAbout({
+    appVersion:TREBELL_VERSION,environment:env,harnesses:agentRuntimes,
+    failures:({runtime=null,limit})=>eventJournal.list({runtime,category:"runtime",name:"error",limit:Math.min(limit*2,200)}).filter(entry=>entry.data?.message).slice(0,limit),
+    programLines(instance){
+      const server=instance.kind==="codex"?[...codexAppServers.values(),appServer].find(item=>item?.runtimeInstanceId===instance.id&&item.child&&!childEnded(item.child)):null;
+      return {pid:server?.child.pid??null,lines:(server?.logs??[]).filter(({stream})=>stream==="stdout"||stream==="stderr")};
+    },
+    recordOf:instance=>instance.kind==="claude"?hideHomes(claudeSessionsPlace({homePath:instance.homePath,configDir:env.CLAUDE_CONFIG_DIR,environment:agentRuntimes.activeEnvironment()})):null,
+    provider:()=>providerState(selectedProvider),own:()=>[...ownLog,...relayLog,...cleanupLogs],hide:hideHomes,
+    threadNames(threadId){const thread=agentThreads.getMetadata(threadId),meta=state.threadMeta(threadId);return [thread?.name,basename(String(thread?.cwd||meta?.cwd||""))]},
+    names:()=>[...state.projects().flatMap(({name,path})=>[name,basename(String(path||""))]),...agentRuntimes.instances().map(({displayName})=>displayName),...state.environments().map(({name})=>name)]
+      .filter(name=>name&&!harnessNames.has(name)),
+  });
   async function sourceControlWritingContext(cwd,environmentId,{includeRepositoryInstructions=false,includeReviewTemplate=false}={}){
     const subjects=includeRepositoryInstructions?await inSourceControlEnvironment(environmentId,()=>sourceControlRecentCommitSubjects(cwd,{limit:10})).catch(()=>[]):[];
     const instructions=[];const paths=[];
@@ -2625,13 +2701,19 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           }
           const next=state.updateSettings(patch);
           if("harnessesOff" in patch||"agentRuntimeInstances" in patch)agentRuntimes.harnessesChanged();
+          if("backgroundChecks" in patch)background.look();
           if("modelProvider" in patch && patch.modelProvider!==previous){
-            selectedProvider=patch.modelProvider;
+            selectedProvider=patch.modelProvider;tellNative();
           }
           if(runtimeSelection?.runtime==="codex"&&(previousAgentRuntime!=="codex"||previousAgentInstanceId!==runtimeSelection.instance.id))await restartAppServer({keepFollowed:true});
           return json(res,200,next);
         }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(/^setting-/.test(error?.code)?{code:error.code}:{}),...(error?.setting?{setting:error.setting}:{})});}
       }
+    }
+    // One command's shortcuts at a time (SETTINGS-KEYS-01): both UIs save through it, so neither drops a rule it does not know.
+    if(url.pathname==="/api/shortcuts"&&req.method==="POST"){
+      try{return json(res,200,{keybindingRules:state.updateSettings(withShortcuts(state.settings(),await readJsonBody(req,64*1024))).keybindingRules})}
+      catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(/^(setting|shortcut)-/.test(error?.code)?{code:error.code}:{})})}
     }
     if(url.pathname==="/api/general-workspace"&&req.method==="POST"){
       try{
@@ -2804,28 +2886,30 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     }
     if(url.pathname==="/api/providers"){
       if(req.method==="GET"){
-        return json(res,200,{selected:selectedProvider,providers:providers.definitions(),status:providers.status(selectedProvider),ready:providerReady()});
+        return json(res,200,{selected:selectedProvider,providers:providers.definitions().map(item=>({...item,...providerState(item.id)})),status:providers.status(selectedProvider),ready:providerReady(),keysUnreadable:providers.keysUnreadable});
       }
       if(req.method==="POST"){
         try{
           const body=await readJsonBody(req);
-          const provider=normalizeProviderId(body.provider||selectedProvider);
+          const provider=normalizeProviderId(body.provider||selectedProvider),forNative=body.answer==="native",hadKey=providers.key(provider);
           let validatedCatalog=null;
-          if("apiKey" in body&&!knownModelProvider(body.provider||selectedProvider))throw new Error("Unknown model provider. Choose a listed provider before saving an API key.");
+          if(("apiKey" in body||forNative)&&!knownModelProvider(body.provider||selectedProvider))throw new Error("Unknown model provider. Choose a listed provider before saving an API key.");
+          // The key in use tried again, which changes nothing else.
+          if(body.test===true)validatedCatalog=mock?null:await providers.testKey(provider).catch(error=>({models:[],error:error.message}));
           if("apiKey" in body){
             // A key is saved only once the provider's model list answers to it (checkKey), a relay's with a fixed list too. Mock mode
             // lists its own models and contacts no provider, so it saves the key as typed. A key read from an environment variable
             // cannot be removed here, and saying it was would leave it in use.
             const origin=providers.status(provider);
-            if(!String(body.apiKey||"").trim()&&origin.keySource==="environment")throw new Error(`The ${providers.get(provider).name} key comes from the ${origin.keyVariable} environment variable, so Trebell Code cannot remove it. Unset ${origin.keyVariable} and restart Trebell Code to stop using it.`);
+            if(!String(body.apiKey||"").trim()&&origin.keySource==="environment")throw Object.assign(new Error(`The ${providers.get(provider).name} key comes from the ${origin.keyVariable} environment variable, so Trebell Code cannot remove it. Unset ${origin.keyVariable} and restart Trebell Code to stop using it.`),{code:"key-from-variable",keptKey:true});
             if(String(body.apiKey||"").trim() && !mock){
               try{
                 validatedCatalog=await providers.checkKey(provider,body.apiKey);
               }catch(error){
                 // A refused key typed over one in use leaves that one in use, and its words say so (keptKey) instead of a failed check.
                 // So do keys that could not be read (provider-manager keysUnwritable): no check was made.
-                if(error?.keptKey===true||error?.code==="PROVIDER_KEYS_UNREADABLE")throw new Error(error.message);
-                throw new Error(`${apiKeyLabel(providers.get(provider).name)} check failed: ${error instanceof Error?error.message:String(error)}`);
+                if(error?.keptKey===true||error?.code==="PROVIDER_KEYS_UNREADABLE")throw error;
+                throw Object.assign(new Error(`${apiKeyLabel(providers.get(provider).name)} check failed: ${error instanceof Error?error.message:String(error)}`),{code:error?.code,status:error?.status,reason:error?.reason});
               }
             }else providers.setKey(provider,body.apiKey);
           }
@@ -2834,25 +2918,35 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           // the active one's catalog restarting (another Codex profile's threads go on), so the next message runs on the key saved now;
           // their kept statuses are read again. A profile on an API key runs on this machine only (a WSL or SSH host is refused), so
           // only chats here run on it.
+          // A window of the new UI saves one for the next message (apply): a turn that runs ends as it began. The same goes for a key removed
+          // where a variable's takes its place. With no key left, Trebell Native's turns on it stop too.
           let stoppedChats=0;
-          if("apiKey" in body){
-            // A Gemini key saved or removed: what the move of Antigravity's old key said on its row is over.
-            if(provider==="gemini"&&state.settings().antigravityKeyNote)state.updateSettings({antigravityKeyNote:null});
-            const onKey=agentRuntimes.instances().filter(item=>harnessAuthMethod(item)==="api-key"&&Object.hasOwn(HARNESS_KEY_VARIABLES[item.kind]||{},provider));
+          // A Gemini key saved or removed: what the move of Antigravity's old key said on its row is over.
+          if("apiKey" in body&&provider==="gemini"&&state.settings().antigravityKeyNote)state.updateSettings({antigravityKeyNote:null});
+          if("apiKey" in body&&providers.key(provider)!==hadKey){
+            const goesOn=providers.hasKey(provider)&&(body.apply==="next-message"||!String(body.apiKey||"").trim());
+            const onKey=profilesOnKey(agentRuntimes.instances(),provider);
             agentRuntimes.forgetProbes(onKey.map(item=>item.id));
-            stoppedChats+=await agentRelay?.closeRuntimeSessions?.(null,{instanceIds:onKey.filter(item=>item.kind!=="codex").map(item=>item.id)})||0;
+            const closed=await agentRelay?.closeRuntimeSessions?.(null,{instanceIds:onKey.filter(item=>item.kind!=="codex").map(item=>item.id),working:goesOn?"goes-on":"stops"})||0;if(!goesOn)stoppedChats+=closed;
+            if(!providers.hasKey(provider)&&!mock)stoppedChats+=await agentRelay?.stopNativeTurns?.(provider)||0;
             const codexOnKey=onKey.filter(item=>item.kind==="codex").map(item=>item.id);
             // The OpenAI key saved or removed: once the app-servers on it have stopped, no Codex home of Trebell's own keeps a copy of
             // the key before, a profile's that does not run and a removed profile's included (one replaced because it leaked stays
             // nowhere). The active profile's catalog then signs in again with the key saved now, and any other at its next start.
-            if(provider==="openai"&&!mock){await stopCodexProfileServers(codexOnKey);await agentRuntimes.codexApiKeyLogoutAll()}
-            await restartCodexProfileServers(codexOnKey);
+            if(provider==="openai"&&!mock){if(goesOn)await renewCodexProfileServers(codexOnKey);else await stopCodexProfileServers(codexOnKey);await agentRuntimes.codexApiKeyLogoutAll()}
+            if(!goesOn)await restartCodexProfileServers(codexOnKey);
           }
           // select:false (a key saved for a harness on its API key, from its row) keeps the provider Native calls.
-          const changed=provider!==selectedProvider&&body.select!==false;
+          const changed=provider!==selectedProvider&&body.select!==false&&body.test!==true,picked=changed?pickOfProvider(state.settings(),provider):null;
           if(changed){
-            state.updateSettings({modelProvider:provider});
-            selectedProvider=provider;
+            state.updateSettings(picked);
+            selectedProvider=provider;tellNative();
+          }
+          // For the new UI: the named provider's state and its models, whichever harness is active, and no harness is asked.
+          if(forNative){
+            const catalog=await selectedModels({of:{harness:"native",provider,instance:null},nativeProviderCatalog:validatedCatalog}).catch(error=>({models:[],error:error.message}));
+            return json(res,200,{selected:selectedProvider,provider:providerState(provider),ready:providerReady(provider),models:catalog.models||[],defaultModel:catalog.defaultModel||null,metadata:catalog.metadata||null,error:catalog.error||null,
+              ...(picked?{settings:picked}:{}),...(stoppedChats?{stoppedChats}:{})});
           }
           const catalog=await selectedModels({nativeProviderCatalog:selectedAgentRuntime==="native"&&provider===selectedProvider?validatedCatalog:null}).catch(error=>({models:[],error:error.message}));
           return json(res,200,{
@@ -2869,8 +2963,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             // A harness row's key (select:false): the harness list as a method change answers it. Its listing asks no harness that is
             // not installed again (a key installs none), and the profiles on the key are asked again, their kept statuses gone above.
             ...(body.select===false?{agentSnapshot:await agentRuntimes.snapshot()}:{}),
+            // The settings the pick changed, with the other harnesses' saved picks under the provider's name.
+            ...(picked?{settings:picked}:{}),
           });
-        }catch(error){return json(res,400,{error:error.message});}
+        }catch(error){return json(res,400,{error:error.message,...keyRefusal(error)});}
       }
     }
     if(url.pathname==="/api/environments"){
@@ -2969,6 +3065,20 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const id=requested==null?(state.settings().activeEnvironmentId||null):(requested||null);
         return json(res,200,await environments.themeCatalog(id));
       }catch(error){return json(res,400,{error:error.message});}
+    }
+    // {"make":true}: this computer's folder for themes is made when it is not there, before the desktop opens it.
+    if(url.pathname==="/api/environment/themes"&&req.method==="POST"){
+      try{
+        if((await readJsonBody(req,4*1024)).make!==true)return json(res,400,{error:"Only the folder can be asked for."});
+        return json(res,200,{directory:await environments.makeThemeDirectory()});
+      }catch(error){return json(res,500,{error:error.message});}
+    }
+    // Themes others made (src/theme-library.mjs): a page of the search, or the themes of one package. Nothing is saved here.
+    if(url.pathname==="/api/themes/library"){
+      try{
+        if(req.method==="GET")return json(res,200,await searchThemes({query:url.searchParams.get("q")||"",from:url.searchParams.get("from"),fetchImpl}));
+        if(req.method==="POST")return json(res,200,await fetchThemes({id:String((await readJsonBody(req,4*1024)).id||""),fetchImpl}));
+      }catch(error){return json(res,error?.code==="gone"?404:502,{error:error.message,code:error?.code||"away"});}
     }
     if(url.pathname==="/api/environment/execute"&&req.method==="POST"){
       try{
@@ -4018,16 +4128,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }
     }
     if(url.pathname==="/api/update/check"){
-      try{
-        // Releases are published to their own repository (package.json build.publish), which the desktop updater reads too.
-        const response=await fetchImpl("https://api.github.com/repos/tanishqbaweja/trebellcode-releases/releases/latest",{headers:{"User-Agent":"Trebell-Code/"+TREBELL_VERSION},signal:AbortSignal.timeout(8000)});
-        const item=await response.json().catch(()=>({}));
-        if(!response.ok){
-          const detail=String(item?.message||"").trim();
-          return json(res,502,{current:TREBELL_VERSION,error:`GitHub release check failed (${response.status})${detail?": "+detail:""}`});
-        }
-        return json(res,200,{current:TREBELL_VERSION,latest:item.tag_name||null,url:item.html_url||null,name:item.name||null});
-      }catch(error){return json(res,502,{current:TREBELL_VERSION,error:"Could not reach GitHub releases: "+(error?.message||String(error))});}
+      try{return json(res,200,await checkReleases({fresh:url.searchParams.get("fresh")==="1"}))}
+      catch(error){return json(res,502,{current:TREBELL_VERSION,error:error?.answered?error.message:"Could not reach GitHub releases: "+(error?.message||String(error))})}
     }
     // The list holds the packages bundled into the new UI this server serves at /next/, from the notices its build wrote.
     if(url.pathname==="/api/licenses"&&req.method==="GET"){
@@ -4037,6 +4139,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(url.pathname==="/api/licenses/detail"&&req.method==="GET"){
       try{return json(res,200,await licenseDetail(url.searchParams.get("id")||"",{nextDist}))}
       catch(error){return json(res,404,{error:error.message});}
+    }
+    if(url.pathname==="/api/about/health"&&req.method==="GET"){
+      try{return json(res,200,await about.health({fresh:url.searchParams.get("fresh")==="1"}))}catch(error){return json(res,500,{error:error?.message||String(error)})}
+    }
+    if(url.pathname==="/api/about/facts"&&req.method==="GET"){
+      try{return json(res,200,about.facts())}catch(error){return json(res,500,{error:error?.message||String(error)})}
     }
     if(url.pathname==="/api/diagnostics"){
       const cwd=url.searchParams.get("path")||process.cwd(),harnessLog=runtimeLogFor(agentRuntimes.activeInstance());
@@ -4305,7 +4413,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     enabled:()=>!closing,
     // The server let a thread go that no window follows: its app-server stops, unless a turn runs there.
     onUnfollowed:threadId=>{if(!closing&&!codexRunningTurns.has(threadId)&&!codexUnnamedTurns.has(threadId))void releaseCodexThreadServer(threadId).catch(()=>{})},
-      log:(message)=>appServer?.logs?.push({at:Date.now(),stream:"relay",text:safeLogText(message)}),
+      log:message=>says("relay",message),
     // The journal drops noisy methods (token deltas, listings, reads), so the trace looks up the thread's meta and the settings only
     // for a method it keeps. A reply streams one delta per token, and each lookup was a sqlite read of the whole meta.
     onClientMessage:message=>{
@@ -4364,12 +4472,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         if(!meta.active&&!relay.followers(threadId))setTimeout(()=>{if(!relay.followers(threadId))releaseCodexThreadServer(threadId).catch(()=>{})},0);
       }
       if(message?.method==="turn/started"){
-        markCodexTurnActive(params.threadId,params.turn?.id||params.turnId);noteCodexTurnStarted(params.threadId,params.turn?.id||params.turnId);
+        markCodexTurnActive(params.threadId,params.turn?.id||params.turnId);noteCodexTurnStarted(params.threadId,params.turn?.id||params.turnId);codexTurnTools.began(params.threadId,params.turn?.id||params.turnId);
         // The new UI hears a turn whoever started it (src/codex-threads.mjs).
         agentRelay?.codexTurnStarted?.(params.threadId);
       }
       if(message?.method==="turn/completed"){
-        clearCodexRecovery(params.threadId,"completed");noteCodexTurnEnded(params.threadId,params.turn?.id||params.turnId||null);
+        clearCodexRecovery(params.threadId,"completed");noteCodexTurnEnded(params.threadId,params.turn?.id||params.turnId||null);codexTurnTools.ended(params.threadId);
         codexEndedTurns.add(codexTurnKey(params.threadId,params.turn?.id||params.turnId));if(codexEndedTurns.size>500)codexEndedTurns.delete(codexEndedTurns.values().next().value);
         // How the turn went, for the thread feed's unseen mark, last error and attention.
         codexFeed.ended(params.threadId,params.turn?.id?params.turn:{id:params.turnId||null,status:"completed"});
@@ -4476,23 +4584,15 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     server.listen(port,host,resolve);
   });
   let cleanupTimer=null;
-  let pullRequestSyncTimer=null,pullRequestSyncRunning=false;
+  let pullRequestSyncRunning=false;
   // The automatic pulls still going from one sweep to the next (sweepAutoPullProjects' running).
-  let autoPullTimer=null,autoPullRunning=false;const autoPulls=new Map();
+  let autoPullRunning=false;const autoPulls=new Map();
   const sweepPullRequestLinks=async()=>{
     if(pullRequestSyncRunning)return;pullRequestSyncRunning=true;
     try{
-      const now=Date.now();
-    await syncBranchPullRequests().catch(error=>appServer?.logs?.push({at:Date.now(),stream:"branch-pr-sync",text:safeLogText(error.message+"\n")}));
-      for(const [threadId,meta] of Object.entries(state.listThreadMeta())){
-        const links=(meta.attachments||[]).filter(item=>item?.attachmentType==="pull_request").map(item=>item.payload||{});
-        if(!links.length)continue;
-        const states=links.map(link=>String(link.snapshot?.state||link.state||"").toUpperCase());
-        if(states.length&&states.every(value=>value==="MERGED"))continue;
-        const openOrUnknown=states.some(value=>!value||value==="OPEN");
-        const cadence=openOrUnknown?60_000:10*60_000;
-        if(now-Number(meta.lastPullRequestSyncAt||0)<cadence)continue;
-    await syncThreadPullRequestLinks(threadId).catch(error=>appServer?.logs?.push({at:Date.now(),stream:"pr-sync",text:safeLogText(error.message+"\n")}));
+    await syncBranchPullRequests().catch(error=>says("branch-pr-sync",error.message));
+      for(const threadId of linkedPullRequestsDue(state.listThreadMeta(),{now:Date.now(),every:background.every})){
+    await syncThreadPullRequestLinks(threadId).catch(error=>says("pr-sync",error.message));
       }
     }finally{pullRequestSyncRunning=false}
   };
@@ -4516,26 +4616,27 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       await sweepAutoPullProjects({
         state,
         pullProject:project=>inSourceControlEnvironment(project.environmentId||null,()=>sourceControlGitAction(project.path,{action:"auto-pull"})),running:autoPulls,
-    log:message=>appServer?.logs?.push({at:Date.now(),stream:"auto-pull",text:safeLogText(String(message)+"\n")}),
+    log:message=>says("auto-pull",message),
       });
     }finally{autoPullRunning=false}
   };
   if(!mock){
   storageCleanup.sweep().catch(error=>cleanupLogs.push({at:Date.now(),stream:"storage-cleanup",text:safeLogText(error.message+"\n")}));
   cleanupTimer=setInterval(()=>storageCleanup.sweep().catch(error=>cleanupLogs.push({at:Date.now(),stream:"storage-cleanup",text:safeLogText(error.message+"\n")})),60*60_000);cleanupTimer.unref?.();
-    setTimeout(()=>sweepPullRequestLinks().catch(()=>{}),5000).unref?.();
-    pullRequestSyncTimer=setInterval(()=>sweepPullRequestLinks().catch(()=>{}),60_000);pullRequestSyncTimer.unref?.();
-    setTimeout(()=>sweepAutoPull().catch(()=>{}),7000).unref?.();
-    autoPullTimer=setInterval(()=>sweepAutoPull().catch(()=>{}),5*60_000);autoPullTimer.unref?.();
+    background.add("openPullRequests",sweepPullRequestLinks,{firstMs:5000});
+    background.add("projects",sweepAutoPull,{firstMs:7000});
+    background.add("harnessVersions",()=>agentRuntimes.lookForReleases(),{firstMs:60_000});
   }
   return {
     url:`http://${host==="0.0.0.0"?"127.0.0.1":host}:${port}`,
     server,
+    // What the desktop app says of this computer, and how old its own look for a new version may grow, or null while Trebell rests.
+    power:background.power,
+    backgroundPace:()=>background.age("ownVersion"),
     close:async()=>{
       closing=true;
       if(cleanupTimer)clearInterval(cleanupTimer);
-      if(pullRequestSyncTimer)clearInterval(pullRequestSyncTimer);
-      if(autoPullTimer)clearInterval(autoPullTimer);
+      background.close();
       automations?.close();
       for(const controller of cancellableGitActions.values())cancelGitAction(controller);
       codexGoalContinuations.clear();

@@ -125,6 +125,6 @@ test("an environment's theme catalog reports Trebell's limits and its environmen
   const manager=new EnvironmentManager({state:{environments:()=>[{id:"ssh",name:"Build box",type:"ssh",host:"example.invalid",port:22,themeDirectory:"/srv/themes"}]}});
   manager.executeArgv=async()=>({exitCode:1,stdout:"",stderr:""});
   const catalog=await manager.themeCatalog("ssh");
-  assert.deepEqual(catalog,{environmentId:"ssh",environmentKey:"ssh",environmentName:"Build box",environmentType:"ssh",directory:"/srv/themes",themes:[],limits:{files:24,bytesPerFile:96*KIB,bytesInAll:512*KIB}});
+  assert.deepEqual(catalog,{environmentId:"ssh",environmentKey:"ssh",environmentName:"Build box",environmentType:"ssh",directory:"/srv/themes",themes:[],unusable:[],limits:{files:24,bytesPerFile:96*KIB,bytesInAll:512*KIB}});
   await assert.rejects(manager.themeCatalog("missing"),{message:"Environment profile was not found"});
 });

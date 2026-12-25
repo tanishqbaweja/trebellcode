@@ -5,6 +5,7 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
 **Changelog.**
 
 - 2026-12-24 (M3-spec): PERF-P6 covers Usage and Welcome too. Reason: USAGE-WINDOW-01, WELCOME-PAGE-01.
+- 2026-12-25 (S3-1): PERF-BUDGET-01: the cards of what a harness asks are a part of their own that loads as the app boots. It took 24 KB raw and 8 KB gzip off the first load. Reason: REQUEST-PLACE-01 asks that they are in before they are needed, not that they come before the first paint.
 - 2026-12-24 (S2-land): PERF-BUDGET-01: the build puts every string where it is used, so the first load carries only its own words (check c). It took 32 KB raw and 8 KB gzip off it.
 - 2026-12-24 (S2-steps): PERF-BUDGET-02: code colouring is in, by the library and grammars Trebell has already, as a part of its own that the first opened step loads.
 - 2026-12-24 (S2-codex): PERF-BUDGET-01: of each icon the build keeps the weights the UI draws. PERF-BUDGET-02: the build people get holds no part of the gallery, as strings.md already said. Together they took 16 KB raw off the first load and 134 KB raw off what loads later, and the limit of the latter went down with them.
@@ -42,7 +43,7 @@ How big the new UI may be, and how fast it must stay while a thread streams, ope
   - The test fails when the initial set is empty.
   - An icon brings only the weights the UI draws, regular and bold (`scripts/drawn-icon-weights.mjs`); the library's module holds six. A test holds the sources to these two, since a weight left out would draw nothing.
   - A string stands in the part that shows it, not in one table the app loads first (`scripts/strings-in-place.mjs`). A component still takes it by its id (PRIN-VOICE-03): the build puts the text there, and tells the string module the ids a part hands on before they are shown.
-  - The Markdown renderer is not in the initial set: the app starts loading it as it boots, by a dynamic import rather than a preload link, and a reply waits for it rather than show its Markdown as plain text (PERF-P7).
+  - The Markdown renderer is not in the initial set: the app starts loading it as it boots, by a dynamic import rather than a preload link, and a reply waits for it rather than show its Markdown as plain text (PERF-P7). Neither are the cards of what a harness asks, which start loading at the same time (REQUEST-PLACE-01).
   - Font files are measured apart and count in neither measure.
 - **Checks:**
   - a. Given a production build of `ui-next`, when the B11-next test runs, then the initial JS is at most 520 KB raw and 160 KB gzip, the initial CSS at most 90 KB raw and 20 KB gzip, and the initial set holds at least one script.

@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (S3-1): REQUEST-PLACE-01: the cards are a small part of their own that loads as the app boots, no longer part of the first load. Reason: PERF-BUDGET-01.
 - 2026-12-24 (S2-asks): REQUEST-KEPT-01: an answer that its harness refused says why under it (check e).
 - 2026-12-24 (S2-asks): REQUEST-LEVEL-01 and REQUEST-LEVEL-02: Auto on Codex leaves the steps that go beyond its sandbox to Codex's own reviewer, and a Codex that takes no `untrusted` is asked to ask in its read-only sandbox.
 - 2026-12-24 (S2-asks): REQUEST-ASKER-01: a card that a subagent caused names it, in Claude Code and Codex as in Muse Code.
@@ -85,7 +86,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 - **Data:** the requests and their ids (WIRE-REQUEST-01); their end, `serverRequest/resolved` with `requestId` and `threadId` (`src/agent-relay.mjs:978`, `:990`); the record's `pending` (WIRE-FEED-03); the classic shows the open thread's approval first and names the other thread that asks (`approval-scope.js`; `threadLabel`, `ui/src/App.jsx:715`), and keeps its questions in a line, one shown at a time (`ui/src/App.jsx:3232`; `waiting`, `ui/src/components/QuestionModal.jsx:32`).
 - **Rules:**
   - A card never takes the keyboard by itself: the person reaches it with Tab or F6 (LAYOUT-FOCUS-01), so typing in the composer never answers a card that comes up.
-  - A card is part of the app's first code, inside PERF-BUDGET-01's first load: it shows and is answered with no code left to load (LEDGER-PERF-6).
+  - The cards are a small part of their own that starts loading as the app boots, beside the thread's screen (PERF-BUDGET-01): a card shows and is answered while that screen still loads, and once the window stands with no code left to load (LEDGER-PERF-6).
   - A card never folds and no visibility setting hides it (CONV-REQ-01).
   - A request asked again under the same id (the server asks again on a new socket's `initialized`) takes the place of the card it was: one card per id.
   - A typed form stays in the order it came, even beside an approval after the same step. It can be answered in an open relay viewer without starting or resuming the harness. Its controls fit a narrow lane, and expanding or closing it keeps a view following the end at the end.

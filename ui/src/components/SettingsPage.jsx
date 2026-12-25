@@ -451,10 +451,12 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
     for(const [command,losers] of taken)notes.set(command,{kind:"takes",text:`Takes ${shortcutHint(keyOf(command))} from ${names(losers.map(label))}.`});
     return notes;
   },[keybindingRules,projectScripts]);
+  // One command is saved at a time, and every other rule stays as it is saved: one of another window, of a command this version does not
+  // know, and the other keys the new UI can give this command, of which the last is the one shown here.
   function updateKeybinding(command,patch){
-    const found=keybindingRules.some(rule=>rule.command===command);
-    const next=found?keybindingRules.map(rule=>rule.command===command?{...rule,...patch}:rule):[...keybindingRules,{command,key:String(patch.key||""),when:String(patch.when||"projectOpen && !modalOpen")}];
-    return saveSetting({keybindingRules:next});
+    const others=(settings.keybindingRules||[]).filter(rule=>rule?.command===command).slice(0,-1).map(({key,when=null})=>({key,when}));
+    const {key="",when="projectOpen && !modalOpen"}=keybindingRules.find(rule=>rule.command===command)||{};
+    return saveSetting({keybindingRules:{command,rules:[...others,{key,when,...patch}]}});
   }
 
   async function loadProviders({strict=false}={}){
@@ -690,8 +692,10 @@ export default function SettingsPage({settings,runtimeKnown=true,harnessReady=nu
     try{
       if(providerChange){
         providerResult=await api("/api/providers",{method:"POST",body:{provider:patch.modelProvider}});
+        // The other harnesses' saved picks went to the new provider's name with it.
+        patch={...patch,...providerResult.settings};
         next={...settings,...patch,modelProvider:providerResult.selected||patch.modelProvider};
-      }else next=await api("/api/settings",{method:"POST",body:patch});
+      }else next=patch.keybindingRules?{...settings,...await api("/api/shortcuts",{method:"POST",body:patch.keybindingRules})}:await api("/api/settings",{method:"POST",body:patch});
     }
     catch(error){
       if(optimistic){onProviderChanging?.(settings.modelProvider||DEFAULT_MODEL_PROVIDER);onSettings(settings)}

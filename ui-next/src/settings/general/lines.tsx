@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { sharedRuntimeCapabilities } from "../../../../src/runtime-capabilities.mjs";
 import { useHarnessChoices, useChoicesRead } from "../../app/harness-choices";
+import { listed } from "../../format/names";
 import { useTimes } from "../../format/times";
 import { harnessWords } from "../../sidebar/rows";
 import { t, type StringId } from "../../strings/strings";
@@ -13,7 +14,7 @@ function Without({ words, can }: { readonly words: StringId; readonly can: "stee
   const choices = useHarnessChoices();
   const read = useChoicesRead();
   const names = choices.filter(({ harness }) => harness !== "native" && sharedRuntimeCapabilities(harness)[can] !== true).map(({ harness }) => harnessWords(harness));
-  return read && names.length > 0 ? <p data-tb="settings.without">{t(words, { harnesses: names.join(", ") })}</p> : null;
+  return read && names.length > 0 ? <p data-tb="settings.without">{t(words, { harnesses: listed(names) })}</p> : null;
 }
 const AlwaysWaits = () => <Without words="settings.general.followUps.always" can="steering" />;
 const NoCompaction = () => <Without words="settings.general.compact.notIn" can="compaction" />;

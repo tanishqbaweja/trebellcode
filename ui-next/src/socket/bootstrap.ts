@@ -1,6 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import { confirmNativeProvider, resetNativeModels } from "../app/native-models";
-import { learnStatus } from "../harness/status";
+import type { ProviderRow } from "../app/providers";
+import { learnStatus, type HarnessStatus } from "../harness/status";
 import { trebellStore } from "../store/store";
 
 interface Setup {
@@ -17,11 +18,13 @@ interface Setup {
   provider: string | null;
   providerName: string | null;
   needsKey: boolean;
+  /** Every provider with the state of its key, as last read; null before that. */
+  providers: readonly ProviderRow[] | null;
   refresh: "checking" | "current" | "failed";
 }
 
 export const setup = createStore<Setup>(() => ({
-  harness: null, profile: null, firstRunDone: false, environmentId: undefined, status: "", ready: false, starting: false, provider: null, providerName: null, needsKey: false, refresh: "checking",
+  harness: null, profile: null, firstRunDone: false, environmentId: undefined, status: "", ready: false, starting: false, provider: null, providerName: null, needsKey: false, providers: null, refresh: "checking",
 }));
 
 /**
@@ -37,12 +40,14 @@ export function nativeSendBlock(state: Setup): "checking" | "unconfirmed" | null
 }
 
 /** Trebell Native runs in the app itself. Only its own check, made while it is the default harness, or a missing key can hold it up. */
-const nativeUsable = (state: Setup): boolean => !state.needsKey && (state.harness !== "native" || state.ready);
+const nativeUsable = (state: Pick<Setup, "needsKey" | "harness" | "ready">): boolean => !state.needsKey && (state.harness !== "native" || state.ready);
 
 /** Recheck at dispatch too, in case the provider changed between render and the press. */
 export function canSendNative(provider: string | null): boolean {
   const state = setup.getState();
-  return !nativeSendBlock(state) && nativeUsable(state) && (!state.provider || state.provider === provider);
+  if (nativeSendBlock(state)) return false;
+  // A thread or a draft on another provider than the one picked goes by that one's own key.
+  return provider === null || state.provider === null || provider === state.provider ? nativeUsable(state) : state.providers?.find(row => row.id === provider)?.hasKey !== false;
 }
 let generation = 0;
 
@@ -57,16 +62,21 @@ async function get(url: string, signal?: AbortSignal): Promise<Record<string, un
 
 /** Provider definitions supply the display name, not a second opinion about the active harness or its readiness. */
 async function readProviderName(provider: string | null, requested: number): Promise<void> {
+  const known = setup.getState().providers;
   try {
     const { selected, providers } = await get("/api/providers");
-    if (requested !== generation || !Array.isArray(providers)) return;
+    // What this window learned meanwhile, from a key it saved or a pick, is newer.
+    if (requested !== generation || !Array.isArray(providers) || setup.getState().providers !== known) return;
     const id = provider ?? text(selected);
     const match = providers.find(item => record(item).id === id);
-    setup.setState({ providerName: text(record(match).name) ?? id });
+    setup.setState({ providerName: text(record(match).name) ?? id, providers: providers as ProviderRow[] });
   } catch {
     // Keep the provider id if the list cannot be read. A later bootstrap will try again.
   }
 }
+
+/** Which providers have a key now, as the server knows it, whichever window saved or removed one. No provider is asked. */
+export const readKeys = (): Promise<void> => readProviderName(setup.getState().provider, generation);
 
 function applyBootstrap(data: Record<string, unknown>): void {
   const { agentRuntimeStatus: detail } = data;
@@ -81,13 +91,13 @@ function applyBootstrap(data: Record<string, unknown>): void {
   const previous = setup.getState();
   const providerName = provider && provider === previous.provider ? previous.providerName : null;
   const environmentId = data.activeEnvironment === null ? null : text(record(data.activeEnvironment).id) ?? undefined;
-  const next: Setup = { harness, profile: learnStatus(data.harnessStatus)?.id ?? null, firstRunDone: data.onboardingComplete === true, environmentId, status, ready, starting, provider, providerName, needsKey, refresh: "current" };
+  const next: Partial<Setup> & Pick<Setup, "needsKey" | "harness" | "ready"> = { harness, profile: learnStatus(data.harnessStatus)?.id ?? null, firstRunDone: data.onboardingComplete === true, environmentId, status, ready, starting, provider, providerName, needsKey, refresh: "current" };
   const usable = nativeUsable(next);
   // A thread may already be reading the first catalog. Only another provider or an unusable setup invalidates that read.
   if (previous.harness === null ? !usable : previous.provider !== provider || nativeUsable(previous) !== usable) resetNativeModels(usable, provider);
   else confirmNativeProvider(provider);
   setup.setState(next);
-  if (provider && !providerName) void readProviderName(provider, generation);
+  if (provider && (!providerName || previous.needsKey !== needsKey)) void readProviderName(provider, generation);
 }
 
 async function fetchBootstrap(signal?: AbortSignal) {
@@ -102,6 +112,15 @@ async function fetchBootstrap(signal?: AbortSignal) {
 
 function keepVersion(version: unknown): void {
   if (typeof version === "string" && trebellStore.getState().connection.serverVersion === null) trebellStore.getState().patchConnection({ serverVersion: version });
+}
+
+// This window's own requests for another provider or key of Trebell Native. What they answer is taken as it is, so what the server tells of it
+// meanwhile is no news here.
+export const nativeAsks = new Set<unknown>();
+/** Trebell Native's status, as the server tells it: another window picked another provider, or its key came or went (WIRE-HARNESS-01). */
+export function followNative({ provider, state }: HarnessStatus): void {
+  const shown = setup.getState();
+  if (nativeAsks.size === 0 && (provider !== shown.provider || (state === "no-key") !== shown.needsKey)) void readBootstrap();
 }
 
 /** Returning from the classic UI or reconnecting can bring a new key or a newly available harness. Keep the last answer during a drop. */

@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 import { agentStandIn, feedRecord, standInFeed, storedThread, WITH_FEED } from "./agent-stand-in.js";
-import { hook } from "./helpers.js";
+import { hook, providerRow } from "./helpers.js";
 
 // The provider Trebell Native calls is part of the setup whichever harness is the app's default.
 const codex = { agentRuntime: "codex", agentRuntimeReady: true, provider: "openai", providerReady: true };
@@ -12,6 +12,7 @@ const focusWindow = page => page.evaluate(() => window.dispatchEvent(new Event("
 // All API traffic ends in this page's stand-ins. The new UI never selects the app's harness, so any attempt is a failure here.
 async function workspace(page, { bootstrap = () => codex, catalog, settings = {}, liveTurn = null, projects = [], records = [], path = "/next/", thread = storedThread, beforeReady } = {}) {
   const selections = [], writes = [], lists = [];
+  let hasKey = true;
   const feed = standInFeed(records);
   const socket = await agentStandIn(page, { features: [...WITH_FEED, "submit"], answer(method, params) {
     if (method === "trebell/threads/list") return feed.list(params);
@@ -28,7 +29,11 @@ async function workspace(page, { bootstrap = () => codex, catalog, settings = {}
       selections.push({ method: request.method(), body: request.postDataJSON() });
       return route.fulfill({ status: 400, json: { error: "Unexpected selection" } });
     }
-    if (url === "/api/bootstrap") return route.fulfill({ json: await bootstrap() });
+    if (url === "/api/bootstrap") {
+      const answer = await bootstrap();
+      hasKey = answer?.providerReady !== false;
+      return route.fulfill({ json: answer });
+    }
     if (url === "/api/state") return route.fulfill({ json: { projects, settings } });
     if (url === "/api/health") return route.fulfill({ json: { ok: true } });
     if (url === "/api/settings") return route.fulfill({ json: settings });
@@ -37,7 +42,7 @@ async function workspace(page, { bootstrap = () => codex, catalog, settings = {}
       return route.fulfill({ json: catalog ? await catalog() : models });
     }
     if (url === "/api/providers") return route.fulfill({ json: { selected: "openai", providers: [
-      { id: "local", name: "Local test provider" }, { id: "openai", name: "OpenAI API" },
+      providerRow("local", "Local test provider"), providerRow("openai", "OpenAI API", { hasKey }),
     ] } });
     if (url === "/api/projects") return route.fulfill({ json: { projects } });
     return route.fulfill({ json: {} });
@@ -74,15 +79,16 @@ test("PRIN-NATIVE-01 c: Trebell Native without a usable key keeps Send off, whic
   const { selections, socket } = await workspace(page, { bootstrap: () => active });
   await hook(page, "composer.input").fill("Not yet");
   await expect(hook(page, "composer.send")).toHaveAttribute("data-tb-state", "off");
-  await expect(page.locator('[data-tb="composer.note"][data-tb-kind="models"]')).toContainText("Trebell Native has no models to offer.");
+  await expect(page.locator('[data-tb="composer.note"][data-tb-kind="models"]')).toContainText("OpenAI has no API key.");
   // With no model there is nothing to think with, and the next step is the provider's settings.
   await expect(hook(page, "composer.thinking")).toHaveCount(0);
   await expect(hook(page, "composer.speed")).toHaveCount(0);
   await hook(page, "composer.configure").click();
-  await expect(hook(page, "dialog.classicSettings")).toBeVisible();
+  await expect(hook(page, "modal.settings").getByRole("heading", { name: "Models" })).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(hook(page, "dialog.classicSettings")).toHaveCount(0);
-  await expect(page.locator('[data-tb-kind="native-key"]'), "the app runs another harness").toHaveCount(0);
+  await expect(hook(page, "modal.settings")).toHaveCount(0);
+  // The notice is for whoever writes to Trebell Native, whichever harness is the app's (LAYOUT-NOTICES-01).
+  await expect(page.locator('[data-tb-kind="native-key"]')).toHaveCount(1);
   active = { ...native, agentRuntimeReady: false, agentRuntimeStatus: { message: "Provider unavailable" }, providerReady: false };
   await focusWindow(page);
   await expect(page.locator('[data-tb-kind="native-key"]')).toContainText("Trebell Native has no API key");
@@ -229,8 +235,8 @@ test("SIDEBAR-FOOTER-01: the active provider and connection follow bootstrap and
   const controls = page.locator("footer button");
   await expect(controls).toHaveCount(3);
   for (const hookName of ["sidebar.settings", "sidebar.usage", "sidebar.harness"]) {
-    // Settings has a window of its own. The others lead to the classic UI until theirs is built.
-    const opened = hook(page, hookName === "sidebar.settings" ? "modal.settings" : "dialog.classicSettings");
+    // Usage leads to the classic UI until its window is built.
+    const opened = hook(page, hookName === "sidebar.usage" ? "dialog.classicSettings" : "modal.settings");
     await hook(page, hookName).click();
     await expect(opened).toBeVisible();
     await page.keyboard.press("Escape");

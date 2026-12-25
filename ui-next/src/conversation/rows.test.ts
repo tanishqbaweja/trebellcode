@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { timelineItems } from "../../../src/timeline-items.mjs";
+import { withoutSteps } from "../../../src/turn-steps.mjs";
 import { CONVERSATION_SEQUENCES, ROW_SAMPLE, type ConversationSequenceName } from "../player/conversation-sequences";
 import { FramePlayer, type FrameSequence } from "../player/frame-player";
 import { answer, NEWEST_TURNS, newestTurns, segment, thread, THREAD, TIMELINE_FEATURES, TU_7 } from "../player/sequences";
+import type { TimelineTurn } from "../protocol/wire";
 import type { TurnRecord } from "../store/records";
 import { createTrebellStore, itemKey, type TrebellStore } from "../store/store";
-import { withPlan, withSendUnanswered } from "../store/timeline";
+import { withItems, withPlan, withSendUnanswered, withTurnOrder, withTurnRecord } from "../store/timeline";
 import { rowKey, threadRowsSelector, turnLineKey, type ConversationRow } from "./rows";
 
 // The conversation's rows (rows.ts) from the conversation's sequences (src/player/conversation-sequences.ts), played by the frame player
@@ -53,6 +56,8 @@ function brief(row: ConversationRow): string {
       return `step ${row.itemId}`;
     case "group":
       return `group ${String(row.steps)}${row.failed ? ` (${String(row.failed)} failed)` : ""}${row.open ? " open" : ""}`;
+    case "stepsRemoved":
+      return `${String(row.count)} steps removed ${row.turnId}`;
     case "plan":
       return `plan ${row.turnId}`;
     case "retry":
@@ -757,4 +762,35 @@ test("CONV-CHANGES-01: an ended turn that changed files has one row for it, its 
   }
   change(key, { status: "inProgress" });
   assert.equal(rowsOf().some(row => row.kind === "changes"), false, "a turn that runs may change more");
+});
+
+test("CONV-FOLD-01, SETTINGS-STORAGE-01: a turn whose steps were deleted keeps its line with the count it had and says so first in its opened work, also in a window that still holds the steps", () => {
+  const store = createTrebellStore();
+  const step = (type: string, id: string, more: object = {}) => ({ type, id, status: "completed", ...more });
+  const items = [
+    { type: "userMessage", id: "user-1", content: [{ type: "text", text: "Fix it" }] },
+    { type: "context", id: "context-1", title: "Trebell context", files: 2, tokens: 10 },
+    { type: "reasoning", id: "reasoning-1", summary: ["Hm"], content: [] },
+    step("commandExecution", "command", { command: "npm test" }), step("fileChange", "edit", { changes: [] }), step("mcpToolCall", "mcp", { server: "files", tool: "read" }),
+    step("dynamicToolCall", "call", { namespace: "agent", tool: "read_file", arguments: {} }), step("webSearch", "search", { query: "parser" }), step("imageView", "view", { path: "a.png" }), step("imageGeneration", "image"),
+    // What stands beside the steps: a question with its answer, a notice of the harness's, and a to-do list from before lists were plans.
+    step("dynamicToolCall", "question", { namespace: "agent", tool: "ask", arguments: {}, asked: { questions: [{ id: "q", question: "Which one?", options: [], said: ["The first"] }] } }),
+    step("dynamicToolCall", "harness-notice:1", { namespace: "agent", tool: "Slow today", arguments: {} }), step("fileChange", "list", { rawInput: { todos: [{ content: "Read", status: "completed" }] } }),
+    { type: "agentMessage", id: "answer-1", text: "Fixed." },
+  ];
+  const turn = { id: "tu-1", status: "completed", startedAt: 1, startedAtMs: 1_000, completedAt: 185, durationMs: 184_310, error: null, model: null, permissionProfile: null, items };
+  const read = (next: typeof turn): void => {
+    const { items: its, ...record } = next;
+    store.setState(withTurnRecord(store.getState(), THREAD, record as unknown as TimelineTurn, { ended: true, whole: true }));
+    store.setState(withTurnOrder(store.getState(), THREAD, [next.id]));
+    store.setState(withItems(store.getState(), THREAD, next.id, timelineItems(its) as TimelineTurn["items"], "insert"));
+  };
+  const steps = (): number | undefined => rowsOf(store).flatMap(row => (row.kind === "turnLine" ? [row.steps] : []))[0];
+  read(turn);
+  assert.equal(steps(), 7);
+  read(withoutSteps(turn, 1_766_550_000_000) as typeof turn);
+  const folded = briefs(store);
+  assert.deepEqual([steps(), folded[1], folded.some(row => row.includes("removed"))], [7, "line tu-1 folded", false]);
+  press(store, "tu-1");
+  assert.deepEqual(briefs(store), ["message user-1", "line tu-1", "7 steps removed tu-1", "notice context-1", "request question kept", "notice harness-notice:1", "text answer-1"]);
 });

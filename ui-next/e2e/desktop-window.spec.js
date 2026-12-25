@@ -133,6 +133,42 @@ function desktopStarts(){
   return {start,prefs,read,classic,silent,missing,home};
 }
 
+test("SETTINGS-TYPE-01 in the desktop app: a font's picker lists the fonts of this computer without asking, those for code are equally wide, and the row says how to make the whole window larger",async()=>{
+  test.skip(process.platform!=="win32","The desktop window checks target the Windows desktop build.");test.setTimeout(120_000);
+  const home=join(String(process.env.TREBELL_NEXT_E2E_HOME),"desktop-fonts-"+Date.now()),ports={gui:await freePort(),app:await freePort()};let app=null;
+  try{
+    app=await electron.launch({args:[repoRoot],env:desktopEnv(home,ports)});const window=await app.firstWindow();await window.waitForLoadState("load");
+    await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().every(item=>item.isDestroyed()||!item.webContents.isLoading())),{timeout:30_000}).toBe(true);
+    await window.goto(new URL(window.url()).origin+"/next/");await expect(hook(window,"composer.input")).toBeVisible();await window.keyboard.press("Control+,");await window.locator('[data-tb="settings.section"][data-tb-section="appearance"]').click();
+    const font=use=>window.locator(`[data-tb="settings.font"][data-tb-font="${use}"]`),listed=()=>window.locator('[data-tb="settings.fontList"] [role="option"]');
+    await hook(font("interface"),"settings.fontPick").click();await expect.poll(()=>listed().count(),{timeout:20_000}).toBeGreaterThan(20);await expect(listed().filter({hasText:/^Georgia$/})).toHaveCount(1);await window.keyboard.press("Escape");
+    await hook(font("code"),"settings.fontPick").click();await expect(listed().filter({hasText:/^Consolas$/})).toHaveCount(1,{timeout:20_000});await expect(listed().filter({hasText:/^Georgia$/})).toHaveCount(0);await window.keyboard.press("Escape");
+    await expect(hook(window,"settings.zoom")).toContainText("make the whole window larger or smaller");
+  }finally{await closeApp(app)}
+});
+
+// The run holds the key of pictures inside itself (desktop/main.mjs, hiddenKeys), and takes no picture: it would be of whatever stands on the screen.
+test("SETTINGS-DESKTOP-01, SETTINGS-TIME-01, SETTINGS-ALERTS-01 and SETTINGS-ABOUT-01 in the desktop app: its own settings are saved in its own file, a key it cannot have and a file it cannot write are said, and it knows the region, its sounds and that it does not update itself",async()=>{
+  test.skip(process.platform!=="win32","The desktop window checks target the Windows desktop build.");test.setTimeout(120_000);
+  const home=join(String(process.env.TREBELL_NEXT_E2E_HOME),"desktop-own-"+Date.now()),ports={gui:await freePort(),app:await freePort()},prefs=join(home,"trebell","desktop","desktop-prefs.json"),kept=()=>JSON.parse(readFileSync(prefs,"utf8"));let app=null;
+  try{
+    app=await electron.launch({args:[repoRoot],env:desktopEnv(home,ports)});const window=await app.firstWindow();await window.waitForLoadState("load");
+    await expect.poll(()=>app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows().every(item=>item.isDestroyed()||!item.webContents.isLoading())),{timeout:30_000}).toBe(true);
+    await window.goto(new URL(window.url()).origin+"/next/");await expect(hook(window,"composer.input")).toBeVisible();await window.keyboard.press("Control+,");const section=id=>window.locator(`[data-tb="settings.section"][data-tb-section="${id}"]`);await section("desktop").click();
+    const row=id=>window.locator(`[data-tb="settings.row"][data-tb-setting="${id}"]`),control=id=>row(id).locator('[data-tb="settings.control"]'),keys=()=>app.evaluate(({globalShortcut})=>[[...globalThis.__trebellKeys.held.keys()],globalShortcut.isRegistered("CommandOrControl+Shift+S")]);
+    await control("desktop.keep").click();await expect(control("desktop.keep")).toHaveAttribute("aria-checked","true");await expect.poll(()=>kept().backgroundEnabled).toBe(true);await control("desktop.keep").click();await expect.poll(()=>kept().backgroundEnabled).toBe(false);
+    await control("desktop.pictures").click();const key=control("desktop.pictureKey");await expect(key).toHaveText("Ctrl+Shift+S");expect(await keys()).toEqual([["CommandOrControl+Shift+S"],false]);
+    await app.evaluate(()=>{globalThis.__trebellKeys.taken.add("CommandOrControl+Alt+T")});await key.click();await expect.poll(async()=>(await keys())[0]).toEqual([]);await window.keyboard.press("Control+Alt+t");await expect(hook(row("desktop.pictureKey"),"settings.error")).toContainText("Another program has this key.");await expect.poll(async()=>(await keys())[0]).toEqual(["CommandOrControl+Shift+S"]);
+    await key.click();await window.keyboard.press("Control+Alt+s");await expect(key).toHaveText("Ctrl+Alt+S");await expect.poll(async()=>(await keys())[0]).toEqual(["CommandOrControl+Alt+S"]);expect(kept().snapshotConfig).toMatchObject({enabled:true,shortcut:"CommandOrControl+Alt+S"});
+    writeFileSync(prefs,"{");await hook(window,"settings.more").click();await control("desktop.pictureFlash").click();await expect(hook(row("desktop.pictureFlash"),"settings.error")).toContainText("could not be read (it is not valid JSON), so nothing is saved over it.");await expect(control("desktop.pictureFlash")).toHaveAttribute("aria-checked","true");expect(readFileSync(prefs,"utf8")).toBe("{");
+    const region=await window.evaluate(()=>window.trebellDesktop.region.get());expect(region).toEqual({locale:expect.stringMatching(/^[a-z]{2,3}(-\w+)+$/i),hour12:expect.any(Boolean)});
+    // Each sound is one this app's own Chromium can play, looked at and not played.
+    const lengths=await window.evaluate(async names=>Promise.all(names.map(async name=>{const answer=await fetch(`/next/sounds/${name}.ogg`);return [answer.headers.get("content-type"),(await new OfflineAudioContext(1,48_000,48_000).decodeAudioData(await answer.arrayBuffer())).duration]})),["chime","two-notes","knock","bell","pop"]);
+    for(const [type,seconds] of lengths){expect(type).toBe("audio/ogg");expect(seconds).toBeGreaterThan(0.1);expect(seconds).toBeLessThan(1)}
+    await section("about").click();await expect(hook(window,"about.update")).toHaveText("This is a development build, which does not update itself.");await expect(hook(window,"about.checkNow")).toHaveCount(0);
+  }finally{await closeApp(app)}
+});
+
 test("DESKTOP-CHOICE-01: classic by default, both developer switches keep the choice, --classic-ui wins, a broken file is left alone",async()=>{
   const {start,prefs,read}=desktopStarts();
   await start("/");

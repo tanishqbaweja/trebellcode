@@ -3,19 +3,30 @@ import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { useStore } from "zustand";
 import { pressOnce } from "../press/press-once";
+import { inDesktop } from "../shell/desktop";
 import { NARROW_NARROW } from "../shell/sizes";
 import { t } from "../strings/strings";
+import { Licences, licences } from "./about/Licences";
+import { Library } from "./appearance/Library";
+import { library } from "./appearance/making";
+import { FolderRead } from "./appearance/ThemePick";
 import { Changed } from "./changed/Changed";
+import { DesktopRead } from "./desktop/Desktop";
+import { desktopRead } from "./desktop/held";
 import { focusControl } from "./focus";
+import { MarkedContext, markOf } from "./marked";
+import { ModelsHead } from "./models/Models";
 import { showSection, type OpenSettings, type Way } from "./open";
 import { Projects } from "./projects/Projects";
 import { usePicked } from "./projects/place";
 import type { PlaceKey } from "./places";
 import { Harnesses } from "./harnesses/Harnesses";
+import { Held, Untouched } from "./storage/Storage";
 import { findSettings } from "./search";
 import { CHANGED, sectionOf, SECTIONS } from "./sections";
 import { SettingRow } from "./SettingRow";
-import { isChanged, nameOf, present, rowName, SETTINGS, type Setting } from "./table";
+import { Shortcuts } from "./shortcuts/Shortcuts";
+import { isChanged, nameNow, present, rowName, SETTINGS, type Setting } from "./table";
 import { settingsValues, useSettings } from "./values";
 import styles from "./SettingsBody.module.css";
 
@@ -28,11 +39,12 @@ const REST_MS = 120;
 /** How long a setting keeps its place while something above it still loads (LEDGER-SET-14). */
 const HOLD_MS = 10_000;
 
-/** The row a way leads to: in Projects the one of the place it names, which the section may still have to turn to, and else a harness's own in that harness's row. */
-function rowOf(within: HTMLElement, { setting, place }: Way): HTMLElement | null {
+/** The row a way leads to: in Projects the one of the place it names, which the section may still have to turn to, a harness's own in that harness's row, and among the keys the one of its provider. */
+function rowOf(within: HTMLElement, { setting, place, provider }: Way): HTMLElement | null {
   const known = SETTINGS.find(({ id }) => id === setting), name = known ? rowName(known) : setting;
   const harness = known?.of !== undefined && name !== setting ? `[data-tb-harness="${known.of}"]` : "";
-  return within.querySelector<HTMLElement>(place ? `[data-tb-place="${CSS.escape(place)}"] [data-tb-setting="${name}"]` : `[data-tb-setting="${name}"]${harness}`);
+  const key = provider ? `[data-tb-provider="${CSS.escape(provider)}"]` : "";
+  return within.querySelector<HTMLElement>(place ? `[data-tb-place="${CSS.escape(place)}"] [data-tb-setting="${name}"]` : `[data-tb-setting="${name}"]${harness}${key}`);
 }
 
 /** Brings a setting into view: one taller than the view by its top, a shorter one in the middle. */
@@ -41,11 +53,16 @@ function reveal(row: HTMLElement): void {
   row.scrollIntoView({ block: page && row.offsetHeight > page.clientHeight ? "start" : "center" });
 }
 
-/** Brings a setting into view, marks it, and gives its control the keyboard when the way wants it there. */
-function land(row: HTMLElement, list: HTMLElement, focus: boolean, mark: (setting: string | null) => void): () => void {
-  mark(row.dataset["tbSetting"]!);
+/** Brings a setting into view, marks it, and gives its control the keyboard when the way wants it there: a control that comes with a read, as it comes. */
+function land(row: HTMLElement, list: HTMLElement, focus: boolean, mark: (row: string | null) => void): () => void {
+  mark(markOf(row.dataset["tbSetting"]!, row.dataset["tbProvider"]));
   reveal(row);
-  if (focus) focusControl(row);
+  const held = document.activeElement;
+  const comes = new MutationObserver(() => {
+    // The person went on meanwhile, or the control is there.
+    if (![held, document.body].includes(document.activeElement) || focusControl(row)) comes.disconnect();
+  });
+  if (focus && !focusControl(row)) comes.observe(row, { childList: true, subtree: true });
   const timer = setTimeout(() => mark(null), MARK_MS);
   // What is read later and comes above it must not push it away, until the person moves the view or works in it.
   const page = list.parentElement!;
@@ -54,41 +71,54 @@ function land(row: HTMLElement, list: HTMLElement, focus: boolean, mark: (settin
   for (const child of list.children) watcher.observe(child);
   const stop = (): void => {
     watcher.disconnect();
+    comes.disconnect();
     for (const name of ["wheel", "pointerdown", "keydown"]) page.removeEventListener(name, stop);
   };
   for (const name of ["wheel", "pointerdown", "keydown"]) page.addEventListener(name, stop, { passive: true });
-  const held = setTimeout(stop, HOLD_MS);
+  const over = setTimeout(stop, HOLD_MS);
   return () => {
     clearTimeout(timer);
-    clearTimeout(held);
+    clearTimeout(over);
     stop();
   };
 }
 
+// The search and What you changed know the desktop app's own settings too, whichever section opens first.
+if (inDesktop()) void desktopRead.read();
+
 export function SectionBody({ section, go, onReady }: { readonly section: string; readonly go: OpenSettings["go"]; readonly onReady: () => void }) {
   const settings = useMemo(() => SETTINGS.filter(setting => sectionOf(setting.id) === section), [section]);
+  // The search among other people's themes, and the licences, each stand in their section's place.
+  const searches = useStore(library, state => state.open) && section === "appearance", licensed = useStore(licences, state => state.open) && section === "about";
   useEffect(onReady, [onReady]);
-  return section === CHANGED.id ? <Changed /> : <SettingsList section={section} settings={settings} go={go} List={LISTS[section]} />;
+  if (searches) return <Library />;
+  if (licensed) return <Licences />;
+  return section === CHANGED.id ? <Changed /> : <SettingsList section={section} settings={settings} go={go} {...OWN[section]} />;
 }
 /** What a list of a section's own is given: the row that is marked, and the way that led here. */
 export interface ListProps {
   readonly marked: string | null;
   readonly go: Way | null;
 }
-/** The lists that some sections hold between their settings and the fold. */
-const LISTS: Readonly<Record<string, ComponentType<ListProps>>> = { harnesses: Harnesses, projects: Projects };
+/** What a section draws beside its settings: over them, between them and the fold, and as its last line. */
+interface OwnOfSection {
+  readonly Above?: ComponentType;
+  readonly List?: ComponentType<ListProps>;
+  readonly Last?: ComponentType;
+}
+const LabsTop = () => <p className={styles.quiet}>{t("settings.labs.top")}</p>;
+const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { List: Harnesses }, appearance: { Above: FolderRead }, models: { Above: ModelsHead }, projects: { List: Projects }, shortcuts: { List: Shortcuts }, desktop: { Above: DesktopRead }, storage: { Above: Held, Last: Untouched }, labs: { Above: LabsTop } };
 
 /** A section's settings in their order, the fold last. */
-export function SettingsList({ section, settings: all, go, List }: {
+export function SettingsList({ section, settings: all, go, Above, List, Last }: OwnOfSection & {
   readonly section: string;
   readonly settings: readonly Setting[];
   readonly go: OpenSettings["go"];
-  readonly List?: ComponentType<ListProps> | undefined;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const values = useSettings(shown => shown);
-  // A harness's own settings stand in its row.
-  const settings = present(all, values).filter(setting => setting.of === undefined);
+  // A harness's own settings stand in its row, and some others in the row of the setting they belong to.
+  const settings = present(all, values).filter(setting => setting.of === undefined && setting.within === undefined);
   const more = settings.filter(setting => setting.place === "more");
   const failed = useStore(settingsValues.store, state => state.failed);
   const changed = more.filter(setting => isChanged(setting, values)).length;
@@ -126,7 +156,9 @@ export function SettingsList({ section, settings: all, go, List }: {
   const rows = (some: readonly Setting[]) => some.map(setting => <SettingRow key={setting.id} setting={setting} marked={marked === rowName(setting)} />);
   const Caret = unfolded ? CaretDownIcon : CaretRightIcon;
   return (
+    <MarkedContext.Provider value={marked}>
     <div ref={list} className={styles.rows} data-tb-page={section}>
+      {Above && <Above />}
       {rows(settings.filter(setting => setting.place === "first"))}
       {List && <List marked={marked} go={go} />}
       {more.length > 0 && (
@@ -141,11 +173,15 @@ export function SettingsList({ section, settings: all, go, List }: {
           {unfolded && rows(more)}
         </>
       )}
+      {Last && <Last />}
     </div>
+    </MarkedContext.Provider>
   );
 }
 
 export { ChangedFoot } from "./changed/Changed";
+export { Leave } from "./Leave";
+export { Editor as Beside } from "./appearance/Editor";
 
 export function RailResults({ query, index, onIndex, enter, onEntered }: {
   readonly query: string;
@@ -156,7 +192,7 @@ export function RailResults({ query, index, onIndex, enter, onEntered }: {
   readonly onEntered: () => void;
 }) {
   const values = useSettings(shown => shown);
-  const found = useMemo(() => findSettings(query, present(SETTINGS, values), SECTIONS), [query, values]);
+  const found = useMemo(() => findSettings(query, present(SETTINGS, values), SECTIONS, values), [query, values]);
   const at = Math.min(index, found.length - 1);
   const setting = found[at];
   const list = useRef<HTMLUListElement>(null);
@@ -182,8 +218,9 @@ export function RailResults({ query, index, onIndex, enter, onEntered }: {
         {found.map((result, position) => (
           <li key={result.id} id={`tb-setting-${String(position)}`} role="option" aria-selected={position === at} data-tb="settings.result" data-tb-setting={result.id}
             onClick={pressOnce(() => into(result))}>
-            <span>{nameOf(result)}</span>
+            <span>{nameNow(result, values)}</span>
             <small>{t(SECTIONS.find(section => section.id === sectionOf(result.id))!.name)}</small>
+            {result.more && <small data-tb-data="">{result.more(values)}</small>}
           </li>
         ))}
       </ul>

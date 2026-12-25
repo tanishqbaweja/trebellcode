@@ -2,10 +2,13 @@ import { useEffect, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { backToClassic } from "../app/desktop-ui";
 import { useShownHarness } from "../app/shown-harness";
+import { appUpdate, dismissUpdate } from "../app/update";
+import { UpdateQuestion } from "../app/UpdateQuestion";
 import { HarnessAbout } from "../harness/about";
 import { notReady, useStatus } from "../harness/status";
 import { pressOnce } from "../press/press-once";
-import { openSettings } from "../settings/open";
+import { failedJobs } from "../settings/job/failed";
+import { openProvider, openSettings } from "../settings/open";
 import { unsaid } from "../settings/values";
 import { harnessWords } from "../sidebar/rows";
 import { readBootstrap, setup } from "../socket/bootstrap";
@@ -14,12 +17,12 @@ import { t } from "../strings/strings";
 import styles from "./Notices.module.css";
 
 interface Notice {
-  kind: "connection" | "server-version" | "native-key" | "harness-not-ready" | "setup-unconfirmed" | "save-failed";
+  kind: "connection" | "server-version" | "native-key" | "harness-not-ready" | "setup-unconfirmed" | "save-failed" | "job-failed" | "update";
   /** Which one, where there can be several of a kind, and what tells it from the others. */
   setting?: string;
   key?: string;
   words: string;
-  detail?: string;
+  detail?: string | undefined;
   /** What goes on after the words, in the app's own. */
   about?: ReactNode;
   actions?: ReactNode;
@@ -31,12 +34,18 @@ export function Notices() {
   const reading = useTrebell(state => state.threadList.reading);
   const { harness, profile, status: detail, ready, needsKey, refresh } = useStore(setup);
   // Words about the app's harness only trouble a person who writes to another one, or whose composer has said them.
-  const concerned = useShownHarness(state => state.harness === null || (state.harness === harness && !state.told));
+  const shown = useShownHarness();
+  const concerned = shown.harness === null || (shown.harness === harness && !shown.told);
+  // The key Trebell Native lacks is that of the provider the shown draft or thread runs on, else of the one picked in Settings.
+  const lacksKey = shown.harness === "native" ? shown.needsKey : shown.harness === null && harness === "native" && needsKey;
   const known = useStatus(harness === "native" ? null : profile), says = notReady(known) ? known : null;
   // A harness that is switched off is no trouble. One whose state is not known yet is told of as the app's start told of it.
   const troubled = says !== null || (!ready && known?.state !== "ready" && known?.state !== "off");
   // A setting whose row is on screen says there how its save went.
   const failed = useStore(unsaid);
+  const unfinished = useStore(failedJobs);
+  const { state: update, dismissed: putAway } = useStore(appUpdate);
+  const [asking, setAsking] = useState(false);
   const [waited, setWaited] = useState(false);
   const [connected, setConnected] = useState(false);
   const [catchingUp, setCatchingUp] = useState(false);
@@ -67,13 +76,26 @@ export function Notices() {
   }
   if (online && refresh === "failed") lines.push({ kind: "setup-unconfirmed", words: t("notice.setupUnconfirmed"),
     actions: <button type="button" data-tb="notice.setupRetry" onClick={pressOnce(() => void readBootstrap())}>{t("action.retry")}</button> });
-  if (concerned && needsKey && harness === "native") lines.push({ kind: "native-key", words: t("notice.nativeKey"), actions: <button type="button" onClick={pressOnce(() => openSettings("models.key"))}>{t("notice.nativeKey.action")}</button> });
+  if (lacksKey) lines.push({ kind: "native-key", words: t("notice.nativeKey"), actions: <button type="button" onClick={pressOnce(() => openProvider(shown.provider))}>{t("notice.nativeKey.action")}</button> });
   if (concerned && harness && troubled) lines.push({ kind: "harness-not-ready", words: t("notice.harnessNotReady", { harness: harnessWords(harness) }),
     ...(says ? { about: <HarnessAbout status={says} harness={harnessWords(harness)} /> } : { detail }),
     actions: <button type="button" onClick={pressOnce(() => openSettings(`harnesses.${harness}`))}>{t("sidebar.settings")}</button> });
-  for (const [key, { id, place, failure }] of Object.entries(failed)) {
-    lines.push({ kind: "save-failed", setting: id, key, words: t("notice.saveFailed", { setting: t(failure.name, failure.named) }), detail: failure.reason,
-      actions: <button type="button" onClick={pressOnce(() => openSettings(id, place))}>{t("action.open")}</button> });
+  for (const [key, { id, place, provider, failure }] of Object.entries(failed)) {
+    lines.push({ kind: "save-failed", setting: id, key, words: failure.fails ? t(failure.fails.id, failure.fails.values) : t("notice.saveFailed", { setting: t(failure.name, failure.named) }), detail: failure.reason,
+      actions: <button type="button" onClick={pressOnce(() => openSettings(id, place, provider))}>{t("action.open")}</button> });
+  }
+  for (const [key, { name, reason, setting }] of Object.entries(unfinished)) {
+    lines.push({ kind: "job-failed", setting, key, words: t("notice.jobFailed", { job: t(name.id, name.values) }), detail: reason,
+      actions: <button type="button" onClick={pressOnce(() => openSettings(setting))}>{t("action.open")}</button> });
+  }
+  // A new version stays told of while a later check runs or fails, and while it loads Settings shows how far it is.
+  const version = update?.availableVersion ?? null, out = version !== null && version !== update!.currentVersion && ["available", "checking", "error"].includes(update!.status);
+  if (update?.status === "downloaded") lines.push({ kind: "update", words: t("notice.update"), actions: <button type="button" onClick={pressOnce(() => setAsking(true))}>{t("notice.update.action")}</button> });
+  else if (out && putAway !== version) {
+    lines.push({ kind: "update", words: t("notice.update.out", { version }), actions: <>
+      <button type="button" onClick={pressOnce(() => openSettings("about.update"))}>{t("notice.update.out.action")}</button>
+      <button type="button" onClick={pressOnce(() => dismissUpdate(version))}>{t("action.dismiss")}</button>
+    </> });
   }
   return (
     <div className={styles.lane} data-tb="notices" role="status">
@@ -84,6 +106,7 @@ export function Notices() {
         </div>
       ))}
       {!expanded && lines.length > 2 && <button type="button" data-tb="notices.more" onClick={pressOnce(() => setExpanded(true))}>{t("notice.more", { count: lines.length - 2 })}</button>}
+      {asking && <UpdateQuestion version={version ?? ""} onEnd={() => setAsking(false)} />}
     </div>
   );
 }

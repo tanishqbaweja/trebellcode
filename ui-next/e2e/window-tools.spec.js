@@ -18,12 +18,16 @@ const tool=(id,namespace,name,args={},mode,threadId="west")=>({id,method:"item/t
 const attention=(id,kind="needs-you")=>({id,kind,atMs:1700000000000});
 const calls=page=>page.evaluate(()=>window.calls);
 const notices=page=>page.evaluate(()=>window.notices);
+const played=page=>page.evaluate(()=>window.played);
 
 // Only this page's fake preload can receive calls. Each picture is a marker string and no action leaves the page.
 async function open(page,{platform="win32",access="full",toolAccess=true,settings={},west={}}={}){
   await page.addInitScript(platform=>{
     window.calls=[];
     window.notices=[];
+    // Each sound that starts is written down, and none leaves the test.
+    window.played=[];
+    window.Audio=class extends EventTarget{constructor(src){super();this.src=src} play(){window.played.push(this.src.split("/").at(-1));setTimeout(()=>this.dispatchEvent(new Event("ended")));return Promise.resolve()}};
     window.visible=false;
     window.focused=false;
     Object.defineProperty(document,"visibilityState",{get:()=>window.visible?"visible":"hidden"});
@@ -44,7 +48,7 @@ async function open(page,{platform="win32",access="full",toolAccess=true,setting
   },platform);
   const project={id:"parser",name:"Parser",path:"H:/work/parser",environmentId:null,effectiveSettings:{defaultPermissionMode:access}};
   await page.route(/\/api\/projects$/,route=>route.fulfill({json:{projects:[project]}}));
-  await page.route(/\/api\/settings$/,route=>route.fulfill({json:settings}));
+  let held=settings;await page.route(/\/api\/settings$/,route=>{if(route.request().method()==="POST")held={...held,...route.request().postDataJSON()};return route.fulfill({json:held})});
   await page.route(/\/api\/bootstrap$/,route=>route.fulfill({json:{agentRuntime:"native",agentRuntimeReady:true,providerReady:true}}));
   await routeNativeModels(page);
   const feed=standInFeed([feedRecord("west",west),feedRecord("east")]);
@@ -244,7 +248,8 @@ test("DESKTOP-NOTIFY-01: focus, muted sections and archive consume events withou
   change("west",{archived:true,attention:attention("archived","failed")});
   change("west",{archived:false});
   change("west",{attention:attention("new","failed")});
-  await expect.poll(()=>notices(page)).toEqual([{id:"new",title:"Turn failed",body:"Thread west stopped with an error.",silent:false}]);
+  await expect.poll(()=>notices(page)).toEqual([{id:"new",title:"Turn failed",body:"Thread west stopped with an error.",silent:true}]);
+  expect(await played(page),"the window's own sound for a turn that ended").toEqual(["chime.ogg"]);
 });
 
 test("PRIN-ATTENTION-01: notifications off still shows the pending status and title",async({page})=>{
@@ -252,5 +257,21 @@ test("PRIN-ATTENTION-01: notifications off still shows the pending status and ti
   change("east",{pending:"approval",attention:attention("off")});
   await expect(page.locator('[data-tb="sidebar.row"][data-tb-thread-id="east"]')).toHaveAttribute("data-tb-state","approval");
   await expect(page).toHaveTitle("(1) Trebell Code");
+  // Sounds go without alerts: the one for a thread that waits plays once (SETTINGS-ALERTS-01 b).
+  await expect.poll(()=>played(page)).toEqual(["two-notes.ogg"]);
   expect(await notices(page)).toEqual([]);
+});
+
+test("SETTINGS-ALERTS-01 a, c and d: a turn that finished well calls nobody once that is switched off, a failed one still does, and what the person changes in Settings counts from the next event on",async({page})=>{
+  const {change}=await open(page,{settings:{notificationSound:true,nextUi:{alertFinished:false,sounds:{done:"knock"}}}});
+  change("west",{attention:attention("well","finished")});change("east",{attention:attention("broken","failed")});
+  const failed={id:"broken",title:"Turn failed",body:"Thread east stopped with an error.",silent:true};await expect.poll(()=>notices(page)).toEqual([failed]);expect(await played(page)).toEqual(["knock.ogg"]);
+  await page.evaluate(()=>{window.focused=true;window.visible=true});await page.keyboard.press("Control+,");await page.locator('[data-tb="settings.section"][data-tb-section="notifications"]').click();const setting=id=>page.locator(`[data-tb="settings.row"][data-tb-setting="${id}"] [data-tb="settings.control"]`);
+  await setting("alerts.finished").click();await setting("alerts.sounds").click();await expect(setting("alerts.sounds")).toHaveAttribute("aria-checked","false");change("west",{attention:attention("seen","finished")});await page.waitForTimeout(100);
+  await page.evaluate(()=>{window.focused=false});change("west",{attention:attention("later","finished")});await expect.poll(()=>notices(page)).toEqual([failed,{id:"later",title:"Turn finished",body:"Thread west finished its turn.",silent:true}]);expect(await played(page)).toEqual(["knock.ogg"]);
+});
+
+test("SETTINGS-PRIVATE-01: while private details are covered an alert has blocks in the place of an address in the thread's title",async({page})=>{
+  const {change}=await open(page,{settings:{nextUi:{coverPrivate:true}}});await expect(page.locator("html")).toHaveAttribute("data-tb-private","true");change("west",{title:"Mail ada@example.com",attention:attention("mail","finished")});
+  await expect.poll(()=>notices(page)).toEqual([{id:"mail",title:"Turn finished",body:"Mail █████ finished its turn.",silent:true}]);
 });

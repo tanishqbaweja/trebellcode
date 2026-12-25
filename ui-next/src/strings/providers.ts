@@ -1,0 +1,31 @@
+import type { StringEntry } from "./strings";
+
+/** The words of Models: Trebell Native's providers, their keys and their models (docs/ui-spec/strings.md, 19-providers). */
+export const PROVIDERS_STRINGS = {
+  "models.reading": "Reading your providers and models",
+  "models.readFailed": "Could not read the providers.",
+  "models.provider": "Trebell Native's provider",
+  "models.provider.about": "Whose models new threads of Trebell Native use. A thread keeps the provider it runs on.",
+  "models.provider.others": "Other services",
+  "models.provider.others.about": "Not the makers of the models. Their prices and terms are their own.",
+  "models.key.about": "Kept on this computer. It goes to {provider} and nowhere else.",
+  "models.key.usedBy": "Also used by {names}.",
+  "models.key.usedForTexts": "Also used for short texts.",
+  "models.otherKeys": "Keys of other providers",
+  "models.otherKeys.count": { one: "{count} saved", other: "{count} saved" },
+  "models.otherKeys.about": "With a key of its own, a provider's models can be picked in any thread of Trebell Native.",
+  "models.key.remove": "Remove the {provider} API key?",
+  "models.key.remove.native": "Threads of Trebell Native on {provider} take no message until there is a key again.",
+  "models.key.remove.harnesses": "No message goes to {names} until there is a key again.",
+  "models.key.remove.texts": "No short texts are written until there is a key again.",
+  "models.key.remove.variable": "The key from the variable {name} is used then.",
+  "models.noKey": "{provider} has no API key.",
+  "models.list.count": { one: "{count} model with this key", other: "{count} models with this key" },
+  "models.list.fixed": "{provider} offers one model here: {model}",
+  "models.list.none": "This key lists no model an agent can work with.",
+  "models.list.reading": "Reading the models of {name}",
+  "models.list.failed": "Could not read the models of {name}.",
+  "models.list.context": "{tokens} context",
+  "models.list.levels": "{lowest} to {highest}",
+  "models.list.yours": "Yours",
+} as const satisfies Readonly<Record<string, StringEntry>>;

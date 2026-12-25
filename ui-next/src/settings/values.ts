@@ -17,11 +17,15 @@ export type Making = Patch | ((settings: Settings) => Patch);
 interface Named {
   readonly name: StringId;
   readonly named?: StringValues | undefined;
+  /** What a failure is said as, where that is more than that the setting could not be saved. */
+  readonly fails?: { readonly id: StringId; readonly values?: StringValues } | undefined;
 }
 /** A change of one setting, by its id. */
 export interface Change extends Named {
   readonly id: string;
   readonly patch: Making;
+  /** Whether it goes in a request of its own, as what a route of its own takes has to. */
+  readonly alone?: boolean | undefined;
 }
 /** How settings are read, and a change of them is sent: it gives the settings as they are then held, or nothing where the answer does not say. */
 export interface Transport {
@@ -49,16 +53,22 @@ const without = <Value,>(record: Readonly<Record<string, Value>>, key: string): 
 /** The new UI's own values among the settings. */
 export const nextUiOf = (settings: Settings | null): Settings => (isRecord(settings?.["nextUi"]) ? settings["nextUi"] : {});
 
+/** The settings the server keeps several values of under one key. A change names its own value alone, and leaves the others as they are. */
+const SEVERAL: readonly string[] = ["storageCleanup", "backgroundChecks", "desktop"];
+/** What a change makes of those keys, over what they hold. */
+const joined = (settings: Settings, patch: Patch): Patch =>
+  Object.fromEntries(Object.entries(patch).map(([key, value]) => [key, SEVERAL.includes(key) && isRecord(settings[key]) && isRecord(value) ? { ...settings[key], ...value } : value]));
+
 /** The settings with a change in them, as the server merges it. */
 export function withPatch(settings: Settings, patch: Patch): Settings {
-  const { nextUi, ...rest } = patch;
+  const { nextUi, ...rest } = joined(settings, patch);
   if (!isRecord(nextUi)) return { ...settings, ...rest };
   return { ...settings, ...rest, nextUi: Object.fromEntries(Object.entries({ ...nextUiOf(settings), ...nextUi }).filter(([, value]) => value !== null)) };
 }
 
 /** Several changes as one. */
 export const together = (patches: readonly Patch[]): Patch =>
-  patches.reduce((all, patch) => ({ ...all, ...patch, ...(isRecord(all["nextUi"]) && isRecord(patch["nextUi"]) ? { nextUi: { ...all["nextUi"], ...patch["nextUi"] } } : {}) }), {});
+  patches.reduce((all, patch) => ({ ...all, ...joined(all, patch), ...(isRecord(all["nextUi"]) && isRecord(patch["nextUi"]) ? { nextUi: { ...all["nextUi"], ...patch["nextUi"] } } : {}) }), {});
 
 const patchOn = (patch: Making, settings: Settings): Patch => (typeof patch === "function" ? patch(settings) : patch);
 /** One change after another as one. */
@@ -74,6 +84,8 @@ const thenAlso = (first: Making, next: Making): Making => {
 export interface Unsaid {
   readonly id: string;
   readonly place: string | null;
+  /** Which provider's key it is about, among the keys of the others. */
+  readonly provider?: string | null;
   readonly failure: Failure;
 }
 export const unsaid = createStore<Readonly<Record<string, Unsaid>>>(() => ({}));
@@ -85,6 +97,8 @@ function tellUnsaid(place: string | null, { failed, inView }: SettingsValues): v
 }
 
 const STALE_MS = 60_000;
+/** How long a change that moves under the hand rests before it is saved. */
+const REST_MS = 300;
 
 export type SettingsSource = ReturnType<typeof createValues>;
 /** place: the key of the place whose own values these are, or null for the app's. */
@@ -92,6 +106,8 @@ export function createValues(transport: Transport, now: () => number = Date.now,
   const store = createStore<SettingsValues>(() => ({ shown: null, saving: {}, failed: {}, inView: {} }));
   store.subscribe((state, before) => { if (state.failed !== before.failed || state.inView !== before.inView) tellUnsaid(place, state); });
   let saved: Settings | null = null;
+  // What is kept elsewhere than with the settings, such as the desktop app's own, by the key it shows under here.
+  let elsewhere: Settings = {};
   let changes: readonly Change[] = [];
   // The settings with a request on its way, each with what goes after its answer.
   const flights = new Map<string, Change | null>();
@@ -99,8 +115,11 @@ export function createValues(transport: Transport, now: () => number = Date.now,
   let answers = 0;
   let readAt = 0;
 
+  // The changes that still move under the hand (move), each with what lets it rest.
+  const moving = new Map<string, { readonly change: Change; readonly timer: ReturnType<typeof setTimeout> }>();
+
   const draw = (more: Partial<SettingsValues> = {}): void =>
-    store.setState({ ...more, shown: saved && changes.reduce((settings, change) => withPatch(settings, patchOn(change.patch, settings)), saved) });
+    store.setState({ ...more, shown: saved && [...changes, ...[...moving.values()].map(({ change }) => change)].reduce((settings, change) => withPatch(settings, patchOn(change.patch, settings)), { ...saved, ...elsewhere }) });
   const take = (settings: Settings): void => {
     answers += 1;
     readAt = now();
@@ -121,7 +140,10 @@ export function createValues(transport: Transport, now: () => number = Date.now,
   const accept = (began: number, answer: unknown, patch: Patch): void => {
     if (began === answers && isRecord(answer)) return take(answer);
     const held = isRecord(answer) ? answer : withPatch(saved ?? {}, patch);
-    const own = Object.fromEntries(Object.keys(patch).filter(key => key !== "nextUi").map(key => [key, held[key]]));
+    const own = Object.fromEntries(Object.entries(patch).filter(([key]) => key !== "nextUi").map(([key, sent]) => {
+      const value = held[key];
+      return [key, SEVERAL.includes(key) && isRecord(value) && isRecord(sent) ? Object.fromEntries(Object.keys(sent).map(name => [name, value[name] ?? null])) : value];
+    }));
     const named = isRecord(patch["nextUi"]) ? Object.fromEntries(Object.keys(patch["nextUi"]).map(key => [key, nextUiOf(held)[key] ?? null])) : null;
     saved = withPatch(saved ?? {}, { ...own, ...(named ? { nextUi: named } : {}) });
   };
@@ -152,7 +174,7 @@ export function createValues(transport: Transport, now: () => number = Date.now,
     // One that goes again has been on its way since its first change.
     draw({
       saving: Object.fromEntries(Object.entries(saving).filter(([id]) => !ended.has(id))),
-      ...(reason === null ? {} : { failed: { ...failed, ...Object.fromEntries([...ended].map(([id, change]) => [id, { patch: change.patch, name: change.name, named: change.named, reason }])) } }),
+      ...(reason === null ? {} : { failed: { ...failed, ...Object.fromEntries([...ended].map(([id, change]) => [id, { patch: change.patch, name: change.name, named: change.named, fails: change.fails, reason }])) } }),
     });
     for (const change of again) send([change]);
   };
@@ -166,6 +188,10 @@ export function createValues(transport: Transport, now: () => number = Date.now,
   /** Saves several settings with one request. One of them with a request on its way goes after that. */
   const saveAll = (all: readonly Change[]): void => {
     const ids = new Set(all.map(({ id }) => id));
+    for (const id of ids) {
+      clearTimeout(moving.get(id)?.timer);
+      moving.delete(id);
+    }
     const drawn = (change: Change): Change => {
       const before = changes.find(({ id }) => id === change.id);
       return before ? { ...change, patch: thenAlso(before.patch, change.patch) } : change;
@@ -178,19 +204,39 @@ export function createValues(transport: Transport, now: () => number = Date.now,
       flights.set(change.id, next === undefined ? null : next === null ? change : { ...change, patch: thenAlso(next.patch, change.patch) });
       return next === undefined;
     });
-    if (free.length > 0) send(free);
+    const others = free.filter(change => !change.alone);
+    for (const change of free) if (change.alone) send([change]);
+    if (others.length > 0) send(others);
+  };
+
+  const land = (id: string): void => {
+    const move = moving.get(id);
+    if (move) saveAll([move.change]);
   };
 
   return {
     store,
     reading,
+    /** Takes what is kept elsewhere under a key, as it was read there. A change of it goes there too (savers). */
+    keep(key: string, value: unknown): void {
+      elsewhere = { ...elsewhere, [key]: value };
+      draw();
+    },
+    /** Shows a change that may go on, as a slider's under the hand, and saves it once it has rested, also when Settings closed meanwhile. */
+    move(id: string, patch: Making, name: StringId, named?: StringValues): void {
+      clearTimeout(moving.get(id)?.timer);
+      moving.set(id, { change: { id, patch, name, named }, timer: setTimeout(() => land(id), REST_MS) });
+      draw();
+    },
+    /** Saves such a change now: it was let go. */
+    land,
     /** Saves a change of the setting id. */
     save: (id: string, patch: Making, name: StringId, named?: StringValues): void => saveAll([{ id, patch, name, named }]),
     saveAll,
     /** Sends once more what a failed save would have saved. */
     retry(id: string): void {
       const failure = store.getState().failed[id];
-      if (failure) saveAll([{ id, patch: failure.patch, name: failure.name, named: failure.named }]);
+      if (failure) saveAll([{ id, patch: failure.patch, name: failure.name, named: failure.named, fails: failure.fails }]);
     },
     /** Tells that the setting's row is on screen, until the function it gives is called. */
     show(id: string): () => void {
@@ -214,10 +260,17 @@ export async function askSettings(fetchSettings: Fetch, url: string, body?: unkn
   if (!response.ok) throw new Error(isRecord(answer) && typeof answer["error"] === "string" ? answer["error"] : String(response.status));
   return answer;
 }
+/** The settings whose change goes through a route of its own, by their key. A section that has one names it as its code loads. */
+export const savers: Record<string, (value: unknown) => Promise<void>> = {};
 export const createSettingsValues = (fetchSettings: Fetch, now?: () => number, onSaved?: (patch: Patch) => void): SettingsSource =>
   createValues({
     read: () => askSettings(fetchSettings, "/api/settings"),
     write: async patch => {
+      const [own, value] = Object.entries(patch).find(([key]) => Object.hasOwn(savers, key)) ?? [];
+      if (own !== undefined) {
+        await savers[own]!(value);
+        return undefined;
+      }
       const answer = await askSettings(fetchSettings, "/api/settings", patch);
       onSaved?.(patch);
       return answer;

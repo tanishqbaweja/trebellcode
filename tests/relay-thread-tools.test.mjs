@@ -10,6 +10,10 @@ import { AgentThreadStore } from "../src/agent-thread-store.mjs";
 import { ContextEngine } from "../src/context-engine.mjs";
 import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
+import * as toolCatalog from "../src/shared-tool-catalog.mjs";
+import { sharedRuntimeCapabilities } from "../src/runtime-capabilities.mjs";
+import { threadStartParams } from "../src/thread-start-params.mjs";
+import { turnStartParams } from "../src/turn-start-params.mjs";
 import { nextHello, openWindow, submissionEnd, submitOf } from "./fixtures/next-window.mjs";
 
 const approval="item/tool/requestApproval",tool="item/tool/call",both=nextHello([approval,tool]);
@@ -29,8 +33,9 @@ async function relayOn(t,{pullRequests=null,...options}={}){
   await mkdir(repo);await mkdir(other);
   const env={...process.env,TREBELL_HOME:join(root,"home")},state=new TrebellStateStore(env);
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",modelProvider:"agentrouter",activeEnvironmentId:null});
-  const runtimeManager=new AgentRuntimeManager({state,env,environments:options.environments}),threadStore=new AgentThreadStore(env),events=[],script=[],answers=[];let calls=0;
+  const runtimeManager=new AgentRuntimeManager({state,env,environments:options.environments}),threadStore=new AgentThreadStore(env),events=[],script=[],answers=[],requests=[];let calls=0;
   const nativeProviderTurn=async request=>{
+    if(request.toolChoice!=="none")requests.push(request);
     const reply=(text,toolCalls=[])=>({id:"script-"+(++calls),provider:request.provider,model:request.model,text,toolCalls,finishReason:toolCalls.length?"tool_calls":"stop",usage:{}});
     if(request.toolChoice==="none")return reply('{"status":"complete","unresolved":[],"reason":"Answered."}');
     const last=request.messages.at(-1);
@@ -58,7 +63,7 @@ async function relayOn(t,{pullRequests=null,...options}={}){
   };
   const finished=(threadId,turnId)=>until(()=>threadStore.get(threadId)?.turns.find(turn=>turn.id===turnId&&turn.status==="completed"),"turn "+turnId);
   const asked=(window,index=0)=>until(()=>window.asked[index],"request "+index);
-  return {open,start,send,script,repo,other,runtimeManager,threadStore,state,events,answers,finished,asked};
+  return {open,start,send,script,repo,other,runtimeManager,threadStore,state,events,answers,requests,finished,asked};
 }
 
 test("toolAccess comes from the calling thread, even on a different window, on reuse and with two access levels at once",async t=>{
@@ -332,4 +337,44 @@ test("a bad address and an unlisted delegation model fail on the server without 
   }
   assert.match(r.answers[0],/Not a pull request URL/);assert.match(r.answers[1],/Delegation model is not available in the active runtime: unlisted/);
   assert.equal(r.threadStore.list().length,1);
+});
+
+const website="Open the website https://example.com and click its first link.",capabilities=sharedRuntimeCapabilities("native");
+// What a window sends for a message to Trebell Native, by the tools it has: a new thread's parameters and its turn's.
+function sentFrom(cwd,desktopTools,text=website){
+  const given={model:settings.model,provider:settings.modelProvider,agentRuntime:"native",cwd,permissionMode:"full",runtimeCapabilities:capabilities,availability:{...desktopTools,sourceControl:true,delegation:true}};
+  return {start:threadStartParams({...given,projectless:false,taskText:text,toolCatalog}),turn:threadId=>turnStartParams({...given,threadId,settings:{},input:[{type:"text",text}],text})};
+}
+const desktop={browser:true,computer:true},tab={browser:false,computer:false};
+const shown=request=>({tools:request.tools,texts:request.messages.filter(({role})=>role==="system"||role==="developer").map(({content})=>content)});
+const hasBrowser=request=>[JSON.stringify(request.tools).includes("trebell_browser"),JSON.stringify(shown(request).texts).includes("Use trebell_browser")];
+
+test("SETTINGS-ACCESS-01 a: with Trebell's browser kept from agents a Native message from the desktop app asks what it asks from a browser tab, and a thread that had the browser has it again with the switch",async t=>{
+  const r=await relayOn(t),window=await r.open();
+  const run=async(params,threadId)=>{
+    const thread=threadId??(await window.request("thread/start",params.start)).thread.id,{turn}=await window.request("turn/start",params.turn(thread));
+    await r.finished(thread,turn.id);return {thread,request:r.requests.at(-1)};
+  };
+  const before=await run(sentFrom(r.repo,desktop));assert.deepEqual(hasBrowser(before.request),[true,true],"as it comes, agents may use it");
+  const plain=await run(sentFrom(r.repo,tab));assert.deepEqual(hasBrowser(plain.request),[false,false]);
+  r.state.updateSettings({agentBrowser:false,agentComputer:false});
+  assert.deepEqual(shown((await run(sentFrom(r.repo,desktop))).request),shown(plain.request),"a new thread is one that was never given them");
+  const off=await run(sentFrom(r.repo,desktop),before.thread);assert.deepEqual(hasBrowser(off.request),[false,false]);
+  r.state.updateSettings({agentBrowser:true});
+  assert.deepEqual(hasBrowser((await run(sentFrom(r.repo,desktop,"Go on."),before.thread)).request),[true,true],"the thread kept its browser");
+});
+
+test("SETTINGS-ACCESS-01: a turn keeps the tools it began with, a queued message takes those of its start, and a project says otherwise than this computer",async t=>{
+  const r=await relayOn(t),window=await r.open(),{start}=sentFrom(r.repo,desktop),{thread}=await window.request("thread/start",start);
+  const queued={threadId:thread.id,input:[{type:"text",text:website}],dynamicToolNamespaces:["trebell_browser"]};
+  const held=gate();r.script.push(async()=>{await held.wait;return call("look","trebell_workspace","list_directory",{path:"."})});
+  const {turn}=await window.request("turn/start",sentFrom(r.repo,desktop).turn(thread.id));
+  await until(()=>r.requests.length===1,"the turn's first request");
+  await window.request("thread/queue/add",queued);r.state.updateSettings({agentBrowser:false});held.release();
+  await r.finished(thread.id,turn.id);await until(()=>r.requests.length===3,"the queued message's request");
+  assert.deepEqual(r.requests.map(request=>hasBrowser(request)[0]),[true,true,false]);
+  await until(()=>r.threadStore.get(thread.id).turns.length===2&&r.threadStore.get(thread.id).turns[1].status==="completed","the queued message's turn");
+  r.state.touchProject(r.other,{environmentId:null});r.state.updateProjectSettings(r.other,null,{agentBrowser:true});
+  const params=sentFrom(r.other,desktop),there=(await window.request("thread/start",params.start)).thread.id,sent=await window.request("turn/start",params.turn(there));
+  await r.finished(there,sent.turn.id);assert.equal(hasBrowser(r.requests.at(-1))[0],true,"the project's own value counts there");
 });

@@ -92,11 +92,11 @@ async function firstFrameScript(){
   return scripts[0];
 }
 function runFirstFrame(script,storage,prefersDark){
-  const attributes={},style={};
+  const attributes={},style={colorScheme:undefined,set:{},setProperty(name,value){this.set[name]=value}};
   const root={setAttribute:(name,value)=>{attributes[name]=String(value)},getAttribute:name=>attributes[name]??null,style};
   const window={matchMedia:prefersDark===null?undefined:query=>({matches:query==="(prefers-color-scheme: dark)"?prefersDark:!prefersDark})};
   runInNewContext(script,{document:{documentElement:root},localStorage:storage,window,JSON});
-  return {theme:attributes["data-theme"],hook:attributes["data-tb-theme"],colorScheme:style.colorScheme};
+  return {theme:attributes["data-theme"],hook:attributes["data-tb-theme"],colorScheme:style.colorScheme,...(Object.keys(style.set).length?{tokens:style.set}:{}),...(attributes["data-tb-density"]?{density:attributes["data-tb-density"]}:{})};
 }
 
 test("the first frame takes the new UI's own appearance, seeded once from the classic's key, which it never writes, and index.html's script and the app agree",async()=>{
@@ -132,8 +132,15 @@ test("the first frame takes the new UI's own appearance, seeded once from the cl
   // A first run with the classic light: the new UI's key says light from then on, and a later change of the classic's key is not read.
   const first=memoryStorage({[CLASSIC_APPEARANCE_KEY]:JSON.stringify({mode:"light",theme:"dark"})});
   assert.equal(runFirstFrame(script,first,true).theme,"light");
-  assert.equal(first.values.get(own),JSON.stringify({mode:"light",theme:"default"}));
+  assert.equal(first.values.get(own),JSON.stringify({mode:"light"}));
   first.values.set(CLASSIC_APPEARANCE_KEY,JSON.stringify({mode:"dark",theme:"dark"}));
   assert.equal(runFirstFrame(script,first,true).theme,"light");
   assert.deepEqual(first.writes,[own],"seeded once");
 });
+test("SETTINGS-LOOK-01 e, SETTINGS-TYPE-01 f: the first frame has the kept look's colours in the mode it shows, its faces, its sizes and its spacing",async()=>{
+  const script=await firstFrameScript(),look={mode:"system",of:"x",dark:{theme:"midnight",tokens:{canvas:"#06070d",broken:7}},light:{theme:"black",tokens:{canvas:"#ffffff"}},type:{"font-mono":'"Cascadia Mono", monospace',"fs-code":"14px"},density:"compact",width:"wide"};
+  const frame=(kept,dark)=>runFirstFrame(script,memoryStorage({[nextKey("appearance")]:JSON.stringify(kept)}),dark),type={"--font-mono":'"Cascadia Mono", monospace',"--fs-code":"14px"};
+  assert.deepEqual(frame(look,true),{theme:"dark",hook:"dark",colorScheme:"dark",tokens:{...type,"--canvas":"#06070d"},density:"compact"});
+  assert.deepEqual(frame(look,false).tokens,{...type,"--canvas":"#ffffff"});assert.equal(frame({mode:"dark"},false).tokens,undefined);
+});
+

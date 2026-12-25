@@ -79,6 +79,7 @@ import { compareSectionOrder, sectionMovePlacement, sectionRanks, threadSectionI
 import { trebellHome } from "./paths.mjs";
 import { userResponseTimeout } from "./user-response-timeout.mjs";
 import { CARRY_ON_PROMPT, RESTART_CONTINUATION_PROMPT } from "./restart-continuation.mjs";
+import { developerTextWithout, threadStartWithout } from "./tool-switches.mjs";
 import { AGENT_SOCKET_FEATURES, answerHello, timelineRead, timelineTurnStatus, windowFrame } from "./window-hello.mjs";
 import { windowRequests } from "./window-requests.mjs";
 import { threadViewParams } from "./ui-protocol/timeline.mjs";
@@ -1214,6 +1215,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // A stored null means this computer. Only threads without a recorded environment inherit the current selection.
   const readSettings=()=>state?.settings?.()||{};
   const threadEnvironmentId=thread=>resolveThreadEnvironment(thread,readSettings);
+  // The groups of Trebell's own tools the person keeps from agents where a thread works (SETTINGS-ACCESS-01).
+  const toolsOffFor=thread=>state?.toolsOffIn?.({path:thread.cwd??null,environmentId:threadEnvironmentId(thread)??null})??[];
   // The text a file of a thread's project holds now, for the card of a write that gives only the new one (withPresentText): null when the
   // file is not there, undefined when that cannot be told (a remote environment's, a large or a binary file).
   const presentText=thread=>async path=>{
@@ -1604,7 +1607,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // the harness processes they started stop, and a start that returns afterwards is closed, never kept, so the turn waiting on it
   // fails instead of running in a session of the harness as it was. A start that has not launched its harness by then never does,
   // and once the relay closes no start begins.
-  const startingSessions=new Set();let sessionGeneration=0;
+  const startingSessions=new Set(),outdated=new WeakSet();let sessionGeneration=0;
   // The starts closeRuntimeSessions ended (a harness's key changed while they started), refused as a reset refuses its own.
   const endedStarts=new WeakSet();
   const restartedWhileStarting=()=>new Error("The harness was restarted while this conversation was starting.");
@@ -1686,6 +1689,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(legacy.retiredProvider||isRetiredProviderModel(model))model=null;
     }
     let session=sessions.get(thread.id);
+    // The groups of Trebell's own tools the person keeps from agents where the thread works. The thread goes on keeping its own.
+    const keptFrom=thread?.runtime==="native"?toolsOffFor(thread):[],without=keptFrom.filter(name=>(thread.providerMeta?.dynamicToolNamespaces||[]).includes(name)).join(" ");
+    if(session instanceof NativeAgentSession&&session.__trebellWithout!==without&&!session.turnActive){await session.close().catch(()=>{});sessions.delete(thread.id);session=null}
     if(session instanceof NativeAgentSession){
       const environmentId=sessionEnvironment(thread);
       const currentServers=nativeMcpServersForSession(state?.settings?.().mcpServers||[],{environmentId}),currentFingerprint=JSON.stringify(currentServers);
@@ -1702,6 +1708,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(session.dead||(!session.busy&&session.needsRelaunch(accessLevel))){await session.close().catch(()=>{});sessions.delete(thread.id);session=null}
       else session.setPermissionMode(accessLevel);
     }
+    // One that began before a change its next message takes (closeRuntimeSessions) starts again for that message.
+    if(session&&outdated.has(session)&&!session.busy){await session.close().catch(()=>{});sessions.delete(thread.id);session=null}
     if(session)return session;
     // A session keeps the thread it starts from (its history, and the handlers that answer its requests), so it is built from a copy
     // of its own, never the store's shared one.
@@ -1729,7 +1737,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const common={cwd:runtimeCwd,env:runtimeManager.childEnv(instance,{version:status.version||null}),authMethod:runtimeManager.authMethod?.(instance)||"sign-in",permissionMode:effectivePermissionMode,onPermission:request=>context.permission(thread,request),onQuestion:request=>context.userQuestion(thread,request),onUpdate:params=>handleUpdate(thread.id,params),version};
     if(instance.kind==="native"){
       if(typeof nativeProviderTurn!=="function")throw new Error("Trebell Native provider transport is unavailable");
-      const namespaceNames=new Set(thread.providerMeta?.dynamicToolNamespaces||[]),projectless=Boolean(thread.providerMeta?.projectless);
+      const namespaceNames=new Set((thread.providerMeta?.dynamicToolNamespaces||[]).filter(name=>!keptFrom.includes(name))),developerText=developerTextWithout(thread.providerMeta?.developerInstructions,keptFrom),projectless=Boolean(thread.providerMeta?.projectless);
       const nativeProviderId=thread.providerMeta?.modelProvider||state?.settings?.().modelProvider||null;
       const stableOutputTools=providerFeatureEnabled(nativeProviderId,"promptCaching")||providerFeatureEnabled(nativeProviderId,"explicitCacheControl");
       // Native's tools (native-configuration.mjs): background processes always, the specialized namespaces the thread's messages chose.
@@ -1874,7 +1882,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         // Each call the loop sends ends a wait to send it again: the call's phase comes back (callSentAgain).
         providerTurn:request=>{callSentAgain(thread.id);return nativeProviderTurn(request)},initialMessages:[
           {role:"system",content:nativeSystemPrompt({tools,permissionMode:effectivePermissionMode,projectless})},
-          ...(thread.providerMeta?.developerInstructions?[{role:"developer",content:String(thread.providerMeta.developerInstructions)}]:[]),
+          ...(developerText?[{role:"developer",content:developerText}]:[]),
           ...(compactedMessage?[compactedMessage]:[]),
           ...nativeMessagesFromThread(thread,{afterTurnId:compactionBoundary?.throughTurnId||null}),
         ],onEvent:event=>{
@@ -1903,7 +1911,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           journal?.record?.({runtime:"native",provider:providerId,environmentId:current?.providerMeta?.environmentId??null,threadId:thread.id,turnId:activeTurnId,category,name:event.name,status:event.status,data:event.data||{}});
         },
       });
-      runtime.__trebellMcpFingerprint=JSON.stringify(mcpServers);runtime.__attachedFiles=attachedFiles;
+      runtime.__trebellMcpFingerprint=JSON.stringify(mcpServers);runtime.__trebellWithout=without;runtime.__attachedFiles=attachedFiles;
       const started=await runtime.start({providerSessionId:thread.providerSessionId||null,model:model||thread.model||null});
       if(compactSignal?.aborted||generation!==sessionGeneration||sessions.has(thread.id)){
         await runtime.close().catch(()=>{});compactSignal?.throwIfAborted();throw restartedWhileStarting();
@@ -3224,7 +3232,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(thread.runtime!=="native")return {supported:false,reason:"runtime_does_not_support_dynamic_tool_expansion",thread,added:[],namespaces:[]};
     if(thread.status?.type==="active")throw new Error("Stop the running turn before expanding thread tools.");
     // Background processes are always Native's (nativeToolNamespaceOptions), so asking for them adds nothing and restarts nothing.
-    const requested=expandableNativeToolNamespaces(requestedNamespaces).filter(name=>name!=="trebell_process");
+    // A group the person keeps from agents is one no window has, whichever window asks for it (SETTINGS-ACCESS-01).
+    const keptFrom=toolsOffFor(thread),requested=expandableNativeToolNamespaces(requestedNamespaces).filter(name=>name!=="trebell_process"&&!keptFrom.includes(name));
     const current=expandableNativeToolNamespaces(thread.providerMeta?.dynamicToolNamespaces||[]),currentSet=new Set(current),added=requested.filter(name=>!currentSet.has(name));
     if(!added.length)return {supported:true,thread,added:[],namespaces:current};
     const activeSession=sessions.get(thread.id);if(activeSession instanceof NativeAgentSession&&activeSession.turnActive)throw new Error("Stop the running turn before expanding thread tools.");
@@ -3610,12 +3619,13 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const environmentId=Object.prototype.hasOwnProperty.call(params,"environmentId")?(params.environmentId||null):(state?.settings?.().activeEnvironmentId||null);
       const permissionMode=agentPermissionModeFromStart(params);
       const effectiveCwd=internal.preparedCwd||runtimeManager.runtimeCwd(params.cwd||process.cwd(),environmentId);
-      const dynamicToolNamespaces=runtime==="native"?expandableNativeToolNamespaces((params.dynamicTools||[]).filter(item=>item?.type==="namespace"&&item.name).map(item=>String(item.name))):[];
+      const {dynamicTools,developerInstructions}=threadStartWithout(params,runtime==="native"?toolsOffFor({cwd:effectiveCwd,providerMeta:{environmentId}}):[]);
+      const dynamicToolNamespaces=runtime==="native"?expandableNativeToolNamespaces((dynamicTools||[]).filter(item=>item?.type==="namespace"&&item.name).map(item=>String(item.name))):[];
       const seed=threadStore.create({runtime,cwd:effectiveCwd,providerSessionId:"",model:params.model||null,agent:params.agent||null,providerMeta:{
         runtimeInstanceId:instance.id,environmentId,permissionProfile:permissionMode,
         ...(runtime==="native"?{
           modelProvider:normalizeProviderId(params.modelProvider||state?.settings?.().modelProvider),
-          dynamicToolNamespaces,projectless:Boolean(params.projectless),developerInstructions:String(params.developerInstructions||""),threadSource:String(params.threadSource||"trebell-code"),
+          dynamicToolNamespaces,projectless:Boolean(params.projectless),developerInstructions:String(developerInstructions||""),threadSource:String(params.threadSource||"trebell-code"),
         }:{}),
       }});
       threadStore.update(seed.id,{runtimeInstanceId:instance.id});
@@ -4017,6 +4027,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A Muse Code message in a mode its held host cannot take (MuseAgentSession.modeRefusal) is refused before its mode is kept: the
       // thread keeps the mode the host runs, which Trebell's policy answers that work's approvals in.
       const heldMuse=sessions.get(thread.id),heldRefusal=heldMuse instanceof MuseAgentSession?heldMuse.modeRefusal(permissionPatch.permissionProfile||thread.providerMeta?.permissionProfile||"supervised"):null;if(heldRefusal)throw new Error(heldRefusal);
+      // Every window hears that the thread goes to another provider, whose models its composer then lists (PROVIDER-CHOOSE-01).
+      if(requestedProvider&&requestedProvider!==thread.providerMeta?.modelProvider)emit("thread/providerMetadata/updated",{threadId:thread.id,type:"modelProvider",update:requestedProvider});
       if(!checkSelection&&(Object.keys(permissionPatch).length||Object.keys(providerPatch).length))thread=threadStore.update(thread.id,{providerMeta:{...(thread.providerMeta||{}),...permissionPatch,...providerPatch}});
       if(thread.runtime==="native"&&Array.isArray(params.dynamicToolNamespaces)&&params.dynamicToolNamespaces.length)thread=(await ensureNativeToolNamespaces(thread,params.dynamicToolNamespaces)).thread;
       // Pass the requested launch permission without saving it until a submitted ACP start has passed its checks.
@@ -4596,19 +4608,36 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   // The next turn starts the harness again; a start this ends is refused (endedStarts). Without everywhere only the
   // sessions on this machine (here): Antigravity runs nowhere else. Answers how many sessions it closed. instanceIds: only the sessions
   // of these runtime profiles (one whose method changed, the ones on a key saved or removed), never another profile's of the kind.
-  async function closeRuntimeSessions(kind,{everywhere=false,instanceIds=null}={}){
+  // working: "goes-on" for a change that a turn takes only with the thread's next message: a session with a turn, and one that starts, is
+  // left to it and starts again after that (outdated).
+  async function closeRuntimeSessions(kind,{everywhere=false,instanceIds=null,working="stops"}={}){
     const closes=[],here=session=>everywhere||!session?.remoteIo,ids=Array.isArray(instanceIds)?new Set(instanceIds.map(String)):null;
     const ours=(runtime,harness)=>ids?Boolean(harness?.instance)&&ids.has(String(harness.instance.id)):(harness?.instance?.kind||runtime?.runtime)===kind;
     if(ids&&!ids.size)return 0;
-    for(const runtime of [...startingSessions])if(ours(runtime,startingHarnesses.get(runtime))&&here(runtime)){endedStarts.add(runtime);closes.push(runtime.close().catch(()=>{}))}
+    for(const runtime of [...startingSessions])if(ours(runtime,startingHarnesses.get(runtime))&&here(runtime)){if(working==="goes-on")outdated.add(runtime);else{endedStarts.add(runtime);closes.push(runtime.close().catch(()=>{}))}}
     for(const [threadId,session] of [...sessions]){
       if(!ours(session,sessionHarnesses.get(session))||!here(session))continue;
+      if(working==="goes-on"&&(session.busy||threadMetadata(threadId)?.status?.type==="active")){outdated.add(session);continue}
       sessions.delete(threadId);if(session.busy)try{session.cancel?.()}catch{}
       closes.push(closeThreadSession(session,threadId).catch(()=>{}).then(()=>emit("thread/closed",{threadId})));
     }
     await Promise.all(closes);return closes.length;
   }
-  return {reset:closeSessions,closeRuntimeSessions,
+  // The threads that work on a key now: Trebell Native's on the provider, and those of the harness profiles given (PROVIDER-KEY-01).
+  function workingOn({provider=null,instanceIds=[]}={}){
+    const ids=new Set(instanceIds.map(String)),picked=normalizeProviderId(state?.settings?.().modelProvider);
+    return [...sessions].filter(([threadId,session])=>{
+      const thread=threadMetadata(threadId);if(thread?.status?.type!=="active")return false;
+      return thread.runtime==="native"?provider!==null&&(thread.providerMeta?.modelProvider||picked)===provider:ids.has(String(sessionHarnesses.get(session)?.instance?.id));
+    }).map(([threadId])=>String(threadId));
+  }
+  // Ends the turns Trebell Native runs on a provider whose key has gone, as Stop ends them. Answers how many.
+  async function stopNativeTurns(provider){
+    const running=workingOn({provider});
+    await Promise.all(running.map(threadId=>request(null,"turn/interrupt",{threadId}).catch(error=>log("Could not stop a turn whose key was removed: "+(error?.message||error)))));
+    return running.length;
+  }
+  return {reset:closeSessions,closeRuntimeSessions,workingOn,stopNativeTurns,
   // A frame of the server's own for the windows whose hello switched feature on.
   tell:emitFeature,
   // What the server does with a thread by itself asks these (src/automations.mjs). windows: whether a classic window is open on this socket, and one

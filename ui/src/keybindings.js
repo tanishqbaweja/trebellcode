@@ -133,7 +133,7 @@ function editDistance(a,b){
   return row[b.length];
 }
 // The context a misspelt name most likely meant: the same name in other case, or one at most two letters off.
-function nearestContext(name){
+export function nearestContext(name){
   const lower=name.toLowerCase();
   let best=null,bestDistance=3;
   for(const context of KEYBINDING_CONTEXTS){const distance=editDistance(lower,context.toLowerCase());if(distance<bestDistance){best=context;bestDistance=distance}}
@@ -195,7 +195,7 @@ export function shortcutHint(value,mac=MAC_PLATFORM){
   return parts.map(part=>names[part.toLowerCase()]||(part.length===1?part.toUpperCase():part)).join("+");
 }
 
-const MODIFIER_NAMES=new Set(["mod","ctrl","control","cmd","command","meta","shift","alt","option"]);
+export const MODIFIER_NAMES=new Set(["mod","ctrl","control","cmd","command","meta","shift","alt","option"]);
 // The keys the matcher can see beyond a single character and F1-F24: KeyboardEvent.key in lower case, and the words it reads for
 // a space, Escape, comma, period and slash.
 const NAMED_KEYS=new Set([
@@ -207,8 +207,8 @@ const NAMED_KEYS=new Set([
   "browserback","browserforward","browserrefresh","browserhome","browsersearch","browserfavorites","browserstop",
 ]);
 // Names people type for a key the browser names otherwise, with the name that works.
-const KEY_NAME_FIXES={up:"ArrowUp",down:"ArrowDown",left:"ArrowLeft",right:"ArrowRight",del:"Delete",return:"Enter",pgup:"PageUp",pgdn:"PageDown",pagedn:"PageDown",ins:"Insert",spacebar:"Space",prtsc:"PrintScreen"};
-const knownKey=name=>[...name].length===1||/^f([1-9]|1\d|2[0-4])$/.test(name)||NAMED_KEYS.has(name);
+export const KEY_NAME_FIXES={up:"ArrowUp",down:"ArrowDown",left:"ArrowLeft",right:"ArrowRight",del:"Delete",return:"Enter",pgup:"PageUp",pgdn:"PageDown",pagedn:"PageDown",ins:"Insert",spacebar:"Space",prtsc:"PrintScreen"};
+export const knownKey=name=>[...name].length===1||/^f([1-9]|1\d|2[0-4])$/.test(name)||NAMED_KEYS.has(name);
 // Why a typed shortcut cannot be used, or "" when it can. Blank (unbound) and a key with any modifiers are fine. "Ctrl+" and
 // "Ctrl+Shift" stop on a modifier and never match a key; "Ctlr+B" names a modifier that does not exist, which the matcher drops,
 // so it would answer to a bare B (the resolver runs no shortcut refused here); "Ctrl+Up" names a key the browser calls ArrowUp, so

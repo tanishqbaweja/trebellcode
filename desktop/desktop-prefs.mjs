@@ -15,8 +15,10 @@ export function desktopUiForLaunch(path,argv,env){
 }
 
 // Whether the change was saved.
-export function saveDesktopPrefsChange(path,change){
+export const saveDesktopPrefsChange=(path,change)=>desktopPrefsNotSaved(path,change)===null;
+/** Saves a change and answers null, or why it could not be saved, for a setting whose row says so (SETTINGS-DESKTOP-01). */
+export function desktopPrefsNotSaved(path,change){
   const file=readJsonObjectFile(path);
-  if(file.unreadable)return false;
-  try{writeJsonFile(path,{...file.value,...change});return true}catch{return false}
+  if(file.unreadable)return `${path} could not be read (${file.unreadable}), so nothing is saved over it.`;
+  try{writeJsonFile(path,{...file.value,...change});return null}catch(error){return String(error?.message||error)}
 }

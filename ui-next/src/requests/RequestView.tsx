@@ -20,8 +20,8 @@ import { requestRows, type RequestRow } from "./rows";
 import styles from "./RequestView.module.css";
 
 /**
- * Cards are in the first load. A thread whose screen is still loading and a thread not opened in M1 need no conversation to answer. Only the
- * fields of a form come with the first form that shows.
+ * The cards are a part of their own, which starts loading as the app boots: a thread whose screen is still loading needs no conversation to
+ * answer. The fields of a form come with the first form that shows.
  */
 export function ThreadRequests({ threadId, other = false }: { readonly threadId: string; readonly other?: boolean }) {
   const cards = useTrebell(state => state.requestCards[threadId]);

@@ -6,6 +6,9 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-25 (S3-1): `settings.look.contrast.softerBy` and `settings.look.contrast.strongerBy`: the slider says at every step how far it stands from the middle, where its two ends alone had a word.
+- 2026-12-25 (S3-4): `settings.key.cannotTell`, for a saved key whose test could not be made, and two of the gallery's page of Settings. The strings of a harness's key are in `ui-next/src/strings/harnesses.ts` and those of Models in `ui-next/src/strings/providers.ts`.
+- 2026-12-25 (S3-3): Storage: what could not all be cleaned is a sentence for each kind (`settings.storage.now.*.failed`) in the place of one with a gap for its name. `settings.storage.steps.days` is for a number of days that was not set in Settings. A size stands in brackets after its count, as in what was deleted: "1,840, 2.3 GB" read as one number. `settings.storage.shrink.noSpace` is gone, since no database is written anew as a whole, and `settings.storage.failed.again`: a second failure reads "Still could not read this." in every section (`settings.readFailed.again`).
 - 2026-12-24 (S3-1): the strings General and the Settings window use are in the UI's own module, `ui-next/src/strings/settings.ts`, which the string module takes in. `settings.elsewhere`, `start.folderFailed`, `start.restore` and the gallery's page of Settings are new here, `dialog.classicSettings` says what is still in the classic UI, `settings.general.continue.classic` is gone, and five counted strings write their two forms as the others do. A test holds every string of the module to this file.
 - 2026-12-24 (M3-spec): The strings of step 3: a section each for 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers, and what they add to the shared actions, the notices, the start screen, the right panel, the numbers, the conversation, the sidebar, the composer and the palette. `composer.profile`, `composer.profile.running` and `composer.profile.switching` name a profile, no longer an account. `conv.retry.recovered` and `conv.retry.stopped`, which stood here twice, stand once. Reason: the spec of step 3.
 - 2026-12-24 (S2-flow): `conv.proposal` and its nine, and `composer.carryOut` and its two, for a plan the agent proposes (CONV-PROPOSAL-01).
@@ -269,6 +272,9 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | Id | Text | Where it shows |
 |---|---|---|
 | `part.failed` | This part of Trebell could not load. Reload Trebell to get it back. | In the part's place, over Reload (`action.reload`) |
+| `private.failed` | Private details could not be covered | The question that shows alone when "Cover private details" is on and its code cannot load (SETTINGS-PRIVATE-01), with `action.reload` (M3) |
+| `private.failed.about` | Everything is hidden until you choose, so that nothing shows that you wanted covered. | Under it (M3) |
+| `private.failed.show` | Show everything | Its other button, which turns the switch off (M3) |
 
 ## Startup failure (LAYOUT-ERROR-02)
 
@@ -1075,6 +1081,7 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `settings.key.refused` | {service} refused this key. | The same, followed by the service's own words |
 | `settings.key.keptOld` | The key saved before goes on working. | The same, when there is one |
 | `settings.key.notTested` | Could not test this key, so it was not saved. | The same, followed by the reason and Retry |
+| `settings.key.cannotTell` | Could not test this key now. | The same after Test, followed by the reason and Retry |
 | `settings.key.firstUse` | It cannot be tested here. The first use tells whether it works. | The same, for a service with no test |
 | `settings.address.covered` | Address covered | In place of an account's address (SETTINGS-ADDRESS-01) |
 | `settings.job.needsYou` | Finish signing in in your browser | A job that waits for the person (SETTINGS-JOB-01) |
@@ -1117,6 +1124,10 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `settings.access.browser.others` | A browser that a harness or an MCP server brings along has its own switch, in Harnesses or Connections. | Under it |
 | `settings.access.computer` | Agents may use this computer's screen, mouse and keyboard | The setting's name |
 | `settings.access.computer.about` | They can look at the screen in any access level, and use the mouse and keyboard only at Full access. For {harnesses}. | Its sentence |
+| `settings.access.pictures` | Pictures from the web | The setting's name |
+| `settings.access.pictures.about` | In a reply they wait until you show them. Those of these sites show by themselves. | Its sentence, over the sites |
+| `settings.access.pictures.none` | No sites yet. Where a picture waits, you can let its whole site. | In the list's place |
+| `settings.access.pictures.removed` | Pictures from {site} wait for you again | The toast after Remove, with Undo |
 
 ### General (SETTINGS-GENERAL-01, SETTINGS-ASK-01, SETTINGS-PRIVATE-01, SETTINGS-TIME-01, SETTINGS-BACKGROUND-01)
 
@@ -1295,9 +1306,11 @@ The name and sentence of Open Welcome again are 11-welcome's.
 | `settings.look.spacing.compact` | Tight | Its second value |
 | `settings.look.contrast` | Contrast | The setting's name |
 | `settings.look.contrast.about` | How strong lines, picked rows and the mark of the keyboard's place are. | Its sentence |
-| `settings.look.contrast.softer` | Softer | The slider's left end, and its value there |
+| `settings.look.contrast.softer` | Softer | The slider's left end |
 | `settings.look.contrast.middle` | As it came | Its value in the middle |
-| `settings.look.contrast.stronger` | Stronger | Its right end, and its value there |
+| `settings.look.contrast.stronger` | Stronger | Its right end |
+| `settings.look.contrast.softerBy` | {percent} softer | Its value left of the middle, by how far it stands from there |
+| `settings.look.contrast.strongerBy` | {percent} stronger | The same right of it |
 | `settings.look.embeds` | Pages and charts in a reply | The setting's name |
 | `settings.look.embeds.about` | How wide they show. | Its sentence |
 | `settings.look.embeds.text` | As wide as the text | Its first value |
@@ -1523,19 +1536,18 @@ The name and sentence of Keep usage records are 10-usage's.
 |---|---|---|
 | `settings.storage.reading` | Reading what is kept | The figures until they come |
 | `settings.storage.failed` | Could not read what is kept. | A read that failed, followed by the reason and Retry |
-| `settings.storage.failed.again` | Still could not read what is kept. | The same when it failed again |
-| `settings.storage.held.threads` | Threads: {count}, {size} | What is held |
+| `settings.storage.held.threads` | Threads: {count} ({size}) | What is held |
 | `settings.storage.held.threads.empty` | {size} of it is empty | After it |
-| `settings.storage.held.files` | Attached files: {count}, {size} | What is held |
+| `settings.storage.held.files` | Attached files: {count} ({size}) | What is held |
 | `settings.storage.held.terminals` | Text of closed terminals: {count} | The same |
 | `settings.storage.held.worktrees` | Worktrees: {count} | The same, with a way to Git |
-| `settings.storage.held.usage` | Usage records: {count}, since {date} | The same, with a way to Usage |
+| `settings.storage.held.usage` | Usage records: {count} since {date} | The same, with a way to Usage |
 | `settings.storage.held.usageNone` | Usage records: none yet | The same, before the first |
-| `settings.storage.shrink` | Give back empty space | The setting's name |
+| `settings.storage.shrink` | Give back empty space | The setting's name and its button |
 | `settings.storage.shrink.about` | Makes the thread database as small as what is in it. | Its sentence |
 | `settings.storage.shrink.nothing` | There is no empty space to give back. | Why it is off |
 | `settings.storage.shrink.done` | Gave back {size}. | Its end |
-| `settings.storage.now` | Clean up now | The setting's name |
+| `settings.storage.now` | Clean up now | The setting's name and its button |
 | `settings.storage.now.about` | Deletes by the rules below, and worktrees by the rules in Git. | Its sentence |
 | `settings.storage.now.noRule` | Set a rule first. | Why it is off, and why Remove unused worktrees now is |
 | `settings.storage.now.files` | one: Deleted {count} attached file ({size}).; other: Deleted {count} attached files ({size}). | Its end, a line for each that had something |
@@ -1543,7 +1555,9 @@ The name and sentence of Keep usage records are 10-usage's.
 | `settings.storage.now.worktrees` | one: Removed {count} worktree.; other: Removed {count} worktrees. | The same, and what came of Remove unused worktrees now |
 | `settings.storage.now.steps` | one: Deleted {count} old step.; other: Deleted {count} old steps. | The same |
 | `settings.storage.now.nothing` | There was nothing to delete. | The same |
-| `settings.storage.now.partFailed` | Could not clean up {what}. | The same, followed by the reason |
+| `settings.storage.now.files.failed` | Could not delete every attached file. | The same, followed by the reason |
+| `settings.storage.now.worktrees.failed` | Could not remove every worktree. | The same |
+| `settings.storage.now.steps.failed` | Could not delete every old step. | The same |
 | `settings.storage.files` | Delete attached files after | The setting's name |
 | `settings.storage.files.about` | Files a draft or a queued message still needs stay. | Its sentence |
 | `settings.storage.terminals` | Delete the text of closed terminals after | The setting's name |
@@ -1556,6 +1570,7 @@ The name and sentence of Keep usage records are 10-usage's.
 | `settings.storage.steps.4weeks` | After 4 weeks | A value |
 | `settings.storage.steps.8weeks` | After 8 weeks | The same |
 | `settings.storage.steps.halfYear` | After half a year | The same |
+| `settings.storage.steps.days` | one: After {count} day; other: After {count} days | The same, for a number of days that was not set here |
 | `settings.storage.steps.question` | one: Delete the old steps of {count} thread?; other: Delete the old steps of {count} threads? | The question when a time is picked that takes steps at once, with `action.delete` |
 | `settings.storage.steps.question.about` | They cannot be brought back. From then on others go once nobody used them for that long. | Under it |
 | `settings.storage.steps.waits` | It waits until the database is over 1 GB. It is {size} now. | Under it, while the database is smaller |
@@ -1619,6 +1634,7 @@ The lines on what leaves this computer wait for the owner's yes (P-272).
 | `settings.about.classic.about` | Your threads are the same in both. | Its sentence |
 | `settings.about.health` | Health and log | The row's name |
 | `settings.about.health.reading` | Reading how your harnesses are | Until the first answer |
+| `settings.about.health.failed` | Could not read how your harnesses are. | A read that failed, followed by the reason and Retry |
 | `settings.about.health.trebell` | Trebell Code's own messages | Its last entry |
 | `settings.about.health.process` | Process {number} | An entry whose program stays running |
 | `settings.about.health.good` | Nothing went wrong here. | An entry with no lines |
@@ -3068,6 +3084,8 @@ The gallery (`/next/gallery`, U1-1) draws parts of the new UI for development an
 | `gallery.settings.with` | Only there while the switch is on |
 | `gallery.settings.own` | A control of its own |
 | `gallery.settings.press` | Press |
+| `gallery.settings.key` | A key |
+| `gallery.settings.service` | A service |
 | `gallery.conversation.reload` | Open it again after a reload |
 | `gallery.conversation.sequence.liveTurn` | A Native turn with its context, a warning, a steered message and its reply |
 | `gallery.conversation.sequence.storedTurns` | A thread opened again: imported replies, a reply a restart cut off and an unknown step |

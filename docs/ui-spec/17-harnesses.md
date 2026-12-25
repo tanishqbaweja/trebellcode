@@ -13,6 +13,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-25 (S3-4): HARNESS-KEPT-01: another key saved in the new Settings leaves the turns that run on it to their end, for every harness. A message sent the moment such a turn ends goes to the harness as it starts again, Codex too, whose app-server stops then. A removed key where a variable holds one stops nothing. `/api/harnesses` names every profile (`known`), which a key's row reads for who stands on it.
 - 2026-12-25 (S3-1): HARNESS-LIST-01, HARNESS-STATE-01, HARNESS-USE-01 and HARNESS-TIME-01 are built. The app's start and a harness's model list say its state too, so a composer and the sidebar have it without a question of their own. A server that is still starting is waited out by its check. In Projects the switches have a sentence of their own. Installing, updating and signing in lead to the classic UI until their items are built.
 - 2026-12-24 (S2-acp2): HARNESS-ANTIGRAVITY-01: Install and Update get Google's own program, as the list names it now, from the classic's Settings too (check g).
 - First written for `spec-M3` (M3-spec).

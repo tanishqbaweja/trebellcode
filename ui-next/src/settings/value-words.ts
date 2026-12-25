@@ -1,8 +1,9 @@
 import { t } from "../strings/strings";
 import type { SettingValue, ValueSetting } from "./table";
+import type { Settings } from "./values";
 
 /** A setting's value in words, where its control does not show it: in what the person changed, and beside a place that has its own. */
-export function valueWords({ control }: ValueSetting, value: SettingValue): string {
+export function valueWords({ control }: ValueSetting, value: SettingValue, settings: Settings): string {
   switch (control.kind) {
     case "choice": {
       const option = control.options.find(each => each.value === value) ?? control.other?.(String(value));
@@ -16,5 +17,11 @@ export function valueWords({ control }: ValueSetting, value: SettingValue): stri
       return typeof value === "string" && value !== "" ? (control.lines === undefined ? value : t("settings.value.custom")) : t("settings.value.none");
     case "switches":
       return t("settings.value.custom");
+    case "slider": {
+      const { id, values } = control.say(Number(value));
+      return t(id, values);
+    }
+    case "part":
+      return control.say?.(value, settings) ?? String(value);
   }
 }

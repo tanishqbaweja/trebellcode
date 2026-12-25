@@ -61,6 +61,14 @@ test("desktop updater says why a check or a download failed in the app's own wor
   assert.deepEqual(states.filter(state=>/net::|HttpError|Headers|https?:/.test(state.error||"")).map(state=>state.error),[],"no state shows electron-updater's own text");
 });
 
+test("SETTINGS-ABOUT-01 g: a loading that broke off can be started again, a version that is ready is not looked for again, and the state says what failed and when the server answered",async()=>{
+  let now=1000;const updater=new FakeUpdater(),controller=createUpdaterController({app:packagedApp(),autoUpdater:updater,now:()=>now}),state=()=>{const {status,failed,checkedAtMs}=controller.getState();return [status,failed,checkedAtMs]};controller.configure();
+  assert.deepEqual(state(),["idle",null,null]);updater.checkForUpdates=async()=>{updater.checkCalls++;throw new Error("net::ERR_INTERNET_DISCONNECTED")};await assert.rejects(()=>controller.check());assert.deepEqual(state(),["error","check",null]);await assert.rejects(()=>controller.download(),/No downloadable update/);
+  updater.checkForUpdates=async()=>{updater.checkCalls++;updater.emit("update-available",{version:"2.0.0"})};await controller.check();assert.deepEqual(state(),["available",null,1000]);
+  updater.downloadError=new Error("net::ERR_CONNECTION_RESET");await assert.rejects(()=>controller.download());assert.deepEqual([...state(),controller.getState().availableVersion],["error","download",1000,"2.0.0"]);
+  updater.downloadError=null;assert.equal((await controller.download()).status,"downloaded");now=2000;const {checkCalls}=updater;assert.equal((await controller.check()).status,"downloaded");assert.deepEqual([updater.checkCalls,...state()],[checkCalls,"downloaded",null,1000]);
+});
+
 test("desktop updater keeps a downloaded update retryable when pre-install cleanup fails",async()=>{
   const updater=new FakeUpdater(),controller=createUpdaterController({app:packagedApp(),autoUpdater:updater,beforeInstall:async()=>{throw new Error("cleanup failed")}});controller.configure();updater.emit("update-downloaded",{version:"2.0.0"});
   await assert.rejects(()=>controller.install(),/cleanup failed/);assert.equal(controller.getState().status,"downloaded");assert.equal(controller.getState().error,"cleanup failed");assert.equal(updater.installCalls.length,0);

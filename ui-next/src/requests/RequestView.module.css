@@ -14,7 +14,7 @@
 .line,
 .card {
   margin: 0 auto;
-  max-width: var(--lane-w);
+  max-width: var(--conv-w);
 }
 .line {
   display: flex;
@@ -68,6 +68,7 @@
 }
 .card h3 {
   font-family: var(--font-title);
+  font-family: var(--font-conv);
   font-size: var(--fs-conv);
   font-weight: var(--fw-strong);
   line-height: var(--lh-title);

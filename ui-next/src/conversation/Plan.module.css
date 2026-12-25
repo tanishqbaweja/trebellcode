@@ -64,7 +64,7 @@ li[data-tb-state="inProgress"] > .dot {
   flex: none;
   box-sizing: border-box;
   width: 100%;
-  max-width: calc(var(--lane-w) + 2 * var(--space-4));
+  max-width: calc(var(--conv-w) + 2 * var(--space-4));
   max-height: 40%;
   margin: 0 auto;
   padding: 0 var(--space-4);

@@ -234,7 +234,10 @@ import { buildUi, bundleReport } from "../scripts/perf/lib/bundle.mjs";
 // and 820.2 / 274.4 KB for the lazy chunks: the two lanes' growth together, as in turn-support.js, where F8's branch the server made
 // sits beside F7's Cancel on the worktree card. That is 0.1 KB gzip over, so the lazy chunks' gzip limit rises by the measured 0.1 to
 // 274.4 KB; the raw limits, the CSS and the first bundle's stay.
-const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:820.8,gzipKB:274.4}};
+// Then (2026-12-25): Settings saves one command's shortcuts at a time, so that a change made in the new UI's window meanwhile stays, and a
+// provider picked for Trebell Native keeps the other harnesses' levels. The lazy chunks measure 820.6 / 274.7 KB: 0.3 KB gzip over, by which
+// that limit rises.
+const B11={initialJs:{rawKB:640,gzipKB:201.3},initialCss:{rawKB:690,gzipKB:102},lazyJs:{rawKB:820.8,gzipKB:274.7}};
 const repoRoot=fileURLToPath(new URL("../",import.meta.url)),buildDir=join(repoRoot,".trebell-budgets"),outDir=join(buildDir,"ui-dist");
 
 test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
@@ -267,7 +270,12 @@ test("B11: the UI bundle stays within its budget",{timeout:240_000},async()=>{
 // 2026-12-25: the list of harnesses with the words of their states, and the fields of a form, which moved out of the first load, take the lazy
 // app JS from 650.7 / 224.2 to 681.5 / 235.6 KB, and its limit rises by that growth. The first load's JS came to 492.5 / 158.9 KB and went to
 // 489 / 157.7 KB without those fields, so its limit stays.
-const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:42.89,gzipKB:10.245},lazyJs:{rawKB:692.53,gzipKB:238.24}};
+// 2026-12-25: Appearance with its theme maker and library, Shortcuts, Models with its keys, Storage with its jobs, and the cards of what a
+// harness asks, 24.2 / 9.1 KB, which moved out of the first load, take the lazy app JS from 681.5 / 235.6 to 872.7 / 302.8 KB, and its limit
+// rises by that growth. The first load's JS came to 501.3 / 162.7 KB and went to 476.9 / 154.3 KB without those cards, so its limit stays.
+// 2026-12-25: Desktop, Notifications and About with its notes of each version, its licences and its health list, and the cover of private
+// details, 9.1 / 4.2 KB, take the lazy app JS from 872.7 / 302.8 to 920.5 / 318.1 KB, and its limit rises by that growth.
+const B11_NEXT={initialJs:{rawKB:503.37,gzipKB:158.865},initialCss:{rawKB:42.89,gzipKB:10.245},lazyJs:{rawKB:931.53,gzipKB:320.74}};
 const nextBuildDir=join(repoRoot,".trebell-budgets-next"),nextOutDir=join(nextBuildDir,"ui-next-dist");
 
 test("B11-next: the new UI's bundle stays within its budget",{timeout:240_000},async()=>{

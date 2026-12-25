@@ -1,6 +1,10 @@
+/* As wide as the text, or as wide as the person has it (SETTINGS-TYPE-01): it stands out of the text on both sides then, and never past
+   the main column, whose width cqw is a share of. */
 .card {
+  --w: max(100%, min(var(--embed-w), 100cqw - 2 * var(--lane-margin)));
   overflow: hidden;
-  margin: var(--space-2) 0 0;
+  width: var(--w);
+  margin: var(--space-2) 0 0 calc((100% - var(--w)) / 2);
   border: var(--border-w) solid var(--border);
   border-radius: var(--radius-ctl);
 }
@@ -34,8 +38,14 @@
   border: 0;
 }
 
-.unseen {
+.unseen,
+:global(:root[data-tb-private]) .frame {
   visibility: hidden;
+}
+
+/* No bar can lie on a piece of what a frame draws, so the whole chart is one while private details are covered (SETTINGS-PRIVATE-01). */
+:global(:root[data-tb-private]) .body {
+  background: var(--border-strong);
 }
 
 .wait,

@@ -3,7 +3,9 @@ import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import { backToClassic } from "../app/desktop-ui";
 import { lazyPart } from "../app/lazy-part";
+import { removal } from "../app/undo";
 import { pressOnce } from "../press/press-once";
+import { settingsWindow } from "../settings/window";
 import { Question } from "../shell/Question";
 import { t } from "../strings/strings";
 import { DONE, feedback, finishDialog, titleOf, undoLast } from "./actions";
@@ -20,8 +22,22 @@ export function FailureLine() {
   );
 }
 
+/** The toast of what was taken away in Settings stands in its window while that is open: nothing outside it takes a press then. */
+function useStand(): Element {
+  const open = useStore(settingsWindow, state => state.open !== null);
+  const [stand, setStand] = useState<Element>(document.body);
+  useLayoutEffect(() => setStand((open && document.querySelector('[data-tb="modal.settings"]')) || document.body), [open]);
+  return stand;
+}
+
 function Toast() {
-  const undo = useStore(feedback, state => state.undo);
+  const undo = useStore(feedback, state => state.undo), removed = useStore(removal, state => state.last);
+  const press = (): void => {
+    if (!removed) return undoLast();
+    removal.setState({ last: null });
+    removed.undo();
+  };
+  const expires = (removed ?? undo)?.expires;
   const deleted = useStore(feedback, state => state.deleted);
   useEffect(() => {
     if (deleted === null) return;
@@ -31,26 +47,31 @@ function Toast() {
   const failure = useStore(feedback, state => state.failure);
   const [seconds, setSeconds] = useState(5);
   useLayoutEffect(() => {
-    if (!undo) return;
+    if (expires === undefined) return;
     let timer: ReturnType<typeof setTimeout>;
     const tick = (): void => {
-      if (feedback.getState().undo !== undo) return;
-      const ms = undo.expires - Date.now();
-      if (ms <= 0) return feedback.setState({ undo: null });
+      if ((removal.getState().last ?? feedback.getState().undo)?.expires !== expires) return;
+      const ms = expires - Date.now();
+      if (ms <= 0) {
+        removal.setState({ last: null });
+        return feedback.setState({ undo: null });
+      }
       setSeconds(Math.ceil(ms / 1000));
       timer = setTimeout(tick, ms % 1000 || 1000);
     };
     tick();
     return () => clearTimeout(timer);
-  }, [undo]);
+  }, [expires]);
+  const stand = useStand();
   if (failure?.action === "undo") return <div className={styles.toast}>{failure.message}{" "}<span data-tb-data="">{failure.reason}</span></div>;
-  if (!undo) return deleted === null ? null : <div className={styles.toast} data-tb="toast.deleted" role="status">{t("sidebar.deleted")}</div>;
-  return (
+  if (!removed && !undo) return deleted === null ? null : <div className={styles.toast} data-tb="toast.deleted" role="status">{t("sidebar.deleted")}</div>;
+  return createPortal(
     <div className={styles.toast} data-tb="toast.undo" data-tb-remaining={seconds}>
-      <span role="status">{t(DONE[undo.action])}</span>
-      <button type="button" data-tb="toast.undoButton" data-tb-shortcut="undoThreadAction" onClick={pressOnce(undoLast)}>{t("sidebar.undo")}</button>
+      <span role="status">{removed ? removed.words : t(DONE[undo!.action])}</span>
+      <button type="button" data-tb="toast.undoButton" data-tb-shortcut={removed ? undefined : "undoThreadAction"} onClick={pressOnce(press)}>{t("sidebar.undo")}</button>
       <span aria-hidden="true" data-tb-data="">{seconds}</span>
-    </div>
+    </div>,
+    stand,
   );
 }
 

@@ -6,7 +6,7 @@ import { windowTools } from "../requests/window-tools";
 import { harnessChanged } from "../harness/status";
 import { followAttention } from "../shell/attention";
 import { trebellStore } from "../store/store";
-import { readBootstrap } from "./bootstrap";
+import { followNative, readBootstrap } from "./bootstrap";
 import { AgentSocket, ANSWERED_REQUESTS, HELLO_FEATURES, RpcUnansweredError } from "./agent-socket";
 
 // The app's connection to Trebell's server: the agent socket, opened on the page's own origin whatever the active harness is (M1,
@@ -25,6 +25,9 @@ let appAdapter: TimelineAdapter | null = null;
 
 /** The app's timeline adapter, once the connection has started; null before and after. */
 export const appTimeline = (): TimelineAdapter | null => appAdapter;
+
+/** The slow actions' code comes once the window is connected. Where it cannot be had, Settings says so in the place of their rows. */
+const withJobs = (take: (jobs: typeof import("../settings/job/jobs")) => unknown): void => void import("../settings/job/jobs").then(take, () => {});
 
 /** Startup already read the setup. Refresh it only on focus or a reconnect. */
 export function startConnection(): () => void {
@@ -68,6 +71,7 @@ export function startConnection(): () => void {
       if (patch.status === "ready") {
         connected = true;
         adapter.connected(patch.features ?? []);
+        if (patch.features?.includes("jobs")) withJobs(jobs => jobs.readJobs());
       }
       else if (patch.status === "dropped" || patch.status === "stopped") {
         tools.dropped();
@@ -77,7 +81,11 @@ export function startConnection(): () => void {
     },
     onNotification: message => {
       if (message.method === "serverRequest/resolved") tools.resolved(message.params);
-      else if (message.method === "trebell/harness/changed") harnessChanged(message.params);
+      else if (message.method === "trebell/harness/changed") {
+        const status = harnessChanged(message.params);
+        if (status?.kind === "native") followNative(status);
+      }
+      else if (message.method === "trebell/job/changed") withJobs(jobs => jobs.learnFrom(message.params));
       adapter.receive(message);
     },
   });

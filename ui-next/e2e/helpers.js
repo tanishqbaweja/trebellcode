@@ -4,6 +4,9 @@
 /** The element a data-tb hook names. */
 export const hook=(page,name)=>page.locator(`[data-tb="${name}"]`);
 
+/** A provider as GET /api/providers gives it, with a saved key and the names of who stands on it, for a page whose server is played. */
+export const providerRow=(id,name,more={})=>({id,name,official:true,fixedModels:false,hasKey:true,keySource:"settings",keyVariable:null,variableBehind:null,keyCheck:null,test:null,usedBy:{native:id==="openai",profiles:[],shortTexts:false,threads:0},...more});
+
 /** Whether two boxes share any area: touching edges do not count, and a box with no area overlaps nothing. */
 export function overlap(a,b){
   const width=Math.min(a.x+a.width,b.x+b.width)-Math.max(a.x,b.x);

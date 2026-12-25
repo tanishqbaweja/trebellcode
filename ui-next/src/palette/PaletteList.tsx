@@ -7,6 +7,7 @@ import { useCommandKey, type CommandId } from "../keys/commands";
 import { windowCommands } from "../keys/window-keys";
 import { pressOnce } from "../press/press-once";
 import { openClassic } from "../settings/open";
+import { nextUiOf, settingsValues, useSettings } from "../settings/values";
 import { titleOf } from "../sidebar/actions";
 import { appSidebarSource, showMain, turnRunsIn } from "../sidebar/app-source";
 import { useSidebarShown } from "../sidebar/layout";
@@ -55,6 +56,7 @@ function useEntries(query: string, list: ProjectList) {
   const running = useTrebell(state => turnRunsIn(state, current));
   const sidebar = useSidebarShown(source.store);
   const panel = useTrebell(selectPanel);
+  const covered = useSettings(settings => nextUiOf(settings)["coverPrivate"] === true);
   const modelsReady = useModelPickerReady();
   const pickerReady = useFolderPickerReady();
   const cached = useProjects();
@@ -83,6 +85,7 @@ function useEntries(query: string, list: ProjectList) {
   key("sidebarToggle", sidebar.state === "hidden" ? "palette.cmd.showSidebar" : "palette.cmd.hideSidebar");
   key("rightPanelToggle", panel === "closed" ? "palette.cmd.showPanel" : "palette.cmd.hidePanel");
   key("cycleAppearance", document.documentElement.dataset.theme === "dark" ? "palette.cmd.light" : "palette.cmd.dark");
+  offer("coverPrivate", covered ? "palette.cmd.showPrivate" : "palette.cmd.coverPrivate", () => settingsValues.save("general.private", { nextUi: { coverPrivate: covered ? null : true } }, "settings.general.private"));
   key("projectSearch", "palette.cmd.searchThreads");
   if (modelsReady) key("modelPicker", "palette.cmd.model");
   key("settings", "palette.cmd.settings");

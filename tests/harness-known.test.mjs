@@ -13,12 +13,13 @@ import { ended, harnessPrograms, ranOut, said } from "./fixtures/harness-program
 import { nextHello, openWindow, submitOf } from "./fixtures/next-window.mjs";
 
 async function freePort(){const server=createServer();await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));const {port}=server.address();await new Promise(resolve=>server.close(resolve));return port}
-async function world(t,{answers={},settings={}}={}){
+// releases: answers what a harness's release channel is asked, by its address, in the place of a computer with no network.
+async function world(t,{answers={},settings={},releases=null}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-harness-known-")),home=join(root,"home"),empty=join(root,"empty");for(const folder of [home,empty,join(root,"parser")])await mkdir(folder,{recursive:true});
   // No harness of the computer the test runs on is on this PATH.
-  const env={...Object.fromEntries(Object.entries(process.env).filter(([name])=>name.toUpperCase()!=="PATH")),PATH:empty,TREBELL_HOME:home,TREBELL_HISTORY_DISABLE_CLAUDE:"1",TREBELL_E2E_OFFLINE:"1"};delete env.CLAUDE_CONFIG_DIR;
+  const env={...Object.fromEntries(Object.entries(process.env).filter(([name])=>name.toUpperCase()!=="PATH")),PATH:empty,TREBELL_HOME:home,TREBELL_HISTORY_DISABLE_CLAUDE:"1",TREBELL_E2E_OFFLINE:releases?"":"1"};delete env.CLAUDE_CONFIG_DIR;
   const {ran,run}=harnessPrograms(answers),closes=[];t.after(async()=>{for(const close of closes.reverse())await close();await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100})});
-  const gui=await createGuiServer({port:await freePort(),appPort:await freePort(),mock:true,mockAgentRelay:true,env,fetchFn:offlineE2eFetch(),harnessRun:run});closes.push(()=>gui.close());
+  const gui=await createGuiServer({port:await freePort(),appPort:await freePort(),mock:true,mockAgentRelay:true,env,fetchFn:releases?async url=>releases(String(url)):offlineE2eFetch(),harnessRun:run});closes.push(()=>gui.close());
   const api=async(path,body)=>{const response=await fetch(gui.url+path,body===undefined?{}:{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});return response.json()};
   if(Object.keys(settings).length)await api("/api/settings",settings);
   const open=async hello=>{const window=await openWindow(gui.url.replace(/^http/,"ws")+"/api/agent/ws",hello);closes.push(()=>window.close());return window};
@@ -88,4 +89,14 @@ test("HARNESS-LIST-01: what was known of a profile is not shown for it once its 
   window.frames.length=0;const saved=w.api("/api/agent-runtimes",{action:"upsert",instance:{id:"claude-work",kind:"claude",displayName:"Work"}});
   await window.waitFor(frame=>frame.params?.list===true);release(said("2.1.330 (Claude Code)"));await saved;
   const all=await settled(w,"claude");assert.deepEqual(all.statuses.filter(status=>status.kind==="claude").map(status=>[status.id,status.state]),[["claude-default","ready"],["claude-work","ready"]],"the profile it runs in by itself stands first");
+});
+
+test("SETTINGS-BACKGROUND-01 c: with the look for new versions switched off a harness's release channel is asked by Refresh alone, and with it on once the list is",async t=>{
+  const asked=[],latest=()=>asked.filter(url=>url.includes("claude-code")).length;
+  const w=await world(t,{answers:{"claude --version":said("2.1.330 (Claude Code)"),"claude auth":said('{"loggedIn":true}')},settings:{backgroundChecks:{harnessVersions:false}},
+    releases:async url=>{asked.push(url);if(!url.includes("claude-code"))throw new Error("not here");return new Response(JSON.stringify({version:"2.1.340","dist-tags":{latest:"2.1.340"}}),{headers:{"content-type":"application/json"}})}});
+  const all=await settled(w,"claude");assert.equal(all.of("claude").version,"2.1.330 (Claude Code)");await new Promise(resolve=>setTimeout(resolve,300));assert.equal(latest(),0);assert.equal((await w.known()).of("claude").update?.latest??null,null);
+  await w.known(true);await until(async()=>(await w.known()).of("claude").update?.latest==="2.1.340","the newest release");assert.equal(latest(),1);
+  const on=await world(t,{answers:{"claude --version":said("2.1.330 (Claude Code)"),"claude auth":said('{"loggedIn":true}')},releases:async url=>{asked.push(url);if(!url.includes("claude-code"))throw new Error("not here");return new Response(JSON.stringify({version:"2.1.340"}),{headers:{"content-type":"application/json"}})}});
+  await until(async()=>(await on.known()).of("claude").update?.latest==="2.1.340","the newest release with nobody asking");assert.equal(latest(),2);
 });

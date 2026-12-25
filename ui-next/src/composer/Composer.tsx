@@ -26,8 +26,8 @@ import { MAX_DRAFT_CHARS, MAX_NOTE_CHARS } from "./limits";
 import { sameProject, type ComposerProject } from "./mentions";
 import { onModelPickerCommand } from "./model-picker-command";
 import { pasteRoute } from "./paste";
-import type { DraftPicks, TurnMode } from "./picks";
-import { AccessPicker, ModelPicker, SpeedPicker, ThinkingPicker } from "./Pickers";
+import type { DraftPicks, NativeUse, TurnMode } from "./picks";
+import { AccessPicker, ModelPicker, SpeedPicker, ThinkingPicker, type OtherProvider } from "./Pickers";
 import { HarnessOptions, harnessOptionsOf } from "./HarnessOptions";
 import type { ComposerRuntime, SavedPicks, SavedPicksSource } from "./saved-picks";
 import { composerButton, sendReasonText, type ComposerButton, type ComposerStatus, type ModelsState } from "./send-state";
@@ -64,7 +64,7 @@ export interface SendPicks {
   readonly model: string | null;
   /** The model's name, for the working line until the turn names it. */
   readonly modelLabel: string | null;
-  /** The provider Trebell Native calls, whose models the list offers. */
+  /** Trebell Native's provider, whose model that is. */
   readonly provider: string | null;
   /** The Thinking level; null is Default, the provider's own. */
   readonly thinking: string | null;
@@ -105,6 +105,19 @@ export interface ThreadLevels {
   readonly modelLabel?: string | null;
 }
 
+/** What a composer of Trebell Native goes by beside its models: whose they are, and what else can be picked (PROVIDER-MODELS-01). */
+export interface NativeSide {
+  /** The provider the thread or the draft runs on, and the one picked in Settings. */
+  readonly provider: string | null;
+  readonly picked: string | null;
+  /** The name of the first where it has no key. */
+  readonly keyless: string | null;
+  /** The other providers with a key, which are looked up again as the picker opens. */
+  readonly others: readonly OtherProvider[];
+  readonly onOpen: () => void;
+  readonly onRead: (provider: string) => void;
+}
+
 export interface ComposerProps {
   readonly session: ComposerSession;
   readonly store: TrebellStore;
@@ -134,6 +147,8 @@ export interface ComposerProps {
   readonly effortLimits?: EffortLimits;
   /** The current harness's catalog. */
   readonly models: NativeModels;
+  /** Where the composer is Trebell Native's. */
+  readonly native?: NativeSide;
   /** The settings' saved picks: the Thinking levels and Speeds kept for each model, and the default model and access level. */
   readonly saved: SavedPicksSource;
   /** A model list alone cannot confirm the active harness or provider. */
@@ -189,9 +204,9 @@ function useDraftPicks(session: ComposerSession, key: string): DraftPicks {
   return useSyncExternalStore(subscribe, read, read);
 }
 
-function useLastModel(session: ComposerSession, harness: string): string | null {
+function useLastModel(session: ComposerSession, harness: string, native: NativeUse | null): string | null {
   const subscribe = useCallback((listener: () => void) => session.picks.subscribeLast(listener), [session]);
-  const read = useCallback(() => session.picks.lastModel(harness), [session, harness]);
+  const read = (): string | null => session.picks.lastModel(harness, native);
   return useSyncExternalStore(subscribe, read, read);
 }
 
@@ -213,7 +228,10 @@ export function Composer(props: ComposerProps) {
   const picks = useDraftPicks(owner, draftKey);
   const runtime = props.relay?.runtime ?? "native";
   const models = useSkills(props.models, runtime, props.project ?? null, draft.text.startsWith("/"));
-  const lastModel = useLastModel(owner, runtime);
+  const { native } = props;
+  // A model used with Trebell Native is kept with its provider, and with the one Settings had then.
+  const useOf = (provider: string | null): NativeUse | null => (native?.picked && provider ? { provider, picked: native.picked } : null);
+  const lastModel = useLastModel(owner, runtime, useOf(native?.provider ?? null));
   const saved = useSaved(savedSource);
   // A harness that cannot take a message into its running turn queues it, whatever the setting says.
   const followUpMode = props.relay && !props.relay.steers ? "queue" : saved.followUpMode ?? props.followUpMode;
@@ -268,7 +286,7 @@ export function Composer(props: ComposerProps) {
   const threadState: ThreadReadState = failedRead && onReadThread ? "failed" : props.waitingForHarness || refreshing || (readState === "failed" && onReadThread === null) ? "opening" : readState;
   // What the pickers show, and so what a send goes with (COMPOSER-PICKS-01): the person's picks, else the thread's own, else the defaults,
   // which only a new draft lands on.
-  const provider = props.relay ? models.provider : models.provider ?? ownProvider;
+  const provider = props.relay ? models.provider : native?.provider ?? models.provider ?? ownProvider;
   const model = modelChoice({ catalog: models, picked: picks.model, thread: ownModel === null ? null : { id: ownModel, label: ownModelLabel }, last: lastModel, fallback: props.relay ? null : saved.defaultModel, opening: threadState !== "read" });
   const shownModel = model.id === null ? null : (models.models.find(item => item.id === model.id) ?? null);
   // The working mode and the agent are the harness's own. An agent it no longer lists is not sent to it.
@@ -289,14 +307,16 @@ export function Composer(props: ComposerProps) {
   useLayoutEffect(() => {
     onDraw?.();
   });
-  // The window's command opens the model picker, or closes it; the list opens once it is read.
+  // The window's command opens the model picker, or closes it; the list opens once it is read. One with no model of its own has the lines of
+  // the other providers.
+  const picksModels = modelsReady || (models.state.state !== "loading" && !!native?.others.length);
   useEffect(
     () =>
       onModelPickerCommand(() => {
         setAsking(false);
-        setOpenPicker(open => (open === "model" ? null : modelsReady ? "model" : open));
-      }, modelsReady),
-    [modelsReady],
+        setOpenPicker(open => (open === "model" ? null : picksModels ? "model" : open));
+      }, picksModels),
+    [picksModels],
   );
   // The keyboard goes where a chip's removal sent it, once the chip is gone.
   useLayoutEffect(() => {
@@ -347,19 +367,19 @@ export function Composer(props: ComposerProps) {
   // A thread whose read failed says so, with Retry.
   const openFailed = threadState === "failed";
 
-  /** What a send goes with: the model given, its Thinking level and Speed as saved, and the access level shown. */
-  const sendPicks = (chosen: NativeModel | null): ComposerSend["picks"] => {
-    const levels = withOwnLevels(saved, provider, chosen, ownLevels);
-    const level = thinkingChoice(levels, provider, chosen, runtime, props.effortLimits)?.level ?? "";
-    return { model: chosen?.id ?? null, modelLabel: chosen?.label ?? null, provider, thinking: level || null, speed: speedChoice(levels, provider, chosen, runtime)?.sends ?? null, permissionMode: access,
-      ...(props.relay ? { modelOptions: chosen ? harnessOptionsOf(saved, runtime, provider, chosen) : {}, mode, agent } : {}) };
+  /** What a send goes with: the model given, its Thinking level and Speed as saved, and the access level shown. provider: the model's. */
+  const sendPicks = (chosen: NativeModel | null, of: string | null = provider): ComposerSend["picks"] => {
+    const levels = withOwnLevels(saved, of, chosen, ownLevels);
+    const level = thinkingChoice(levels, of, chosen, runtime, props.effortLimits)?.level ?? "";
+    return { model: chosen?.id ?? null, modelLabel: chosen?.label ?? null, provider: of, thinking: level || null, speed: speedChoice(levels, of, chosen, runtime)?.sends ?? null, permissionMode: access,
+      ...(props.relay ? { modelOptions: chosen ? harnessOptionsOf(saved, runtime, of, chosen) : {}, mode, agent } : {}) };
   };
   /**
    * Sends the draft, as Send would: with the model shown, or the one just picked from the list a send opened. A send that starts a turn
    * needs a model: with none chosen it opens the list on the newest model instead, keeps the draft, and says so by its answer, "asked".
    */
   const canSave = editing?.ready && !editing.busy && !attaching && uploading === 0 && !overBy && (!!draft.text.trim() || draft.files.length > 0);
-  const send = (picked: NativeModel | null = null): "sent" | "asked" | "off" | "waiting" => {
+  const send = (picked: NativeModel | null = null, of: string | null = provider): "sent" | "asked" | "off" | "waiting" => {
     if (session.drafts.get(draftKey) !== draft) return "off";
     if (editing) {
       if (canSave) editing.save(draft);
@@ -383,8 +403,8 @@ export function Composer(props: ComposerProps) {
     const sent = submitDraftOf(draft);
     // The draft leaves the composer the moment the person sends; the model it goes with is the last one used, where a new draft starts.
     session.drafts.clear(draftKey);
-    if (chosen !== null && button.mode === "send") session.picks.used(runtime, chosen.id);
-    onSend({ draftKey, threadId, draft: sent, followUp: button.mode === "send" ? null : button.mode, picks: sendPicks(chosen) });
+    if (chosen !== null && button.mode === "send") session.picks.used(runtime, chosen.id, useOf(of));
+    onSend({ draftKey, threadId, draft: sent, followUp: button.mode === "send" ? null : button.mode, picks: sendPicks(chosen, of) });
     return "sent";
   };
   // The plan is carried out by a message of the person's own, which the thread shows, out of the harness's Plan mode where it has one.
@@ -395,14 +415,15 @@ export function Composer(props: ComposerProps) {
     onSend({ draftKey, threadId, draft: submitDraftOf({ ...EMPTY_DRAFT, text: t("composer.carryOut.message") }), followUp: null, picks: { ...sendPicks(shownModel), ...(mode === null ? {} : { mode: "default" as const }) } });
     input.current?.focus();
   };
-  // A model picked: this composer's, and the harness's last model. A send that waited for it goes with it now. The keyboard goes to the
-  // text box either way.
-  const pickModel = (id: string): boolean => {
-    session.picks.pickModel(draftKey, runtime, id);
-    const chosen = models.models.find(item => item.id === id) ?? null;
+  // A model picked: this composer's, and the harness's last model. One of another provider takes the thread or the draft there. A send that
+  // waited for it goes with it now. The keyboard goes to the text box either way.
+  const pickModel = (id: string, of: string | null = provider): boolean => {
+    session.picks.pickModel(draftKey, runtime, id, useOf(of));
+    const list = of === provider ? models : native?.others.find(other => other.id === of)?.models;
+    const chosen = list?.models.find(item => item.id === id) ?? null;
     if (asking) {
       setAsking(false);
-      send(chosen);
+      send(chosen, of);
     } else if (turn !== "none" && chosen !== null) {
       const { thinking: effort, speed: serviceTier } = sendPicks(chosen);
       // Codex goes on at a level of its own for a model without a pick. Claude Code would keep the last one, so it is told that there is none.
@@ -588,7 +609,7 @@ export function Composer(props: ComposerProps) {
             )}
             {modelsNote && (
               <p data-tb="composer.note" data-tb-kind="models">
-                {why ? <>{t("notice.harnessNotReady", { harness })}<HarnessAbout status={why} harness={harness} /></> : <NoteText lines={[{ id: models.state.state === "failed" ? "composer.off.modelsFailed" : "composer.off.noModels", values: { harness }, ...(models.state.reason ? { reason: models.state.reason } : {}) }]} />}{" "}
+                {why ? <>{t("notice.harnessNotReady", { harness })}<HarnessAbout status={why} harness={harness} /></> : native?.keyless ? t("models.noKey", { provider: native.keyless }) : <NoteText lines={[{ id: models.state.state === "failed" ? "composer.off.modelsFailed" : "composer.off.noModels", values: { harness }, ...(models.state.reason ? { reason: models.state.reason } : {}) }]} />}{" "}
                 <button type="button" className={styles.configure} data-tb="composer.configure" onClick={pressOnce(() => onConfigure())}>
                   {t("composer.configure")}
                 </button>
@@ -634,7 +655,7 @@ export function Composer(props: ComposerProps) {
               </span>
             </>
           ) : <>
-            <ModelPicker models={models} choice={model} harness={harness} asking={asking} open={openPicker === "model"} onOpen={openPickerOf("model")} onPick={pickModel} />
+            <ModelPicker models={models} others={native?.others} onLook={native?.onOpen} onRead={native?.onRead} keyless={native?.keyless} choice={model} harness={harness} asking={asking} open={openPicker === "model"} onOpen={openPickerOf("model")} onPick={pickModel} />
             {thinking !== null && shownModel !== null && (
               <ThinkingPicker choice={thinking} open={openPicker === "thinking"} onOpen={openPickerOf("thinking")} onPick={level => {
                 savedSource.saveThinking(provider, shownModel.id, level || null, runtime);
@@ -664,7 +685,7 @@ export function Composer(props: ComposerProps) {
                 draft={draft}
                 checkingTurn={checkingTurn}
                 button={waiting && button.kind === "send" ? { ...button, state: "waiting" as const } : button}
-                attaching={attaching?.mention} overBy={overBy} harness={harness} models={modelsState}
+                attaching={attaching?.mention} overBy={overBy} harness={harness} models={modelsState} keyless={native?.keyless}
                 onPress={() => { if (button.kind === "stop") stop(); else if (button.kind === "continue") carryOn(); else if (button.kind === "carryOut") carryOut(); else if (!waiting && button.state === "ready") editor.pressSend(); }}
               />
             </span>
@@ -781,7 +802,7 @@ function ContextMeter({ threadId, usage, compacting, onCompact }: { readonly thr
  * Send, Queue or Steer, off with its reason in its tooltip and its name while it cannot send; Stop in its place while the draft is empty
  * and a turn runs or a send is on its way, Stopping once pressed. One element in every state, so the keyboard stays on it.
  */
-function SendButton({ button, target, draft, checkingTurn, attaching, overBy, harness, models, onPress }: {
+function SendButton({ button, target, draft, checkingTurn, attaching, overBy, harness, models, keyless, onPress }: {
   readonly button: ComposerButton;
   readonly target: string | undefined;
   readonly draft: Draft;
@@ -790,6 +811,7 @@ function SendButton({ button, target, draft, checkingTurn, attaching, overBy, ha
   readonly overBy: number;
   readonly harness: string;
   readonly models: ModelsState;
+  readonly keyless?: string | null | undefined;
   readonly onPress: () => void;
 }) {
   // The same focused button can become Send after a refusal or Stop for a different turn between down and click.
@@ -844,7 +866,7 @@ function SendButton({ button, target, draft, checkingTurn, attaching, overBy, ha
     );
   }
   const ready = button.state === "ready";
-  const reason = button.reason !== null ? sendReasonText(button.reason, overBy, harness, models) : attaching ? t("composer.waitingFile", { file: attaching }) : null;
+  const reason = button.reason !== null ? sendReasonText(button.reason, overBy, harness, models, keyless) : attaching ? t("composer.waitingFile", { file: attaching }) : null;
   const tip = reason ?? (button.mode === "queue" ? t("composer.queue.tooltip") : button.mode === "steer" ? t("composer.steer.tooltip") : undefined);
   const words = button.reason === "connecting" ? t("composer.connecting") : button.mode === "queue" ? t("composer.queue") : button.mode === "steer" ? t("composer.steer") : t("composer.send");
   return (

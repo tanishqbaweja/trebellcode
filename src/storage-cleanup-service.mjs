@@ -66,6 +66,14 @@ export class StorageCleanupService{
     return {root:realRoot,files};
   }
 
+  /** Whether any rule is set that a cleaning goes by: one of these, or one for worktrees, for all or for a project that has one. */
+  #ruled(){
+    const all=this.state.settings?.()??{},managed=(this.state.projects?.()||[]).filter(project=>project?.managedWorktree&&!project.managedWorktree.cleanedAt);
+    const own=managed.map(project=>this.state.projectSettings?.(project.path,project.environmentId||null)?.effective?.worktreeCleanup);
+    return Object.values(this.settings()).some(days=>days!==null)||[all.worktreeCleanup,...own].some(policy=>policy?.mode==="custom"&&Object.values(policy.rules||{}).some(rule=>rule!==null&&rule!==false));
+  }
+  /** What of the thread database the figures say. stepsWait: the rule for old steps waits, because the database is still small. */
+  async #kept(){const database=await this.database.held();return {database,usage:this.database.usage(),ruled:this.#ruled(),stepsWait:database.bytes<=STEPS_FROM_BYTES}}
   async snapshot(){
     const {files}=await this.#attachmentFiles();
     const terminalSessions=this.terminals?.list?.()||[];
@@ -75,7 +83,7 @@ export class StorageCleanupService{
       attachments:{count:files.length,bytes:files.reduce((sum,item)=>sum+Number(item.size||0),0)},
       terminalHistory:{count:stopped.length,total:terminalSessions.length},
       worktrees:{managed:(this.state.projects?.()||[]).filter(project=>project?.managedWorktree&&!project.managedWorktree.cleanedAt).length},
-      ...(this.database?{database:await this.database.held(),usage:this.database.usage()}:{}),
+      ...(this.database?await this.#kept():{}),
     };
   }
   /** How many threads a rule of so many days would take steps from now: none while the database is small. */

@@ -54,7 +54,7 @@
   background: var(--code-bg);
   color: var(--text);
   font-family: var(--font-mono);
-  font-size: var(--fs-small);
+  font-size: var(--fs-code);
   line-height: var(--lh-ui);
   overflow: auto;
 }

@@ -29,6 +29,7 @@
 /* The jump and search controls precede the top buttons in the Tab sequence so New thread still leads straight into the list. */
 .top {
   order: -1;
+  container: sidebar / inline-size;
   display: flex;
   flex: none;
   align-items: center;
@@ -77,10 +78,22 @@
   white-space: nowrap;
 }
 
+.brand span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .mark {
   flex: none;
   width: var(--ic);
   height: var(--ic);
+}
+
+/* A narrow sidebar has room for the name or its mark, and the name says more. */
+@container sidebar (max-width: 225px) {
+  .mark {
+    display: none;
+  }
 }
 
 .topButton {

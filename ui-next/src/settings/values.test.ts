@@ -159,3 +159,44 @@ test("CONNECT-GIT-01: a setting of two parts loses neither when the second is ch
     assert.deepEqual([asked[1]?.body, shown()], [status === 200 ? { sourceControlCustomInstructions: "Short titles." } : both, both]);
   }
 });
+
+test("SETTINGS-STORAGE-01: rules that share one key lose nothing to each other, whichever answer comes first and when one fails, and a save carries its own alone", async () => {
+  const { values, asked, shown, state } = server();
+  values.reading()({ storageCleanup: { attachmentsAfterDays: null, terminalHistoryAfterDays: 7 } });
+  values.save("storage.files", { storageCleanup: { attachmentsAfterDays: 30 } }, "settings.storage.files");
+  values.save("storage.terminals", { storageCleanup: { terminalHistoryAfterDays: 14 } }, "settings.storage.terminals");
+  assert.deepEqual(asked.map(({ body }) => body), [{ storageCleanup: { attachmentsAfterDays: 30 } }, { storageCleanup: { terminalHistoryAfterDays: 14 } }]);
+  const both = { storageCleanup: { attachmentsAfterDays: 30, terminalHistoryAfterDays: 14 } };
+  assert.deepEqual(shown(), both);
+  await asked[1]!.answer(both);
+  await asked[0]!.answer({ storageCleanup: { attachmentsAfterDays: 30, terminalHistoryAfterDays: 7 } });
+  assert.deepEqual(shown(), both, "the first answer, given before the second rule was saved, came last");
+  values.save("storage.steps", { storageCleanup: { stepsAfterDays: 28 } }, "settings.storage.steps");
+  assert.deepEqual(shown(), { storageCleanup: { ...both.storageCleanup, stepsAfterDays: 28 } });
+  await asked[2]!.answer({ error: "Busy" }, 500);
+  assert.deepEqual([shown(), Object.keys(state().failed)], [both, ["storage.steps"]]);
+});
+
+test("SETTINGS-MOTION-01 a and b, LEDGER-SET-18: a value that moves under the hand shows at every step, and one save goes with the last once it rests or is let go", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { values, asked, shown, state } = server(), at = (): unknown => shown()?.["panelAnimationMs"];
+  values.reading()({ panelAnimationMs: 0 });
+  const move = (ms: number): void => values.move("look.panels", { panelAnimationMs: ms }, "settings.look.panels");
+  const seen = [25, 50, 75, 100, 125, 150, 175, 200].map(ms => { move(ms); t.mock.timers.tick(100); return at(); });
+  assert.deepEqual([seen, asked.length, state().saving], [[25, 50, 75, 100, 125, 150, 175, 200], 0, {}]);
+  t.mock.timers.tick(200);
+  assert.deepEqual(asked.map(({ body }) => body), [{ panelAnimationMs: 200 }]);
+  // It moves on while that save is on its way, whose answer does not pull it back.
+  move(300);
+  await asked[0]!.answer({ panelAnimationMs: 200 });
+  assert.deepEqual([at(), asked.length], [300, 1]);
+  values.land("look.panels");
+  assert.deepEqual([asked.length, asked[1]?.body], [2, { panelAnimationMs: 300 }]);
+  t.mock.timers.tick(1_000);
+  await asked[1]!.answer({ panelAnimationMs: 300 });
+  // A value set another way counts over one that still moves.
+  move(25);
+  values.save("look.panels", { panelAnimationMs: 0 }, "settings.look.panels");
+  t.mock.timers.tick(1_000);
+  assert.deepEqual([asked.length, asked[2]?.body, at()], [3, { panelAnimationMs: 0 }, 0]);
+});

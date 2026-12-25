@@ -39,10 +39,11 @@ async function retype(field,text){await field.click();await field.press("Control
 const sidebarCollapsed=async page=>/sidebar-collapsed/.test(await page.locator(".app-shell").getAttribute("class"));
 const sideways=page=>page.evaluate(()=>document.documentElement.scrollWidth-document.documentElement.clientWidth);
 const flipMode=(page,mode)=>page.evaluate(value=>{document.documentElement.dataset.mode=value},mode);
-// Every keybinding save the page sends, in order.
+// Every keybinding save the page sends, in order. Each names one command, through the route that leaves every other rule as it is; the whole list is
+// never sent any more.
 function keybindingSaves(page){
   const saves=[];
-  page.on("request",item=>{if(item.method()==="POST"&&/\/api\/settings$/.test(item.url())){const body=item.postDataJSON();if(body&&"keybindingRules" in body)saves.push(body.keybindingRules)}});
+  page.on("request",item=>{if(item.method()!=="POST")return;const url=item.url();if(url.endsWith("/api/shortcuts"))saves.push(item.postDataJSON());else if(url.endsWith("/api/settings"))expect(item.postDataJSON()??{}).not.toHaveProperty("keybindingRules")});
   return saves;
 }
 

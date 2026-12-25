@@ -10,7 +10,13 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 **Changelog.**
 
-- 2026-12-25 (S3-3): SETTINGS-STORAGE-01: a database is never written anew as a whole. Every version made it able to give back space in parts, and a trial with 2 GB showed why that is the only way: all at once took 44 seconds in which nothing could be written, in parts 28 seconds in which no write waited longer than 70 ms. So the job waits for no turn, holds no message and needs no room on the disk, and `no-space` and its words are gone. What a rule for old steps would take is asked for as threads alone, which is all the question says.
+- 2026-12-25 (S3-1): SETTINGS-ACCESS-01: "Pictures from the web", new, since a site whose pictures show by themselves could not be taken back. SETTINGS-WINDOW-01: a section opens at its top.
+- 2026-12-25 (S3-1): SETTINGS-PRIVATE-01 is built. The browser itself lays the bars over the text that is there, so no part of the window draws one and nothing in the page changes: the hook `cover` is gone, a screen reader reads the text as it is, and a selection shows on the bar. New are the tooltip, a chart in its frame, what shows while the cover loads and when it cannot (check e). SETTINGS-REPORT-01: the answer with the facts holds no `app`, since the window knows whether it is the desktop app or a browser tab, and a list of harnesses that could not be read says so (`settings.about.health.failed`). SETTINGS-LICENCES-01 is built on the two reads the classic UI has.
+- 2026-12-25 (S3-1): SETTINGS-ACCESS-01's switches, SETTINGS-DESKTOP-01, SETTINGS-ALERTS-01, SETTINGS-BACKGROUND-01, SETTINGS-ABOUT-01 and the region of SETTINGS-TIME-01 are built. A worktree Trebell made goes by its project's switches, not by the copy it holds. Windows keeps the region's name beside its short time, and both are read from there, since what Electron reads does not follow a change. The state of an update says which step failed. What the desktop app cannot read stands in the place of the section's rows.
+- 2026-12-25 (S3-1): SETTINGS-KEYS-01 is built, the key of window pictures left to SETTINGS-DESKTOP-01. SETTINGS-SEARCH-01: the 61 commands come after the other settings unless their name is what was typed or starts with it, and project actions are found from M4 on, where they run in the new UI.
+- 2026-12-25 (S3-1): Appearance is built: SETTINGS-LOOK-01, SETTINGS-THEMES-01, SETTINGS-LIBRARY-01, SETTINGS-TYPE-01 and SETTINGS-MOTION-01. The fold Code colours comes with M4, where code shows in them: before that a change there would show nowhere. A copy of Trebell names three colours, so a new background takes the others along. A deleted theme that was in use leaves its mode's pick as it is, which is all that Undo needs to show it again. Contrast says how far it stands from the middle (`settings.look.contrast.softerBy` and its pair). The library's sets of icons are told from its themes by each package's own `package.json`. Keep both makes an edited theme the person's own.
+- 2026-12-25 (S3-4): SETTINGS-KEY-01 and the question of SETTINGS-WINDOW-01 before a half filled form is lost are built. SETTINGS-KEY-01 says how a person leaves Replace again (Cancel, `settings.keyCancel`), what Test says when the service cannot answer now, that `untested` is also the state of a key that was kept without a test, and what becomes of a key that is tested as Settings closes. "Keep editing" goes back to the form, whichever section shows. SETTINGS-ERROR-01: `ReadState` and `ReadFailed` (`ui-next/src/settings/read.tsx`) are its parts for every section. A setting's name can hold what another setting says ("Anthropic API key").
+- 2026-12-25 (S3-3): SETTINGS-STORAGE-01: a database is never written anew as a whole. Every version made it able to give back space in parts, and a trial with 2 GB showed why that is the only way: all at once took 44 seconds in which nothing could be written, in parts 28 seconds in which no write waited longer than 70 ms. So the job waits for no turn, holds no message and needs no room on the disk, and `no-space` and its words are gone. What a rule for old steps would take is asked for as threads alone, which is all the question says. Delete in that question starts a cleaning at once, so what was agreed to does not wait for the next hour. The figures say whether any rule is set and whether the one for old steps waits, as the server alone knows the rules of every project. SETTINGS-JOB-01: a job's button reads as its setting's name. SETTINGS-ERROR-01: Refresh reads "Refreshing" only after 200 ms, so a section's head does not flicker each time it opens. A read that fails again reads "Still could not read this." in every section, and Retry leaves the keyboard to Refresh. SETTINGS-WINDOW-01: where the keyboard goes when a way leads to a whole section.
 - 2026-12-25 (S3-1): SETTINGS-CHANGED-01, SETTINGS-SOURCE-01, SETTINGS-PROJECTS-01 and the access level of SETTINGS-ACCESS-01 are built. `GET /api/settings/sources` names every system too, as `systems`, so that Projects does not start the look for WSL and SSH that `/api/environments` does. "All as for all projects" has the words of its question. A project or a system is named in `openSettings` by its place, so a notice of a save that failed there leads to it.
 - 2026-12-24 (S3-1): the window and General are built. SETTINGS-WINDOW-01 says what stands there until step 3 has built every section. SETTINGS-ROW-01 says how a typed number is brought within its limits, and that a setting's control can be its own. SETTINGS-GENERAL-01: the server continues threads after a restart by itself (WIRE-COEXIST-04), so the line for a server that does not, its check and its string are gone.
 - First written for `spec-M3` (M3-spec).
@@ -77,16 +83,19 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | A result of the search; a setting picked in the palette (M4) | that setting |
   | A notice of a save or a slow action that failed (SETTINGS-SAVE-01, SETTINGS-JOB-01) | the setting it is about |
 
+  A way in one section that leads to another as a whole, such as Git's from the worktrees in Storage, puts the keyboard on that section's name in the rail, or in a narrow window on Back.
+
 - **States:** closed / opening / its code could not be loaded / open on a section / open on the list of changes (SETTINGS-CHANGED-01) / narrow: the rail alone, or a section alone / aside, while a theme is made (SETTINGS-THEMES-01).
 - **Data:** the section open last, in the window's session storage as `trebell-next:settings` `{"section":"general"}` (WIRE-COEXIST-01); the classic remembers it for the life of its window (`ui/src/components/SettingsPage.jsx:28`, `:260-261`); `settings`, `Ctrl+,` (`ui/src/keybindings.js:37`); the modal is the new UI's lazy code (PERF-BUDGET-02); what the window can offer: the desktop bridge (`desktop/preload.cjs:9`), without which it is a browser tab.
 - **Rules:**
+  - A section opens at its top, however far down the one before was read, unless a way led to one setting in it (SETTINGS-SEARCH-01).
   - Until step 3 has built every section, the rail holds those that are there, the first of them opens the first time, and the rail's foot says that the other settings are still in the classic UI, with the button that opens it. A way into a setting whose section is not there yet opens the small dialog that leads to the classic UI, as Usage does until its window is there.
   - The arrows, Home and End move among the sections in the rail and open the one they rest on for 120 ms, so a section only passed reads nothing. ArrowDown in the empty search field goes to the first of them. The rail's sections are one stop for Tab, and the next Tab goes to the first control of the section.
   - In a browser tab Notifications and Desktop are not there, and the search finds nothing of them (LEDGER-SET-52). Labs is there only while it holds something.
   - The modal shows at once, also while its code loads: the rail and the section's name, with the search field already taking keys. When that code cannot be had, because Trebell Code was updated or stopped meanwhile, the window says so in its place, with Reload, and everything behind it goes on. The page's address does not change, and a reload closes the modal.
   - Escape takes one thing away at a time (KEYS-LAYER-01), the first of these that is there: an open picker or question; a shortcut being recorded; a half-typed value, which goes back to the saved one; the words in the search field; Settings itself. The close button and a press outside close Settings with every open picker in it.
   - Leaving a field saves what is in it when that can be used, and drops it when it cannot (SETTINGS-SAVE-01), so closing Settings loses no finished value.
-  - What was typed into a form with a Save button stays while Settings is open, also when another section shows. Closing Settings with such a form half filled asks "Leave without saving?", with "Keep editing", where the keyboard starts, and "Leave".
+  - What was typed into a form with a Save button stays while Settings is open, also when another section shows. Closing Settings with such a form half filled asks "Leave without saving?", with "Keep editing", where the keyboard starts, and "Leave". "Keep editing" goes back to the form with the keyboard in it, whichever section shows.
   - Settings and Usage are never open together: a way from one into the other closes the first, after its question when a form in it is half filled.
   - A section reads only what it shows, when it opens: the harnesses' and the providers' lists are read in Harnesses and Models alone (LEDGER-PERF-27).
   - Settings is about this computer, whichever environment the classic UI has active. A request that would follow the active environment names this computer: `GET /api/scoped-settings?environmentId=` (`src/gui-server.mjs:3022`) and `GET /api/environment/themes?id=` (`:2903-2904`), each with the value left empty.
@@ -109,9 +118,9 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 - **Milestone:** M3.
 - **What the person sees:** from two letters on, the settings that match take the place of the sections in the rail, the best match first: each with its name and, under it, its section, its harness when it stands in a harness's row, and a command's keys. The first is highlighted. ArrowDown and ArrowUp move the highlight; once it rests for 120 ms, that setting shows on the right, in view and marked for 1.6 s, while the keyboard and the words stay in the field, so the next result is one key away. Enter, or a click on a result, goes into the setting: its control has the keyboard. Ctrl+F, from anywhere in Settings, comes back to the field with its words selected and the results as they were. Escape empties the field and brings the sections back. With no match the rail reads "No setting matches “…”." with the words typed.
 
-  It finds each setting by its name, its sentence, its section and by other words people type for it, which each chapter lists beside its settings under "Found by". It also finds the settings in a fold; each command of Shortcuts and each project action by name, by its keys and by the word shortcut; each harness and each of its profiles by name; each provider by its name and its id; and the settings that stand in the Usage window, which it opens with Enter or a click (10-usage); while the highlight only rests on one, the section on the right stays as it is.
+  It finds each setting by its name, its sentence, its section and by other words people type for it, which each chapter lists beside its settings under "Found by". It also finds the settings in a fold; each command of Shortcuts by name, by its keys and by the word shortcut, and from M4, where they run here, each project action; each harness and each of its profiles by name; each provider by its name and its id; and the settings that stand in the Usage window, which it opens with Enter or a click (10-usage); while the highlight only rests on one, the section on the right stays as it is.
 - **States:** empty (the sections show) / results / no match.
-- **Data:** the table of settings (SETTINGS-ROW-01); the classic's ranking: a name equal to the words, one that starts with them, one that holds them, other words that hold them, the sentence, the section, then every word found somewhere, ties in the table's order (`ui/src/settings-search.js:31-42`), and nothing under two letters (`:64`).
+- **Data:** the table of settings (SETTINGS-ROW-01); the classic's ranking: a name equal to the words, one that starts with them, one that holds them, other words that hold them, the sentence, the section, then every word found somewhere, ties in the table's order (`ui/src/settings-search.js:31-42`), and nothing under two letters (`:64`). The commands of Shortcuts come after the other settings, unless a command's name is the words or starts with them.
 - **Rules:**
   - It offers only what this window can open (LEDGER-SET-15): in a browser tab nothing of the desktop app's.
   - Case and accents do not matter, and a mark between letters counts as a space.
@@ -305,20 +314,23 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 ### SETTINGS-KEY-01 A key
 
 - **Milestone:** M3.
-- **What the person sees:** without a key the row shows a field, which hides what is typed, and Save. Save, or Enter, tests the key with the service ("Testing"), and keeps it only when the service takes it; the row then reads "A key is saved" with Test, Replace and Remove. Replace shows the field again while the saved key goes on working. A key a service refuses is not kept: the row says why in the service's words, the typed key stays in the field to be corrected, and a key saved before goes on working. A service that cannot answer now is not a refusal: the row says it could not test the key and offers Retry, and nothing is kept. Test asks the service again with the saved key and says "It works.", or why not; a saved key that a service no longer takes stays saved until the person replaces or removes it. A key found in a variable of this computer reads "From the variable OPENAI_API_KEY", with Test and Replace and no Remove; one saved here takes its place. Remove says what stops with the key, and asks.
+- **What the person sees:** without a key the row shows a field, which hides what is typed, and Save. Save, or Enter, tests the key with the service ("Testing"), and keeps it only when the service takes it; the row then reads "A key is saved" with Test, Replace and Remove. Replace shows the field again, in the place of the three, while the saved key goes on working; Cancel, or Escape, brings them back. A key a service refuses is not kept: the row says why in the service's words, the typed key stays in the field to be corrected, and a key saved before goes on working. A service that cannot answer now is not a refusal: the row says it could not test the key and offers Retry, and nothing is kept. Test asks the service again with the saved key and says "It works.", why the service refuses it, or, when it cannot answer now, "Could not test this key now." with the reason and Retry; a saved key that a service no longer takes stays saved until the person replaces or removes it. A key found in a variable of this computer reads "From the variable OPENAI_API_KEY", with Test and Replace and no Remove; one saved here takes its place. Remove says what stops with the key, and asks.
 - **States:** none / typed / testing / saved / from a variable / refused / could not be tested / the key file cannot be read, with its path and what to do.
 - **Data:** a provider's key and its test (`checkKey`, `src/provider-manager.mjs:954-979`); where the key in use comes from (`#keySource`, `:875-879`); an unreadable key file (`#keysUnwritable`, `:835-838`), whose words show as they come. Which services have a key, and what Remove stops: PROVIDER-KEY-01, HARNESS-KEY-01, CONNECT-KEYS-01, CONNECT-BITBUCKET-01.
 - **Rules:**
   - A key is written, tested and removed. It is never read back, not in part and not as dots of its length, and no route, log or report holds it.
   - One press is one request (COMPONENT-PRESS-01). A key typed and sent while another is being tested goes once that one has answered, and the last key sent is the one that counts.
   - A service with no way to test a key keeps it untested, and the row says that the first use tells.
+  - What a refusal says stands until another key is sent, with no key in use also after Settings was closed. The line of the key before goes with the press that sends the next.
+  - A key that is on its way as Settings closes is tested all the same, and nobody is asked about it. When it is not kept then, a notice names it and leads back to its row, where the key stands to be corrected (SETTINGS-SAVE-01). The notice holds no part of it.
+  - Escape in the field drops what was typed. With nothing typed and no key in use it closes Settings, as anywhere.
   - The field takes a paste with line breaks or spaces at its ends and drops them. Closing Settings with a typed key asks first (SETTINGS-WINDOW-01).
 - **Checks:**
   - a. Given a saved key that works, when a new one is refused with "Incorrect API key provided", then the row says so, the new key is still in the field, and the saved one is in use.
   - b. Given Save pressed twice quickly, then one test goes out; given another key sent while the first is tested, then the second is tested after it and is the one kept.
   - c. Given a key file that is not JSON, then the row names the file and what to do, and Save sends nothing.
   - d. Given any key saved, then no answer of the server and no text on the page holds it.
-- **Test hooks:** `data-tb="settings.key"` with `data-tb-state="none|typed|testing|saved|variable|refused|untested|unreadable"`; `data-tb="settings.keyField"`, `data-tb="settings.keySave"`, `data-tb="settings.keyTest"`, `data-tb="settings.keyReplace"`, `data-tb="settings.keyRemove"`.
+- **Test hooks:** `data-tb="settings.key"` with `data-tb-state="none|typed|testing|saved|variable|refused|untested|unreadable"`; `data-tb="settings.keyField"`, `data-tb="settings.keySave"`, `data-tb="settings.keyTest"`, `data-tb="settings.keyReplace"`, `data-tb="settings.keyRemove"`, `data-tb="settings.keyCancel"`; `untested` is the state of a key that could not be tested, kept or not.
 - **Sources:** `src/provider-manager.mjs:822-989`; `ui/src/components/SettingsPage.jsx:863-908`, `:1295-1303`; COMPONENT-PRESS-01.
 
 ### SETTINGS-ADDRESS-01 The address of an account stays covered
@@ -340,7 +352,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 ### SETTINGS-JOB-01 A slow action
 
 - **Milestone:** M3.
-- **What the person sees:** an action that takes a while (an install, an update, a sign-in, bringing in chats, giving back space) runs as a job. Its button says what it does now ("Installing"), keeps the keyboard and takes no second press. Under it one line gives the step in words, the share when it is known, and from 10 s on a clock. A job goes on when Settings or the window is closed, and any window opened later shows it in the same place with its true start.
+- **What the person sees:** an action that takes a while (an install, an update, a sign-in, bringing in chats, giving back space) runs as a job. Its button reads as the setting's name, says what it does now ("Installing") while it runs, keeps the keyboard and takes no second press. Under it one line gives the step in words, where they are not the button's own, the share when it is known, and from 10 s on a clock. A job goes on when Settings or the window is closed, and any window opened later shows it in the same place with its true start.
 
   A job that waits for the person says for what ("Finish signing in in your browser"), with the page to open again and, where the program takes one, a field for the code. Cancel shows where the program can be stopped. A job that has to wait for another one, because both touch the same program, says for which.
 
@@ -367,6 +379,8 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - The server runs a job to its end whatever windows do. It keeps ended jobs until it stops; a job cut off by a restart is gone, and its row says nothing of it.
   - Starting a kind that already runs for that target answers with the running job.
   - A code the person pastes goes to the program and nowhere else: it is not kept, logged or in any answer.
+  - Cancel, and the field for a code, hand the keyboard to the job's button as they go.
+  - A pasted code is sent on Enter or by its button, never by leaving its field.
   - The page is not scrolled or moved to a job's end once the person has gone on (a scroll, a press or a key since they started it).
   - A clock counts from `startedAtMs` through the server's clock (PRIN-THIN-01).
   - After a reconnect the window reads `GET /api/jobs` once, so an end it missed is said then.
@@ -387,21 +401,22 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - c. Given a job that fails while a thread shows, then one notice names it and opens its row, which says why.
   - d. Given two installs of the same harness asked for in two windows, then one job runs and both windows show it.
   - e. Given a window that did not take `jobs`, then it gets no `trebell/job/changed`.
-- **Test hooks:** `data-tb="job"` with `data-tb-job` (the kind) and `data-tb-state="waiting|running|needs-you|done|failed|cancelled"`; `data-tb="job.clock"` with `data-tb-clock`; `data-tb="job.cancel"`, `data-tb="job.open"`, `data-tb="job.code"`; `data-tb="notice"` with `data-tb-kind="job-failed"`; schemas `job`, `jobChangedParams`, `jobsResult`.
+- **Test hooks:** `data-tb="job"` with `data-tb-job` (the kind) and `data-tb-state="waiting|running|needs-you|done|failed|cancelled"`; `data-tb="job.clock"` with `data-tb-clock`; `data-tb="job.percent"`; `data-tb="job.cancel"`, `data-tb="job.open"`, `data-tb="job.code"`, `data-tb="job.show"` with `data-tb="job.copy"`; `data-tb="notice"` with `data-tb-kind="job-failed"`; schemas `job`, `jobChangedParams`, `jobsResult`.
 - **Sources:** `src/gui-server.mjs:2622-2657` (today's install and its wait); `ui/src/components/SettingsPage.jsx:36-72`, `:584-629`; `src/window-hello.mjs:21`; WIRE-HELLO-01; LEDGER-HARN-38.
 
 ### SETTINGS-ERROR-01 An error stands beside its cause, and a list says when it was not read
 
 - **Milestone:** M3.
-- **What the person sees:** what went wrong stands under the control that caused it: what could not be done, then why, then the next step. While something is read, nothing shows for the first 200 ms, then one still line ("Reading the harnesses"). What was read before stands at once and is read again behind it, with "Refreshing" at the section's head. A read that fails says so with the reason and Retry, and what was read before stays, with when it was read.
+- **What the person sees:** what went wrong stands under the control that caused it: what could not be done, then why, then the next step. While something is read, nothing shows for the first 200 ms, then one still line ("Reading the harnesses"). What was read before stands at once and is read again behind it; the section's head says when it was read and has Refresh, which reads "Refreshing" while it reads, after the same 200 ms. A read that fails says so with the reason and Retry, and what was read before stays, with when it was read.
 - **States:** not read yet / reading / read / refreshing / could not be read, with or without an earlier answer.
 - **Data:** each section's own reads.
 - **Rules:**
   - An error is announced once and never said in two places. It never replaces what still holds: the last list read, the saved value, a figure from before.
   - Only a read that answered empty says that a list is empty. Until then nothing reads 0.
-  - A read that fails again says that it still could not be read, and is announced again.
+  - A read that fails again says "Still could not read this.", and is announced again.
   - Nothing polls (PERF-P6). A section reads when it opens, on Refresh, after its own changes, when a job of its kind ends, and when the window gets the focus with the last read over a minute old.
-  - Refresh and Retry keep the keyboard, also while they read, when a press does nothing.
+  - Refresh and Retry keep the keyboard, also while they read, when a press does nothing. Retry goes with the answer that comes, and hands the keyboard to Refresh.
+  - While the connection is gone, what was read stays, and it is read again once the connection is back.
 - **Checks:**
   - a. Given Storage whose first read takes 2 s, then "Reading what is kept" shows after 200 ms and no size reads 0; given it fails, then the reason and Retry show in its place.
   - b. Given a list read once, when Refresh fails, then the list stays with "Read at 14:02" and the reason under Refresh.
@@ -421,6 +436,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | `access.level` | New threads start at | choice | Supervised | `defaultPermissionMode` | First | yes | permissions, approval, ask, allow, trust, safe, sandbox, and the five levels' names |
   | `access.browser` | Agents may use Trebell's browser | switch | On | `agentBrowser` (S3-13) | First; desktop app | yes | web, website, page, internet, click, screenshot |
   | `access.computer` | Agents may use this computer's screen, mouse and keyboard | switch | On | `agentComputer` (S3-13) | First; desktop app on Windows | yes | computer use, desktop, control, screenshot, click, type |
+  | `access.pictures` | Pictures from the web | list | No sites | `trebell-next:pictures` | More | no | images, web, sites, trust, load, block, tracking |
 
   The access level's picker says under each name what it allows:
 
@@ -433,12 +449,14 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | Read only | Reads and answers. Changes nothing and runs no command. |
 
   Under it stands "From the next thread": a thread that exists keeps its own level (COMPOSER-ACCESS-01). The two switches work "From the next message". Their sentences name the harnesses whose agents can use these tools (Trebell Native and Codex today), and the second says that agents can look at the screen in any access level and use the mouse and keyboard only at Full access.
+  "Pictures from the web" lists the sites whose pictures the person let show by themselves (CONV-TEXT-04), each with Remove, which takes one away at once and offers Undo. The list is this browser's, or this app's.
 - **States:** per setting, SETTINGS-ROW-01's.
 - **Data:** the level and its five values (`src/trebell-state.mjs:28`, `:153`); what each level lets through (`evaluatePolicy`, `src/policy-engine.mjs:138-168`; reads inside the project that ask nothing, `src/native-read-approval.mjs:7-14`); which harnesses take the app's own tools, `dynamicTools` (`src/runtime-capabilities.mjs:37`, `:40`); where the computer's tools exist (`ui/src/desktop-tool-availability.js:1-6`); what a submit says the window can answer, `desktopTools` (`src/ui-protocol/submit.mjs:39`), read where the server chooses a turn's tools (`src/turn-submit.mjs:189`).
 
   S3-13 adds the settings `agentBrowser` and `agentComputer`, `true` unless set, for the computer and for a project or a system (both join `PROJECT_SCOPED_SETTING_KEYS`). As a turn starts, the server takes the values that count in the thread's project and treats a group that is off as one the window cannot answer: it is left out as `desktopTools` false leaves it out today. That alone only keeps a group from being added, as a thread of Trebell Native keeps every one it was ever given (`dynamicToolNamespaces`, `src/agent-relay.mjs:1554`, `:2978-2992`). So its session starts without one that is off, with neither its tools (`:1605-1611`) nor the sentence on it in the thread's instructions (`src/native-configuration.mjs:216`), and a session at rest that still has them starts anew, as one does today when a group is added. The thread goes on keeping the group, which is back with the switch. A call of a group that is off, from a thread whose harness was given the tools earlier (Codex keeps those of a thread's start), never reaches a window: the server answers it with the refusal a window without the desktop app gives today (DESKTOP-TOOLS-01).
 - **Rules:**
   - Nothing new is sent to a model: with both on, every request is as before, and with one off it is that of a thread that was never given those tools.
+  - One of Trebell's worktrees goes by the values of the project it was made from, as they are now.
   - The value a turn started with holds to its end, also when the switch changes meanwhile. It holds whichever window sent the message, a classic one too, and for a queued message as it starts.
   - The switches are for the tools of Trebell Code. A browser that a harness or an MCP server brings along has its own switch (CONNECT-OWN-01, HARNESS-CLAUDE-01), and the row says so.
   - A draft whose access level nobody picked takes a changed default at once, and "As for all projects" gives it the general one back (LEDGER-SET-6).
@@ -447,8 +465,9 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - b. Given a Codex thread started with the browser's tools and the switch turned off, when its agent calls `trebell_browser` `open`, then the call is answered `success:false` with "Agent browser is only available in the desktop app." and no window gets it.
   - c. Given the switch off for this computer and on for the project parser, then a thread of parser has the browser and a General chat has not.
   - d. Given the start screen on parser with no level picked, when parser's level is set to Auto in Projects, then the composer reads Auto; given Read only picked in the composer first, it stays Read only.
-  - e. Given a browser tab, then Access shows the level alone.
-- **Test hooks:** `data-tb="settings.row"` with the ids above; `data-tb="settings.option"` with `data-tb-value`.
+  - e. Given a browser tab, then Access shows the level, and under More the sites, and neither switch.
+  - f. Given two sites whose pictures show by themselves, when one is removed, then its pictures wait again in every thread, the other's go on showing, the keyboard is on the other's Remove, and Undo puts it back in its place.
+- **Test hooks:** `data-tb="settings.row"` with the ids above; `data-tb="settings.option"` with `data-tb-value`; `settings.list` with `data-tb-setting="access.pictures"`, `settings.entry` with `data-tb-entry` (the site as its address begins).
 - **Sources:** `src/turn-submit.mjs:186-189`; `src/policy-engine.mjs:138-168`; `ui/src/components/SettingsPage.jsx:1363`; COMPOSER-ACCESS-01; DESKTOP-TOOLS-01; LEDGER-SET-6, LEDGER-SET-9, LEDGER-DESK-12, LEDGER-DESK-13.
 
 ## General
@@ -514,29 +533,33 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 - **Milestone:** M3.
 - **What the person sees:** while "Cover private details" is on, a solid bar lies over what others should not read, wherever Trebell Code draws text: addresses of mail and network, keys, and sums of money. It covers replies, the person's own messages, steps with their commands and output, thread titles, Settings, Usage and the alerts. The palette has the same switch as "Cover private details" and "Show private details". It is a cover and nothing more: what is copied, sent, saved or given to an agent is unchanged, and what the person is typing stays as typed.
-- **States:** off / on.
-- **Data:** `nextUi.coverPrivate`, `true` or `false`. What is found in a text, by the window alone:
+- **States:** off / starting, while the search for these pieces loads / on / failed, when it cannot be had.
+- **Data:** `nextUi.coverPrivate`, `true` while it is on. The browser keeps a copy of it (`trebell-next:private`), so that a window that opens again knows before the settings are read. What is found in a text, by the window alone:
 
   | Kind | What counts |
   |---|---|
   | Mail address | A name, @ and a domain with a dot |
   | Network address | An IPv4 address, an IPv6 address, a hardware address; not this computer's own `127.0.0.1`, `0.0.0.0` and `::1`, and not a version number |
-  | Key | What has the shape of a key or a token in text for people (`PEOPLE_SHAPES`, `src/secret-redactor.mjs:280-289`); those shapes move to a module of their own, without Node's parts, that the window loads too |
+  | Key | What has the shape of a key or a token in text for people (`PEOPLE_SHAPES`). Those shapes stand in `src/people-secrets.mjs`, without Node's parts, which the window loads too |
   | Money | A number with a currency sign or a currency's three letters beside it |
 
 - **Rules:**
   - A bar is as wide as the text under it and as plain as the look's strong line: nothing of the text shows through, unlike a blur.
-  - The text under a bar can be selected and copies as it is. A screen reader hears "Covered".
+  - The text under a bar is still the page's text: it can be selected, and copies as it is. While it is selected its bar stays, a shade darker. A screen reader reads it, since the cover is for those who watch the screen.
+  - The browser's own tooltip has five blocks in the place of a piece while the pointer rests on what it names.
+  - What draws itself in a frame of its own, as a chart of a reply does, is covered whole, since no bar can lie on a piece of it.
   - While a reply or an output streams, its last word is not drawn until it is whole, and a number not until the word after it is, as "USD" makes it a sum. So nothing shows before its bar.
   - In an alert, which cannot hold a bar, five full blocks (█████) stand in the place of the piece.
-  - The search for these pieces runs only while the switch is on, once for each finished block of text, and its code loads with the switch.
+  - The search for these pieces runs only while the switch is on, over each block of text as it comes or changes, before that is painted. Its code loads with the switch.
+  - A window that opens with the switch on shows no words until that code is there. When it cannot be had, everything is hidden but a question: Reload, its safe answer, tries again, and "Show everything" turns the switch off.
   - An account's address stays covered with the switch off too (SETTINGS-ADDRESS-01), and with the switch on it has no Show.
 - **Checks:**
   - a. Given a reply "Write to ada@example.com or 10.0.0.5, it costs $12.40 (v1.2.3.4 runs)" with the switch on, then the address, the network address and the sum are covered and the version is not; the reply's Copy gives the whole text.
   - b. Given that reply streaming a character at a time, then no frame shows a part of the address.
   - c. Given the switch turned on in the palette while a thread shows, then its rows are covered in the next frame, and Settings shows it on.
   - d. Given a turn sent with the switch on, then the submit's text is what was typed.
-- **Test hooks:** `data-tb="cover"` with `data-tb-kind="mail|network|key|money"`; `data-tb-private="true"` on the root element.
+  - e. Given the switch on and its code gone, then nothing shows but the question; "Show everything" shows the window and turns the switch off, and Reload, once the code is back, covers what is private.
+- **Test hooks:** `data-tb-private="starting|true|failed"` on the root element; `data-tb="dialog.uncovered"`. The bars are no elements: the browser lays them over the text as its highlight `tb-cover`, and hides the last word of a growing text by `tb-wait`.
 - **Sources:** `src/secret-redactor.mjs:584`; `ui/src/components/UsagePage.jsx:256`; PRIN-CALM-01; PALETTE-LIST-01.
 
 ### SETTINGS-TIME-01 Times, dates and sizes
@@ -653,10 +676,10 @@ The settings of this section, in this order:
   - A picked theme that is not there any more (deleted in another window, its file gone from the folder) shows as Trebell, and the row says "The theme “Evening” is not there any more, so Trebell shows." It counts again if it comes back.
   - The new UI does not write the classic's `appearance` and `environmentThemeSelections`: a theme picked here is the new UI's own. Put back takes the pick away, so what the classic UI has counts again, Trebell on a fresh home, and its tooltip names that theme.
   - PRIN-LOOK-01's limits on colour are for Trebell Code's own themes. A person's theme takes any colour.
-- **Example:** the cached look, whose `tokens` hold only what differs from the tokens file:
+- **Example:** the cached look, whose `tokens` hold only what differs from the tokens file, by their names without the dashes. `gone` names a picked theme that is not there, and `of` what of the settings it was worked out from:
 
   ```
-  trebell-next:appearance = {"mode":"system","dark":{"theme":"midnight","tokens":{"--canvas":"#06070d","--text":"#e9eaf0","--border":"#1f2026"}},"light":{"theme":"trebell","tokens":{}},"type":{"--font-mono":"Cascadia Mono","--fs-code":"14px"},"density":"comfortable"}
+  trebell-next:appearance = {"mode":"system","dark":{"theme":"midnight","tokens":{"canvas":"#06070d","text":"#e9eaf0","border":"#1f2026"}},"light":{"theme":"trebell","tokens":{}},"type":{"font-mono":"\"Cascadia Mono\", monospace","fs-code":"14px"},"density":"comfortable","width":"reading"}
   ```
 
 - **Checks:**
@@ -674,7 +697,7 @@ The settings of this section, in this order:
 - **Milestone:** M3 (M4: code in the theme's colours, with the colouring of code itself).
 - **What the person sees:** "Your themes" lists the themes the person made or brought in, each with its sample, the mode it was made for and "In use" where it is. Opened, one offers Edit, Make a copy, Save as a file and Delete. At the list's end stand Make a theme, Bring in files and Find themes.
 
-  **Making one.** Make a theme starts from a copy of a theme the person picks, the one in use picked already; Edit starts from the theme itself. While a theme is made Settings steps aside: it becomes a card 360 px wide at the window's right edge, the shade over the view goes, and the view shows every colour as it is picked. The card holds the name, the mode it is made for, Background and Accent, then two folds: More colours (the other rows of SETTINGS-LOOK-01's table) and Code colours (Text, Comment, Keyword, String, Number, Function, Variable, Sign, Link). Each colour is a swatch that opens a colour picker and a field that takes `#1B1A17` or `#fff`; one left empty reads "Worked out". Where a colour was moved to stay readable, its line says so. "Point at a colour" lets the person press any part of the window behind: the part under the pointer is outlined and named, and the press puts the keyboard in that colour's field. Save keeps the theme and shows it for its mode; Cancel brings back the look from before.
+  **Making one.** Make a theme starts from a copy of a theme the person picks, the one in use picked already; Edit starts from the theme itself. A copy of Trebell names its background, its text and its accent alone, so that the rest follows a new background. While a theme is made Settings steps aside: it becomes a card 360 px wide at the window's right edge, the shade over the view goes, and the view shows every colour as it is picked. The card holds the name, the mode it is made for, Background and Accent, then the fold More colours (the other rows of SETTINGS-LOOK-01's table), and from M4, where they show, the fold Code colours (Text, Comment, Keyword, String, Number, Function, Variable, Sign, Link). Each colour is a swatch that opens a colour picker and a field that takes `#1B1A17` or `#fff`; one left empty reads "Worked out". Where a colour was moved to stay readable, its line says so. "Point at a colour" lets the person press any part of the window behind: the part under the pointer is outlined and named, and the press puts the keyboard in that colour's field. Save keeps the theme and shows it for its mode; Cancel brings back the look from before.
 
   **Bringing in files.** One or several theme files, picked or dropped on the list: Trebell Code's own, and colour themes made for VS Code. Each file gets its own line on how it went: "Brought in “Evening”.", or its name with the reason. A theme of the same name asks once: Renew it, Keep both, or Leave it out, with "Do the same for the rest". A theme brought in is not picked by itself; its line offers "Use it".
 
@@ -693,7 +716,7 @@ The settings of this section, in this order:
   - While Settings stands aside the view behind reacts to nothing, but in "Point at a colour", and a press on it closes nothing. Escape ends the pointing first, then asks as every form does (SETTINGS-WINDOW-01).
   - A theme with no background colour, a file over 1 MB and one that is not JSON are refused, by name. A file that names another file it builds on is brought in with what it holds itself, and its line says that the rest is missing.
   - What a theme action did stands once, by the theme or the file it is about, and goes with the next one there (LEDGER-SET-21).
-  - Delete goes at once with Undo. Deleting the theme in use shows Trebell; Undo puts the theme back in its place, and picks it again unless another was picked meanwhile. An Undo that fails says so in the list, or in a notice when Settings is closed (LEDGER-SET-20).
+  - Delete goes at once with Undo. Deleting the theme in use shows Trebell, whose row names the theme that is gone: the pick is left as it is. So Undo, which puts the theme back in its place, shows it again too, unless another was picked meanwhile. An Undo that fails says so in the list, or in a notice when Settings is closed (LEDGER-SET-20).
   - Save as a file writes one JSON file named after the theme, without its id: what one person saves, another can bring in, with the same colours.
   - The page's words on what the folder takes come from the server's own limits (`limits`: 24 files, 96 KB each, 512 KB in all), never from a number written in the UI.
   - A Refresh of the folder that fails keeps the last list and says why (LEDGER-SET-31). An Open that fails says "Could not open the themes folder." under it, with the reason.
@@ -716,7 +739,7 @@ The settings of this section, in this order:
   - f. Given a theme of the person's edited in the classic UI, then its `roles` and `code` are as before.
   - g. Given a folder file saved with a byte order mark, then it is listed; given one of 97 KB, it is named with "It is larger than 96 KB."; given `midnight.json`, it is named with what its name may not be; given six files of 95 KB, the sixth is named as the ones before it fill the 512 KB; given `notes.txt`, nothing is said of it.
   - h. Given the theme in use deleted, Black picked, and then Undo, then the theme is back in its place and Black stays picked.
-- **Test hooks:** `data-tb="settings.themeEditor"`; `data-tb="settings.themeColour"` with `data-tb-role`; `data-tb="settings.themePoint"` with `aria-pressed`; `data-tb="settings.themeFile"` with `data-tb-state="reading|done|asks|refused"`; `data-tb="settings.themeFolder"`; `data-tb="settings.themeFolderFile"` with `data-tb-why`.
+- **Test hooks:** `data-tb="settings.list"`, `data-tb="settings.entry"` with `data-tb-entry` and `data-tb-state="used|kept"`, `data-tb="settings.themeUse"`, `data-tb="settings.themeCopy"`, `data-tb="settings.themeSave"`; `data-tb="settings.themeEditor"`, with `data-tb="settings.themeName"`, `data-tb="settings.themeFrom"` and `data-tb="settings.themeFor"`; `data-tb="settings.themeSeen"` with `data-tb-role`, the part that is pointed at; `data-tb="settings.themeColour"` with `data-tb-role`; `data-tb="settings.themePoint"` with `aria-pressed`; `data-tb="settings.themeFile"` with `data-tb-state="reading|done|asks|refused"`; `data-tb="settings.themeFolder"`; `data-tb="settings.themeFolderFile"` with `data-tb-why`.
 - **Sources:** `ui/src/theme-utils.js:33-52`; `ui/src/theme-json.js:6-21`; `src/environment-themes.mjs:11-120`; `src/environment-manager.mjs:333-348`; `ui/src/components/SettingsPage.jsx:769-836`, `:1364-1377`; LEDGER-SET-17, LEDGER-SET-20, LEDGER-SET-21, LEDGER-SET-31, LEDGER-SET-44, LEDGER-SET-51.
 
 ### SETTINGS-LIBRARY-01 Themes others made
@@ -724,18 +747,18 @@ The settings of this section, in this order:
 - **Milestone:** M3.
 - **What the person sees:** Find themes opens a search in the section's place: a field and the results, each with its name, who made it, how often it was downloaded, its licence and what it says of itself. With the field empty the most downloaded stand first, under "Most popular"; with words typed, the best matches. One line at the top says where they come from: "From Open VSX, a public library of free extensions. What you type here is sent there." Add brings a theme in; one that holds several opens to a tick for each and "Add {count}". A theme that is here already reads "Added", with "Renew it" when the library has a newer version. "Use it" shows an added one for its mode. Back returns to Your themes.
 - **States:** the most popular / results / no result / reading more / not answering, with Retry / adding / added / could not be added, with the reason.
-- **Data:** S3-15: `GET /api/themes/library?q=&from=0` answers 24 results from the library's own search (`https://open-vsx.org/api/-/search`, its category Themes, sorted by downloads when `q` is empty and by relevance when not; the licence, which a search does not give, from each result's own entry, `https://open-vsx.org/api/<maker>/<name>`), `{"themes":[{"id":"example.evening","name":"Evening","by":"example","about":"A calm dark theme","downloads":120455,"licence":"MIT","version":"1.4.0"}],"total":812,"next":24}`. `POST /api/themes/library` `{"id":"example.evening"}` fetches that extension's package, takes only its list of themes (`contributes.themes` of `extension/package.json`) and their files out of it, unpacked as documents are (`Archive`, `src/document-zip.mjs:86`), and answers them in the shape of `customThemes` with `from` `{"library":"open-vsx","id":"example.evening","version":"1.4.0","licence":"MIT"}`. Nothing is saved until the window posts `customThemes`.
+- **Data:** S3-15: `GET /api/themes/library?q=&from=0` answers up to 24 results from the library's own search (`https://open-vsx.org/api/-/search`, its category Themes, sorted by downloads when `q` is empty and by relevance when not). That category holds sets of icons too, which the search does not tell apart: each result's own `package.json` (`https://open-vsx.org/api/<maker>/<name>/<version>/file/package.json`), kept while the server runs, says whether it holds a colour theme, and names the licence, `{"themes":[{"id":"example.evening","name":"Evening","by":"example","about":"A calm dark theme","downloads":120455,"licence":"MIT","version":"1.4.0"}],"total":812,"next":24}`. `POST /api/themes/library` `{"id":"example.evening"}` fetches that extension's package, takes only its list of themes (`contributes.themes` of `extension/package.json`) and their files out of it, unpacked as documents are (`Archive`, `src/document-zip.mjs:86`), and answers them in the shape of `customThemes` with `from` `{"library":"open-vsx","id":"example.evening","version":"1.4.0","licence":"MIT"}`. Nothing is saved until the window posts `customThemes`.
 - **Rules:**
   - The library is asked only while this search is open: never at a start, for a check, or for a theme already here.
   - Nothing of a package is run or kept but the colours of its themes. A package over 20 MB, or with more than 30 themes, is refused with that reason.
   - A theme without a licence says "No licence named", and can be added.
-  - "Renew it" takes the place of the theme with the same `from.id` and name, and keeps its id, so it stays picked where it was. A theme the person has edited since asks first: Renew it, or Keep both.
+  - "Renew it" takes the place of the theme with the same `from.id` and name, and keeps its id, so it stays picked where it was. A theme the person has edited since asks first: Renew it, or Keep both, after which the edited one is the person's own and no longer the library's.
 - **Checks:**
   - a. Given Find themes opened, then one request goes out for the most popular, and none before it was opened.
   - b. Given a package with a dark and a light theme, when both ticks stay and Add is pressed, then both are in Your themes, and the pickers of dark and light offer each first.
   - c. Given the library scripted to be away, then the search says it does not answer, with Retry, and Your themes works as before.
   - d. Given a theme added at 1.3.0 and the library at 1.4.0, when "Renew it" is pressed, then its colours are the new ones, its id is the same and it is still in use.
-- **Test hooks:** `data-tb="settings.library"` with `data-tb-state`; `data-tb="settings.libraryItem"` with `data-tb-theme-id` and `data-tb-state="new|added|older"`; `data-tb="settings.libraryAdd"`.
+- **Test hooks:** `data-tb="settings.libraryOpen"`, the button; `data-tb="settings.library"` with `data-tb-state="reading|popular|results|none|failed"`; `data-tb="settings.libraryItem"` with `data-tb-theme-id` and `data-tb-state="new|added|older"`; `data-tb="settings.libraryAdd"`.
 - **Sources:** `ui/src/components/SettingsPage.jsx:826-833` (one file at a time today); SETTINGS-THEMES-01.
 
 ### SETTINGS-TYPE-01 Fonts, sizes, width, spacing and contrast
@@ -752,7 +775,7 @@ The settings of this section, in this order:
 
   The font's picker lists the look's own first and then the fonts of this computer, each name in its font, with a field to narrow the list or write a name. Code and Terminal offer only fonts whose letters are all equally wide. A size steps by half a pixel. The sample of Code is a line of code and that of Terminal a command, both drawn as data. The line under Fonts says that `Ctrl++` and `Ctrl+-` make the whole window larger or smaller (desktop app).
 
-  Conversation width offers Reading, Wide and Full (LAYOUT-LANE-01, CONV-WIDTH-01), and Pages and charts in a reply the same for those alone. Spacing offers Comfortable and Tight. Contrast is a slider from softer to stronger that makes lines, the selected and hovered rows and the mark of the keyboard's place weaker or stronger, in every theme. Each change shows at once behind Settings.
+  Conversation width offers Reading, Wide and Full (LAYOUT-LANE-01, CONV-WIDTH-01), and Pages and charts in a reply the same for those alone. Spacing offers Comfortable and Tight. Contrast is a slider from softer to stronger, which says how far it stands from the middle, that makes lines, the selected and hovered rows and the mark of the keyboard's place weaker or stronger, in every theme. Each change shows at once behind Settings.
 - **States:** per setting, SETTINGS-ROW-01's; the fonts being listed / listed / not listed, where a name can still be written.
 - **Data:** `nextUi.fonts`, for example `{"code":{"family":"Cascadia Mono","size":14}}`, a font or a field that is missing being the look's; the tokens for faces and sizes (`ui-next/src/theme/tokens.css:9-24`), rows and lane (`:46-63`); this computer's fonts, from the browser's own list of local fonts (`queryLocalFonts`), read as a font's picker opens, which a browser tab asks the person for; a font is there when a line of text set in it measures the same whatever stands behind it, and is of equal width when `i`, `W` and `0` measure the same. Widths: Reading 44 rem, Wide 60 rem, Full the main column less its margins.
 - **Rules:**
@@ -842,6 +865,7 @@ The settings of this section, in this order:
   - While a key is recorded, and while "Press keys to find" waits for one, no command runs, and the key of window pictures is let go for that time (S3-19).
   - Refused, in the row and with nothing saved: a key typed with AltGr ("This types “@” on your keyboard, so it cannot be a shortcut."); `+` itself; a key the command has already; written as text, a shortcut that ends on a held key, a name no keyboard sends, with the name that works ("There is no key named “Up”. Use ArrowUp."), and a condition that cannot be read or names something that does not exist, with the nearest name. What was saved goes on working (LEDGER-SET-24).
   - A saved shortcut or condition that cannot be used is marked in its row with why, runs nothing, and shows in no tooltip and not in the palette (LEDGER-SET-25).
+  - One more key has the command's condition, and each key can then have one of its own.
   - A key that another command takes over is said in both rows: "Command palette has Ctrl+K too and runs in its place.", with "Take Ctrl+K from it", and "Takes Ctrl+K from New thread." there. A project action takes keys in its own project alone.
   - A plain key, with none of Ctrl, Alt or Command, says "Works outside text fields only."
   - A command whose surface the new UI does not have yet says "In the classic UI for now." In a browser tab, a key that the browser keeps for itself (Ctrl+N, T and W, with and without Shift) says "Your browser keeps this key. It works in the desktop app."
@@ -857,7 +881,7 @@ The settings of this section, in this order:
   - g. Given a saved rule `{"command":"commandPalette","key":"Ctrl+Up","when":"Always"}`, then its row names both faults, the sidebar's button shows no key, and Ctrl+ArrowUp opens nothing.
   - h. Given "Press keys to find" and Ctrl+Shift+S, then the list shows Settle or un-settle the thread and, in the desktop app with window pictures on, Window pictures.
   - i. Given a recording under way, when the person presses Escape, then nothing changed and Settings is still open.
-- **Test hooks:** `data-tb="shortcuts.find"`, `data-tb="shortcuts.findByKeys"`; `data-tb="shortcuts.row"` with `data-tb-command` and `data-tb-state="as-came|changed|none|broken|taken"`; `data-tb="shortcuts.key"` with `data-tb-key`; `data-tb="shortcuts.recording"`; `data-tb="shortcuts.add"`, `data-tb="shortcuts.remove"`, `data-tb="shortcuts.take"`; `data-tb="shortcuts.when"`, `data-tb="shortcuts.asText"`; `data-tb="shortcuts.problem"`; schema `shortcutPatch`.
+- **Test hooks:** `data-tb="shortcuts.find"`, `data-tb="shortcuts.findByKeys"`, `data-tb="shortcuts.none"`, `data-tb="shortcuts.kept"` with `data-tb-count`; `data-tb="shortcuts.row"` with `data-tb-command` and `data-tb-state="as-came|changed|none|broken|taken"`; `data-tb="shortcuts.key"` with `data-tb-key`; `data-tb="shortcuts.recording"`; `data-tb="shortcuts.add"`, `data-tb="shortcuts.remove"`, `data-tb="shortcuts.take"`; `data-tb="shortcuts.fold"`, `data-tb="shortcuts.when"`, `data-tb="shortcuts.asText"`; `data-tb="shortcuts.problem"`; the lines under a row, `data-tb="shortcuts.taken"`, `data-tb="shortcuts.takes"`, `data-tb="shortcuts.plain"`, `data-tb="shortcuts.classicOnly"` and `data-tb="shortcuts.browserKeeps"`; schema `shortcutPatch`.
 - **Sources:** `ui/src/keybindings.js:1-291`; `ui/src/components/SettingsPage.jsx:79-138`, `:438-458`, `:1384`; `ui-next/src/keys/commands.ts:1-140`; KEYS-TABLE-01; KEYS-MATCH-01; LEDGER-SET-24, LEDGER-SET-25, LEDGER-KEY-1, LEDGER-KEY-6, LEDGER-KEY-7, LEDGER-KEY-8, LEDGER-KEY-9.
 
 ## Desktop
@@ -884,7 +908,7 @@ The settings of this section, in this order:
 - **Data:** the bridge's `background.get()` and `set()` (`desktop/preload.cjs:49-52`, `desktop/main.mjs:195-209`, `:996-997`); `snapshots.get()`, `configure()` and `capture()` (`desktop/preload.cjs:64-76`); the stored settings (`desktop/snapshot-config.mjs:2-24`); taking a picture, which exists on Windows alone (`desktop/main.mjs:556-557`, `:673-698`); the shortcut's registration (`:710-733`); pictures that wait, the newest 20 (`:145-151`, `:624-627`).
 
   S3-19 is the desktop's own part of this chapter:
-  - `region.get()` and `region.onChanged()` (SETTINGS-TIME-01): the system's locale (`app.getSystemLocale()`), and whether its short time has 12 hours; on Windows from the region's own setting (`sShortTime`), also when the person changed only that.
+  - `region.get()` and `region.onChanged()` (SETTINGS-TIME-01): the system's locale (`app.getSystemLocale()`), and whether its short time has 12 hours; on Windows from the region's own settings (`LocaleName` and `sShortTime`), also when the person changed only the clock.
   - The main process tells the server it runs when the computer goes on or off battery, locks, unlocks and wakes (`powerMonitor`), through a new `power({"battery":true,"locked":false,"woke":false})` on what `createGuiServer` gives back (SETTINGS-BACKGROUND-01). Where the system tells of none of this by itself (Linux) it is asked once a minute.
   - Updates are looked for by themselves, at the pace the server's settings name (a new `backgroundPace()` on what `createGuiServer` gives back), and one whose loading failed can be loaded again (SETTINGS-ABOUT-01).
   - `snapshots.change()` takes the fields that change and answers `{…, "refused":null}`, or the settings as they stay with `"refused":{"code":"taken","reason":"…"}`: `taken` when another program holds the key, `unreadable` when it is no shortcut, `not-saved` when the desktop's file cannot be written. The classic UI goes on with `snapshots.configure()`, which fails with the reason, as every answer of it reads there as saved (`ui/src/components/SettingsPage.jsx:1028-1031`). `background.set()` fails with the reason too when the file cannot be written, and changes nothing. Today both pass that over in silence (`saveDesktopPrefs`, `desktop/main.mjs:144`).
@@ -892,7 +916,7 @@ The settings of this section, in this order:
 - **Rules:**
   - The switch of `desktop.keep` changes the desktop first and then `backgroundMode`, so the classic UI shows the same; when either fails both go back, with the reason in the row (LEDGER-DESK-7).
   - When Windows has the start entry switched off, the row says "Windows does not start it: its entry is off in Task Manager." (`executableWillLaunchAtLogin` false while `openAtLogin` is true).
-  - What the desktop could not read never shows as how it came: the row says so, with Retry (LEDGER-DESK-7).
+  - What the desktop could not read never shows as how it came: the section says so in the place of its rows, with Retry (LEDGER-DESK-7).
   - Each change sends only its own part, one after the other, so switches pressed quickly all count (LEDGER-DESK-5). `playSound` and `sound` go in one change, and so do `flash` and `animations`.
   - A picture's shortcut is taken in every program, so it needs Ctrl, Alt or the Windows key, or is one of F1 to F24 or Print Screen; anything else is refused with that reason. It is stored in the desktop's form (`CommandOrControl+Shift+S`) and shows as every other key does.
   - A shortcut that is refused leaves the one before in use, and the row says "Another program has this key."
@@ -1015,13 +1039,13 @@ The settings of this section, in this order:
   | `storage.usage` | Keep usage records | choice (USAGE-HISTORY-01) | Always | `usageKeepDays` | More | usage, statistics, retention |
 
   - **Clean up now** works by the rules set here and by those for worktrees (CONNECT-WORKTREE-01), and says what went, a line for each kind that had something: "Deleted 12 attached files (48.2 MB).", "Deleted the text of 3 terminals.", "Removed 1 worktree." With no rule set, here or in a project, it is off: "Set a rule first."
-  - **Delete old steps** takes away what agents read, ran and changed in threads that nobody used in that time, and only once the database is over 1 GB. Messages, answers, plans and file checkpoints stay. The row says how big the database is while it is under that size, and that the rule waits. Where a time that is picked would take steps at once, it asks first: "Delete the old steps of 31 threads?", "They cannot be brought back. From then on others go once nobody used them for that long.", with Delete and Cancel, where the keyboard starts.
+  - **Delete old steps** takes away what agents read, ran and changed in threads that nobody used in that time, and only once the database is over 1 GB. Messages, answers, plans and file checkpoints stay. The row says how big the database is while it is under that size, and that the rule waits. Where a time that is picked would take steps at once, it asks first: "Delete the old steps of 31 threads?", "They cannot be brought back. From then on others go once nobody used them for that long.", with Delete and Cancel, where the keyboard starts. Delete saves the rule and starts a cleaning at once, whose line says what went. The number of threads is counted before the question; when it cannot be, the rule is not set, and the row says why with Retry.
   - The section's line at the end: project files and Git branches are never touched.
 - **States:** reading / read / could not be read, with or without earlier figures; a job running, waiting for the other one, done, cancelled or failed; per setting, SETTINGS-ROW-01's.
 - **Data:** today's figures and cleaning (`GET` and `POST /api/storage-cleanup`, `src/gui-server.mjs:3051-3060`; `src/storage-cleanup-service.mjs:58-105`), which also runs by itself every hour (`src/gui-server.mjs:4408-4409`); the days as the server takes them (`normalizeRetentionDays`, `src/trebell-state.mjs:98-109`); the thread database, `trebell.sqlite`, made to give back space in parts (`src/sqlite-agent-thread-store.mjs:60`), and its steps, kept in each turn's record (`src/agent-thread-store.mjs:140-157`).
 
   S3-17:
-  - `GET /api/storage-cleanup` answers two parts more: `database` `{"bytes":2469606195,"emptyBytes":712376320,"threads":1840}` (its file and what waits beside it to be written in; its free pages), and `usage` `{"records":4211,"firstAtMs":1751328000000}`. `GET /api/storage-cleanup?stepsAfterDays=28` answers `steps` alone, how many threads that rule would take steps from now, for the question: `{"steps":{"threads":31}}`, 0 while the database is under 1 GB.
+  - `GET /api/storage-cleanup` answers these parts more: `database` `{"bytes":2469606195,"emptyBytes":712376320,"threads":1840}` (its file and what waits beside it to be written in; its free pages), `usage` `{"records":4211,"firstAtMs":1751328000000}`, `ruled`, whether any rule is set that a cleaning goes by, here, in Git or in a project, and `stepsWait`, whether the rule for old steps waits because the database is still small. `GET /api/storage-cleanup?stepsAfterDays=28` answers `steps` alone, how many threads that rule would take steps from now, for the question: `{"steps":{"threads":31}}`, 0 while the database is under 1 GB.
   - `POST /api/storage-cleanup {"job":true,"do":"clean"}` starts `storage.clean`, whose `result` is `{"files":12,"bytes":50541363,"terminals":3,"worktrees":1,"steps":0,"failed":[{"what":"worktrees","reason":"…"}]}`. `{"job":true,"do":"shrink"}` starts `storage.shrink`, whose `result` is `{"bytes":712376320}`, what was given back.
   - Shrinking gives the free pages back in lots of about 20 ms each, in a thread of its own, and rests as long after each, so that turns go on writing in between; `percent` follows it. Cancel stops it after the lot it is at, and what it gave back stays given back. A file that was not made to give back space, which no version of Trebell Code made, says so.
   - Both jobs write the database, so one waits for the other ("Waiting until the cleaning is done").
@@ -1033,6 +1057,7 @@ The settings of this section, in this order:
   - Where a thread later starts again from its stored record (going back to a message from before that compaction, M4; a harness that lost its conversation), it starts from the messages and answers that are left.
   - A turn whose steps are gone keeps its fold line with its count, and opened it reads "Its 9 steps were deleted on 24 Dec to save space." (CONV-FOLD-01).
   - A read or a job that failed says what failed, and the figures from before stay (LEDGER-SET-28).
+  - The figures keep the room of their five lines from the start, so the settings under them do not move as they come.
 - **Checks:**
   - a. Given the read held for 2 s, then no figure reads 0 and nothing says that nothing is kept.
   - b. Given a database of 2.3 GB with 679 MB of it empty, when Give back empty space is pressed, then the line shows its share, a turn that writes meanwhile goes on, and at the end the size reads 1.6 GB and the empty part 0 KB.
@@ -1041,7 +1066,7 @@ The settings of this section, in this order:
   - e. Given the same with a database of 400 MB, then nothing goes and the row says that the rule waits, with the size.
   - f. Given a second read that fails, then the figures stay and the line says that it still could not be read.
   - g. Given a database of 1.2 GB with 31 threads that old, when After 4 weeks is picked, then the question names 31; Cancel leaves Never, and nothing was saved or deleted; given one of 400 MB, then it is saved with no question.
-- **Test hooks:** `data-tb="storage.held"` with `data-tb-what="database|files|terminals|worktrees|usage"` and `data-tb-state="reading|read|failed"`; `data-tb="job"` with `data-tb-job="storage.shrink|storage.clean"`; `data-tb="dialog.deleteSteps"` with `data-tb="dialog.confirm"` and `data-tb="dialog.cancel"`; `data-tb="turn.stepsRemoved"`.
+- **Test hooks:** `data-tb="storage.held"` with `data-tb-what="database|files|terminals|worktrees|usage"` and `data-tb-state="reading|read|failed"`; `data-tb="job"` with `data-tb-job="storage.shrink|storage.clean"`; `data-tb="storage.stepsWait"`; `data-tb="dialog.deleteSteps"` with `data-tb="dialog.confirm"` and `data-tb="dialog.cancel"`; `data-tb="turn.stepsRemoved"`.
 - **Sources:** `src/storage-cleanup-service.mjs:28-105`; `src/sqlite-event-store.mjs:98-116`; `src/native-agent-session.mjs:136-159`; `ui/src/components/SettingsPage.jsx:955-993`, `:1345-1362`; LEDGER-SET-12, LEDGER-SET-28.
 
 ## Labs
@@ -1099,7 +1124,7 @@ The section's order: `about.version`, `about.update`, what leaves this computer,
 - **States:** the table's.
 - **Data:** the version (`version` in `/api/bootstrap`, `src/gui-server.mjs:1605`); the desktop's updates, through the bridge (`updates`, `desktop/preload.cjs:53-63`; states `idle`, `checking`, `available`, `downloading`, `downloaded`, `installing`, `current`, `error`, `development`, `desktop/updater-controller.mjs:1-75`), checked today once, 4 s after the start (`desktop/main.mjs:1087`); the newest version for a browser tab and what is new, `GET /api/update/check` (`src/gui-server.mjs:3931-3942`); the dismissed version, `trebell-next:update` `{"dismissed":"2.2.0"}`.
 
-  S3-19: the desktop checks again by the pace and on waking, but never while a version loads, is ready or goes in, as a check would put it back to `available` (`desktop/updater-controller.mjs:36`). Its state gains `checkedAtMs`, and `updates.download()` works after a loading that failed too, which it refuses today (`:49`). S3-18: `GET /api/update/check` answers from the releases of the last year, kept for an hour, or read again with `?fresh=1`, once a minute at most:
+  S3-19: the desktop checks again by the pace and on waking, but never while a version loads, is ready or goes in, as a check would put it back to `available` (`desktop/updater-controller.mjs:36`). Its state gains `checkedAtMs` and `failed` (`check`, `download` or `install`: the step its error is about), and `updates.download()` works after a loading that failed too, which it refuses today (`:49`). S3-18: `GET /api/update/check` answers from the releases of the last year, kept for an hour, or read again with `?fresh=1`, once a minute at most:
 
   ```
   ← {"current":"2.1.6","latest":"v2.2.0","url":"https://github.com/…/v2.2.0","name":"Trebell Code 2.2.0","checkedAtMs":1766550000000,
@@ -1154,12 +1179,12 @@ The section's order: `about.version`, `about.update`, what leaves this computer,
      "provider":{"id":"openai","key":"saved","state":"ready","detail":null,"checkedAtMs":1766550000000},
      "trebell":[{"atMs":1766548000000,"from":"auto-pull","text":"Skipped a project: fetch_failed"}]}
   → GET /api/about/facts
-  ← {"version":"2.1.6","app":"desktop","os":{"name":"Windows 11 Home","version":"10.0.26300","arch":"x64"},
+  ← {"version":"2.1.6","os":{"name":"Windows 11 Home","version":"10.0.26300","arch":"x64"},
      "harnesses":[{"harness":"native","version":"2.1.6","state":"ready"},{"harness":"claude","version":"2.1.316","state":"signed-out"}],
      "provider":"openai","errors":[{"atMs":1766549000000,"from":"claude","text":"API Error: 529 Overloaded"}]}
   ```
 
-  `state`, `why`, `note` and `detail` are HARNESS-STATE-01's (S3-30). Without `fresh` the server answers from its last checks and starts no harness. At most the newest 100 lines of each. In both a harness with several profiles stands there once for each; the facts give them no name.
+  Whether it is the desktop app or a browser tab, and which build of the window, the window adds itself. `state`, `why`, `note` and `detail` are HARNESS-STATE-01's (S3-30). Without `fresh` the server answers from its last checks and starts no harness. At most the newest 100 lines of each. In both a harness with several profiles stands there once for each; the facts give them no name.
 - **Rules:**
   - Nothing of a key, a token, a setting's value, a project or a thread is in either answer. In the facts every path, address of mail or network, and name of a person, a project, a thread or a profile is left out of the errors too: a path reads "(path)", an address "(address)".
   - The report is English and the same wherever it is pasted: one line for each fact, written by the window from the facts.
@@ -1214,7 +1239,7 @@ The section's order: `about.version`, `about.update`, what leaves this computer,
 
 ## Later
 
-- **M4:** `git.worktree` in Projects; asking before a busy terminal closes; the fonts of the terminal; code in a theme's colours, with the colouring itself; pages and charts in a reply at a width of their own, once the new UI draws them; pictures of windows into the draft, and sign-ins into Trebell's browser; settings in the palette; the commands of the M4 surfaces; an update that loads by itself; a log kept in files; the Projects page.
+- **M4:** `git.worktree` in Projects; asking before a busy terminal closes; the fonts of the terminal; code in a theme's colours, with the colouring itself; pictures of windows into the draft, and sign-ins into Trebell's browser; settings in the palette; the commands of the M4 surfaces; an update that loads by itself; a log kept in files; the Projects page.
 - **M5:** the look of every section at every size, zoom and theme (LEDGER-SET-32 to LEDGER-SET-41); where the keyboard goes after every action.
 
 ## Carried

@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (S3-4): A key's row has Cancel (`settings.keyCancel`). The model picker's list has the lines of the other providers, with Retry (`composer.model.provider`, `composer.model.retry`).
 - 2026-12-24 (M3-spec): The catalogue of M3: the parts every section of Settings shares, those of 09-settings, 10-usage, 11-welcome, 17-harnesses, 18-connections and 19-providers, and what they add to parts of M1. The dialog of LAYOUT-MODAL-01 (`dialog.classicSettings`) goes when they are built. Reason: the spec of step 3.
 - 2026-12-24 (S2-flow): The conversation's table names a proposed plan.
 - 2026-12-24 (S2-steps): The conversation's table names a picture from the web.
@@ -206,9 +207,9 @@ The parts of step 3: Settings, Usage and Welcome. The setting row, the choice, t
 | Source line | Where a value comes from, and who differs | SETTINGS-SOURCE-01 | `settings.source` with `data-tb-source="trebell\|computer\|place"`, `settings.differ` with `data-tb-count`, `settings.differItem` with `data-tb-project` or `data-tb-environment`, `settings.useGeneral` |
 | List with entries | Entries that open in their place, with a form to add one | SETTINGS-LIST-01 | `settings.list` with `data-tb-setting`, `settings.entry` with `data-tb-entry` and `data-tb-state`, `settings.add`, `settings.form`, `settings.formSave`, `settings.formCancel`, `settings.fieldError` with `data-tb-field`, `settings.remove`, `toast.undo` |
 | Leave question | Before a half filled form is lost | SETTINGS-WINDOW-01 | `dialog.leave`, `dialog.confirm`, `dialog.cancel` |
-| Key | Typed, tested, kept, never shown | SETTINGS-KEY-01 | `settings.key` with `data-tb-state="none\|typed\|testing\|saved\|variable\|refused\|untested\|unreadable"`, `settings.keyField`, `settings.keySave`, `settings.keyTest`, `settings.keyReplace`, `settings.keyRemove` |
+| Key | Typed, tested, kept, never shown | SETTINGS-KEY-01 | `settings.key` with `data-tb-state="none\|typed\|testing\|saved\|variable\|refused\|untested\|unreadable"`, `settings.keyField`, `settings.keySave`, `settings.keyTest`, `settings.keyReplace`, `settings.keyRemove`, `settings.keyCancel` |
 | Covered address | An account's address, with Show | SETTINGS-ADDRESS-01 | `settings.address` with `data-tb-state="covered\|shown"`, `settings.addressShow` |
-| Slow action | A job's line under its button, with the page to open again, a field for a code, and a code to type on the page, with Copy | SETTINGS-JOB-01, HARNESS-SIGNIN-01 | `job` with `data-tb-job` and `data-tb-state="waiting\|running\|needs-you\|done\|failed\|cancelled"`, `job.clock`, `job.open`, `job.code`, `job.show`, `job.cancel` |
+| Slow action | A job's line under its button, with the page to open again, a field for a code, and a code to type on the page, with Copy | SETTINGS-JOB-01, HARNESS-SIGNIN-01 | `job` with `data-tb-job` and `data-tb-state="waiting\|running\|needs-you\|done\|failed\|cancelled"`, `job.percent`, `job.clock`, `job.open`, `job.code`, `job.show`, `job.copy`, `job.cancel` |
 | Reading and failing | A section or a part that reads, refreshes or failed | SETTINGS-ERROR-01 | `settings.reading`, `settings.refreshing`, `settings.readFailed`, `settings.retry`, `settings.refresh`, `settings.readAt` |
 
 ### The sections of 09-settings
@@ -216,7 +217,7 @@ The parts of step 3: Settings, Usage and Welcome. The setting row, the choice, t
 | Part | What it is | Items | Hooks |
 |---|---|---|---|
 | Sample line | A clock time, a date or a font as it reads now | SETTINGS-TIME-01, SETTINGS-TYPE-01 | `settings.sample`, `settings.fontSample` |
-| Cover | The bar over a private detail | SETTINGS-PRIVATE-01 | `cover` with `data-tb-kind="mail\|network\|key\|money"`; `data-tb-private` on the root element |
+| Cover | The bar over a private detail, which the browser lays over the text, and the question when that cannot be had | SETTINGS-PRIVATE-01 | `data-tb-private="starting\|true\|failed"` on the root element, `dialog.uncovered` |
 | Questions before an action | Unpin and Archive, when they ask | SETTINGS-ASK-01, COMPONENT-DIALOG-01 | `dialog.unpin`, `dialog.archive`, beside M1's `dialog.delete` |
 | Theme picker | Themes with a sample of each | SETTINGS-LOOK-01 | `settings.themeSample`; `data-tb-theme` and `data-tb-theme-id` on the root element |
 | Theme editor | The card a theme is made in | SETTINGS-THEMES-01 | `settings.themeEditor`, `settings.themeColour` with `data-tb-role`, `settings.themePoint` |
@@ -228,7 +229,7 @@ The parts of step 3: Settings, Usage and Welcome. The setting row, the choice, t
 | Window pictures | Take one now, those that wait, and a key two things share | SETTINGS-DESKTOP-01 | `desktop.takeOne` with `data-tb-state="idle\|taking"`, `desktop.pending` with `data-tb-count`, `desktop.sameKey` with `data-tb-command` |
 | One project's settings | The picker and its two groups | SETTINGS-PROJECTS-01 | `projects.pick` with `data-tb-project` or `data-tb-environment`, `projects.group` with `data-tb-group="own\|general"` |
 | Folders and chats found | The folders of the chats other harnesses keep, ticked or here already, and what came of bringing them in; in Projects a folder opens to its chats, and in Welcome the rest shows after the first ten | SETTINGS-CHATS-01, WELCOME-PROJECTS-01 | `chats.look`, `chats.folder` with `data-tb-path`, `data-tb-ticked="true\|false\|none"`, `data-tb-state="new\|here"` and, in Projects, `aria-expanded`, `chats.all`, `chats.chat` with `data-tb-chat`, `data-tb-harness` and `data-tb-state="new\|here\|coming\|failed"`, `chats.bringIn` with `data-tb-count`, `chats.result`, `chats.failed` with `data-tb-why` |
-| What is kept | One line for each kind, and the question before old steps go | SETTINGS-STORAGE-01 | `storage.held` with `data-tb-what="database\|files\|terminals\|worktrees\|usage"` and `data-tb-state="reading\|read\|failed"`, `dialog.deleteSteps` |
+| What is kept | One line for each kind, and the question before old steps go | SETTINGS-STORAGE-01 | `storage.held` with `data-tb-what="database\|files\|terminals\|worktrees\|usage"` and `data-tb-state="reading\|read\|failed"`, `storage.stepsWait`, `dialog.deleteSteps` |
 | Version and update | The version, what is new and where the update stands | SETTINGS-ABOUT-01 | `about.version`, `about.copyVersion`, `about.update` with `data-tb-state` and `data-tb-percent`, `about.checkNow`, `about.download`, `about.install`, `about.new`, `dialog.update` |
 | Facts and health | What leaves the computer, the facts of a report, each harness's log | SETTINGS-REPORT-01 | `about.leaves`, `about.report` with `data-tb-state="idle\|copied\|refused"`, `about.reportText`, `about.healthItem` with `data-tb-harness` or `data-tb-provider`, and `data-tb-state`, `about.logLine` |
 | Licences | The list, its search and one text | SETTINGS-LICENCES-01 | `licences.search`, `licences.count`, `licences.item` with `data-tb-package` and `data-tb-state="closed\|reading\|shown\|failed"`, `licences.text` |

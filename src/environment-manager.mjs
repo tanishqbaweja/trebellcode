@@ -2,12 +2,12 @@ import { spawn } from "node:child_process";
 import crossSpawn from "cross-spawn";
 import { randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { stat } from "node:fs/promises";
+import { mkdir, stat } from "node:fs/promises";
 import { basename, join, resolve, posix } from "node:path";
 import { trebellHome } from "./paths.mjs";
 import { unreadableAttachment } from "./prompt-attachments.mjs";
 import { buildRuntimeEnvironment, CREDENTIAL_SETTING_WORDS } from "./runtime-environment.mjs";
-import { hostThemeReader, localThemeReader, readThemeFolder, THEME_FOLDER_LIMITS } from "./environment-themes.mjs";
+import { hostThemeReader, localThemeReader, readThemeFiles, THEME_FOLDER_LIMITS } from "./environment-themes.mjs";
 import { remoteToolPathPrelude } from "./remote-tool-path.mjs";
 
 export { remoteToolPathPrelude };
@@ -344,8 +344,10 @@ export class EnvironmentManager {
     const directory=this.themeDirectory(id);
     const onHost=Boolean(profile)&&profile.type!=="local";
     const reader=onHost?hostThemeReader(options=>this.executeArgv(id,options),directory,profile.name):localThemeReader(directory);
-    return {...themeCatalogOwner(profile),directory,themes:await readThemeFolder(reader),limits:{...THEME_FOLDER_LIMITS}};
+    return {...themeCatalogOwner(profile),directory,...await readThemeFiles(reader),limits:{...THEME_FOLDER_LIMITS}};
   }
+  /** Makes this computer's folder for themes when it is not there, for a person who wants to put files in it. */
+  async makeThemeDirectory(){const directory=this.themeDirectory(null);await mkdir(directory,{recursive:true});return directory}
 
   spawnSession(id,{command,cwd=null,stdio=["ignore","pipe","pipe"],detached=false,prelude=""}={}){
     const profile=this.get(id);

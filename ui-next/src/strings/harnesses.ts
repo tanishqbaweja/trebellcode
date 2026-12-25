@@ -43,6 +43,8 @@ export const HARNESSES_STRINGS = {
   "harnesses.note.ownEndpoint": "Its requests go to an address of your own, which holds the sign-in. The first message tells whether it works.",
   "harnesses.note.ownProvider": "Its own settings name the model provider, which needs no sign-in here.",
   "harnesses.note.signInUnchecked": "{harness} does not say whether it is signed in. The first message tells.",
+  "harnesses.key": "{provider} API key",
+  "harnesses.key.stops": { one: "{count} thread is working on this key and is stopped.", other: "{count} threads are working on this key and are stopped." },
   "harnesses.addKey": "Add a key",
   "harnesses.replaceKey": "Replace the key",
   "harnesses.use": "Use {harness}",
