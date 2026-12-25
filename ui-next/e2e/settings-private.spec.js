@@ -10,7 +10,7 @@ const segment=(id,text,phase="final")=>({type:"textSegment",id,text,phase,supers
 const turn=(items,more={})=>({id:turnId,status:"inProgress",startedAt:at/1000,startedAtMs:at,completedAt:null,durationMs:null,error:null,model:"gpt-5.6",permissionProfile:"supervised",itemsView:"full",items:[{type:"userMessage",id:"user-1",clientId:null,content:[{type:"text",text:"Mail eve@example.net"}]},...items],...more});
 const ended=items=>turn(items,{status:"completed",completedAt:at/1000+10,durationMs:10_000});
 const covered=page=>page.evaluate(()=>[...CSS.highlights.get("tb-cover")??[]].map(({startContainer,startOffset,endContainer,endOffset})=>{const range=document.createRange();range.setStart(startContainer,startOffset);range.setEnd(endContainer,endOffset);return range.toString()}).sort());
-const root=page=>page.locator("html"),pick=async(page,name)=>{await page.keyboard.press("Control+k");await hook(page,"palette.input").fill(name);await page.keyboard.press("Enter")};
+const root=page=>page.locator("html"),pick=async(page,name)=>{await page.keyboard.press("Control+k");await hook(page,"palette.field").fill(name);await page.keyboard.press("Enter")};
 
 async function open(page,{history=[],settings={},title="Ask bob@example.org"}={}){
   await page.addInitScript(()=>{window.copies=[];Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{window.copies.push(text)}}})});
