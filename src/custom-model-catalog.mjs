@@ -4,6 +4,16 @@
 // tier set. A model it leaves out is added once, marked custom, unless the person saved nothing but its price in Prices (added: false).
 export const MODEL_HARNESSES=new Set(["native","codex","claude","opencode","cursor","grok","antigravity","muse"]);
 
+/**
+ * Whether an entry is what brings its model into the lists: the person added it by its ID (PROVIDER-OWN-01). One the classic UI saved does not say so:
+ * it counts as added while it has no price, or while its harness is known not to list the model. listed: whether it does, or null where that is not known.
+ */
+export function addsModel(entry,listed=null){
+  if(listed===true)return false;
+  if(entry?.added!==undefined)return entry.added===true;
+  return listed===false||["inputPrice","outputPrice","cacheReadPrice","cacheWritePrice"].every(price=>entry?.[price]==null);
+}
+
 export function withCustomModels(catalog,{customModels=[],runtime,provider}={}){
   if(!MODEL_HARNESSES.has(runtime))return catalog;
   const custom=(Array.isArray(customModels)?customModels:[]).filter(item=>item&&item.id&&item.runtime===runtime&&(runtime!=="native"||item.provider===provider)&&(item.added!==false||catalog.models?.includes(item.id)));

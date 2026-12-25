@@ -2482,7 +2482,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const merged=mergeCustom(catalog);
       const normalized={...merged,metadata:{...(merged.metadata||{}),models:(merged.metadata?.models||[]).map(withNormalizedModelCapabilities)}};
       if(runtime==="native")rememberNativeModelContextWindows(normalized);
-      return {...normalized,scope:{agentRuntime:runtime,provider}};
+      // joined: the same list with the person's own models as they are when it is asked for (ownModelsChanged).
+      return {...normalized,scope:{agentRuntime:runtime,provider},joined:()=>finish(catalog)};
     };
     if(runtime==="codex"){
       if(mock)return finish({models:["gpt-6-astra","gpt-5.6-sol","gpt-5.6-terra"],metadata:{provider:"codex",agentRuntime:"codex",source:"mock-codex",models:["gpt-6-astra","gpt-5.6-sol","gpt-5.6-terra"].map(id=>({id,name:id,provider:"codex",agent:"Codex"}))}});
@@ -2551,9 +2552,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(!destination)throw new Error("This profile is turned off or gone.");
     return harnessCatalog(destination).models({fresh});
   }
-  async function selectedModelsPayload(of=null){
-    const catalog=await selectedModels({of}),runtime=catalog.scope.agentRuntime;
-    return {
+  const joinedAgain=new WeakMap();
+  // The person changed a model of their own (PROVIDER-OWN-01): every list that was read is joined to them again, and none is read for it.
+  const ownModelsChanged=()=>{for(const kept of [submitCatalog,...harnessCatalogs.values()])kept.renew(payload=>joinedAgain.get(payload)?.()??payload)};
+  async function selectedModelsPayload(of=null){return modelsPayload(of,await selectedModels({of}))}
+  function modelsPayload(of,catalog){
+    const runtime=catalog.scope.agentRuntime,payload={
       ...(runtime==="native"?{provider:catalog.scope.provider}:{}),
       agentRuntime:runtime,
       ...(of?.instance?{agentRuntimeInstanceId:of.instance.id}:{}),
@@ -2564,6 +2568,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       error:catalog.error||null,
       ...(catalog.inventory?{inventory:catalog.inventory}:{}),
     };
+    joinedAgain.set(payload,()=>modelsPayload(of,catalog.joined()));
+    return payload;
   }
   async function runtimeRefreshPayload(req,{agentSnapshot=null}={}){
     const runtime=selectedAgentRuntime,provider=selectedProvider;
@@ -2752,7 +2758,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           }
           const next=state.updateSettings(patch);
           // Records that are too old by the time just set go now, as a job every window sees (USAGE-HISTORY-01).
-          if("customModels" in patch)agentRelay?.costsChanged?.();
+          if("customModels" in patch){agentRelay?.costsChanged?.();ownModelsChanged()}
           if("usageKeepDays" in patch&&state.usageOlderThan(next.usageKeepDays)>0)startStorageJob("clean",{jobs,cleanup:storageCleanup,database:threadDatabase});
           if("harnessesOff" in patch||"agentRuntimeInstances" in patch)agentRuntimes.harnessesChanged();
           if("backgroundChecks" in patch)background.look();
@@ -3157,7 +3163,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(url.pathname==="/api/own-models"&&req.method==="POST"){
       try{
         const {customModels}=state.updateSettings(withOwnModel(state.settings(),await readJsonBody(req,64*1024),{listed:modelListed}));
-        agentRelay?.costsChanged?.();return json(res,200,{customModels});
+        agentRelay?.costsChanged?.();ownModelsChanged();return json(res,200,{customModels});
       }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(error?.code?{code:error.code}:{}),...(error?.field?{field:error.field}:{})})}
     }
     if(url.pathname==="/api/traces"&&req.method==="GET"){
@@ -4185,8 +4191,10 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         if(!destination)return json(res,200,none("This profile is turned off or gone. Choose another one in Settings."));
         let version=null;
         try{
-          const [payload,said]=await Promise.all([selectedModelsPayload(destination),Object.hasOwn(HARNESS_MODELS,harness)?agentRuntimes.versionHere(destination.instance):null]);version=said;
-          harnessCatalog(destination).keep(destinationKey(destination),payload);
+          // kept=1: the list as it was read last, joined to the person's own models of now, which asks no harness and no provider.
+          const kept=url.searchParams.get("kept")==="1"?harnessCatalog(destination).known():null;
+          const [payload,said]=await Promise.all([kept??selectedModelsPayload(destination),Object.hasOwn(HARNESS_MODELS,harness)?agentRuntimes.versionHere(destination.instance):null]);version=said;
+          if(!kept)harnessCatalog(destination).keep(destinationKey(destination),payload);
           return json(res,200,{...payload,...known(payload)});
         }catch(error){return json(res,503,{...none(error instanceof Error?error.message:String(error)),...known()})}
       }
