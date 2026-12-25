@@ -7,6 +7,7 @@ import spawn from "cross-spawn";
 import { codexBin, codexHome, trebellHome } from "./paths.mjs";
 import { codexDefaultHome, planCodexHomes, prepareCodexHome } from "./codex-home-layout.mjs";
 import { localHomePath, placedHomeFolder } from "./local-home-path.mjs";
+import { harnessAccount } from "./harness-account.mjs";
 import { readAgentRuntimeUsage } from "./agent-usage-limits.mjs";
 import { sharedRuntimeCapabilities } from "./runtime-capabilities.mjs";
 import { redactSecretText, withoutSecretEnvironment } from "./secret-redactor.mjs";
@@ -50,6 +51,17 @@ const RUNTIMES=Object.freeze({
   opencode:{id:"opencode",name:"OpenCode",protocol:"sdk",command:"opencode",multipleInstances:true},
   antigravity:{id:"antigravity",name:"Antigravity",protocol:"acp",command:null,multipleInstances:false,managed:true},
   muse:{id:"muse",name:"Muse Code",protocol:"msp",command:"muse",multipleInstances:true},
+});
+
+// The commands of a harness's program for its own sign-in. Muse Code's is a code approved in the browser with a Meta account. OpenCode signs out of
+// one provider at a time, through its server.
+const ACCOUNT_COMMANDS=Object.freeze({
+  codex:{login:["login"],logout:["logout"]},
+  claude:{login:["auth","login"],logout:["auth","logout"]},
+  cursor:{login:["login"],logout:["logout"]},
+  grok:{login:["login"],logout:["logout"]},
+  opencode:{login:["auth","login"]},
+  muse:{login:["login"],logout:["logout"]},
 });
 
 export function runtimeCapabilities(kind){
@@ -281,6 +293,12 @@ export function parseCursorAboutResult(result={}){
     }
   }
   return cursorAccountFromField(cursorAboutTextEmail(stripAnsi(stdout+"\n"+String(result.stderr||""))));
+}
+// The plan `cursor-agent about` names: "subscriptionTier" as JSON, "Subscription Tier" with its value behind it as text. null where it names none.
+export function cursorPlan({stdout="",stderr=""}={}){
+  let about=null;try{about=JSON.parse(stdout)}catch{}
+  const plan=about?about.subscriptionTier:/^[ \t]*Subscription Tier[ \t]+(\S.*?)[ \t]*$/im.exec(stripAnsi(`${stdout}\n${stderr}`))?.[1];
+  return typeof plan==="string"&&plan.trim()?plan.trim():null;
 }
 // Grok Build's sign-in, as `grok models` words it before its model list: the first of these phrases found decides, so the signed-in
 // one wins when both kinds are there. A phrase counts only as written (one space between its words, letters in either ASCII case);
@@ -539,7 +557,7 @@ export class AgentRuntimeManager{
   // refreshEnvironmentPath), which Settings' own listing does; the desktop app's server gives it, and tests their own or none.
   // claudeManagedFolder: the folder of the settings an administrator manages for Claude Code on this machine (claude-managed-mcp.mjs),
   // which a test gives as a folder of its own.
-  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,releasesAge=()=>undefined,now=Date.now,runFn=run,providers=null,refreshPath=null,claudeManagedFolder=null,releases=HARNESS_RELEASES,nativeState=()=>({ready:true})}={}){this.releases=releases;this.state=state;this.nativeState=nativeState;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.releasesAge=releasesAge;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null;this.claudeManagedFolder=claudeManagedFolder||managedSettingsFolder(platform)}
+  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,releasesAge=()=>undefined,now=Date.now,runFn=run,providers=null,refreshPath=null,claudeManagedFolder=null,releases=HARNESS_RELEASES,nativeState=()=>({ready:true}),refusedKey=()=>null}={}){this.releases=releases;this.state=state;this.nativeState=nativeState;this.refusedKey=refusedKey;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.releasesAge=releasesAge;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null;this.claudeManagedFolder=claudeManagedFolder||managedSettingsFolder(platform)}
   #providers=null;
   // A provider's key for a harness on API key (ProviderManager.keyFor): the key saved in Settings, else Native's environment variable.
   providerKey(providerId){
@@ -727,6 +745,8 @@ export class AgentRuntimeManager{
     }
     return def?.command||null;
   }
+  /** The program a profile runs on this computer, whichever environment the classic UI works in. */
+  programHere(instance){return this.executable(instance,{environmentId:null})}
   // The homes a Codex profile runs in on this machine (codex-home-layout.mjs). One on an API key runs in a home of Trebell's own over
   // its shared home (an auth overlay, as a shadow home is): Codex signs in there with the key (codexApiKeyLogin), and the sign-in the
   // person made with codex login in the profile's own home stays as it is for when the profile is set back to Sign in.
@@ -743,7 +763,7 @@ export class AgentRuntimeManager{
   // changed. With no key, a sign-in an earlier key left there goes (`codex logout`), so Codex never runs on a key Trebell no longer has,
   // and Codex does not start at all (its app-server, a turn's or the model list's, fails with the status's words): no turn runs on a
   // half sign-in.
-  async codexApiKeyLogin(instance,{command=this.executable(instance)}={}){
+  async codexApiKeyLogin(instance,{command=this.programHere(instance)}={}){
     if(instance?.kind!=="codex"||harnessAuthMethod(instance)!==HARNESS_API_KEY)return {ran:false};
     const env=this.childEnv(instance),home=env.CODEX_HOME,key=this.harnessKeys(instance).env.OPENAI_API_KEY||null;
     await prepareCodexHome(this.codexHomeConfig(instance));
@@ -762,7 +782,7 @@ export class AgentRuntimeManager{
   // Only a home that is there, best effort, never thrown: a Codex that could not run (its binary gone) would leave its sign-in file
   // there, so that copy of the key goes all the same, unread (the home is Trebell's own, and only Trebell's `codex login
   // --with-api-key` writes it). home: another home of Trebell's own for a key, a removed profile's (codexApiKeyLogoutAll).
-  async codexApiKeyLogout(instance,{command=this.executable(instance),home=codexApiKeyHome(this.env,instance)}={}){
+  async codexApiKeyLogout(instance,{command=this.programHere(instance),home=codexApiKeyHome(this.env,instance)}={}){
     if(instance?.kind!=="codex")return {ran:false};
     if(!existsSync(home))return {ran:false};
     const env={...this.childEnv({...instance,auth:"sign-in"},{key:false}),CODEX_HOME:home};
@@ -883,7 +903,7 @@ export class AgentRuntimeManager{
       const result=await this.environments.executeArgv(profile.id,{command:this.executable(instance,{environmentId:profile.id}),args,cwd:cwd||profile.cwd||"",timeoutMs,environmentNames:this.childEnvironmentKeys(instance)});
       return {ok:result.exitCode===0,code:result.exitCode,error:result.timedOut?"probe timed out":null,stdout:result.stdout||"",stderr:result.stderr||""};
     }
-    return this.runFn(this.executable(instance),args,{env:this.#probeEnv(instance),cwd:cwd||process.cwd(),timeoutMs});
+    return this.runFn(this.programHere(instance),args,{env:this.#probeEnv(instance),cwd:cwd||process.cwd(),timeoutMs});
   }
   // One short-lived `codex app-server` per profile answers account/read. Ready answers are reused briefly because the
   // bootstrap payload probes the active profile on every request; concurrent probes share one process.
@@ -926,16 +946,9 @@ export class AgentRuntimeManager{
     const instance=typeof instanceOrKind==="string"
       ?(this.instances().find(item=>item.id===instanceOrKind)||this.instances().find(item=>item.kind===normalizeAgentRuntime(instanceOrKind))||defaultInstance(normalizeAgentRuntime(instanceOrKind)))
       :instanceOrKind;
-    if(action!=="login")throw new Error("Unsupported runtime authentication action");
+    if(action!=="login"&&action!=="logout")throw new Error("Unsupported runtime authentication action");
     if(instance.kind==="opencode"&&instance.serverUrl)throw new Error("This OpenCode profile uses an external server. Authenticate providers on that server instead.");
-    const args=instance.kind==="claude"?["auth","login"]
-      :instance.kind==="codex"?["login"]
-      :instance.kind==="cursor"?["login"]
-      :instance.kind==="grok"?["login"]
-      :instance.kind==="opencode"?["auth","login"]
-      // Muse Code's own sign-in: a code approved in the browser with a Meta account (`muse login`).
-      :instance.kind==="muse"?["login"]
-      :null;
+    const args=ACCOUNT_COMMANDS[instance.kind]?.[action];
     if(!args)throw new Error((RUNTIMES[instance.kind]?.name||instance.kind)+" does not expose an interactive Trebell sign-in command.");
     // Codex signs in into its profile's home: one under a user this machine does not have is refused before the sign-in writes
     // anywhere (on an SSH or WSL host the home is the host's to expand, and the sign-in terminal runs prelude first to set it up).
@@ -947,6 +960,39 @@ export class AgentRuntimeManager{
     }
     const prelude=remote?remoteRuntimeSetup(instance):"";
     return {runtime:instance.kind,instanceId:instance.id,name:RUNTIMES[instance.kind]?.name||instance.kind,command:this.executable(instance,{environmentId}),args,...(prelude?{prelude}:{})};
+  }
+  // Where the sign-in of a profile is kept, as what tells it from another profile's: Codex and Claude Code keep it in a folder that a profile can
+  // name, a server of the person's own has its own, and any other harness has one for the whole computer.
+  #signInPlace(instance){
+    if(instance.kind==="codex")return planCodexHomes({...this.codexHomeConfig({...instance,auth:null})}).effectiveHomePath??resolve(this.codexDefaultHome(instance));
+    if(instance.kind==="claude")return resolve(this.childEnv(instance,{key:false}).CLAUDE_CONFIG_DIR||join(homedir(),".claude"));
+    return instance.kind==="opencode"?String(instance.serverUrl||""):"";
+  }
+  /** The profiles that run on the same sign-in as this one, itself included. One on an API key runs on none. */
+  onSameSignIn(instance){
+    const place=this.#signInPlace(instance);
+    return this.instances().filter(item=>item.kind===instance.kind&&(item.id===instance.id||harnessAuthMethod(item)!==HARNESS_API_KEY&&this.#signInPlace(item)===place));
+  }
+  // Whether that sign-in is the one the harness's program has in a terminal too. Antigravity keeps its own in Trebell Code's folder.
+  #signedInEverywhere(instance){return instance.kind!=="antigravity"&&(instance.kind==="opencode"?!instance.serverUrl:this.#signInPlace(instance)===this.#signInPlace(defaultInstance(instance.kind)))}
+  /** The harness's own command to sign in, as a person types it in a terminal, in PowerShell on Windows, with the profile's own folder. null where it has none. */
+  signInCommand(instance){
+    const {kind}=instance,args=ACCOUNT_COMMANDS[kind]?.login;if(!args||instance.serverUrl||harnessAuthMethod(instance)===HARNESS_API_KEY||this.folderTrouble(instance))return null;
+    const windows=this.platform==="win32",quoted=word=>windows?`'${word.replaceAll("'","''")}'`:`'${word.replaceAll("'","'\\''")}'`,binary=this.#namedBinary(instance);
+    const variable={codex:"CODEX_HOME",claude:"CLAUDE_CONFIG_DIR"}[kind],folder=variable&&!this.#signedInEverywhere(instance)?quoted(this.#signInPlace(instance)):null;
+    return `${folder?windows?`$env:${variable}=${folder}; `:`${variable}=${folder} `:""}${binary?`${windows?"& ":""}${quoted(binary)}`:RUNTIMES[kind].command} ${args.join(" ")}`;
+  }
+  /** Why a folder of a profile cannot be one of this computer (a user it does not have), or null. */
+  folderTrouble(instance){return [instance.homePath,instance.shadowHomePath].map(path=>path?localHomePath(path,{platform:this.platform}).error:null).find(Boolean)??null}
+  /** What starts a short app-server of a Codex profile here, in its own folder, which is made ready first (codex-account-probe.mjs). */
+  async codexServer(instance){
+    const command=this.programHere(instance),env=this.childEnv(instance,{key:false});await prepareCodexHome(this.codexHomeConfig(instance));
+    return {platform:this.platform,timeoutMs:CODEX_ACCOUNT_PROBE_TIMEOUT_MS*this.checkTime(),spawnAppServer:args=>spawn(command,args,{env,cwd:process.cwd(),windowsHide:true,stdio:["pipe","pipe","pipe"],detached:this.platform!=="win32"})};
+  }
+  /** What starts a server of an OpenCode profile here for its providers, or names the profile's own (opencode-providers.mjs). */
+  async openCodeServer(instance){
+    const version=this.#judged("opencode",await this.versionHere(instance,null))?.version??null;
+    return {version,command:this.programHere(instance),cwd:process.cwd(),env:this.childEnv(instance,{version}),serverUrl:instance.serverUrl||null,slower:this.checkTime()};
   }
   // One install or update of a harness runs at a time: a second one asked for meanwhile (from Settings opened again, or another
   // window) is refused, as two npm installs of one package at once can leave it half replaced. The refusal names the install that
@@ -1218,7 +1264,7 @@ export class AgentRuntimeManager{
   // The Muse Code a local profile runs (the file it names, else the one Trebell starts, else muse on PATH), its real path, and whether
   // it is Meta's launcher, which updates it (isMuseLauncher).
   #museLauncher(instance){
-    const found=commandOnPath(this.#namedBinary(instance)||this.executable(instance)||RUNTIMES.muse.command,{env:this.childEnv(instance),platform:this.platform});
+    const found=commandOnPath(this.#namedBinary(instance)||this.programHere(instance)||RUNTIMES.muse.command,{env:this.childEnv(instance),platform:this.platform});
     if(!found)return {binary:null,real:null,updates:false};
     let real=found;try{real=(this.platform==="win32"?realpathSync.native:realpathSync)(found)}catch{}
     return {binary:found,real,updates:isMuseLauncher(real,{platform:this.platform})};
@@ -1242,7 +1288,7 @@ export class AgentRuntimeManager{
   #installOwner(instance,version){
     const env=this.childEnv(instance),configured=this.#namedBinary(instance);
     // The file the profile names, else the one Trebell starts (a known install folder, Codex's lookup), else the command on PATH.
-    const found=commandOnPath(configured||this.executable(instance)||RUNTIMES[instance.kind]?.command,{env,platform:this.platform});
+    const found=commandOnPath(configured||this.programHere(instance)||RUNTIMES[instance.kind]?.command,{env,platform:this.platform});
     if(!found)return {method:"manual",by:null,command:null,found:null,binary:null,real:null};
     // Windows' own reading of the real path also gives the file's name as it is spelled (PATH's lookup spells it as PATHEXT does).
     const binary=resolveWindowsCommandShim(found,{platform:this.platform,env:this.env});let real=binary;try{real=(this.platform==="win32"?realpathSync.native:realpathSync)(binary)}catch{}
@@ -1390,7 +1436,7 @@ export class AgentRuntimeManager{
   // notReady while the read waits out an OpenCode 2 server that answers it is not ready to list its models (waitForOpenCode2Models),
   // a promise that settles once that server answers or the read ends.
   async #openCodeCatalog(instance,{version=null,reuseMs=OPENCODE_CATALOG_REUSE_MS,incompleteMs=reuseMs,read=null}={}){
-    const command=this.executable(instance),key=[instance.id,command,instance.serverUrl||"",version||"",this.#signInMark(instance),JSON.stringify([normalizeApprovedEnvironmentKeys(instance.approvedEnvironmentKeys),instance.environment||{}])].join("|"),cached=this.#openCodeCatalogs.get(key);
+    const command=this.programHere(instance),key=[instance.id,command,instance.serverUrl||"",version||"",this.#signInMark(instance),JSON.stringify([normalizeApprovedEnvironmentKeys(instance.approvedEnvironmentKeys),instance.environment||{}])].join("|"),cached=this.#openCodeCatalogs.get(key);
     if(cached?.pending){if(read)read.entry=cached;return await cached.pending}
     if(cached&&this.now()-cached.at<(cached.complete?reuseMs:incompleteMs))return cached.value;
     let isUp=()=>{},answered=()=>{};const entry={pending:null,starting:false,up:new Promise(resolve=>{isUp=resolve}),notReady:null};if(read)read.entry=entry;
@@ -1449,7 +1495,7 @@ export class AgentRuntimeManager{
     }
     if(instance.kind==="grok")return grokAgentLaunchArgs(permissionMode);
     if(instance.kind==="opencode")return [];
-    if(instance.kind==="antigravity")return antigravityArgs(this.executable(instance),{home:antigravityHome(this.env),platform:this.platform});
+    if(instance.kind==="antigravity")return antigravityArgs(this.programHere(instance),{home:antigravityHome(this.env),platform:this.platform});
     return [];
   }
   #probes=new Map();
@@ -1497,6 +1543,18 @@ export class AgentRuntimeManager{
   #tell(change){for(const told of [...this.#watchers])try{told(change)}catch(error){console.warn("A change of a harness was not passed on:",error?.message||error)}}
   /** Trebell Native's provider or its key changed, or the provider refused the key or took it again. */
   nativeChanged(){const instance=this.instances().find(item=>item.kind==="native");if(instance)this.#tell({status:this.knownStatus(instance)})}
+  // What the provider said as it refused the key a profile runs on, when it was asked last, or null. An OpenCode has the others too.
+  #refusedKey(instance){return harnessAuthMethod(instance)===HARNESS_API_KEY&&instance.kind!=="opencode"?this.refusedKey(Object.keys(HARNESS_KEY_VARIABLES[instance.kind])[0]):null}
+  /** A provider took a key, or refused it: the profiles that read otherwise for it now are told of. */
+  keysTold(){
+    for(const instance of this.instances())if(harnessAuthMethod(instance)===HARNESS_API_KEY){const status=this.knownStatus(instance);if(this.#keyStates.get(instance.id)!==status.state){this.#keyStates.set(instance.id,status.state);this.#tell({status})}}
+  }
+  #keyStates=new Map();
+  /** A key these profiles run on was saved or removed: they read so at once, are asked again with the key there is, and their models are read again. */
+  async keyChanged(instances){
+    for(const instance of instances)this.#tell({status:this.knownStatus(instance)});
+    await this.askAfresh(instances,null);for(const instance of instances)this.modelsChanged(instance);
+  }
   /** The list changed: a profile was added, changed or removed, or a harness switched off or on. */
   harnessesChanged(){this.#tell({list:true})}
   #here(environmentId){const place=this.activeEnvironment(environmentId);return !place||place.type==="local"}
@@ -1520,10 +1578,18 @@ export class AgentRuntimeManager{
   }
   /** When the newest release a profile can go to came out, where that is known (outAtMs), and whether putting it in place can ask for a permission (asks). */
   releaseOf(instance){return this.#known.get(instance.id)?.release??{}}
-  // The slow action on its way for a profile's program: install, update or remove (harness-jobs.mjs).
+  // The slow actions on their way for each profile, in the order they go: install, update or remove of its program (harness-jobs.mjs), or signIn
+  // (harness-sign-in.mjs).
   #work=new Map();
-  /** Says that such an action has begun for these profiles, or with null that it has ended. */
-  setWork(instances,work){for(const instance of instances)if((this.#work.get(instance.id)??null)!==work){if(work)this.#work.set(instance.id,work);else this.#work.delete(instance.id);this.#tell({status:this.knownStatus(instance)})}}
+  /** Says that such an action has begun for these profiles, whose status names the first of theirs, and gives what says that it has ended. */
+  beginWork(instances,work){
+    const mine={work},change=next=>{for(const instance of instances){const before=this.#work.get(instance.id)??[],now=next(before);this.#work.set(instance.id,now);if(now[0]?.work!==before[0]?.work)this.#tell({status:this.knownStatus(instance)})}};
+    change(list=>[...list,mine]);return ()=>change(list=>list.filter(each=>each!==mine));
+  }
+  /** What goes on with a profile now, or null. */
+  workOf(instance){return this.#work.get(instance.id)?.[0]?.work??null}
+  /** What a profile's state is by its last answer, whatever goes on with it. */
+  stateOf(instance){const value=this.#known.get(instance.id)?.value;return harnessState(value?this.#keyGate(instance,value,null):null)}
   /** Whether a harness is switched off for this computer, or this profile of it is. */
   harnessOff(instance){return instance.enabled===false||(this.state?.settings?.()?.harnessesOff??[]).includes(instance.kind)}
   /** What is known of a profile now, with its state (harness-state.mjs). An answer about a profile that has changed since is none. */
@@ -1534,13 +1600,14 @@ export class AgentRuntimeManager{
       return {id:instance.id,kind:"native",name:RUNTIMES.native.name,available:ready,installed:true,version:null,account:null,provider,...read,said:read.said??null,detail:null,checking:false,checkedAtMs:this.now()};
     }
     const held=this.#known.get(instance.id),entry=held?.profile===JSON.stringify(instance)?held:null,name=RUNTIMES[instance.kind].name;
-    const value=entry&&this.#keyGate(instance,structuredClone(entry.value),null);
-    const folder=[instance.homePath,instance.shadowHomePath].some(path=>path&&localHomePath(path,{platform:this.platform}).error);
+    // An answer from while its key was missing says nothing of it with the key that is there now.
+    const value=entry&&!(entry.value.keyMissing&&!this.keyRefusal(instance,null))?this.#keyGate(instance,structuredClone(entry.value),null):null;
+    const folder=this.folderTrouble(instance)!==null;
     const {message=null,found,...status}=value||{id:instance.id,kind:instance.kind,name,available:false,installed:null,version:null,account:null};
-    const work=this.#work.get(instance.id)??null,read=harnessState(value&&{...status,found:{...found,...(folder?{folder}:{})}},{off:this.harnessOff(instance),work:work&&"installing"});
+    const work=this.workOf(instance),read=harnessState(value&&{...status,found:{...found,...(folder?{folder}:{})}},{off:this.harnessOff(instance),work:work&&(work==="signIn"?"signing-in":"installing"),keyRefused:value&&this.#refusedKey(instance)});
     // What became of an older key stands alone, without what the server says before it.
     const detail=read.note==="old-key"?found.keyNote:message;
-    return {...status,...read,said:read.said??null,detail:detail&&redactSecretText(detail),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:{...entry.update,...this.#byItself(instance,entry.update)}}:{}),...(entry?.copy?{copy:entry.copy}:{}),...(read.state==="installing"?{work}:{}),
+    return {...status,account:this.#account(instance,value),...read,said:read.said??null,detail:detail&&redactSecretText(detail),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:{...entry.update,...this.#byItself(instance,entry.update)}}:{}),...(entry?.copy?{copy:entry.copy}:{}),...(read.state==="installing"?{work}:{}),
       ...(read.state==="wrong-version"?{install:entry?.update?.latest??status.compatibility?.install??null}:{})};
   }
   #begun=Promise.resolve();
@@ -1548,6 +1615,22 @@ export class AgentRuntimeManager{
   // held the answer that asked for them, and everybody else, for as long as all their looks and starts took.
   #turnToCheck(instance){
     return this.#begun=this.#begun.then(()=>readPathFolders({env:this.childEnv(instance),platform:this.platform})).catch(()=>{}).then(()=>new Promise(resolve=>setImmediate(resolve)));
+  }
+  // The account a profile runs on, for a window (harness-account.mjs): everywhere, when its program is signed in with it in a terminal too; oneAtATime,
+  // when it is signed out before another; and signsOut false for a program without a command for that.
+  #account(instance,value){
+    const account=harnessAccount(instance,value);if(!account?.own)return account;
+    return {...account,...(this.#signedInEverywhere(instance)?{everywhere:true}:{}),...(instance.kind==="antigravity"?{oneAtATime:true}:{}),...(this.#noWayOut.get(this.#programOfVersion(instance,value))?{signsOut:false}:{})};
+  }
+  // Whether a program has the command that signs out is read once for each version from its own help: one whose help names the sign-in and no way
+  // out has none.
+  #noWayOut=new Map();
+  #programOfVersion(instance,{version,binary}){return JSON.stringify([instance.kind,binary??null,version??null])}
+  async #learnWayOut(instance,status){
+    const key=this.#programOfVersion(instance,status),above=ACCOUNT_COMMANDS[instance.kind]?.logout?.slice(0,-1);
+    if(!above||instance.kind==="codex"||!status.version||this.#noWayOut.has(key)||!harnessAccount(instance,this.#known.get(instance.id)?.value)?.own)return;
+    const {stdout="",stderr=""}=await this.#run(instance,[...above,"--help"],{timeoutMs:8000*this.checkTime(),environmentId:null}).catch(()=>({})),help=`${stdout}\n${stderr}`;
+    if(/\blogin\b/i.test(help))this.#noWayOut.set(key,!/\blogout\b/i.test(help));
   }
   // Checks a profile where its answer is due: a harness's own older than KNOWN_REUSE_MS, any on a refresh. One that is switched off is asked
   // only by name. The version is read again on a refresh alone, and its newest release where the last answer is gone (#updateAdvisory).
@@ -1563,6 +1646,7 @@ export class AgentRuntimeManager{
       // A server that is still starting is waited out, so that its answer changes the state with nobody asking again.
       if(status.serverStarting)status=await this.probe(instance,{environmentId:null,fresh:true,starting:true});
       if(instance.kind==="antigravity")await this.#learnCopy(instance);
+      await this.#learnWayOut(instance,status);
       void this.#learnUpdate(instance,status,{asked:refresh||asked});
     })().catch(error=>{this.#learn(instance,null,{id:instance.id,kind:instance.kind,name:RUNTIMES[instance.kind].name,available:false,installed:true,version:null,account:null,message:String(error?.message||error),found:{version:"spawn",said:error?.message}})})
       .finally(()=>{this.#checks.delete(instance.id);this.#tell({status:this.knownStatus(instance)})});
@@ -1634,11 +1718,11 @@ export class AgentRuntimeManager{
     const checks=instances.map(instance=>this.#check(instance,{refresh}));
     // One installed since Trebell started is on the PATH its installer wrote: those the checks did not find are looked for again there.
     if(refresh)void Promise.all([this.#readPathAgain(),...checks]).then(([added])=>{if(added?.length)for(const instance of instances)if(this.#known.get(instance.id)?.value?.installed===false)this.#check(instance,{refresh:true})}).catch(()=>{});
-    return {definitions:this.definitions().map(def=>({...this.#definition(def),...this.installWay(def.id),off:(this.state?.settings?.()?.harnessesOff??[]).includes(def.id),settings:harnessRows(def.id)})),instances:instances.map(instance=>this.#shownInstance(instance)),statuses:instances.map(instance=>this.knownStatus(instance))};
+    return {definitions:this.definitions().map(def=>({...this.#definition(def),...this.installWay(def.id),off:(this.state?.settings?.()?.harnessesOff??[]).includes(def.id),settings:harnessRows(def.id),signInWith:def.id==="native"?null:def.id==="opencode"?"providers":"account",...(def.id==="codex"?{signInCode:true}:{})})),instances:instances.map(instance=>({...this.#shownInstance(instance),signInCommand:this.signInCommand(instance)})),statuses:instances.map(instance=>this.knownStatus(instance))};
   }
   /** The version a profile's program here says it is: as it was last checked or, where nobody has looked yet, as it says now. null for one that runs elsewhere. */
-  async versionHere(instance){
-    if(!this.#here(undefined))return null;
+  async versionHere(instance,environmentId=undefined){
+    if(!this.#here(environmentId))return null;
     const known=this.#known.get(instance.id)?.value?.version;if(known)return known;
     const {ok,stdout,stderr}=await this.#versionCheck(instance,{environmentId:null});return ok?(stdout||stderr).trim().split(/\r?\n/)[0]:null;
   }
@@ -1646,7 +1730,7 @@ export class AgentRuntimeManager{
   isHere(instance){const value=this.#known.get(instance.id)?.value;return value?harnessState(value).state!=="not-installed":Boolean(this.#program(instance).found)}
   // The program a profile runs on this computer: found, its real path, or the command it looks for where there is none.
   #program(instance){
-    const command=this.#namedBinary(instance)||this.executable(instance)||RUNTIMES[instance.kind].command,found=command?commandOnPath(command,{env:this.childEnv(instance),platform:this.platform}):null;
+    const command=this.#namedBinary(instance)||this.programHere(instance)||RUNTIMES[instance.kind].command,found=command?commandOnPath(command,{env:this.childEnv(instance),platform:this.platform}):null;
     let real=found||String(command);if(found)try{real=(this.platform==="win32"?realpathSync.native:realpathSync)(found)}catch{}
     return {found:found&&real,name:this.platform==="win32"?real.toLowerCase():real};
   }
@@ -1668,6 +1752,8 @@ export class AgentRuntimeManager{
   }
   /** Tells the windows that the models of a harness may be others now. */
   modelsChanged(instance){for(const listener of [...this.#modelListeners]){try{listener({runtime:instance.kind,instanceId:instance.id,environmentId:null})}catch{}}}
+  /** Asks a profile that nobody has asked yet, where it runs on this computer and is not switched off. */
+  async askOnce(instance){if(this.#here(undefined)&&this.#known.get(instance.id)?.profile!==JSON.stringify(instance))await this.#check(instance)}
   /** Asks one harness again, whether it is switched off or not, and answers with what is known of it then. */
   async checkAgain(instanceId){
     const instance=this.instances().find(item=>item.id===String(instanceId||""));if(!instance)throw new Error("Runtime profile was not found");
@@ -1718,7 +1804,7 @@ export class AgentRuntimeManager{
   // folder are part of the key. Remote profiles and failed checks are not kept.
   #binaryPaths(instance,environmentId=undefined){
     const profile=this.activeEnvironment(environmentId),local=!(profile&&profile.type!=="local"&&this.environments);
-    const command=local?this.executable(instance):null,found=command?commandOnPath(command,{env:this.childEnv(instance),platform:this.platform}):null;
+    const command=local?this.programHere(instance):null,found=command?commandOnPath(command,{env:this.childEnv(instance),platform:this.platform}):null;
     const paths=!found?[]:/\.(?:cmd|bat|ps1)$/i.test(found)?[found,dirname(found),join(dirname(found),"versions")]:[found];
     // Meta's launcher, ~/.local/bin/muse as much as muse.cmd, keeps the Muse Code it runs beside itself (muse-bin-<version>, named in
     // .muse-version) and updates it without changing itself.
@@ -1733,7 +1819,7 @@ export class AgentRuntimeManager{
   async #versionCheck(instance,{environmentId=undefined,refresh=false}={}){
     const profile=this.activeEnvironment(environmentId),local=!(profile&&profile.type!=="local"&&this.environments);
     const paths=this.#binaryPaths(instance,environmentId),signature=binarySignature(paths),cached=this.#versions.get(instance.id);
-    const lookup=local&&!paths.length?JSON.stringify(["missing",this.executable(instance),Object.entries(this.childEnv(instance)).find(([name])=>name.toUpperCase()==="PATH")?.[1]??""]):null;
+    const lookup=local&&!paths.length?JSON.stringify(["missing",this.programHere(instance),Object.entries(this.childEnv(instance)).find(([name])=>name.toUpperCase()==="PATH")?.[1]??""]):null;
     if(!refresh&&cached&&(signature?cached.signature===signature:Boolean(lookup)&&cached.signature===lookup&&this.now()-cached.at<MISSING_REUSE_MS))return cached.result;
     const result=await this.#run(instance,["--version"],{timeoutMs:this.#versionMs(instance.kind),environmentId});
     if(signature&&result.ok)this.#versions.set(instance.id,{signature,result});
@@ -1770,12 +1856,15 @@ export class AgentRuntimeManager{
   #refusedAfterVersion(instance,environmentId,fields={}){
     const refusal=this.keyRefusal(instance,environmentId);if(!refusal)return null;
     const compatibility=this.#judged(instance.kind,fields.version);
-    return {id:instance.id,kind:instance.kind,name:RUNTIMES[instance.kind].name,available:false,installed:true,authenticated:false,managed:false,account:null,...fields,message:refusal.message,...(compatibility?{compatibility}:{})};
+    return {id:instance.id,kind:instance.kind,name:RUNTIMES[instance.kind].name,available:false,installed:true,authenticated:false,managed:false,account:null,...fields,message:refusal.message,...(refusal.keyMissing?{keyMissing:true}:{}),...(compatibility?{compatibility}:{})};
   }
-  // Settings saved or removed a key these profiles run on: their kept statuses go (and the Codex account reads), so the next status
-  // asks each harness again on the key it has now.
+  // Settings saved or removed a key these profiles run on, or their program or account is another now: their kept statuses go (and
+  // the Codex account reads), and the models that were listed for the one before, so the next status and the next list ask each
+  // harness again on what it has now.
   forgetProbes(instanceIds=[]){
     const ids=new Set([...instanceIds].map(String));if(!ids.size)return;
+    for(const [lists,at] of [[this.#openCodeCatalogs,0],[this.#acpModelLists,1]])for(const key of [...lists.keys()])if(ids.has(key.split("|")[at]))lists.delete(key);
+    for(const id of ids)this.#museCatalogDue({id});
     for(const [key,entry] of [...this.#probes]){
       if(entry.pending||!entry.owner)continue;
       let owner=null;try{owner=JSON.parse(entry.owner)}catch{}
@@ -1803,10 +1892,10 @@ export class AgentRuntimeManager{
       const probed=await this.#codexAccount(instance,environmentId);
       if(probed.error)return {id:instance.id,kind:"codex",name:def.name,available:false,installed:true,authenticated:null,protocol:"codex",version,binary:this.executable(instance,{environmentId}),message:("Trebell Code could not read your Codex account: "+probed.error+(/[.!?]$/.test(String(probed.error).trim())?"":".")).slice(0,500),found:{account:probed.timedOut?"timeout":"failed",seconds:probed.seconds,said:probed.error}};
       const status=codexAccountStatus(probed.result.account);
-      return {id:instance.id,kind:"codex",name:def.name,available:status.ready,installed:true,authenticated:status.authenticated,protocol:"codex",version:version??probed.result.version??null,binary:this.executable(instance,{environmentId}),message:status.message,account:{type:status.authType,label:status.label},...(failure?{versionCheckFailed:true,found:this.#versionFound(instance,checked,failure)}:{})};
+      return {id:instance.id,kind:"codex",name:def.name,available:status.ready,installed:true,authenticated:status.authenticated,protocol:"codex",version:version??probed.result.version??null,binary:this.executable(instance,{environmentId}),message:status.message,account:{type:status.authType,label:status.label},found:{address:probed.result.account?.account?.email,...(failure?this.#versionFound(instance,checked,failure):{})},...(failure?{versionCheckFailed:true}:{})};
     }
     if(instance.kind==="muse")return this.#museStatus(instance,{environmentId,refresh:versionAgain});
-    const command=this.executable(instance);
+    const command=this.executable(instance,{environmentId});
     if(instance.kind==="antigravity"&&!this.activeEnvironment(environmentId)){
       try{await access(command)}catch{
         const desktopCandidates=this.platform==="win32"&&this.env.LOCALAPPDATA?[join(this.env.LOCALAPPDATA,"Programs","antigravity","Antigravity.exe")]:this.platform==="darwin"?["/Applications/Antigravity.app"]:[];
@@ -1865,7 +1954,7 @@ export class AgentRuntimeManager{
       const unsupported=/unknown (?:option|argument)|unexpected argument|unrecognized (?:option|argument)/i.test(String(about.stdout||"")+"\n"+String(about.stderr||""));
       if(unsupported)about=await this.#run(instance,["about"],{timeoutMs:8000*slower,environmentId});
       const parsed=parseCursorAboutResult(about);
-      authenticated=parsed.authenticated;account=parsed.email?{email:parsed.email}:null;
+      authenticated=parsed.authenticated;account=parsed.email?{email:parsed.email}:null;found={plan:cursorPlan(about)};
       if(authenticated===false)message="Cursor Agent is installed but not authenticated. Run cursor-agent login.";
       else if(authenticated==null)message="Cursor Agent is installed, but Trebell could not verify its authentication status.";
     }else if(instance.kind==="grok"){
@@ -1901,7 +1990,8 @@ export class AgentRuntimeManager{
         return unavailable(("OpenCode could not list its providers: "+(error?.message||String(error))).slice(0,500),{found:{list:seconds?"timeout":instance.serverUrl&&notReached(error)?"away":"failed",...(seconds?{seconds}:{}),said:error?.message||String(error)}});
       }
       const connected=Array.isArray(catalog?.connectedProviders)?catalog.connectedProviders.length:0,models=Array.isArray(catalog?.models)?catalog.models.length:0;
-      authenticated=openCodeCatalogReady(catalog)?true:null;account={connectedProviders:connected};message=openCodeReadiness({providers:connected,models,ownServer:Boolean(instance.serverUrl)});found={providers:connected,models};
+      authenticated=openCodeCatalogReady(catalog)?true:null;account={connectedProviders:connected};message=openCodeReadiness({providers:connected,models,ownServer:Boolean(instance.serverUrl)});
+      const [only]=catalog?.connectedProviders??[];found={providers:connected,models,provider:catalog?.metadata?.find(({id})=>String(id).startsWith(only+"/"))?.upstreamProvider??only};
     }else if(instance.kind==="opencode"&&!instance.serverUrl){
       const auth=await this.#run(instance,["auth","list"],{timeoutMs:10_000*slower,environmentId});
       if(auth.ok){
@@ -1958,7 +2048,7 @@ export class AgentRuntimeManager{
   // failed turn's recheck and picking a Muse Code whose list has no models read it again, and a session's start a failed one
   // (#museCatalogDue). Reads at once share one.
   async #museCatalog(instance,version){
-    const command=this.executable(instance),key=JSON.stringify([command,binarySignature(this.#binaryPaths(instance)),version||null,normalizeApprovedEnvironmentKeys(instance.approvedEnvironmentKeys),instance.environment||{},this.authMethod(instance)]);
+    const command=this.programHere(instance),key=JSON.stringify([command,binarySignature(this.#binaryPaths(instance)),version||null,normalizeApprovedEnvironmentKeys(instance.approvedEnvironmentKeys),instance.environment||{},this.authMethod(instance)]);
     const cached=this.#museCatalogs.get(instance.id),current=cached?.key===key&&!cached.due?cached:null;
     if(current?.pending)return await current.pending;
     if(current&&!current.error)return current.value;
@@ -2035,8 +2125,9 @@ export class AgentRuntimeManager{
       else if(cached&&Date.now()-cached.at<ACP_MODEL_LIST_REUSE_MS)catalog=cached.value;
       else{
         const pending=load();this.#acpModelLists.set(key,{pending});
-        try{catalog=await pending}finally{if(this.#acpModelLists.get(key)?.pending===pending)this.#acpModelLists.delete(key)}
-        if(catalog?.models?.length)this.#acpModelLists.set(key,{at:Date.now(),value:catalog});
+        // One that was forgotten while it was read is of the account before (forgetProbes).
+        let counts=false;try{catalog=await pending}finally{counts=this.#acpModelLists.get(key)?.pending===pending;if(counts)this.#acpModelLists.delete(key)}
+        if(counts&&catalog?.models?.length)this.#acpModelLists.set(key,{at:Date.now(),value:catalog});
       }
     }catch(error){return {models:[],metadata:[],source:"unavailable",error:`${label} could not list its models: ${error?.message||String(error)}`}}
     if(!catalog?.models?.length)return {models:[],metadata:[],source:"unavailable",error:`${label} lists no models.`};

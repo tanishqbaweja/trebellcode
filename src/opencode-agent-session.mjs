@@ -96,6 +96,9 @@ function unwrap(result,label="OpenCode request"){
   return result?.data;
 }
 
+/** What a client of OpenCode 1.x was answered, or the reason OpenCode gave. */
+export const openCodeAnswer=unwrap;
+
 async function freePort(){
   const server=createNetServer();await new Promise((resolve,reject)=>server.listen(0,"127.0.0.1",resolve).once("error",reject));const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port;
 }
@@ -196,6 +199,10 @@ export async function startOpenCode2Server({command="opencode",cwd,env=process.e
 function createOpenCode2Client(OpenCode2,server){
   return OpenCode2.make({baseUrl:server.url,headers:{Authorization:openCode2Authorization(server.password)}});
 }
+/** A server of OpenCode 1.x with the client that speaks to it, for what is asked of it outside a thread. */
+export async function openCodeAt(options){const [,{createOpencodeClient}]=await loadOpenCodeClients(),server=await startServer(options);return {server,client:createOpencodeClient(openCodeClientOptions(server,options.cwd))}}
+/** The same for OpenCode 2.x. */
+export async function openCode2At(options){const {OpenCode}=await loadOpenCode2Client(),server=await startOpenCode2Server(options);return {server,client:createOpenCode2Client(OpenCode,server)}}
 // A request to an OpenCode 2 server that must answer within ms (signal => request): past that it is cancelled and fails with message.
 export async function openCode2Within(ms,message,request){
   const controller=new AbortController();let timer;

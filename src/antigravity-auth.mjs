@@ -241,10 +241,12 @@ const SIGN_IN_SENTENCES={
 const agentWords=failure=>redactSecretText(messageOf(failure),{redactHomes:true,trim:true});
 
 // Why Antigravity's own sign-in failed, as the person reads it in Settings: the IPv6 explanation when that is why, else the
-// sentence for the trouble signInTrouble names. The new error keeps the failure as its cause and its JSON-RPC code.
+// sentence for the trouble signInTrouble names. The new error keeps the failure as its cause and its JSON-RPC code, and names the
+// trouble and the agent's own words for a window that has words of its own.
 function explainSignInFailure(failure,step){
-  return antigravityIpv6Failure(failure)
-    ??failureExplained(SIGN_IN_SENTENCES[signInTrouble(failure,step)](agentWords(failure)),failure,failure?.code);
+  const ipv6=antigravityIpv6Failure(failure);if(ipv6)return Object.assign(ipv6,{trouble:"no-ipv6"});
+  const trouble=signInTrouble(failure,step),said=agentWords(failure);
+  return Object.assign(failureExplained(SIGN_IN_SENTENCES[trouble](said),failure,failure?.code),{trouble,said});
 }
 
 // The login Settings' Sign in runs: the one asked for when the agent lists it, else Antigravity's own logins in their order, else
@@ -258,28 +260,30 @@ export function antigravityOwnSignInMethod(authMethods=[],requested=null){
 // Antigravity's own sign-in, in the browser: initialize, the method recorded in its home (onMethod), then
 // authenticate, which the agent runs itself (it opens Google's page and keeps its token in its home), then one session in a
 // throwaway folder, never the project, whose Antigravity history it would join, to check that it starts one and to read its models.
-// It all has 5 minutes. No key is in its environment. Answers the session's setup and the method.
-export async function signInAntigravity({command,args=[],processCwd=null,env={},runTempRoot=null,spawnProcess=null,version="0.0.0",methodId=null,onMethod=null,timeoutMs=ANTIGRAVITY_SIGN_IN_TIMEOUT_MS}={}){
+// It all has 5 minutes. No key is in its environment. onPage is called as its page opens, signal stops it, and signOutFirst takes the
+// account it has away before, as Antigravity signs in to none while it has one. Answers the session's setup and the method.
+export async function signInAntigravity({command,args=[],processCwd=null,env={},runTempRoot=null,spawnProcess=null,version="0.0.0",methodId=null,onMethod=null,onPage=null,signal=null,signOutFirst=null,timeoutMs=ANTIGRAVITY_SIGN_IN_TIMEOUT_MS}={}){
   const folder=await mkdtemp(join(tmpdir(),"trebell-antigravity-sign-in-")),deadline=Date.now()+timeoutMs,left=()=>Math.max(1000,deadline-Date.now());
   const launchEnv={};for(const [name,value] of Object.entries(env||{}))if(!["GEMINI_API_KEY","GOOGLE_API_KEY"].includes(name.toUpperCase()))launchEnv[name]=value;
   const client=new AcpClient({command,args,cwd:processCwd||folder,env:launchEnv,runTempRoot,spawnProcess,onRequest:method=>{
     if(method==="session/request_permission")return {outcome:{outcome:"cancelled"}};
     throw Object.assign(new Error(`${method} is not available while Antigravity signs in`),{code:-32601});
   }});
-  let step="start";
+  let step="start";const stop=()=>{void client.stop().catch(()=>{})};signal?.addEventListener("abort",stop,{once:true});
   try{
-    await client.start();
+    signal?.throwIfAborted();await client.start();
     step="initialize";const initialized=await client.initialize({version,timeoutMs:Math.min(90_000,left())});
     const method=antigravityOwnSignInMethod(initialized?.authMethods,methodId);
     if(!method)throw new Error("Antigravity did not offer a sign-in of its own.");
+    if(signOutFirst)await signOutFirst(client,initialized);
     await onMethod?.(method.id);
-    step="authenticate";await client.authenticate(method.id,{timeoutMs:left()});
+    step="authenticate";onPage?.();await client.authenticate(method.id,{timeoutMs:left()});
     step="session";const opened=await acpProbeSession(client,initialized,{cwd:folder,timeoutMs:left()});
     if(!opened.sessionId)throw new Error("Antigravity did not open a session after it signed in");
     return {setup:opened.setup,methodId:method.id,methodName:method.name||method.id};
   }catch(error){throw explainSignInFailure(error,step)}
   finally{
-    await client.stop().catch(()=>{});
+    signal?.removeEventListener("abort",stop);await client.stop().catch(()=>{});
     await rm(folder,{recursive:true,force:true,maxRetries:10,retryDelay:200}).catch(()=>{});
   }
 }
@@ -288,15 +292,29 @@ export async function signInAntigravity({command,args=[],processCwd=null,env={},
 // own sign-in, the method it chose recorded in its home, and the account's models kept in place of the stand-in list. runtimes:
 // the AgentRuntimeManager. Antigravity unpacks its bundle into a Trebell-owned temp folder,
 // removed once the process stops. Answers the method and whether it is another than the one before (changed).
-export async function signInAntigravityProfile(runtimes,instance,{methodId=null,version="0.0.0"}={}){
+export async function signInAntigravityProfile(runtimes,instance,{methodId=null,version="0.0.0",signOutFirst=false,...options}={}){
   await prepareAntigravityHome({env:runtimes.env,platform:runtimes.platform});
   const before=(await antigravitySignInState({env:runtimes.env,platform:runtimes.platform})).method;
-  const command=runtimes.executable(instance),env=runtimes.childEnv(instance);
-  const signedIn=await signInAntigravity({command,args:runtimes.acpArgs(instance,"supervised"),processCwd:dirname(command),env,runTempRoot:acpRuntimeTempRoot(env,"antigravity"),version,methodId,
+  const command=runtimes.executable(instance,{environmentId:null}),env=runtimes.childEnv(instance);
+  const signedIn=await signInAntigravity({command,args:runtimes.acpArgs(instance,"supervised"),processCwd:dirname(command),env,runTempRoot:acpRuntimeTempRoot(env,"antigravity"),version,methodId,...options,...(signOutFirst?{signOutFirst:(client,initialized)=>signOutWith(client,initialized,antigravityHome(runtimes.env))}:{}),
     onMethod:method=>prepareAntigravityHome({env:runtimes.env,platform:runtimes.platform,method})});
   if(!isAntigravityServer(command))await noteSignIn(runtimes.env,signedIn.methodId);
   runtimes.rememberAcpSessionModels?.(instance,signedIn.setup,{environmentId:null});
   return {methodId:signedIn.methodId,methodName:signedIn.methodName,changed:signedIn.methodId!==before};
+}
+
+// Antigravity signs out itself, where it says that it can (ACP's logout). Trebell does nothing to the file it keeps its sign-in in.
+async function signOutWith(client,{agentCapabilities}={},home){
+  if(!agentCapabilities?.auth?.logout)throw new Error("Antigravity has no command to sign out.");
+  await client.logout();
+  await forgetAntigravitySignIn(home);
+}
+/** Signs a profile's Antigravity out. */
+export async function signOutAntigravityProfile(runtimes,instance,{version="0.0.0"}={}){
+  const command=runtimes.executable(instance,{environmentId:null}),env=runtimes.childEnv(instance),home=antigravityHome(runtimes.env);
+  const client=new AcpClient({command,args:runtimes.acpArgs(instance,"supervised"),cwd:dirname(command),env,runTempRoot:acpRuntimeTempRoot(env,"antigravity"),onRequest:method=>{throw Object.assign(new Error(`${method} is not available here`),{code:-32601})}});
+  try{await client.start();await signOutWith(client,await client.initialize({version,timeoutMs:90_000}),home)}
+  finally{await client.stop().catch(()=>{})}
 }
 
 // A short Antigravity session of Trebell's own (the model list's) that Antigravity answers with ACP's auth_required (-32000) signs in

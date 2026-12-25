@@ -12,13 +12,15 @@ const TOLD_MS=1_000;
 const CANCEL_MS=5_000,CLOSE_MS=3_000;
 const ended=job=>JOB_ENDS.includes(job.state);
 const key=(kind,target)=>JSON.stringify([kind,target&&typeof target==="object"?Object.entries(target).sort(([a],[b])=>a<b?-1:1):target]);
+/** What a job that waits for the person tells the windows of it. */
+const needsOf=({open=null,paste=false,show=null,opened=false,address=false}={})=>({open:open===null?null:webPage(open),paste:Boolean(paste),show:show===null?null:String(show),...(opened?{opened:true}:{}),...(address?{address:true}:{})});
 const webPage=address=>{try{const url=new URL(String(address));return ["http:","https:"].includes(url.protocol)?url.href:null}catch{return null}};
 
 /** Ends a job as failed with a code its chapter has words for, and what those words name. */
 export class JobFailure extends Error{
   constructor(message,{code=null,facts=null}={}){super(message);this.code=code;this.facts=facts}
 }
-/** An answer the job cannot take: no-job, not-waiting or cannot-cancel. */
+/** What cannot be done with a job: no-job, not-waiting, cannot-cancel, or an answer it cannot take, with a code of its action's chapter. */
 export class JobRefused extends Error{
   constructor(code,message,status){super(message);this.code=code;this.status=status}
 }
@@ -31,23 +33,26 @@ export class Jobs{
   /**
    * Starts a slow action and gives its job, or the job that already runs of this kind for this target. together: what it shares with other jobs, a
    * program or the database, or several such: those that share one run one after the other; its step while it waits is waiting(job), the last
-   * one before it. batch: {id, number, all}, which of how many started together it is. self: Trebell Code started it by itself. over(): called as it
-   * ends, however it does. run(act) does the work and gives the result. act:
+   * one before it. batch: {id, number, all}, which of how many started together it is. self: Trebell Code started it by itself. begun(): called as a
+   * new one begins, not for one that runs already. over(): called as it ends, however it does. run(act) does the work and gives the result. act:
    * - step(words): what it does now. percent(share): how far it is, which never goes back.
    * - wait(words, promise): it waits for something other than the person, and goes on with what the promise gives.
-   * - ask({open, paste, show}): it waits for the person, and goes on with the code they gave, or with null once done() was called.
+   * - ask({open, paste, show, opened, address, check}): it waits for the person, and goes on with the code they gave, or with null once done() was
+   *   called. opened: its program has opened the page itself. address: it takes the address the browser ended on in place of a code. check(value):
+   *   throws a JobRefused for an answer that it cannot take, and it goes on waiting.
+   * - asks(needs): what it waits for has changed, while it waits.
    * - done(): what it asked for came another way. signal: aborts when it is cancelled. stoppable(can): whether it can be cancelled from now on.
    */
-  start({kind,target=null,step=null,canCancel=false,together=null,waiting=()=>null,batch=null,self=false,over=()=>{},run}){
+  start({kind,target=null,step=null,canCancel=false,together=null,waiting=()=>null,batch=null,self=false,begun=()=>{},over=()=>{},run}){
     if(!JOB_KINDS.includes(kind))throw new Error(`No such job: ${kind}`);
     const own=key(kind,target),live=[...this.#entries.values()].filter(entry=>!ended(entry.job)),same=live.find(entry=>entry.key===own);
     if(same)return this.#given(same);
     const shared=[together??[]].flat(),others=live.filter(entry=>entry.together.some(name=>shared.includes(name))),before=others.at(-1)??null;
-    const entry={key:own,together:shared,step,over,cancel:new AbortController(),answer:null,toldAt:0,timer:null,settled:null,
+    const entry={key:own,together:shared,step,over,cancel:new AbortController(),answer:null,check:null,toldAt:0,timer:null,settled:null,
       job:{id:`job-${randomUUID()}`,kind,target,state:before?"waiting":"running",step:before?waiting(this.#given(before)):step,percent:null,startedAtMs:this.#now(),endedAtMs:null,canCancel,needs:null,result:null,error:null,...(batch?{batch}:{}),...(self?{self}:{})}};
     // The last of its kind and target that ended gives way to this one.
     for(const [id,old] of this.#entries)if(old.key===own)this.#entries.delete(id);
-    this.#entries.set(entry.job.id,entry);this.#tell(entry);
+    this.#entries.set(entry.job.id,entry);begun();this.#tell(entry);
     // One that is cancelled while it waits for another ends at once.
     const cancelled=new Promise(resolve=>{entry.cancel.signal.addEventListener("abort",resolve,{once:true})});
     entry.settled=Promise.race([Promise.all(others.map(({settled})=>settled)),cancelled]).then(()=>this.#run(entry,run));
@@ -60,7 +65,7 @@ export class Jobs{
   /** The person's code for a job that waits for one. It goes to the program and is kept nowhere. */
   answer(id,value){
     const entry=this.#entry(id);if(entry.job.state!=="needs-you")throw new JobRefused("not-waiting","This does not wait for an answer.",409);
-    entry.answer?.(String(value??""));return this.#given(entry);
+    const given=String(value??"");entry.check?.(given);entry.answer?.(given);return this.#given(entry);
   }
   cancel(id){
     const entry=this.#entry(id);if(ended(entry.job))return this.#given(entry);
@@ -83,10 +88,11 @@ export class Jobs{
       step:words=>set({step:words}),
       percent:share=>{const value=Math.min(100,Math.max(entry.job.percent??0,Math.round(Number(share)||0)));if(value!==entry.job.percent)set({percent:value})},
       async wait(words,promise){const {step}=entry.job;set({state:"waiting",step:words});const given=await Promise.race([promise,stopped]);set({state:"running",step});return given},
-      async ask({open=null,paste=false,show=null}={}){
-        const given=new Promise(resolve=>{entry.answer=resolve});set({state:"needs-you",needs:{open:open===null?null:webPage(open),paste:Boolean(paste),show:show===null?null:String(show)}});
-        try{return await Promise.race([given,stopped])}finally{entry.answer=null;set({state:"running",needs:null})}
+      async ask(needs={}){
+        const given=new Promise(resolve=>{entry.answer=resolve});entry.check=needs.check??null;set({state:"needs-you",needs:needsOf(needs)});
+        try{return await Promise.race([given,stopped])}finally{entry.answer=entry.check=null;set({state:"running",needs:null})}
       },
+      asks(needs){if(entry.job.state!=="needs-you")return;entry.check=needs.check??null;const next=needsOf(needs);if(JSON.stringify(next)!==JSON.stringify(entry.job.needs))set({needs:next})},
       done:()=>entry.answer?.(null),
       stoppable:can=>{if(entry.job.canCancel!==Boolean(can))set({canCancel:Boolean(can)})},
     };

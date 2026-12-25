@@ -75,6 +75,7 @@ import { Jobs, answerJobs } from "./jobs.mjs";
 import { startStorageJob } from "./storage-jobs.mjs";
 import { createHarnessAutoUpdates } from "./harness-auto-updates.mjs";
 import { createHarnessJobs } from "./harness-jobs.mjs";
+import { answerSignIn, createHarnessSignIn } from "./harness-sign-in.mjs";
 import { HARNESS_MODELS, modelsToCome } from "./harness-releases.mjs";
 import { ThreadDatabase } from "./thread-database.mjs";
 import { ensureDocumentText, extractedDocumentText } from "./document-text.mjs";
@@ -533,6 +534,7 @@ const CODEX_SERVER_TURN_METHODS=new Set(["thread/verification/continue","thread/
 const startsCodexTurn=method=>CODEX_TURN_START_METHODS.has(method)||CODEX_SERVER_TURN_METHODS.has(method);
 
 const MOCK_DEFAULT_MODEL="test/coding-fast";
+const ANTIGRAVITY_SIGNING_IN="Antigravity is already signing in, which can take up to 5 minutes. Finish it in the browser page Antigravity opened, or try again once that sign-in has ended.";
 function fakeModels(provider=DEFAULT_MODEL_PROVIDER){
   if(provider==="agentrouter") return ["gpt-5.6-sol","gpt-6-astra","claude-opus-4-8","claude-opus-5","deepseek-v4-flash"];
   if(provider==="justworker") return ["claude-opus-4-8"];
@@ -710,6 +712,7 @@ export function claudeSessionsPlace({homePath=null,configDir=null,environment=nu
   return remote?`${home?home.replace(/[\\/]+$/,"")+"/projects":"~/.claude/projects"} in ${remote.name}`:join(home||join(homedir(),".claude"),"projects");
 }
 // harnessRun: the process runner of the harness checks (AgentRuntimeManager's runFn), which a test gives to count what they start.
+// harnessSignInTimes: how long a sign-in inside the app may take (harness-sign-in.mjs), which a test makes short.
 // pathRefresh: Settings' own listing of the harnesses reads PATH again where installers write it (path-refresh.mjs), in env itself: the
 // desktop app's server, whose env is its own process's, asks for it; a mock or offline server never reads the machine's.
 // stopConfirmMs: how long a Stop waits for the stopped turn to end before it is answered as unanswered, which offers Force stop.
@@ -720,7 +723,7 @@ export function claudeSessionsPlace({homePath=null,configDir=null,environment=nu
 // mockAgentRelay: a mock server attaches its agent relay too, with the mock Native provider, which reaches no network. The new UI's e2e
 // environment asks for it (TREBELL_GUI_MOCK_AGENT_RELAY=1, ui-next/playwright.config.mjs), as the new UI opens the agent socket on its
 // own origin and, with no relay, its handshake hung until the window gave it up. The classic UI's e2e server does not ask for it.
-export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,stopConfirmMs=15_000,retryStallMs=15*60_000,busyWaitsMs=undefined,backgroundClock={},devOrigins=[],mockAgentRelay=env.TREBELL_GUI_MOCK_AGENT_RELAY==="1",pathRefresh=false}={}){
+export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",mock=false,env=process.env,fetchFn=globalThis.fetch,harnessTextGenerator=generateTextWithHarness,harnessRun=null,harnessSignInTimes={},stopConfirmMs=15_000,retryStallMs=15*60_000,busyWaitsMs=undefined,backgroundClock={},devOrigins=[],mockAgentRelay=env.TREBELL_GUI_MOCK_AGENT_RELAY==="1",pathRefresh=false}={}){
   const offlineE2E=env.TREBELL_E2E_OFFLINE==="1"||process.env.TREBELL_E2E_OFFLINE==="1";
   if(offlineE2E&&!mock)throw new Error("Offline browser E2E forbids starting a real Trebell provider or Codex app-server.");
   const fetchImpl=offlineE2E?offlineE2eFetch(fetchFn):fetchFn;
@@ -796,7 +799,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       enabled:profile?.enabled!==false,
     }:{id:null,name:"Local machine",type:"local"},effectiveSettings:state.projectSettings(project.path,project.environmentId).effective};
   }
-  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,releasesAge:()=>background.age("harnessVersions"),...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{}),nativeState:()=>({ready:providerReady(),provider:selectedProvider,refused:nativeRefusal()})});
+  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,releasesAge:()=>background.age("harnessVersions"),...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{}),nativeState:()=>({ready:providerReady(),provider:selectedProvider,refused:nativeRefusal()}),refusedKey:refusalOf});
   // Settings' Antigravity sign-in that runs, whichever window asked: one at a time (/api/agent-runtime-auth).
   let antigravitySignIn=null;
   const codexThreadModels=new Map();
@@ -820,11 +823,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   let selectedProvider=normalizeProviderId(state.settings().modelProvider);
   // What the provider picked for Trebell Native said as it refused the saved key, or null. A window that asked for harnesses is told as that,
   // the provider or whether there is a key changes (WIRE-HARNESS-01).
-  function nativeRefusal(){const test=providers.keyTest(selectedProvider);return test?.ok===false?test.reason||`HTTP ${test.status}`:null}
+  function refusalOf(provider){const test=providers.keyTest(provider);return test?.ok===false?test.reason||`HTTP ${test.status}`:null}
+  const nativeRefusal=()=>refusalOf(selectedProvider);
   const nativeStands=()=>JSON.stringify([selectedProvider,providerReady(),nativeRefusal()]);
   let nativeTold=nativeStands();
   function tellNative(){const now=nativeStands();if(now===nativeTold)return;nativeTold=now;agentRuntimes.nativeChanged()}
-  providers.onKey=tellNative;
+  providers.onKey=()=>{tellNative();agentRuntimes.keysTold()};
   if(state.settings().modelProvider!==selectedProvider) state.updateSettings({modelProvider:selectedProvider});
   // A model whose list names no window is not asked again before each of its turns (native-context-windows.mjs).
   const nativeWindows=nativeContextWindows({models:provider=>mock?{metadata:[]}:providers.models(provider)});
@@ -1469,7 +1473,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     await Promise.all([...codexAppServers.keys()].filter(key=>!key.startsWith("git-text:")&&ids.has(String(codexAppServers.get(key)?.runtimeInstanceId||""))).map(key=>releaseCodexServerKey(key)));
     if(!appServer.idle&&codexAppServers.get(appServer.poolKey)!==appServer){appServer={logs:[],idle:true};appServerStart=null;if(agentRuntimes.activeRuntime()==="codex")await catalogUnlessHeld(catalogAppServer())}
   }
-  // What runs in harness profiles of this computer, for an install, update or removal of their program (harness-jobs.mjs).
+  // What runs in harness profiles of this computer, for an install, update or removal of their program (harness-jobs.mjs) and for their account
+  // (harness-sign-in.mjs).
   const profileIds=instances=>new Set(instances.map(({id})=>String(id)));
   const codexServersOf=ids=>[...codexAppServers].filter(([key,server])=>!key.startsWith("git-text:")&&!server?.environment&&ids.has(String(server?.runtimeInstanceId||""))).map(([key])=>key);
   const harnessUse={
@@ -1489,6 +1494,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(!appServer.idle&&codexAppServers.get(appServer.poolKey)!==appServer){appServer={logs:[],idle:true};appServerStart=null}
       await Promise.all(closes);
     },
+    // Everything in them ends, turns too. Answers how many threads worked.
+    async stop(instances){
+      const ids=[...profileIds(instances)],working=harnessUse.working(instances);
+      await agentRelay?.closeRuntimeSessions?.(null,{instanceIds:ids});await restartCodexProfileServers(ids);return working;
+    },
     async changed(instances){
       const [{kind}]=instances;for(const key of [...harnessCatalogs.keys()])if(JSON.parse(key)[0]===kind)harnessCatalogs.delete(key);
       agentRuntimes.forgetProbes(instances.map(({id})=>id));
@@ -1498,6 +1508,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     },
   };
   const harnessJobs=createHarnessJobs({jobs,runtimes:agentRuntimes,use:harnessUse});
+  const harnessSignIn=createHarnessSignIn({jobs,runtimes:agentRuntimes,use:harnessUse,version:TREBELL_VERSION,serverEnv:env,times:harnessSignInTimes});
   // Harnesses that keep themselves up to date: look() goes through what is newer, after each look for new releases (HARNESS-AUTO-01).
   const harnessAutoUpdates=createHarnessAutoUpdates({runtimes:agentRuntimes,env,update:instance=>jobs.end(harnessJobs.install(instance,{self:true}).id),
     atWork:()=>(agentRelay?.atWorkAnywhere?.()??0)+codexRunningTurns.size+codexUnnamedTurns.size,wanted:()=>state.settings().harnessAutoUpdate===true&&state.settings().backgroundChecks?.harnessVersions!==false,resting:()=>background.resting()});
@@ -2475,7 +2486,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     try{
       await client.connect();
       const account=await client.request("account/read",{}).catch(()=>null);
-      if(account?.requiresOpenaiAuth&&!account?.account)throw new Error("Codex is not authenticated. Run codex login or use Sign in from Agents & models.");
+      if(account?.requiresOpenaiAuth&&!account?.account)throw new Error("Codex has no account signed in. Sign in to Codex in Settings, then try again.");
       // The tier the person's own Codex config runs new threads at (config/read for no folder, so no project's layers), read beside
       // the model list: each model that lists it takes it as its default tier, which the Speed picker shows while
       // nothing is picked (withConfiguredCodexServiceTier). A Codex that cannot say within 3 s leaves the list as Codex gave it.
@@ -2928,6 +2939,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(url.pathname==="/api/agent-runtime-auth"&&req.method==="POST"){
       try{
         const body=await readJsonBody(req),action=String(body.action||"login");
+        // The new UI signs in and out inside the app, on this computer (harness-sign-in.mjs). Antigravity signs in once at a time, whichever UI asked.
+        if(body.job===true||action==="logout"||action==="ways"){
+          // These servers run beside the programs of a real computer, for tests and the UI's own work, and sign in to nothing.
+          if(mock||offlineE2E)throw new Error("This server signs in to nothing.");
+          if(antigravitySignIn&&agentRuntimes.instances().find(item=>item.id===body.instanceId)?.kind==="antigravity")throw new Error(ANTIGRAVITY_SIGNING_IN);
+          const {status,value}=await answerSignIn(harnessSignIn,agentRuntimes,body);return json(res,status,value);
+        }
         // method: how a profile signs in (Settings' choice: "sign-in", its own login, or "api-key", its vendor's key).
         if(action!=="login"&&action!=="method")throw new Error("Unsupported runtime authentication action");
         if(action==="method"){
@@ -2940,12 +2958,16 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           const {instance:saved,changed}=agentRuntimes.setAuthMethod(target.id,body.method);
           // Antigravity's home names the method it starts with: the key method on an API key, none a key left on Sign in.
           if(saved.kind==="antigravity"&&!mock)await prepareAntigravityHome({env,method:harnessAuthMethod(saved)==="api-key"?ANTIGRAVITY_API_KEY_METHOD:null});
-          const stoppedChats=changed?await agentRelay?.closeRuntimeSessions?.(saved.kind,{everywhere:true,instanceIds:[saved.id]})||0:0;
+          // A window of the new UI picks it for the next message (apply): a turn that runs ends as it began, and only this profile is asked again.
+          const goesOn=body.apply==="next-message";let stoppedChats=0;
+          if(changed&&goesOn){await agentRelay?.closeRuntimeSessions?.(null,{everywhere:true,instanceIds:[saved.id],working:"goes-on"});await harnessUse.close([saved])}
+          else if(changed)stoppedChats=await agentRelay?.closeRuntimeSessions?.(saved.kind,{everywhere:true,instanceIds:[saved.id]})||0;
           // What the move of Antigravity's old key said on its row has been seen to: the person chose its method since.
           if(changed&&saved.kind==="antigravity"&&state.settings().antigravityKeyNote)state.updateSettings({antigravityKeyNote:null});
-          if(changed&&saved.kind==="codex")await restartCodexProfileServers([saved.id]);
+          if(changed&&saved.kind==="codex"&&!goesOn)await restartCodexProfileServers([saved.id]);
           // A Codex profile back on Sign in keeps no copy of the key in its home of Trebell's own for it.
           if(changed&&saved.kind==="codex"&&harnessAuthMethod(saved)!=="api-key"&&!mock)await agentRuntimes.codexApiKeyLogout(saved);
+          if(goesOn){if(changed)await harnessUse.changed([saved]);return json(res,200,{ok:true,instanceId:saved.id,method:harnessAuthMethod(saved),status:await agentRuntimes.checkAgain(saved.id)})}
           return json(res,200,{ok:true,instanceId:saved.id,method:harnessAuthMethod(saved),stoppedChats,agentSnapshot:await agentRuntimes.snapshot()});
         }
         const instance=agentRuntimes.instances().find(item=>item.id===String(body.instanceId||""))
@@ -2962,7 +2984,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           // the token it keeps. A sign-in to another method stops the chats open on the one before (the relay's closeRuntimeSessions),
           // and the answer says how many (stoppedChats). One sign-in at a time ("already in progress").
           if(mock)return json(res,200,{ok:true,authenticated:true,auth:{runtime:"antigravity",instanceId:instance.id,methodId:"oauth-personal",methodName:"Log in with Google"},agentSnapshot:await agentRuntimes.snapshot()});
-          if(antigravitySignIn)throw new Error("Antigravity is already signing in, which can take up to 5 minutes. Finish it in the browser page Antigravity opened, or try again once that sign-in has ended.");
+          if(antigravitySignIn||agentRuntimes.workOf(instance)==="signIn")throw new Error(ANTIGRAVITY_SIGNING_IN);
           if(environmentId)throw new Error("Antigravity signs in on this computer only. Choose Local machine in Environments to sign in.");
           const signingIn=antigravitySignIn=signInAntigravityProfile(agentRuntimes,instance,{methodId:typeof body.authMethodId==="string"?body.authMethodId:null,version:TREBELL_VERSION});
           let signed;try{signed=await signingIn}finally{if(antigravitySignIn===signingIn)antigravitySignIn=null}
@@ -3057,6 +3079,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             // nowhere). The active profile's catalog then signs in again with the key saved now, and any other at its next start.
             if(provider==="openai"&&!mock){if(goesOn)await renewCodexProfileServers(codexOnKey);else await stopCodexProfileServers(codexOnKey);await agentRuntimes.codexApiKeyLogoutAll()}
             if(!goesOn)await restartCodexProfileServers(codexOnKey);
+            if(!mock)void agentRuntimes.keyChanged(onKey).catch(error=>console.warn("A harness was not asked again with its key:",error?.message||error));
           }
           // select:false (a key saved for a harness on its API key, from its row) keeps the provider Native calls.
           const changed=provider!==selectedProvider&&body.select!==false&&body.test!==true,picked=changed?pickOfProvider(state.settings(),provider):null;
@@ -4296,7 +4319,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           const [payload,said]=await Promise.all([kept??selectedModelsPayload(destination),Object.hasOwn(HARNESS_MODELS,harness)?agentRuntimes.versionHere(destination.instance):null]);version=said;
           if(!kept)harnessCatalog(destination).keep(destinationKey(destination),payload);
           return json(res,200,{...payload,...costs(payload),...known(payload)});
-        }catch(error){return json(res,503,{...none(error instanceof Error?error.message:String(error)),...known()})}
+        }catch(error){
+          // Why there is no list is the harness's own state as a rule, such as nobody being signed in. Where nobody has asked it yet it is asked now.
+          if(harness!=="native")await agentRuntimes.askOnce(destination.instance).catch(()=>{});
+          return json(res,503,{...none(error instanceof Error?error.message:String(error)),...known()});
+        }
       }
       const runtime=selectedAgentRuntime,provider=selectedProvider,scope=submitScope(runtime,provider);
       try{

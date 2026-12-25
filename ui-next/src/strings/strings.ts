@@ -50,6 +50,8 @@ const STRINGS = {
   "action.update.doing": "Updating",
   "action.signIn": "Sign in",
   "action.signIn.doing": "Signing in",
+  "action.signOut": "Sign out",
+  "action.signOut.doing": "Signing out",
   "dialog.classicSettings": "Some settings are still in the classic UI in this version.",
   "dialog.classicSettings.open": "Open the classic UI",
 
@@ -865,6 +867,8 @@ const STRINGS = {
   "action.open": "Open",
   "action.delete": "Delete",
   "action.copy": "Copy",
+  "action.show": "Show",
+  "action.hide": "Hide",
   "action.putBack": "Put back",
   "modal.close": "Close",
   "notice.saveFailed": "Could not save “{setting}”.",

@@ -38,8 +38,9 @@ test("HARNESS-LIST-01 a, HARNESS-STATE-01 a, SETTINGS-WINDOW-01 a: every harness
     // A press opens a row in its place and closes the one that was open. What the program printed stands under the sentence as it came.
     await row(page,"cursor").click();await expect(row(page,"cursor")).toHaveAttribute("aria-expanded","true");await expect(hook(page,"harness.about")).toHaveText("Cursor stopped with an error when it was checked.");await expect(hook(page,"harness.said")).toHaveText("Error: Cannot find module 'index.js'");
     await row(page,"claude").click();await expect(row(page,"cursor")).toHaveAttribute("aria-expanded","false");await expect(hook(page,"harness.about")).toHaveText("No account is signed in to Claude Code.");await row(page,"claude").click();await expect(hook(page,"harness.about")).toHaveCount(0);
-    // Until signing in stands here, its button leads to the classic UI.
-    await main(page,"claude").click();await expect(hook(page,"dialog.classicSettings")).toBeVisible();
+    // Where nobody is signed in the harness's own command stands there too, for a terminal. Signing in itself is settings-harness-accounts.spec.js's: this
+    // server has the programs of the computer it runs on.
+    await row(page,"claude").click();await hook(entry(page,"claude"),"harness.signIn.terminal").click();await expect(entry(page,"claude")).toContainText("Run this in a terminal, then press Refresh.");await expect(hook(entry(page,"claude"),"harness.command")).toHaveText("claude auth login");
   },{programs:{"claude --version":()=>slow,"claude auth":said('{"loggedIn":false}'),"cursor-agent --version":ended("Error: Cannot find module 'index.js'\n  at x"),"grok --version":said("grok 1.0.41"),"grok models":said("You are logged in with grok.com.\n")}});
 });
 

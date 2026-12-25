@@ -4,6 +4,10 @@
 //
 // Its first argument names the test's folder (a harness's process gets none of the test's environment): scenario.json (see codexWorld in codex-world.mjs), threads/, requests.log (what each process was
 // asked) and answers.log (what its requests were answered). A step {wait: name} goes on once the file release-<name> is there.
+//
+// It signs in as Codex does (scenario.signIn): the browser comes back to an address on this computer with the state its page was given, or a code is
+// typed on the page, which the file release-code-typed says. The account is kept in its CODEX_HOME, apart from any real Codex's file, and signins.log
+// says what was asked for, by which home. account: whom it signs in; refuses: why it cannot begin; noCodes: it has no codes to type.
 import { createServer } from "node:http";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -158,11 +162,40 @@ function startServers(thread){
   }
 }
 const hear=(connection,thread)=>{if(!loaded.has(thread.id))loaded.set(thread.id,{turn:null,thread});connection.follows.add(thread.id);return loaded.get(thread.id).thread};
+// ---- Its account
+const kept=join(process.env.CODEX_HOME||root,"stand-in-account.json"),logins=new Map();
+const accountNow=()=>existsSync(kept)?JSON.parse(readFileSync(kept,"utf8")):scenario.account||{account:{type:"chatgpt",email:"person@example.com",planType:"pro"},requiresOpenaiAuth:true};
+const keepAccount=account=>writeFileSync(kept,JSON.stringify({account,requiresOpenaiAuth:true}));
+function endLogin(id,error=null){
+  const login=logins.get(id);if(!login)return;logins.delete(id);login.server?.close();
+  if(!error)keepAccount(scenario.signIn?.account??{type:"chatgpt",email:"new@example.com",planType:"plus"});
+  announce("account/login/completed",{loginId:id,success:error===null,error});
+}
+async function beginLogin({type}){
+  if(scenario.signIn?.refuses)throw refuse(scenario.signIn.refuses,-32603);
+  const loginId=newId("login");
+  if(type==="chatgptDeviceCode"){
+    if(scenario.signIn?.noCodes)throw refuse("device code login is not enabled for this account",-32600);
+    logins.set(loginId,{});void (async()=>{while(logins.has(loginId)&&!existsSync(join(root,"release-code-typed")))await delay(20);endLogin(loginId)})();
+    return {type,loginId,verificationUrl:"https://auth.openai.example/codex/device",userCode:"QZ4T-8KPWN"};
+  }
+  const state=newId("state"),server=createServer((req,res)=>{
+    const {pathname,searchParams}=new URL(req.url,"http://localhost");if(pathname!=="/auth/callback")return res.writeHead(404).end();
+    if(searchParams.get("state")!==state)return res.writeHead(400).end("State mismatch");
+    res.writeHead(302,{location:"/success"}).end();endLogin(loginId,searchParams.get("error")?`Sign-in could not be completed: ${searchParams.get("error")}`:null);
+  });
+  await new Promise(resolve=>server.listen(0,"127.0.0.1",resolve));server.unref();logins.set(loginId,{server});
+  const query=new URLSearchParams({response_type:"code",client_id:"app_stand_in",redirect_uri:`http://localhost:${server.address().port}/auth/callback`,state});
+  return {type,loginId,authUrl:`https://auth.openai.example/oauth/authorize?${query}`};
+}
 const running=id=>{const live=loaded.get(id);if(!live)throw refuse(`thread not found: ${id}`);return live};
 const METHODS={
   initialize:()=>({userAgent:"fake-codex/0.179.0",codexHome:process.env.CODEX_HOME||""}),
   // scenario.account: another answer than a ChatGPT account's, or {fails: why} for none.
-  "account/read":()=>{if(scenario.account?.fails)throw refuse(scenario.account.fails,-32603);return scenario.account||{account:{type:"chatgpt",email:"person@example.com",planType:"pro"},requiresOpenaiAuth:true}},
+  "account/read":()=>{if(scenario.account?.fails)throw refuse(scenario.account.fails,-32603);return accountNow()},
+  "account/login/start":async params=>{note("signins.log",{method:"start",type:params.type,home:process.env.CODEX_HOME||null});return await beginLogin(params)},
+  "account/login/cancel":({loginId})=>{note("signins.log",{method:"cancel"});const known=logins.has(loginId);endLogin(loginId,"Login was not completed");return {status:known?"canceled":"notFound"}},
+  "account/logout":()=>{note("signins.log",{method:"logout",home:process.env.CODEX_HOME||null});if(scenario.signIn?.keeps)throw refuse(scenario.signIn.keeps,-32603);keepAccount(null);announce("account/updated",{authMode:null,planType:null});return {}},
   "account/rateLimits/read":()=>{if(!scenario.rateLimits)throw refuse("chatgpt authentication required to read rate limits",-32600);return scenario.rateLimits},
   "config/read":()=>{if(scenario.configFails)throw refuse(scenario.configFails,-32603);return {config:{service_tier:scenario.serviceTier??null,...scenario.config}}},"configRequirements/read":()=>({requirements:scenario.requirements??null}),
   "model/list":()=>({data:(scenario.models||[["gpt-6-astra",["low","medium","high"],"medium"],["gpt-5.6-sol",["low","medium"],"low"]]).map(([id,efforts,level],index)=>({id,model:id,displayName:id.toUpperCase(),description:"A test model",hidden:false,isDefault:index===0,supportedReasoningEfforts:efforts.map(reasoningEffort=>({reasoningEffort,description:""})),defaultReasoningEffort:level,serviceTiers:[{id:"priority",name:"Fast",description:"Quicker"}],inputModalities:["text","image"],...scenario.modelFacts?.[id]})),nextCursor:null}),
@@ -254,4 +287,7 @@ if(listen==="stdio"){
     ws.on("close",()=>connections.delete(connection));ws.on("message",raw=>take(connection,raw));
   }));
   http.listen(Number(new URL(listen).port),"127.0.0.1");
+  // A test's process that is ended from outside, as one is that ran out of time, tells nobody: it ends with whoever started it.
+  const starter=process.ppid,there=()=>{try{process.kill(starter,0);return process.ppid===starter}catch(error){return error.code==="EPERM"}};
+  setInterval(()=>{if(!there())process.exit(0)},500).unref();
 }

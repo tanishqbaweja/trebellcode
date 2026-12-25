@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { AgentRuntimeManager } from "../../src/agent-runtime-manager.mjs";
 import { createHarnessJobs } from "../../src/harness-jobs.mjs";
+import { createHarnessSignIn } from "../../src/harness-sign-in.mjs";
 import { Jobs } from "../../src/jobs.mjs";
 
 export const said=stdout=>({ok:true,code:0,error:null,stdout,stderr:""}),failed=(stderr,code=1)=>({ok:false,code,error:null,stdout:"",stderr}),missing=command=>({ok:false,code:null,error:`spawn ${command} ENOENT`,stdout:"",stderr:""});
@@ -26,9 +27,9 @@ export async function npmPackage(prefix,kind,version,script="process.exitCode=1;
 }
 /**
  * here: the harnesses npm put there, by their version. newest: what npm's registry names of each. npm: whether npm is on it. answers: what other
- * programs answer, by their name, as a function of their arguments and options that gives a result.
+ * programs answer, by their name, as a function of their arguments and options that gives a result. signInTimes: how long a sign-in may take.
  */
-export async function harnessComputer(t,{here={},newest={},npm=true,answers={},instances=[],settings={},quiet=false,platform=process.platform,fetch=async()=>new Response("",{status:503}),releases,now=Date.now}={}){
+export async function harnessComputer(t,{here={},newest={},npm=true,answers={},instances=[],settings={},signInTimes={},quiet=false,platform=process.platform,fetch=async()=>new Response("",{status:503}),releases,now=Date.now}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-harness-computer-"));t.after(()=>rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100}));
   const prefix=windows?join(root,"AppData","Roaming","npm"):join(root,"npm-global"),modules=windows?join(prefix,"node_modules"):join(prefix,"lib","node_modules"),bin=npmBin(prefix);
   const file=async(path,text="",mode)=>{await mkdir(dirname(path),{recursive:true});await writeFile(path,text,mode?{mode}:{})};
@@ -64,8 +65,9 @@ export async function harnessComputer(t,{here={},newest={},npm=true,answers={},i
   // OpenCode's list would start its program.
   world.manager.openCodeCatalogReader=async()=>({models:["anthropic/claude"],metadata:[],preferred:"anthropic/claude",connectedProviders:["anthropic"],inventory:{commands:[],skills:[],agents:[]}});
   world.told=[];world.used=[];world.jobs=new Jobs({changed:job=>world.told.push(job),env});t.after(()=>world.jobs.close());
-  const use=Object.fromEntries(["close","changed"].map(name=>[name,async list=>{world.used.push([name,...list.map(({id})=>id)])}]));
-  world.harnesses=createHarnessJobs({jobs:world.jobs,runtimes:world.manager,use:{...use,working:()=>world.working},platform:quiet?"win32":"linux"});
+  const use={...Object.fromEntries(["close","changed","stop"].map(name=>[name,async list=>{const ids=list.map(({id})=>id);world.used.push([name,...ids]);if(name==="changed")world.manager.forgetProbes(ids);if(name==="stop"){const stopped=world.working;world.working=0;return stopped}}])),working:()=>world.working};
+  world.harnesses=createHarnessJobs({jobs:world.jobs,runtimes:world.manager,use,platform:quiet?"win32":"linux"});
+  world.account=createHarnessSignIn({jobs:world.jobs,runtimes:world.manager,use,serverEnv:env,times:signInTimes});
   world.profile=kind=>world.manager.instances().find(item=>item.id===kind+"-default");
   world.status=kind=>world.manager.knownStatus(world.profile(kind));
   /** Every harness asked, with its newest version read. */

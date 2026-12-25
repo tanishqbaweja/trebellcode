@@ -22,8 +22,9 @@ export const job=z.object({
   batch:z.object({id:z.string().min(1),number:z.int().positive(),all:z.int().positive()}).optional(),
   /** Trebell Code started it by itself (HARNESS-AUTO-01). Its failure stands in its row alone, with no notice. */
   self:z.literal(true).optional(),
-  /** What it waits for the person to do: a page to open, whether it takes a code from it, and a code to type on it. Only in needs-you. */
-  needs:z.object({open:z.string().nullable(),paste:z.boolean(),show:z.string().nullable()}).nullable(),
+  /** What it waits for the person to do: a page to open, whether it takes a code from it, and a code to type on it. Only in needs-you. opened: its
+      program has opened the page itself, so no window does. address: what it takes is the address the browser ended on, not a code. */
+  needs:z.object({open:z.string().nullable(),paste:z.boolean(),show:z.string().nullable(),opened:z.literal(true).optional(),address:z.literal(true).optional()}).nullable(),
   /** At the end: what came of it, as its action's chapter says, or why it failed. */
   result:z.record(z.string(),z.unknown()).nullable(),
   error:z.object({code:z.string().nullable(),message:z.string().min(1),facts:z.record(z.string(),z.unknown()).optional()}).nullable(),

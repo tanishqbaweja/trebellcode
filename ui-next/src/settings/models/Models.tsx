@@ -2,17 +2,15 @@ import { useContext, useEffect, useId, useLayoutEffect, useState, type ReactNode
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { useStore } from "zustand";
-import { useKnownProfiles } from "../../app/harness-choices";
 import { useNativeModels } from "../../app/native-models";
 import { readProviderModels, useListOf } from "../../app/provider-models";
-import { pickProvider, providersRead, removeKey, saveKey, testKey, type ProviderRow } from "../../app/providers";
+import { pickProvider, providersRead, type ProviderRow } from "../../app/providers";
 import { Picker, type PickerOption } from "../../composer/Picker";
 import { providerWords } from "../../format/names";
 import { pressOnce } from "../../press/press-once";
-import { harnessWords } from "../../sidebar/rows";
 import { setup } from "../../socket/bootstrap";
 import { t } from "../../strings/strings";
-import { Key, type HeldKey } from "../key/Key";
+import { ProviderKey, useProfileNames } from "../key/ProviderKey";
 import { MarkedContext, markOf } from "../marked";
 import { halfFilled, settingsWindow, type Way } from "../window";
 import type { OwnControl, Parts, PickControl } from "../parts";
@@ -73,26 +71,8 @@ function ProviderPick({ value, off, labelledBy, describedBy, onChange }: PickCon
   );
 }
 
-const heldOf = (row: ProviderRow, unreadable: string | null): HeldKey => ({
-  from: !row.hasKey ? null : row.keySource === "environment" ? "variable" : "here",
-  variable: row.keyVariable,
-  refused: row.hasKey ? (row.test?.ok === false ? (row.test.reason ?? "") : null) : row.keyCheck?.code === "key-refused" ? (row.keyCheck.reason ?? "") : null,
-  untestable: row.fixedModels && row.test?.ok === null && (row.test.status === 404 || row.test.status === 405),
-  unreadable,
-});
 /** The way to a provider's key: the section's own row for the one that is picked, else its row among the others. */
 const wayTo = (provider: string) => (): Way => ({ setting: "models.key", focus: true, provider: provider === pickedProvider(settingsValues.store.getState().shown ?? {}) ? null : provider });
-
-/** The harness profiles on a key, by their names: one of several of a harness with its own. */
-function useProfileNames(profiles: readonly string[]): string {
-  const known = useKnownProfiles(profiles.length > 0);
-  return profiles.map(id => {
-    const profile = known.find(each => each.id === id);
-    if (!profile) return id;
-    const harness = harnessWords(profile.harness);
-    return known.some(each => each !== profile && each.harness === profile.harness) ? t("start.harness.named", { harness, profile: profile.name }) : harness;
-  }).join("; ");
-}
 
 /** Who stands on a key beside Trebell Native. */
 function UsedBy({ row }: { readonly row: ProviderRow }) {
@@ -104,36 +84,11 @@ function UsedBy({ row }: { readonly row: ProviderRow }) {
   );
 }
 
-/** What stops with a key, or the variable whose key counts then. */
-function Stops({ row }: { readonly row: ProviderRow }) {
-  const { profiles, shortTexts, threads } = row.usedBy;
-  const names = useProfileNames(profiles);
-  if (row.variableBehind !== null) return <p>{t("models.key.remove.variable", { name: row.variableBehind })}</p>;
-  return (
-    <>
-      <p>{t("models.key.remove.native", { provider: providerWords(row.id) })}</p>
-      {profiles.length > 0 && <p>{t("models.key.remove.harnesses", { names })}</p>}
-      {shortTexts && <p>{t("models.key.remove.texts")}</p>}
-      {threads > 0 && <p>{t("harnesses.key.stops", { count: threads })}</p>}
-    </>
-  );
-}
-
-function ProviderKey({ row, labelledBy, describedBy, off }: OwnControl & { readonly row: ProviderRow }) {
-  const unreadable = useStore(providersRead.store, state => state.answer?.unreadable ?? null);
-  const provider = providerWords(row.id);
-  return (
-    <Key id={row.id} service={provider} held={heldOf(row, unreadable)} way={wayTo(row.id)} name={() => ({ id: "harnesses.key", values: { provider } })} data={{ "data-tb-provider": row.id }}
-      labelledBy={labelledBy} describedBy={describedBy} off={off} onSave={key => saveKey(row.id, key)} onTest={() => testKey(row.id)} onAsk={() => void providersRead.read()} onRemove={() => removeKey(row.id)}
-      question={{ heading: t("models.key.remove", { provider }), children: <Stops row={row} /> }} />
-  );
-}
-
 /** The key of the provider that is picked, and the models it opens. */
 function PickedKey(control: OwnControl) {
   const provider = useShownProvider();
   const row = useRows()?.find(each => each.id === provider);
-  return row ? <ProviderKey key={row.id} row={row} {...control} /> : null;
+  return row ? <ProviderKey key={row.id} row={row} way={wayTo(row.id)} {...control} /> : null;
 }
 function PickedUsedBy(): ReactNode {
   const provider = useShownProvider();
@@ -187,7 +142,7 @@ function OtherKey({ row }: { readonly row: ProviderRow }) {
     <li className={styles.other} data-tb-setting="models.key" data-tb-provider={row.id} data-tb-marked={marked || undefined}>
       <p id={words}>{t("harnesses.key", { provider: providerWords(row.id) })}</p>
       <UsedBy row={row} />
-      <ProviderKey row={row} labelledBy={words} off={false} />
+      <ProviderKey row={row} way={wayTo(row.id)} labelledBy={words} off={false} />
       {listed && <ModelsLine row={row} />}
     </li>
   );

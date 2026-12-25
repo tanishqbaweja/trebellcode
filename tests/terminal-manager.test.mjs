@@ -28,6 +28,18 @@ test("the terminal worker starts with the first terminal, and a manager that ran
   }finally{await terminals.shutdown()}
 });
 
+test("a terminal's first output and its end count also when a busy server reads them in one go with the worker's answer",{timeout:30000},async()=>{
+  const terminals=new TerminalManager({persist:false}),run=script=>terminals.create({cwd:process.cwd(),shell:process.execPath,args:["-e",script]});
+  try{
+    await terminals.waitForExit((await run("0")).id,{timeoutMs:10000});
+    const heard=[];terminals.on("output",(id,data)=>heard.push([id,data]));
+    // The server is held up until the program has printed and ended.
+    const starting=run("console.log('first words')");for(const until=Date.now()+2500;Date.now()<until;);
+    const {id}=await starting,end=await terminals.waitForExit(id,{timeoutMs:10000});
+    assert.equal(end.exitCode,0);assert.match(terminals.snapshot(id).buffer,/first words/);assert.match(heard.filter(([from])=>from===id).map(([,data])=>data).join(""),/first words/);
+  }finally{await terminals.shutdown()}
+});
+
 test("persistent terminal worker starts a PTY and retains output",{timeout:20000},async()=>{
   const terminals=new TerminalManager({persist:false});
   try{
