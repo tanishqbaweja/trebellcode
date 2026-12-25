@@ -32,7 +32,7 @@ test("CONNECT-SERVERS-01, CONNECT-SERVER-01: a web service works in the protocol
 test("CONNECT-KEYS-01 c, CONNECT-SERVERS-01: a web service that wants a key, one that refuses the saved key and one that names a page to sign in are told apart, each with its own words",LONG,async t=>{
   const {url,asked}=await web(t,{bearer:"right"}),keyed=key=>({kind:"web",url,headers:[{name:"Authorization",value:"Bearer "+key}]}),told=async(...args)=>{const {state,why,status}=await ask(...args);return [state,why,status]};
   assert.deepEqual(await told({kind:"web",url}),["no-key","asks-key",401]);assert.deepEqual(await told(keyed("wrong"),{hasKey:true}),["no-key","key-refused",401]);assert.equal((await ask(keyed("right"),{hasKey:true})).state,"works");
-  assert.match((await ask({kind:"web",url})).said,/invalid key/);assert.ok(asked.length>0);const signs=await web(t,{bearer:"right",signIn:true});assert.deepEqual(await told({kind:"web",url:signs.url}),["signed-out",null,401]);
+  assert.equal((await ask({kind:"web",url})).said,"invalid key","the reason alone of an answer in JSON");assert.ok(asked.length>0);const signs=await web(t,{bearer:"right",signIn:true});assert.deepEqual(await told({kind:"web",url:signs.url}),["signed-out",null,401]);
 });
 
 test("CONNECT-SERVERS-01: an address that cannot be reached, one that refuses, one that is no MCP server and one that sends the request on elsewhere are told by why, and no other address gets what was sent",LONG,async t=>{

@@ -192,7 +192,9 @@
   min-width: 0;
 }
 
+/* A name of several lines takes the room beside what is said of its field, and moves none of it down. */
 .lines > div > :first-child {
+  grid-row: 1 / span 2;
   color: var(--text);
   line-height: 32px;
 }
@@ -331,6 +333,10 @@
 
   .lines > div {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .lines > div > :first-child {
+    grid-row: auto;
   }
 
   .lines > div > div {

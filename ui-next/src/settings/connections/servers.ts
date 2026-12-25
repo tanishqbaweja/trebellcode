@@ -65,8 +65,9 @@ export async function askServer(id: string): Promise<void> {
   learnServer((await ask(`${ROUTE}/offers?id=${encodeURIComponent(id)}&refresh=1`))["server"] as ConnectionServer);
 }
 async function change(body: Readonly<Record<string, unknown>>): Promise<ConnectionServer> {
-  const server = (await ask(ROUTE, body))["server"] as ConnectionServer;
-  learnServer(server);
+  const began = ++clock, server = (await ask(ROUTE, body))["server"] as ConnectionServer;
+  // Every change ends in a word to all windows. One that came before this answer is the newer of the two: a server can have been asked meanwhile.
+  if ((told.get(server.id)?.at ?? 0) < began) learnServer(server);
   return server;
 }
 
