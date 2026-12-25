@@ -129,7 +129,7 @@
 
 .price {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 6rem;
+  grid-template-columns: minmax(0, 1fr) 5rem;
   gap: 0 var(--space-3);
   align-items: baseline;
   margin-inline: calc(-1 * var(--space-2));
@@ -149,7 +149,7 @@
 
 .priced {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1.4fr);
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr) minmax(0, 1.4fr);
   gap: 0 var(--space-3);
   align-items: baseline;
   min-height: 44px;
