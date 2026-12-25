@@ -66,7 +66,7 @@ test("PROVIDER-PRICE-01 e and f, P-314, LEDGER-NATIVE-9: Set a price opens the m
 
 test("PROVIDER-OWN-01 c and d, SETTINGS-LIST-01 b, SETTINGS-WINDOW-01 g: what is no price says so at its field and is not sent, what was typed stays through another section, a close and a save that failed, and Cancel drops it",async({page})=>{
   await app(page,async({start,own,posts})=>{
-    await start();await open(page);await hook(price(page,GLM),"models.setPrice").click();await save(page).click();await expect(wrong(page,"price")).toHaveText("Fill in new input, output or both.");await expect(field(page,"newInput")).toBeFocused();
+    await start();await open(page);await hook(price(page,GLM),"models.setPrice").click();await expect(save(page)).toHaveAttribute("aria-disabled","true");await save(page).click({force:true});await expect(wrong(page,"price")).toHaveText("Fill in new input, output or both.");await expect(field(page,"newInput")).toBeFocused();
     await page.keyboard.type("-1");await expect(wrong(page,"newInput")).toHaveText("A price is a number of 0 or more.");await expect(wrong(page,"price")).toHaveCount(0);await expect(save(page)).toHaveAttribute("aria-disabled","true");await expect(field(page,"newInput")).toHaveAttribute("aria-invalid","true");await page.keyboard.press("Enter");expect(posts).toEqual([]);
     await page.locator('[data-tb="settings.section"][data-tb-section="general"]').click();await page.locator('[data-tb="settings.section"][data-tb-section="models"]').click();await expect(field(page,"newInput")).toHaveValue("-1");
     await hook(page,"modal.close").click();await expect(hook(page,"dialog.leave")).toBeVisible();await hook(page,"dialog.cancel").click();await expect(field(page,"newInput")).toHaveValue("-1");
@@ -76,7 +76,8 @@ test("PROVIDER-OWN-01 c and d, SETTINGS-LIST-01 b, SETTINGS-WINDOW-01 g: what is
     await state(price(page,GLM),"yours");await expect(failed).toHaveCount(0);await expect(hook(page,"settings.form")).toHaveCount(0);
     // Escape and Cancel drop what was typed, and Settings stays.
     for(const leave of [()=>page.keyboard.press("Escape"),()=>hook(page,"settings.formCancel").click()]){await line(page,GLM).click();await field(page,"output").fill("9");await leave();await expect(hook(page,"settings.form")).toHaveCount(0);await expect(line(page,GLM)).toBeFocused();await expect(line(page,GLM)).toContainText("$0.60 new input")}
-    expect(posts).toHaveLength(2);await page.keyboard.press("Escape");await expect(hook(page,"modal.settings")).toHaveCount(0);
+    // Numbers that stand as they were are nothing to lose, so Settings closes without a question.
+    await line(page,GLM).click();await field(page,"output").fill("9");await field(page,"output").fill("");await hook(page,"modal.close").click();await expect(hook(page,"modal.settings")).toHaveCount(0);await expect(hook(page,"dialog.leave")).toHaveCount(0);expect(posts).toHaveLength(2);
   });
 });
 
@@ -89,7 +90,8 @@ test("PROVIDER-PRICE-01, SETTINGS-LIST-01: Find a model has the models of the ma
     // One nobody used yet gets a price, and stands in the list from then on.
     await find(page).fill("gpt-5.2-pro");const pro="native:openai:gpt-5.2-pro";await state(price(page,pro),"public");await line(page,pro).click();await field(page,"output").fill("100");await page.keyboard.press("Enter");await state(price(page,pro),"yours");
     await find(page).focus();await page.keyboard.press("Escape");await expect(find(page)).toHaveValue("");await expect.poll(()=>listed(page)).toEqual([GLM,OPUS,LUNA,"cursor::composer-2",pro]);
-    await page.keyboard.press("Tab");await expect(line(page,GLM)).toBeFocused();for(const [press,key] of [["ArrowDown",OPUS],["End",pro],["ArrowDown",pro],["Home",GLM]]){await page.keyboard.press(press);await expect(line(page,key)).toBeFocused()}
+    // Tab comes to the model the keyboard was on last.
+    await page.keyboard.press("Tab");await expect(line(page,pro)).toBeFocused();for(const [press,key] of [["Home",GLM],["ArrowUp",GLM],["ArrowDown",OPUS],["End",pro],["ArrowDown",pro],["Home",GLM]]){await page.keyboard.press(press);await expect(line(page,key)).toBeFocused()}
     await page.keyboard.press("Tab");await expect(hook(price(page,GLM),"models.setPrice")).toBeFocused();await page.keyboard.press("Shift+Tab");await page.keyboard.press("End");await page.keyboard.press("Tab");await expect(hook(price(page,pro),"settings.putBack")).toBeFocused();
     // Once its price is gone it leaves the list, and the keyboard goes on in the one before. Undo brings it back to its place.
     await page.keyboard.press("Enter");await expect(price(page,pro)).toHaveCount(0);await expect(line(page,"cursor::composer-2")).toBeFocused();await hook(page,"toast.undo").getByRole("button").click();await expect.poll(async()=>(await listed(page)).at(-1)).toBe(pro);

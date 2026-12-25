@@ -19,7 +19,7 @@ import { useReads } from "../reads";
 import { SaveFailed } from "../SettingRow";
 import { settled } from "../settled";
 import { settingsValues } from "../values";
-import { findPrices, keyOf, numberIn, openPrice, PRICE_FIELDS, priceForms, prices, saveOf, savePrice, typedOf, typePrice, type Price, type PriceField, type PricedModel } from "./price-list";
+import { findPrices, keyOf, numberIn, openPrice, PRICE_FIELDS, priceForms, prices, saveOf, savePrice, typedOf, typePrice, type Price, type PriceField, type PricedModel, type TypedPrice } from "./price-list";
 import body from "../SettingsBody.module.css";
 import styles from "./Models.module.css";
 
@@ -48,7 +48,7 @@ function PriceForm({ row, id, labelledBy, saving }: { readonly row: PricedModel;
     openPrice(keyOf(row));
     field("newInput")?.focus();
   }, [enter, row]);
-  const fields = typed ?? typedOf(row.price), harness = harnessWords(row.harness);
+  const counts = typedOf(row.price), fields = typed ?? counts, harness = harnessWords(row.harness);
   const values = { newInput: numberIn(fields.newInput), storing: numberIn(fields.storing), stored: numberIn(fields.stored), output: numberIn(fields.output) };
   const wrong = PRICE_FIELDS.find(name => values[name] === undefined), empty = values.newInput === null && values.output === null;
   const send = (): void => {
@@ -63,7 +63,10 @@ function PriceForm({ row, id, labelledBy, saving }: { readonly row: PricedModel;
     typePrice(row, null);
     openPrice(null);
   };
+  // What stands there as it counts now was not typed.
+  const type = (next: TypedPrice): void => typePrice(row, PRICE_FIELDS.every(name => next[name] === counts[name]) ? null : next);
   const more = !row.own && row.public !== null ? row.public : null;
+  const does: StringId = row.by === "harness" ? "models.price.harness.about" : row.oneNumber && row.by === null ? "models.price.oneNumber" : "models.price.yours.about";
   return (
     <form ref={form} id={id} className={styles.form} data-tb="settings.form" aria-labelledby={labelledBy} onSubmit={event => { event.preventDefault(); send(); }} onKeyDown={event => {
       if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
@@ -71,9 +74,7 @@ function PriceForm({ row, id, labelledBy, saving }: { readonly row: PricedModel;
       event.stopPropagation();
       if (!event.repeat) leave();
     }}>
-      {row.by === "harness" && <p>{t("models.price.harness.about", { harness })}</p>}
-      {row.oneNumber && row.by === null && <p>{t("models.price.oneNumber", { harness })}</p>}
-      <p>{t("models.price.yours.about")}</p>
+      <p>{t(does, { harness })}</p>
       <fieldset className={styles.fields}>
         <legend>{t("models.price.unit")}</legend>
         {PRICE_FIELDS.map(name => {
@@ -82,7 +83,7 @@ function PriceForm({ row, id, labelledBy, saving }: { readonly row: PricedModel;
             <div key={name}>
               <label htmlFor={`${id}${name}`}>{t(words)}</label>
               <input id={`${id}${name}`} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} data-tb="models.priceField" data-tb-field={name} value={fields[name]} readOnly={saving}
-                aria-invalid={bad || undefined} aria-describedby={`${id}${name}a${bad ? ` ${id}${name}w` : ""}`} onChange={event => typePrice(row, { ...fields, [name]: event.currentTarget.value })} />
+                aria-invalid={bad || undefined} aria-describedby={`${id}${name}a${bad ? ` ${id}${name}w` : ""}`} onChange={event => type({ ...fields, [name]: event.currentTarget.value })} />
               <p id={`${id}${name}a`}>{t(about)}</p>
               {bad && <p id={`${id}${name}w`} className={styles.wrong} role="status" data-tb="settings.fieldError" data-tb-field={name}>{t("models.price.badNumber")}</p>}
             </div>
