@@ -402,11 +402,13 @@ export function Composer(props: ComposerProps) {
       setOpenPicker("model");
       return "asked";
     }
+    // A follow-up can go before the list is read. It names the model that shows all the same: the thread's own, or the one picked.
+    const named = chosen ?? (model.id === null ? null : { id: model.id, label: model.label ?? model.id, row: {} });
     const sent = submitDraftOf(draft);
     // The draft leaves the composer the moment the person sends; the model it goes with is the last one used, where a new draft starts.
     session.drafts.clear(draftKey);
     if (chosen !== null && button.mode === "send") session.picks.used(runtime, chosen.id, useOf(of));
-    onSend({ draftKey, threadId, draft: sent, followUp: button.mode === "send" ? null : button.mode, picks: sendPicks(chosen, of) });
+    onSend({ draftKey, threadId, draft: sent, followUp: button.mode === "send" ? null : button.mode, picks: sendPicks(named, of) });
     return "sent";
   };
   // The plan is carried out by a message of the person's own, which the thread shows, out of the harness's Plan mode where it has one.

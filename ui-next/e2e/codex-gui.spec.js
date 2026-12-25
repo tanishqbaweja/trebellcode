@@ -121,6 +121,21 @@ test("COMPOSER-FOLLOW-01, COMPOSER-QUEUE-01, CONV-STOP-01, LEDGER-COMP-69: behin
   });
 });
 
+test("COMPOSER-FOLLOW-01, COMPOSER-MODEL-01: a new Codex thread goes on with the models its draft had, and a message typed before a window has read them waits its turn and goes to the thread's own model",async({page})=>{
+  await app(page,{scripts:{"Then the docs":[{say:"The docs match."}]},steps:[{say:"Working on it.",phase:"commentary"},{wait:"first"},{say:"The parser is fixed."}]},async w=>{
+    const reads=[],listed="**/api/models?harness=codex*";page.on("request",request=>{if(request.url().includes("/api/models?harness=codex"))reads.push(request.url())});
+    await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Working on it.");await expect(hook(page,"composer.model")).toHaveText("Codex, GPT-6-ASTRA");
+    await input(page).fill("Read");await expect(send(page)).toHaveAttribute("data-tb-state","ready");await input(page).fill("");expect(reads).toHaveLength(1);
+    // The window opens on the running thread, and the list does not come.
+    let go;const held=new Promise(resolve=>{go=resolve});await page.route(listed,async route=>{await held;await route.continue()});
+    await page.reload();await expect(item(page,"textSegment","commentary")).toHaveText("Working on it.");
+    await input(page).fill("Then the docs");await expect(send(page)).toHaveAttribute("data-tb-mode","queue");await input(page).press("Enter");await expect(hook(page,"queue.item")).toContainText("Then the docs");
+    expect(w.sent("trebell/turn/submit").at(-1).model).toBe("gpt-6-astra");go();await w.release("first");
+    await expect(final(page)).toHaveText(["The parser is fixed.","The docs match."]);expect((await w.requests("turn/start")).map(({params})=>params.model)).toEqual(["gpt-6-astra","gpt-6-astra"]);
+    await page.unrouteAll({behavior:"ignoreErrors"});
+  });
+});
+
 test("COMPOSER-CONTINUE-01, WIRE-CONTINUE-01 c: Continue in the empty composer carries a stopped Codex turn on with no message, once, also after a reload, and gives way to what is typed",async({page})=>{
   await app(page,{scripts:{"Fix the parser":[{say:"Half of it.",phase:"commentary"},{wait:"never"}]},steps:[{say:"The other half."}]},async w=>{
     const go=hook(page,"turn.continue");await draftInCodex(page,w,"Fix the parser");await input(page).press("Enter");await expect(item(page,"textSegment","commentary")).toHaveText("Half of it.");await expect(go).toHaveCount(0);
