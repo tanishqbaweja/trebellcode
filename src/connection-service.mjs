@@ -1,9 +1,11 @@
 import { ConnectionSecrets } from "./connection-secrets.mjs";
 import { ConnectionRefused, filledIn, sessionEntries, withAdded, withEntry, withFields, withRemoved } from "./connections.mjs";
 import { placedHomeFolder } from "./local-home-path.mjs";
+import { McpAddresses } from "./mcp-address.mjs";
 import { askServer, meant } from "./mcp-ask.mjs";
 import { SettingNotSaved } from "./new-settings.mjs";
 import { trebellHome } from "./paths.mjs";
+import { handed, serversFor } from "./session-servers.mjs";
 
 // The person's MCP servers as the windows read and change them, one server at a time (docs/ui-spec/18-connections.md CONNECT-SERVERS-01,
 // CONNECT-SERVER-01, CONNECT-KEYS-01, S3-40, S3-42, S3-44), and as each harness's session takes them. What is known of a server is what the last
@@ -19,10 +21,14 @@ export class Connections{
   #known=new Map();#asking=new Map();#closed=false;
   /**
    * state: the settings' store. baseEnv(): what every program gets besides its own variables. tell(params): a trebell/connection/changed for each
-   * window that takes it. ask: how a server is asked, for tests.
+   * window that takes it. ask: how a server is asked, for tests. base(): where this server answers a harness of this computer.
    */
-  constructor({state,env=process.env,secrets=new ConnectionSecrets({env}),baseEnv=()=>({}),tell=()=>{},ask=askServer,version="0.0.0",fetchFn=fetch,now=()=>Date.now(),log=()=>{}}){
+  constructor({state,env=process.env,secrets=new ConnectionSecrets({env}),baseEnv=()=>({}),tell=()=>{},ask=askServer,base=()=>"",version="0.0.0",fetchFn=fetch,now=()=>Date.now(),log=()=>{}}){
     Object.assign(this,{state,env,secrets,baseEnv,ask,version,fetchFn,now,log});this.tell=params=>{try{tell(params)}catch(error){log("Could not tell the windows of a connection: "+(error?.message??error))}};
+    this.addresses=new McpAddresses({
+      base,entryOf:id=>this.#entryNow(id),fetchFn,cover:text=>this.cover(text),log,
+      told:(id,{tools,error,last,entry})=>void (error?this.learnedFrom({id,url:entry?.url,headers:entry?.headers},{error,last}):this.learned(id,{state:"works",tools})),
+    });
   }
 
   // ---- What stands in the list
@@ -31,6 +37,34 @@ export class Connections{
   #filled(server,more={}){return filledIn(server,{env:this.env,secrets:{...this.secrets.of(server.id),...more}})}
   /** The entries sessions take, in the classic view's form with every variable in its place. One that lacks a variable is left out. */
   sessionEntries(){return sessionEntries(this.#all(),{env:this.env,secretsOf:id=>this.secrets.of(id)})}
+  #entryNow(id){const server=this.#all().find(item=>item.id===id);if(!server)return null;const {missing,...entry}=this.#filled(server);return missing?null:entry}
+  /** What a session of a harness would get now, and what it would go without (CONNECT-REACH-01). */
+  standing(harness,{environmentId=null,elsewhere=null}={}){return serversFor(this.#all(),harness,{environmentId,elsewhere,env:this.env,secretsOf:id=>this.secrets.of(id),knownOf:id=>this.#known.get(id)??null})}
+  /**
+   * What a session of a harness gets, in the form it takes, with addresses of Trebell Code's own that are good until close(). due(): whether it should get
+   * another set by now; renew(): works that out, where a server that stays as it was keeps its address. as: the form, where it is not the harness's usual one.
+   */
+  forSession(harness,{environmentId=null,elsewhere=null,taken=[],as=harness}={}){
+    const target={environmentId,elsewhere},open=new Map(),given={harness};
+    const end=id=>{open.get(id)?.made.close();open.delete(id)};
+    given.renew=()=>{
+      const {servers,without,print}=this.standing(harness,target),now=new Map(servers.map(server=>[server.id,server.kind==="web"?server.name:JSON.stringify(server)]));
+      for(const [id,{print:was}] of open)if(now.get(id)!==was)end(id);
+      const address=id=>{if(!open.has(id))open.set(id,{print:now.get(id),made:this.addresses.issue(id)});return open.get(id).made.url};
+      return Object.assign(given,{servers:handed(servers,as,{address,taken,there:environmentId!==null}),without,print});
+    };
+    given.due=()=>{const {print,without}=this.standing(harness,target);given.without=without;return print!==given.print};
+    given.close=()=>{given.closed=true;for(const id of [...open.keys()])end(id)};
+    return given.renew();
+  }
+  /** What a thread goes without, as its last message found it: each server with its reason, and whether a message before that one went without it for that already. */
+  withoutOf(threadId){return this.state.threadMeta(threadId)?.goesWithout??[]}
+  /** A message of the thread goes without these. Answers those its turn has to say, the ones that are new or have another reason, and tells the windows (WIRE-CONNECT-01). */
+  goesWithout(threadId,without){
+    const before=this.withoutOf(threadId),now=without.map(({server,id,why,facts})=>({server,id,why,facts,own:null,told:before.some(held=>held.id===id&&held.why===why)}));
+    if(JSON.stringify(now)!==JSON.stringify(before)){this.state.updateThreadMeta(threadId,{goesWithout:now});this.tell({threadId,without:now})}
+    return now.filter(({told})=>!told);
+  }
   /** Text without the secrets of the person's servers, for what one of them printed. */
   cover(text){
     let shown=String(text??"");
@@ -145,5 +179,5 @@ export class Connections{
       throw error;
     }
   }
-  close(){this.#closed=true;this.#asking.clear()}
+  close(){this.#closed=true;this.#asking.clear();this.addresses.close()}
 }

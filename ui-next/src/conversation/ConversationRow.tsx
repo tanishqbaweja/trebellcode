@@ -35,7 +35,7 @@ import { CopyButton } from "./CopyButton";
 import { StepPictures } from "./StepPictures";
 import { pressOnce } from "../press/press-once";
 import { isContextItem, isNoticeItem, isSegmentItem, isSessionHandoffItem, isTextItem, isUserMessageItem } from "../protocol/wire";
-import type { StepPicture, SubmitDraft, SupersededMark, UserMessageItem } from "../protocol/wire";
+import type { NoticeItem, StepPicture, SubmitDraft, SupersededMark, UserMessageItem } from "../protocol/wire";
 import { RequestView } from "../requests/RequestView";
 import type { RequestRow } from "../requests/rows";
 import type { ItemRecord, SendRecord } from "../store/records";
@@ -1104,6 +1104,24 @@ function HarnessWords({ tone, words }: { readonly tone: "info" | "warning"; read
   );
 }
 
+const WITHOUT = {
+  "signed-out": "conv.without.signedOut", "not-set": "conv.without.notSet", "asks-key": "conv.without.asksKey", failed: "conv.without.failed",
+  elsewhere: "conv.without.elsewhere", "not-taken": "conv.without.notTaken",
+} as const;
+/** One of the person's servers the turn went without, and why (CONNECT-REACH-01), with what it said where it did not start. */
+function WithoutLine({ gone: { server, why, facts } }: { readonly gone: NonNullable<NoticeItem["without"]> }) {
+  const names = facts.names ?? [];
+  return (
+    <div className={`${styles.lane} ${styles.error}`} data-tb="turn.notice" data-tb-kind="server" data-tb-tone="warning" data-tb-server={server} data-tb-why={why}>
+      <WarningIcon className={`${styles.mark} ${styles.warningMark}`} role="img" aria-label={t("conv.notice.warning")} focusable="false" />
+      <p className={styles.errorText} dir="auto">
+        {t(WITHOUT[why], { server, names: names.join(", "), count: names.length, address: facts.address ?? "", harness: facts.harness ?? "" })}
+        {facts.said && <> <span data-tb-data="">{facts.said}</span></>}
+      </p>
+    </div>
+  );
+}
+
 /** What the harness said after the last turn, as its host that ended by itself, and what the next message does. */
 function HostNoteRowView({ row }: { readonly row: HostNoteRow }) {
   useDraw(row.key);
@@ -1125,7 +1143,7 @@ function NoticeRowView({ row }: { readonly row: NoticeRow }) {
       </div>
     );
   }
-  if (item && isNoticeItem(item)) return <div className={styles.row} {...itemHooks(row, item, "notice")}><HarnessWords tone={item.tone} words={item.title} /></div>;
+  if (item && isNoticeItem(item)) return <div className={styles.row} {...itemHooks(row, item, "notice")}>{item.without ? <WithoutLine gone={item.without} /> : <HarnessWords tone={item.tone} words={item.title} />}</div>;
   const title = item && isSessionHandoffItem(item) ? item.title : "";
   return (
     <div className={styles.row} {...itemHooks(row, item, item?.type ?? "sessionHandoff")}>

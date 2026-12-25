@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { contextRoom, fileChangeEntry, timelineItem } from "./items.mjs";
+import { threadWithout } from "./connections.mjs";
 import { sendOnItsWay, startup } from "./submit.mjs";
 
 // Threads and turns in the timeline shape (WIRE-SHAPE-01), the turn's phases (WIRE-PHASE-01, WIRE-PHASE-02) and the reads that answer
@@ -150,6 +151,8 @@ export const resumeResult=z.object({
   liveTurn:liveTurn.optional(),
   // Absent when no message is on its way to the thread before its turn (WIRE-SUBMIT-06).
   sending:sendOnItsWay.optional(),
+  // Which of the person's servers the thread goes without now, for a window with connections (WIRE-CONNECT-01).
+  without:z.array(threadWithout).optional(),
 });
 export const turnsListParams=z.object({
   threadId:id,limit:z.int().positive().optional(),cursor:cursor.optional(),

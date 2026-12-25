@@ -49,6 +49,7 @@ import { createRemoteContextIo } from "./context-engine.mjs";
 import { withWorkingContext } from "./working-context-envelope.mjs";
 import { createClaudeRepositoryMcp } from "./claude-repository-tools.mjs";
 import { mergeAcpMcpServers, repositoryMcpProcessConfig } from "./repository-mcp-process.mjs";
+import { addressElsewhere, withoutItem } from "./session-servers.mjs";
 import { enrichGoal, goalAdditionalContext, goalBudgetGate, normalizeGoal } from "./goal-state.mjs";
 import { continuityAdditionalContext, continuityContextValue, continuitySnapshot, normalizeContinuityNotes } from "./continuity-state.mjs";
 import { verificationRepairAttempt, verificationRepairChainState, verificationRepairContext, verificationRepairPrompt, verificationRepairState } from "./verification-repair.mjs";
@@ -1023,7 +1024,12 @@ function tokenUsageOf(update){
 // send, ask, touch and turnEnded. Without one no window is given Codex.
 export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,nativeThreadTools={},prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null,codexHost=null,harnessTextSegments=[],harnessSends=[],windowsChanged=()=>{},threadOpened=()=>{},connections=null}={}){
   // The person's MCP servers as sessions take them: from their list, each variable in its place and those that lack one left out (CONNECT-KEYS-01).
-  const sessionServers=(pick,target)=>connections?pick(connections.sessionEntries(),{...target,whole:true}):pick(state?.settings?.().mcpServers||[],target);
+  // Trebell Native's servers, those of the list that it can use now, as its own client takes them.
+  const nativeServers=environmentId=>{
+    if(!connections)return nativeMcpServersForSession(state?.settings?.().mcpServers||[],{environmentId});
+    const held=new Set(connections.standing("native",{environmentId}).without.map(({id})=>id));
+    return nativeMcpServersForSession(connections.sessionEntries(),{environmentId,whole:true}).filter(({id})=>!held.has(id));
+  };
   const wss=new WebSocketServer({noServer:true});
   // Each change to sessions arms or stops the idle sweep below (armSessionSweep), as does a session the sweep comes to keep (keepSession).
   const sessions=new (class extends Map{set(key,value){super.set(key,value);armSessionSweep();return this}delete(key){const had=super.delete(key);if(had)armSessionSweep();return had}clear(){super.clear();armSessionSweep()}})();
@@ -1662,6 +1668,21 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(error?.message===APPROVAL_CUT_OFF)throw error;
     throw new Error("Not run: the approval card was not answered, so nothing was done. It is safe to try again.",{cause:error});
   }
+  // The addresses a session was given for the person's servers are good until it ends (CONNECT-REACH-01), whoever closes it.
+  function withGiven(session,given){
+    const close=session.close.bind(session);session.__given=given;
+    session.close=async(...how)=>{try{return await close(...how)}finally{given.close()}};return session;
+  }
+  // The person's servers a message goes without stand in its turn, each once for its reason. It is Trebell's own word: the harness has not begun.
+  function sayWithout(thread,turn,session){
+    if(!connections)return;
+    const {without}=session instanceof NativeAgentSession?connections.standing("native",{environmentId:sessionEnvironment(thread)}):session.__given??{};
+    for(const gone of without?connections.goesWithout(thread.id,without):[]){
+      const item=withoutItem(gone,runtimeHarnessLabel(thread.runtime));
+      if(threadStore.addItem(thread.id,turn.id,item))emit("item/completed",{threadId:thread.id,turnId:turn.id,item,completedAtMs:now()});
+    }
+  }
+  const alsoWithout=(context,threadId,answer)=>connections&&context?.hello?.features.has("connections")?{...answer,without:connections.withoutOf(threadId)}:answer;
   // A session the relay closes takes its thread's waiting approvals, questions and forms with it: they are answered as cancelled and
   // leave every window, so the next window to open is not asked them. They go
   // once the close has begun, so the harness already knows its turn is ending when their answers reach it.
@@ -1700,7 +1721,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(session instanceof NativeAgentSession&&session.__trebellWithout!==without&&!session.turnActive){await session.close().catch(()=>{});sessions.delete(thread.id);session=null}
     if(session instanceof NativeAgentSession){
       const environmentId=sessionEnvironment(thread);
-      const currentServers=sessionServers(nativeMcpServersForSession,{environmentId}),currentFingerprint=JSON.stringify(currentServers);
+      const currentServers=nativeServers(environmentId),currentFingerprint=JSON.stringify(currentServers);
       if(session.__trebellMcpFingerprint!==currentFingerprint&&!session.turnActive){
         await session.close().catch(()=>{});sessions.delete(thread.id);session=null;
         journal?.record?.({runtime:"native",provider:thread.providerMeta?.modelProvider||null,environmentId,threadId:thread.id,category:"mcp",name:"native.mcp.reloaded",status:"completed",data:{serverCount:currentServers.length}});
@@ -1713,6 +1734,11 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       const accessLevel=normalizePermissionMode(permissionMode||thread.providerMeta?.permissionProfile||"supervised");
       if(session.dead||(!session.busy&&session.needsRelaunch(accessLevel))){await session.close().catch(()=>{});sessions.delete(thread.id);session=null}
       else session.setPermissionMode(accessLevel);
+    }
+    // The person's servers may be others since it began. It takes them on its way where its harness can, and starts again for the message where not.
+    if(session?.__given&&!session.busy&&session.__given.due()){
+      if(session.takeServers)await session.takeServers(session.__given.renew().servers);
+      else{await session.close().catch(()=>{});sessions.delete(thread.id);session=null}
     }
     // One that began before a change its next message takes (closeRuntimeSessions) starts again for that message.
     if(session&&outdated.has(session)&&!session.busy){await session.close().catch(()=>{});sessions.delete(thread.id);session=null}
@@ -1753,7 +1779,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       }}));
       const repoIo=remoteIo?createRemoteContextIo({environments,environmentId,root:runtimeCwd}):null;
       const environmentProfile=environmentId&&environments?environments.get(environmentId):null;
-      const mcpServers=sessionServers(nativeMcpServersForSession,{environmentId});
+      const mcpServers=nativeServers(environmentId);
       const tools=[...platformTools];
       const exposeToolNamespaces=namespaces=>{
         for(const namespace of Array.isArray(namespaces)?namespaces:[]){
@@ -1931,12 +1957,16 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       sessions.set(thread.id,runtime);return runtime;
     }
     const projectless=Boolean(thread.providerMeta?.projectless),repositoryMcp=!projectless&&!remoteIo&&contextEngine?repositoryMcpProcessConfig({root:runtimeCwd,env:runtimeManager.env||process.env}):null;
-    const acpMcpServers=mergeAcpMcpServers(sessionServers(acpMcpServersForSession,{runtime:instance.kind,environmentId}),repositoryMcp);
-    const claudeMcpServers=sessionServers(claudeMcpServersForSession,{environmentId});
+    // OpenCode on another computer speaks the open protocol, as Cursor does.
+    const settled=state?.settings?.().mcpServers||[],overAcp=!["claude","opencode"].includes(instance.kind)||Boolean(remoteIo)&&instance.kind==="opencode",ownServers={};
     if(instance.kind==="claude"&&contextEngine){
       const repoIo=remoteIo?createRemoteContextIo({environments,environmentId,root:runtimeCwd}):null;
-      claudeMcpServers.trebell_repository=await createClaudeRepositoryMcp({contextEngine,root:runtimeCwd,io:repoIo,knowledgeService:repositoryKnowledge,environmentId,version});
+      ownServers.trebell_repository=await createClaudeRepositoryMcp({contextEngine,root:runtimeCwd,io:repoIo,knowledgeService:repositoryKnowledge,environmentId,version});
     }
+    // What a session gets of the person's servers and goes without (CONNECT-REACH-01), each in the form its harness takes.
+    const givenTo=()=>connections?.forSession(instance.kind,{environmentId,elsewhere:instance.kind==="opencode"&&!remoteIo?addressElsewhere(instance.serverUrl):null,...(overAcp&&instance.kind==="opencode"?{as:"acp"}:{})})??null;
+    const overAcpServers=given=>mergeAcpMcpServers(given?given.servers:acpMcpServersForSession(settled,{runtime:instance.kind,environmentId}),repositoryMcp);
+    const claudeServers=given=>({...(given?given.servers:claudeMcpServersForSession(settled,{environmentId})),...ownServers});
     // A Claude Code thread on this machine reads the files its earlier messages carried, and their extracted text, at every access level
     // as it reads a new message's (ClaudeAgentSession.addThread), also in a session that starts after a restart, a reopen or a fork. A
     // thread in a remote environment keeps its attachments on that host, inside its workspace.
@@ -1946,24 +1976,25 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const claudeElicitation=({serverName,params,sessionGrant=false,signal=null})=>context.serverRequest("mcpServer/elicitation/request",{
       ...params,threadId:thread.id,serverName,_meta:{trebell_source:"claude",...(sessionGrant?{persist:["session"]}:{})},
     },thread.id,signal);
-    const claudeSession=()=>{
-      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,onSent:id=>outside.sent(thread.id,id),capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),totals:state?.claudeTotals?.(thread.id)??null,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),onElicitation:claudeElicitation,mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
+    const claudeSession=given=>{
+      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,onSent:id=>outside.sent(thread.id,id),capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),totals:state?.claudeTotals?.(thread.id)??null,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),onElicitation:claudeElicitation,mcpServers:claudeServers(given),...(claudeSdk?{sdk:claudeSdk}:{})});
       if(!remoteIo)session.addThread(threadStore.get(thread.id)||thread,{home:documentHome});
       return session;
     };
-    const create=()=>instance.kind==="claude"
-      ?claudeSession()
+    const sessionWith=given=>instance.kind==="claude"
+      ?claudeSession(given)
       :instance.kind==="opencode"
       ?(remoteIo
-        ?new AcpAgentSession({...common,runtime:"opencode",command:runtimeManager.executable(instance),args:["acp"],spawnProcess,remoteIo,version,onElicitation:request=>context.elicitation(thread,request),mcpServers:acpMcpServers})
+        ?new AcpAgentSession({...common,runtime:"opencode",command:runtimeManager.executable(instance),args:["acp"],spawnProcess,remoteIo,version,onElicitation:request=>context.elicitation(thread,request),mcpServers:overAcpServers(given)})
         :(/(?:^|\s)v?2\./i.test(String(status.version||""))
-          ?new OpenCode2AgentSession({...common,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),version:status.version,command:runtimeManager.executable(instance),serverUrl:instance.serverUrl||null,repositoryMcp})
-          :new OpenCodeAgentSession({...common,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),command:runtimeManager.executable(instance),serverUrl:instance.serverUrl||null,repositoryMcp})))
+          ?new OpenCode2AgentSession({...common,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),version:status.version,command:runtimeManager.executable(instance),serverUrl:instance.serverUrl||null,repositoryMcp,servers:given?.servers??[]})
+          :new OpenCodeAgentSession({...common,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),command:runtimeManager.executable(instance),serverUrl:instance.serverUrl||null,repositoryMcp,servers:given?.servers??[]})))
       // Muse Code through Meta's SDK on a `muse serve` of Trebell's own, the thread's model and Thinking level resolved against the
       // list its status check read, with the MCP servers the ACP harnesses get and the report turns Muse starts itself as wake turns.
       :instance.kind==="muse"
-      ?new MuseAgentSession({...common,command:runtimeManager.executable(instance),modelCatalog:()=>runtimeManager.museModelCatalog?.(instance)||null,mcpServers:acpMcpServers,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context)})
-      :new AcpAgentSession({...common,runtime:instance.kind,command:runtimeManager.executable(instance),args:runtimeManager.acpArgs(instance,effectivePermissionMode,runtimeCwd,{version:status.version}),argsForPermission:mode=>runtimeManager.acpArgs(instance,mode,runtimeCwd,{version:status.version}),processCwd:instance.kind==="antigravity"&&!remoteIo?dirname(runtimeManager.executable(instance)):null,runTempRoot:instance.kind==="antigravity"&&!remoteIo?acpRuntimeTempRoot(runtimeManager.childEnv(instance),"antigravity"):null,attachmentsDir:instance.kind==="antigravity"&&!remoteIo?join(trebellHome(runtimeManager.env||process.env),"attachments"):null,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),spawnProcess,remoteIo,version,onElicitation:request=>context.elicitation(thread,request),mcpServers:acpMcpServers});
+      ?new MuseAgentSession({...common,command:runtimeManager.executable(instance),modelCatalog:()=>runtimeManager.museModelCatalog?.(instance)||null,mcpServers:overAcpServers(given),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context)})
+      :new AcpAgentSession({...common,runtime:instance.kind,command:runtimeManager.executable(instance),args:runtimeManager.acpArgs(instance,effectivePermissionMode,runtimeCwd,{version:status.version}),argsForPermission:mode=>runtimeManager.acpArgs(instance,mode,runtimeCwd,{version:status.version}),processCwd:instance.kind==="antigravity"&&!remoteIo?dirname(runtimeManager.executable(instance)):null,runTempRoot:instance.kind==="antigravity"&&!remoteIo?acpRuntimeTempRoot(runtimeManager.childEnv(instance),"antigravity"):null,attachmentsDir:instance.kind==="antigravity"&&!remoteIo?join(trebellHome(runtimeManager.env||process.env),"attachments"):null,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),spawnProcess,remoteIo,version,onElicitation:request=>context.elicitation(thread,request),mcpServers:overAcpServers(given)});
+    const create=()=>{const given=givenTo();return given?withGiven(sessionWith(given),given):sessionWith(null)};
     let runtime=create(),started,lost=null;
     // A Cursor thread runs in the Plan mode it last ran in until a turn names another (also after a restart).
     const prepare=()=>{if(runtime instanceof AcpAgentSession&&instance.kind==="cursor")runtime.setCollaborationMode((threadMetadata(thread.id)||thread)?.settings?.collaborationMode?.mode||"default")};
@@ -2632,6 +2663,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(!turn)throw new Error("Interrupted turn was not found");
     if(session instanceof NativeAgentSession)session.__liveTurnId=turn.id;
     session.__assistant="";session.__usage=null;emit("turn/started",{threadId:thread.id,turn});emit("thread/status/changed",{threadId:thread.id,status:{type:"active",activeFlags:[]}});
+    sayWithout(thread,turn,session);
     // A message the harness never took in (the turn's delivered) is sent again: asked to continue, the harness would go on from the
     // message before it. It goes as the thread keeps it, not quite as it was sent: its text with any secret in it redacted, the files
     // it went with and the thread's own context, but not the context the window sent with it. Nothing keeps that past a restart: the
@@ -3370,7 +3402,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     const reading=running&&timeline?turnUsage.get(String(thread.id))?.tokenUsage||tokenReadings.get(thread.id):null;
     if(reading)live.thread={...(live.thread||resumed.thread),tokenUsage:reading};
     const cost=context?.hello?.features.has("phases")?threadCosts?.of(thread.id):null;if(cost)live.thread={...(live.thread||resumed.thread),cost};
-    return {...resumed,...live,...(collaborationMode?.mode?{collaborationMode}:{}),...(liveText&&!readsSegments(context)?{trebellLiveReply:{turnId:turn.id,text:liveText}}:{}),...(liveTurn?{liveTurn}:{}),...(sending?{sending}:{})};
+    return alsoWithout(context,thread.id,{...resumed,...live,...(collaborationMode?.mode?{collaborationMode}:{}),...(liveText&&!readsSegments(context)?{trebellLiveReply:{turnId:turn.id,text:liveText}}:{}),...(liveTurn?{liveTurn}:{}),...(sending?{sending}:{})});
   }
   // internal: what only the server passes with a request it makes itself, never a window (the submit's, src/turn-submit.mjs): the
   // client id its message keeps (clientId), a turn whose requests go to the window that submitted it (submitted), a queued follow-up's
@@ -3382,7 +3414,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(!owners)throw Object.assign(new Error(`Unsupported external-agent RPC method: ${method}`),{code:-32601});
       const checked=threadViewParams.safeParse(params);if(checked.success&&owners.includes("claude"))await outsideLook(checked.data.threadId);
       const thread=checked.success?peekThread(checked.data.threadId):null;
-      if(!thread&&checked.success&&owners.includes("codex")&&codexOwns(checked.data.threadId))return codex.view(checked.data.threadId);
+      if(!thread&&checked.success&&owners.includes("codex")&&codexOwns(checked.data.threadId))return alsoWithout(context,checked.data.threadId,await codex.view(checked.data.threadId));
       if(!thread||!owners.includes(thread.runtime))throw Object.assign(new Error("This thread is not available to view."),{code:-32602});
       threadOpened(thread.id);
       return resumeSnapshot(context,thread,{excludeTurns:true});
@@ -4053,7 +4085,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       else if(runtimeSession instanceof ClaudeAgentSession)fork=await runtimeSession.fork();
       else{
         const init=runtimeSession.initializeResult?.agentCapabilities?.sessionCapabilities||{};if(init.fork==null)throw Object.assign(new Error(`${runtime} does not advertise session forking`),{code:-32601});
-        fork=await runtimeSession.client.forkSession({sessionId:source.providerSessionId,cwd:source.cwd,mcpServers:runtimeSession.mcpServers||[]});
+        fork=await runtimeSession.client.forkSession({sessionId:source.providerSessionId,cwd:source.cwd,mcpServers:runtimeSession.serversTaken?.()??[]});
       }
       const providerSessionId=fork.sessionId||fork.id;
       const providerMeta={...(source.providerMeta||{}),setup:fork};
@@ -4194,6 +4226,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // after the next turn starts and after a reload. The window put the packet on the thread before it sent the message.
       const contextItem=trebellContextItem(params.additionalContext,state?.threadMeta?.(thread.id)?.trebellContext);
       if(contextItem&&threadStore.addItem(thread.id,turn.id,contextItem))emit("item/completed",{threadId:thread.id,turnId:turn.id,item:contextItem,completedAtMs:now()});
+      sayWithout(thread,turn,session);
       // A fresh session that took over a lost conversation is handed the thread's earlier messages (the turn's own goes as the request).
       const input=params.input||[],durable=await withDurableContext(thread.id,params.additionalContext||{},textOfInput(input)),pending=pendingHistoryHandoff(thread.id,turn.id,{excludeTurnId:turn.id});
       const prompt=await contextualAgentPrompt(input,{...durable,...pending?.context},{parts:messageParts});

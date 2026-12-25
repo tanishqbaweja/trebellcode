@@ -25,6 +25,8 @@ import { createReleaseCheck } from "./release-notes.mjs";
 import { settingsSources } from "./settings-sources.mjs";
 import { createTurnTools, threadStartWithout } from "./tool-switches.mjs";
 import { Connections } from "./connection-service.mjs";
+import { isMcpAddress } from "./mcp-address.mjs";
+import { withoutWords } from "./session-servers.mjs";
 import { NEW_SETTINGS, SettingRefused } from "./new-settings.mjs";
 import { scopedRefusal, stateFileUnreadableMessage, TrebellStateStore } from "./trebell-state.mjs";
 import { CheckpointService } from "./checkpoint-service.mjs";
@@ -1311,7 +1313,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   // The slow actions the server runs, which each window that asked for jobs is told of (SETTINGS-JOB-01, WIRE-JOB-01).
   const jobs=new Jobs({env,changed:job=>agentRelay?.tell("jobs","trebell/job/changed",{job})});
   // The person's MCP servers, one list for every harness, which each window that asked for connections is told of (CONNECT-SERVERS-01, WIRE-CONNECT-01).
-  const agentServers=new Connections({state,env,fetchFn,version:TREBELL_VERSION,tell:params=>agentRelay?.tell("connections","trebell/connection/changed",params),log:message=>says("connections",message),
+  // base: where this server answers a harness of this computer.
+  const agentServers=new Connections({state,env,fetchFn,version:TREBELL_VERSION,base:()=>`http://${["0.0.0.0","::"].includes(host)?"127.0.0.1":host.includes(":")?`[${host}]`:host}:${server.address()?.port??port}`,tell:params=>agentRelay?.tell("connections","trebell/connection/changed",params),log:message=>says("connections",message),
     baseEnv:()=>{const native=agentRuntimes.instances().find(({kind})=>kind==="native");return native?agentRuntimes.childEnv(native):{}}});
   const cleanupLogs=[];
   const worktreeCleanup=new WorktreeCleanupService({state,environments,getUsage:worktreeUsage,log:message=>{cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
@@ -1387,7 +1390,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const started=await startAppServer({appPort:targetPort,env,mock,environments,environmentId,runtimeInstance:instance,runtimeEnvironmentNames:agentRuntimes.childEnvironmentKeys(instance),command,homeConfig:agentRuntimes.codexHomeConfig(instance),beforeSpawn:()=>agentRuntimes.codexApiKeyLogin(instance,{command})});
         started.poolKey=key;started.ownerKey=ownerKey;started.runtimeInstanceId=instance.id;started.environmentId=environmentId||null;started.continuationKey=agentRuntimes.continuationKey(instance);
         codexAppServers.set(key,started);
-        started.child?.once("exit",(code,signal)=>noteCodexAppServerExit(started,code,signal));
+        started.child?.once("exit",(code,signal)=>{for(const given of started.given??[])given.close();noteCodexAppServerExit(started,code,signal)});
         if(!mock){const ready=await waitForAppServer(started,targetPort,APP_SERVER_READY_MS*agentRuntimes.checkTime()).catch(()=>false);if(!ready&&!started.error)started.error=appServerStartError(started,instance.displayName||instance.id);if(ready)started.readyAt=Date.now()}
         if(started.error)started.failedAt=Date.now();
         return started;
@@ -1538,6 +1541,17 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     codexThreadReleases.set(id,releasing);
     try{return await releasing}finally{if(codexThreadReleases.get(id)===releasing)codexThreadReleases.delete(id)}
   }
+  // What Codex's threads get of the person's MCP servers (src/codex-threads.mjs, CONNECT-REACH-01). A thread keeps what Codex loaded it with for as long as
+  // its app-server lives, and so do the addresses it was given.
+  const codexServerOf=threadId=>codexAppServers.get(codexThreadServerKeys.get(String(threadId)));
+  const codexServers={
+    give:options=>agentServers.forSession("codex",options),
+    wanted:environmentId=>agentServers.standing("codex",{environmentId}).servers.length>0,
+    has:threadId=>codexServerOf(threadId)?.threads?.has(String(threadId))===true,
+    keep(threadId,given){const held=codexServerOf(threadId);if(held?.child&&!childEnded(held.child))(held.given??=[]).push(given);else given.close()},
+    letGo:threadId=>releaseCodexThreadServer(threadId),
+    goesWithout:(threadId,without)=>agentServers.goesWithout(threadId,without).map(({own:_own,told:_told,...gone})=>({title:withoutWords(gone,{harness:"Codex"}),without:gone})),
+  };
   // A thread's app-server serves other threads too: a task delegated from the thread, and the subagents Codex starts, run in it. A
   // release (the thread left, archived or deleted) stopped it whatever ran there, which ended the turns of those threads. It waits
   // while a turn of another thread runs on it (codexHeldReleases), and the end of the last such turn stops it (noteCodexTurnEnded).
@@ -2746,6 +2760,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const refused=requestGuard.refusal(req);
     if(refused)return refuseRequest(res,refused);
     const url=new URL(req.url || "/",`http://127.0.0.1:${port}`);
+    // A harness of this computer calls one of the person's servers here (CONNECT-REACH-01).
+    if(isMcpAddress(url.pathname))return agentServers.addresses.handle(req,res,url.pathname);
     // A browser that does not say where a page is (Sec-Fetch-Site, which the guard refuses another site's page by) still lets a page
     // on another site have it load any address as a script or a picture, which sends no Origin, and see whether it loaded and what a
     // script sets, and the workspace's raw address answers any file on the disk. Every API answer is for Trebell's own pages alone,
@@ -4657,6 +4673,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(message?.method==="thread/status/changed"&&params.threadId&&params.status&&params.status.type!=="active")noteCodexTurnEnded(params.threadId);
       if(message?.method==="hook/completed")noteCodexHookStop(params);
       if(message?.method==="thread/settings/updated"&&params.threadId)noteCodexSpeed(params.threadId,codexThreadSettings(params.threadId,params)?.serviceTier);
+      if(["thread/start","thread/resume"].includes(route?.requestMethod)&&message?.result?.thread?.id){const has=codexAppServers.get(route.targetKey);if(has)(has.threads??=new Set()).add(String(message.result.thread.id))}
       if(["thread/start","thread/resume","thread/fork"].includes(route?.requestMethod)&&message?.result?.thread?.id&&Object.hasOwn(message.result,"serviceTier"))noteCodexSpeed(message.result.thread.id,message.result.serviceTier);
       if(message?.method==="model/rerouted"&&params.threadId&&params.turnId&&params.toModel){
         const key=codexTurnKey(params.threadId,params.turnId);codexReroutedTurns.delete(key);codexReroutedTurns.set(key,String(params.toModel));
@@ -4714,7 +4731,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       ended:threadId=>codexAppServerExits.get(threadId)?.message||null,loaded:threadId=>codexAppServers.has(codexThreadServerKeys.get(threadId)),
       switchProfile:setCodexThreadProfile,deleted:codexThreadDeleted,project:cwd=>hookProjectFor(cwd,null),profile:()=>codexInstance()?.id||null,atHand:()=>!appServer.idle&&!appServer.error,version:TREBELL_VERSION,env,
       documentTexts:async paths=>(await validateAttachmentsFor({paths},{checkReadable:true})).files,
-      busyWaitsMs,
+      servers:codexServers,busyWaitsMs,
       // As long as any other harness's idle session (src/agent-relay.mjs SESSION_IDLE_MS).
       idleMs:Number(env.TREBELL_AGENT_SESSION_IDLE_MS)>0?Number(env.TREBELL_AGENT_SESSION_IDLE_MS):undefined,sweepMs:Number(env.TREBELL_AGENT_SESSION_SWEEP_MS)>0?Number(env.TREBELL_AGENT_SESSION_SWEEP_MS):undefined,
       log:message=>{relayLog.push({at:Date.now(),stream:"Codex threads",text:safeLogText(String(message)+"\n")});if(relayLog.length>250)relayLog.splice(0,relayLog.length-250)},

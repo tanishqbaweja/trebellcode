@@ -132,7 +132,16 @@ export const contextItem=z.object({type:z.literal("context"),id:itemId,title:z.s
 export const contextRoom=z.object({before:z.number().positive(),after:z.number().positive().optional(),window:z.number().positive().optional()});
 export const contextCompactionItem=z.object({type:z.literal("contextCompaction"),id:itemId,startedAtMs,status:toolStatus.optional(),context:contextRoom.optional(),reason:z.string().optional()});
 // What a harness itself tells the person in the turn (timelineItem in src/timeline-items.mjs): a warning holds their message or turn up.
-export const noticeItem=z.object({type:z.literal("notice"),id:itemId,title:z.string(),tone:z.enum(["info","warning"])});
+// One of the person's MCP servers a thread goes without (CONNECT-REACH-01): its name, its id in their list, and why. facts: what the sentence of that
+// reason names, the variables that are not set, the address, the harness, or what the server said.
+const withoutWhy=z.enum(["signed-out","not-set","asks-key","failed","elsewhere","not-taken"]);
+export const WITHOUT_WHYS=Object.freeze(withoutWhy.options);
+export const goneWithout=z.strictObject({
+  server:z.string().min(1),id:z.string().min(1).nullable(),why:withoutWhy,
+  facts:z.strictObject({names:z.array(z.string()).optional(),address:z.string().optional(),harness:z.string().optional(),said:z.string().optional()}),
+});
+// without: which of the person's MCP servers the turn went without, and why (CONNECT-REACH-01), from which the window writes its own words.
+export const noticeItem=z.object({type:z.literal("notice"),id:itemId,title:z.string(),tone:z.enum(["info","warning"]),without:goneWithout.optional()});
 // What an agent asked the person in the turn and what they answered (askedQuestions in src/asked-questions.mjs), each question with the
 // choices picked and the others, the person's own words and the names of their files. A secret answer is only said to have been given.
 // note: why the answer did not reach the agent.

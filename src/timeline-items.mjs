@@ -38,7 +38,8 @@ export function timelineItem(item){
   if(!item||typeof item!=="object")return item;
   // A question an agent asked the person, stored with their answer on the harness's own call for it or as an item of its own.
   if(item.asked)return questionItem(item);
-  if(isNoticeItem(item))return {type:"notice",id:item.id,title:String(item.tool||""),tone:noticeTone(item)};
+  // A server the turn went without says which and why, from which the window writes its own words (CONNECT-REACH-01).
+  if(isNoticeItem(item)){const without=item.rawOutput?.without;return {type:"notice",id:item.id,title:String(item.tool||""),tone:noticeTone(item),...(without?{without}:{})}}
   if(!isStoredList(item))return stepCall(withChanges(withCommand(item)));
   if(item.status!=="failed")return null;
   return stepCall({type:"dynamicToolCall",id:item.id,namespace:"agent",tool:"TodoWrite",arguments:item.rawInput,status:"failed",contentItems:null,success:false,rawOutput:item.rawOutput});

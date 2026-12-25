@@ -644,7 +644,7 @@ export class AcpAgentSession{
     this.permissionMode=normalizePermissionMode(permissionMode);this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;this.onElicitation=onElicitation;this.onWakeTurn=onWakeTurn;this.version=version;
     this.argsForPermission=typeof argsForPermission==="function"?argsForPermission:null;this.runTempRoot=runTempRoot||null;
     this.spawnProcess=spawnProcess;this.remoteIo=remoteIo;this.processCwd=processCwd?resolve(processCwd):null;
-    this.mcpServers=Array.isArray(mcpServers)?mcpServers.map(server=>({...server,args:[...(server.args||[])],env:(server.env||[]).map(item=>({...item}))})):[];
+    this.mcpServers=Array.isArray(mcpServers)?mcpServers.map(server=>server.url?{...server}:{...server,args:[...(server.args||[])],env:(server.env||[]).map(item=>({...item}))}):[];
     this.client=null;this.sessionId=null;this.initializeResult=null;this.sessionSetup=null;this.model=null;
     // Whether the harness still has Trebell's runtime notes, and the model they named; compactions counts the compactions it finished,
     // so a prompt that one overtook does not count its notes as kept.
@@ -744,9 +744,14 @@ export class AcpAgentSession{
     }
   }
 
+  /** The servers of the session as this harness takes them: a web service by its address where it says that it takes one, and else behind the small program. */
+  serversTaken(){
+    const web=this.initializeResult?.agentCapabilities?.mcpCapabilities?.http===true;
+    return this.mcpServers.flatMap(({otherwise,...server})=>server.url===undefined||web?[server]:otherwise?[otherwise]:[]);
+  }
   async #create(client,onStartup){
     onStartup?.("create");
-    const setup=await client.createSession({cwd:this.cwd,mcpServers:this.mcpServers,additionalDirectories:this.#additionalDirectories()});
+    const setup=await client.createSession({cwd:this.cwd,mcpServers:this.serversTaken(),additionalDirectories:this.#additionalDirectories()});
     this.sessionId=text(setup?.sessionId)||null;
     if(!this.sessionId)throw new Error(`${this.label} did not create a session`);
     return setup;
@@ -789,8 +794,8 @@ export class AcpAgentSession{
     try{
       const additionalDirectories=this.#additionalDirectories();
       return method==="resume"
-        ?await client.resumeSession({sessionId,cwd:this.cwd,mcpServers:this.mcpServers,additionalDirectories})
-        :await client.loadSession({sessionId,cwd:this.cwd,mcpServers:this.mcpServers,additionalDirectories});
+        ?await client.resumeSession({sessionId,cwd:this.cwd,mcpServers:this.serversTaken(),additionalDirectories})
+        :await client.loadSession({sessionId,cwd:this.cwd,mcpServers:this.serversTaken(),additionalDirectories});
     }catch(error){
       const message=`${this.label} could not resume this conversation: ${error?.message||error}`;
       if(error?.code===ACP_AUTH_REQUIRED||client.closed)throw Object.assign(new Error(message),{code:error?.code,cause:error});

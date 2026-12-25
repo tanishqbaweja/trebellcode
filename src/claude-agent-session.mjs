@@ -1190,6 +1190,9 @@ export class ClaudeAgentSession{
     if(!this.sdk)await this.#loadSdk();
     // Another model, effort or speed goes to the process that runs; anything else of its launch policy opens a new one below.
     if(this.live&&!this.live.closed&&onlyTold(this.live.key,this.#queryKey()))await this.#tell(this.live);
+    // So do other servers of the person's. One that does not answer is let go for a new one, unless work runs in it that this would end.
+    if(this.serversDue&&this.live&&!this.live.closed&&!await this.#sendMcpServers(this.live,{changed:true})&&!this.live?.backgroundTasks.size)await this.#closeLive(this.live);
+    this.serversDue=false;
     const key=this.#queryKey(),live=this.live;
     if(live&&!live.closed&&live.key===key){
       // Claude can switch itself to Plan (EnterPlanMode, a denied ExitPlanMode): a process left there goes back to the mode it opened
@@ -1341,13 +1344,20 @@ export class ClaudeAgentSession{
     const name=Object.keys(this.env||{}).find(key=>key.toUpperCase()===MCP_TIMEOUT_VARIABLE),own=name===undefined?MCP_START_MS:Number(this.env[name]);
     return Number.isFinite(own)&&own>0?own:30_000;
   }
+  /**
+   * The person's servers are others than when the session began (CONNECT-REACH-01). The Claude Code that runs takes them with the next message, whose turn
+   * then says which of them did not start, and nothing starts anew. Trebell's own stay.
+   */
+  takeServers(servers){
+    this.mcpServers={...servers,...Object.fromEntries(Object.entries(this.mcpServers).filter(([,server])=>isOwnServer(server)))};this.serversDue=true;
+  }
   // Gives the running Claude Code the thread's MCP servers, Trebell's in-process ones among them, before its first prompt, so their
   // tools are there when the turn starts. The whole map goes each time, as setMcpServers replaces the set Claude Code has. Settles true
   // once Claude Code answers, whose turn names the servers it goes on without, or once its process ended first; false when neither came in
   // time (mcpBoundMs).
-  #sendMcpServers(live,{ownServers=false}={}){
+  #sendMcpServers(live,{ownServers=false,changed=false}={}){
     const servers=Object.fromEntries(Object.entries(this.mcpServers).filter(([,server])=>!ownServers||isOwnServer(server))),startMs=this.#serverStartMs();
-    if(Object.keys(servers).length===0)return Promise.resolve(true);
+    if(Object.keys(servers).length===0&&!changed)return Promise.resolve(true);
     const theirs=Object.keys(servers).filter(name=>!isOwnServer(servers[name]));
     const naming=theirs.length?setTimeout(()=>this.#emit({sessionUpdate:"startup",startup:"servers",servers:theirs}),MCP_SAID_MS):null;naming?.unref?.();
     return new Promise(settle=>{
