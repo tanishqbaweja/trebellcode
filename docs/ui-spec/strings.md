@@ -5572,7 +5572,7 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `pull.projectMayChange` | The project may add commits | A switch of one's own from a fork |
 | `pull.failed.edit` | Could not change {pull}. | Before the reason |
 | `pull.failed.labels` | Could not change the labels. | The same |
-| `pull.labels.none` | This repository has no labels. | The list that Labels opens |
+| `pull.labels.none` | {repository} has no labels yet. | The list that Labels opens |
 | `pull.noProject` | No project here has this repository. | Why Try it, a new thread on its branch and a tour are off |
 | `pull.noProject.clone` | Clone it | Its button |
 
