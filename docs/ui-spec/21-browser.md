@@ -479,7 +479,7 @@ Lines in this chapter's data and sources lines are as of `e903109f`.
   trebellDesktop.pages.tryOn("pg-12",214,{"font-size":"18px"})  → {"was":{"font-size":"14px"},"picture":"…"}       {} takes all of it back
   ```
 
-  `box` is in the page's own pixels, from the corner of the view. `more` is true where the view has over 5,000 parts, of which the smallest are left out. What was pointed at is a chip of the kind `page` (COMPOSER-CHIP-01) with two files: a text (`POST /api/attachments/text`, `src/gui-server.mjs:3912-3922`) and a picture of the spot (`POST /api/attachments/blob`, `:3923-3939`). Its `from` is `{"page":"pg-12","address","title","where","ref","frame"}`. The text begins with the classic's lines, byte for byte, and goes on with what is new:
+  `box` is in the page's own pixels, from the corner of the view. `more` is true where the view has over 5,000 parts, of which the smallest are left out. What was pointed at is a chip of the kind `page` (COMPOSER-CHIP-01) with two files: a text (`POST /api/attachments/text`, `src/gui-server.mjs:3912-3922`) and a picture of the spot (`POST /api/attachments/blob`, `:3923-3939`). Its `from` is `{"page":"pg-12","address","title","where","ref","frame"}`. The text begins with the classic's lines, byte for byte (one without a value, `Href` here, ends in its colon and a space), and goes on with what is new:
 
   ```
   Browser element context
@@ -488,7 +488,7 @@ Lines in this chapter's data and sources lines are as of `e903109f`.
   Element ref: e7
   Tag: button
   Text: Save
-  Href: 
+  Href:
 
   Annotation: As wide as the field over it
 
