@@ -101,5 +101,4 @@ export const PROVIDERS_STRINGS = {
   "models.texts.noModel": "It does not offer {model}.",
   "models.texts.empty": "It answered with nothing.",
   "models.texts.notHere": "This takes a program on this computer, at an address such as {address}.",
-  "models.texts.address": "Address",
 } as const satisfies Readonly<Record<string, StringEntry>>;
