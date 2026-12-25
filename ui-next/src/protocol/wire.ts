@@ -72,6 +72,9 @@ export type ModelPrices = z.infer<typeof usage.modelPricesResult>;
 /** A slow action the server runs (SETTINGS-JOB-01). */
 export type Job = z.infer<typeof jobs.job>;
 export type HarnessUpdate = z.infer<typeof harnesses.harnessUpdate>;
+export type HarnessAccount = z.infer<typeof harnesses.harnessAccount>;
+export type SignInProvider = z.infer<typeof harnesses.signInProvider>;
+export type SignInWay = z.infer<typeof harnesses.signInWay>;
 
 export type SubmissionPhaseParams = z.infer<typeof submit.submissionPhase>;
 export type SubmissionFailedParams = z.infer<typeof submit.submissionFailed>;

@@ -1,3 +1,4 @@
+import { runsOn, type RunsOn } from "../../harness/account";
 import type { HarnessStatus } from "../../harness/status";
 import { stateWord, versionNumber, workWord } from "../../harness/words";
 import { harnessWords } from "../../sidebar/rows";
@@ -24,8 +25,6 @@ export interface RowShown {
   readonly runsOn: RunsOn | null;
   readonly action: Action | null;
 }
-/** What it runs on: words of the window's, or a name the harness gave. */
-export type RunsOn = { readonly words: string } | { readonly name: string };
 
 const MARKS: Readonly<Record<HarnessStatus["state"], Mark>> = {
   ready: "done", checking: "working", starting: "working", installing: "working", "signing-in": "working", off: "empty", "not-installed": "empty",
@@ -39,15 +38,6 @@ const ACTIONS: Readonly<Partial<Record<HarnessStatus["state"], Action>>> = {
   "key-refused": { does: "replaceKey", words: { id: "harnesses.replaceKey" } },
   "wrong-version": REFRESH, starting: REFRESH, "no-models": REFRESH, "not-answering": REFRESH,
 };
-
-function runsOnOf({ state, note, account, authenticated }: HarnessStatus): RunsOn | null {
-  if (note === "own-endpoint") return { words: t("harnesses.account.endpoint") };
-  const label = account?.label, providers = Number(account?.connectedProviders);
-  // A mail address is no name of what it runs on.
-  if (typeof label === "string" && label !== "" && !label.includes("@")) return { name: label };
-  if (providers > 0) return { words: t("harnesses.account.providers", { count: providers }) };
-  return state === "ready" && authenticated === true ? { words: t("harnesses.account.signedIn") } : null;
-}
 
 /** The one thing that helps, by the state alone. */
 function helps({ kind, state, work, install, update }: HarnessStatus, installWith: HarnessDefinition["installWith"]): Action | null {
@@ -68,7 +58,7 @@ export function rowOf(status: HarnessStatus, installWith?: HarnessDefinition["in
     words: stateWord(status),
     version: versionNumber(version),
     newer: updates || state === "installing" ? null : latest,
-    runsOn: runsOnOf(status),
+    runsOn: runsOn(status.account),
     action: updates ? { does: "update", words: { id: "action.update" } } : helps(status, installWith),
   };
 }

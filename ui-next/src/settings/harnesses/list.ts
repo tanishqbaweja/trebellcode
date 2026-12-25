@@ -16,11 +16,17 @@ export interface HarnessDefinition {
   readonly installCommand?: string | null;
   readonly installHost?: string | null;
   readonly installPage?: string | null;
+  /** How it signs in: to one account, or to one or more model providers. */
+  readonly signInWith?: "account" | "providers" | null;
+  /** It can sign in with a code to type in place of a page that comes back here. */
+  readonly signInCode?: boolean;
 }
 export interface HarnessProfile {
   readonly id: string;
   readonly kind: string;
   readonly displayName?: string | null;
+  /** The harness's own command to sign in, as it is typed in a terminal. */
+  readonly signInCommand?: string | null;
 }
 interface HarnessList {
   readonly state: "unread" | "failed" | "ready";

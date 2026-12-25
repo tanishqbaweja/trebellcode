@@ -9,7 +9,7 @@ import { useTrebell } from "../../store/store";
 import { t, type StringId } from "../../strings/strings";
 import { focusControl } from "../focus";
 import type { OwnControl } from "../parts";
-import { startJob, toJob } from "./actions";
+import { startJob, toJob, type NotTaken } from "./actions";
 import { jobKey, jobRuns, jobs, kindOf, showJob, type ShownKind } from "./jobs";
 import body from "../SettingsBody.module.css";
 import styles from "./Job.module.css";
@@ -69,32 +69,43 @@ function Clock({ from }: { readonly from: number }) {
   return ran < CLOCK_FROM_MS ? null : <span className={styles.figure} data-tb="job.clock" data-tb-clock={from} data-tb-data="">{clockText(ran)}</span>;
 }
 
-/** What a job waits for the person to do: a page to open again, a code to type on it, and a field for the code it gives. */
-function Needs({ job, needs }: { readonly job: Job; readonly needs: NonNullable<Job["needs"]> }) {
+/** The words of a job that waits, with the code that is to be typed set apart in them, so that it reads at a glance. */
+function CodeToType({ code }: { readonly code: string }) {
+  const [before, after] = t("settings.job.type", { code: "\n" }).split("\n");
+  return <span className={styles.show}><span data-tb="job.show">{before}<strong className={styles.code} data-tb-data="">{code}</strong>{after}</span><CopyButton text={code} name={t("action.copy")} hook="job.copy" /></span>;
+}
+/** What a job waits for the person to do: a page to open again, a code to type on it, and a field for the code it gives or for the address the browser ended on. */
+function Needs({ job, needs, refuses, beside }: { readonly job: Job; readonly needs: NonNullable<Job["needs"]>; readonly refuses?: Refuses | undefined; readonly beside?: ReactNode }) {
   const part = useHandsOn<HTMLSpanElement>();
   const name = useId();
   const [code, setCode] = useState("");
   const [sent, setSent] = useState("");
+  const [not, setNot] = useState<NotTaken | null>(null);
   const ready = code.trim() !== "" && code !== sent;
   return (
     <span ref={part} className={styles.needs}>
+      {needs.show !== null && <CodeToType code={needs.show} />}
       {needs.open !== null && <a href={needs.open} target="_blank" rel="noreferrer" className={body.link} data-tb="job.open">{t("settings.job.openAgain")}</a>}
-      {needs.show !== null && <span className={styles.show}><span data-tb="job.show">{t("settings.job.type", { code: needs.show })}</span><CopyButton text={needs.show} name={t("action.copy")} hook="job.copy" /></span>}
+      {beside}
       {needs.paste && (
         <form className={body.field} onSubmit={event => {
           event.preventDefault();
           if (!ready) return;
           setSent(code);
-          void toJob(job.id, "answer", code.trim());
+          setNot(null);
+          void toJob(job.id, "answer", code.trim()).then(setNot);
         }}>
-          <label htmlFor={name}>{t("settings.job.code")}</label>
-          <input id={name} type="text" autoComplete="off" spellCheck={false} data-tb="job.code" value={code} onChange={event => setCode(event.currentTarget.value)} />
-          <button type="submit" className={styles.button} aria-disabled={!ready || undefined}>{t("settings.job.code.send")}</button>
+          <label htmlFor={name}>{t(needs.address ? "harnesses.signIn.address" : "settings.job.code")}</label>
+          <input id={name} type="text" autoComplete="off" spellCheck={false} data-tb="job.code" value={code} aria-invalid={not !== null || undefined} aria-describedby={not ? `${name}n` : undefined} onChange={event => setCode(event.currentTarget.value)} />
+          <button type="submit" className={styles.button} aria-disabled={!ready || undefined}>{t(needs.address ? "harnesses.signIn.address.send" : "settings.job.code.send")}</button>
+          {not && <p id={`${name}n`} role="alert" data-tb="job.notTaken" data-tb-code={not.code}>{refuses?.(not) ?? <span data-tb-data="">{not.words}</span>}</p>}
         </form>
       )}
     </span>
   );
 }
+/** Words of the window's own for an answer that a job does not take. */
+type Refuses = (not: NotTaken) => string | null;
 
 function Cancel({ id }: { readonly id: string }) {
   const part = useHandsOn<HTMLButtonElement>();
@@ -103,11 +114,14 @@ function Cancel({ id }: { readonly id: string }) {
 
 /**
  * How a job goes, and at its end what was done or why it failed. It stands under the row of its action.
- * done: what its result says. failed: words of the window's own for an error with a code, or nothing for the server's sentence.
+ * done: what its result says. failed: words of the window's own for an error with a code, or nothing for the server's sentence. refuses: the same for an answer
+ * it does not take. beside: what else a person can do while it waits for them.
  */
-export function JobLine({ kind, target = null, done, failed }: Which & {
+export function JobLine({ kind, target = null, done, failed, refuses, beside }: Which & {
   readonly done: (result: NonNullable<Job["result"]>) => ReactNode;
   readonly failed?: (error: NonNullable<Job["error"]>) => ReactNode;
+  readonly refuses?: Refuses;
+  readonly beside?: ReactNode;
 }) {
   const key = jobKey(kind, target);
   const job = useJob(key);
@@ -128,7 +142,7 @@ export function JobLine({ kind, target = null, done, failed }: Which & {
         <>
           {percent !== null && <span className={styles.figure} data-tb="job.percent" data-tb-data="">{formatPercent(percent)}</span>}
           <Clock from={job.startedAtMs} />
-          {needs && <Needs job={job} needs={needs} />}
+          {needs && <Needs job={job} needs={needs} refuses={refuses} beside={beside} />}
           {job.canCancel && <Cancel id={job.id} />}
         </>
       )}

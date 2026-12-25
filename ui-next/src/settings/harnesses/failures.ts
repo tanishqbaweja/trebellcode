@@ -5,6 +5,20 @@ import { t } from "../../strings/strings";
 type Why = Pick<NonNullable<Job["error"]>, "code" | "message" | "facts">;
 const MB = 1024 * 1024;
 
+/** Why a sign-in did not go through, in this window's words for the server's code (HARNESS-SIGNIN-01), and what the program itself said. */
+export function whyNotSignedIn({ code, message, facts }: Why, harness: string): { readonly words: string | null; readonly said: string | null } {
+  switch (code) {
+    case "not-finished": return { words: t("harnesses.signIn.notFinished", { count: Number(facts?.["minutes"]) }), said: null };
+    case "no-page": return { words: t("harnesses.signIn.noPage", { harness }), said: null };
+    case "no-plan": return { words: t("harnesses.signIn.noPlan", { harness }), said: message };
+    case "no-start": return { words: t("harnesses.signIn.noStart", { harness }), said: message };
+    case "cannot-start": return { words: t("harnesses.why.cannotStart", { harness }), said: message };
+    case "no-folder": return { words: t("harnesses.why.noFolder"), said: null };
+    case "no-ipv6": return { words: t("harnesses.why.noIpv6"), said: null };
+    default: return { words: null, said: message };
+  }
+}
+
 /**
  * Why installing, updating or removing a harness did not go through, in this window's words for the server's code (HARNESS-INSTALL-01, HARNESS-UPDATE-01),
  * and what the program or the tool said, where the words leave that open or there are none.

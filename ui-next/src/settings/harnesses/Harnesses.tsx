@@ -22,12 +22,14 @@ import { settingsValues, useSettings } from "../values";
 import { InstallWay, Newer, ProgramLine, ProgramMore, startProgram, useProgramJob } from "./install";
 import { useKeepsKeyboard } from "./keeps-keyboard";
 import { checkHarness, harnessList, readHarnesses, type HarnessDefinition, type HarnessProfile } from "./list";
+import { Providers } from "./providers";
 import { rowOf, rowOfAll, speaksFor, type Action, type Mark, type RowShown } from "./row";
+import { Account, InTerminal, SignInLine, useSignIn, useSignInJob } from "./sign-in";
 import body from "../SettingsBody.module.css";
 import styles from "./Harnesses.module.css";
 
 // The harnesses (HARNESS-LIST-01): one row for each, always in the same order, which opens in its place. Every state comes from the server
-// and shows as it changes. Installing and updating them is install.tsx's. Signing in to one still happens in the classic UI, where that button leads.
+// and shows as it changes. Installing and updating them is install.tsx's, signing in and the account sign-in.tsx's, and OpenCode's providers are in providers.tsx.
 
 const DRAWN: Readonly<Record<Mark, string>> = { done: "finished", working: "working", failed: "failed", needs: "approval", empty: "none" };
 function StateMark({ mark }: { readonly mark: Mark }) {
@@ -36,7 +38,7 @@ function StateMark({ mark }: { readonly mark: Mark }) {
 }
 
 /** What a button says from its press until the server says how it goes. */
-const PRESSED: Readonly<Partial<Record<Action["does"], StringId>>> = { refresh: "action.refresh.doing", install: "action.install.doing", update: "action.update.doing", version: "action.update.doing" };
+const PRESSED: Readonly<Partial<Record<Action["does"], StringId>>> = { refresh: "action.refresh.doing", install: "action.install.doing", update: "action.update.doing", version: "action.update.doing", signIn: "action.signIn.doing" };
 /** What a press runs, for its tooltip: the row says it too once it is open. */
 function runs({ does, busy }: Action, { installCommand, installHost }: HarnessDefinition, { kind, update }: HarnessStatus): string | null {
   if (busy) return null;
@@ -45,8 +47,13 @@ function runs({ does, busy }: Action, { installCommand, installHost }: HarnessDe
   return does === "install" && installHost ? t("harnesses.install.gets", { harness: harnessWords(kind), host: installHost }) : null;
 }
 
+/** What Sign in does in the row it stands in. */
+interface SignsIn {
+  readonly start: () => void;
+  readonly busy: boolean;
+}
 /** Presses the one thing a row offers. A refresh asks this harness alone. */
-function MainAction({ action, definition, status, name }: { readonly action: Action | null; readonly definition: HarnessDefinition; readonly status: HarnessStatus; readonly name: string }) {
+function MainAction({ action, definition, status, name, signIn }: { readonly action: Action | null; readonly definition: HarnessDefinition; readonly status: HarnessStatus; readonly name: string; readonly signIn: SignsIn }) {
   const [asking, setAsking] = useState(false);
   const says = action && !asking ? runs(action, definition, status) : null;
   const tip = useTooltip(() => <TipLine>{says}</TipLine>);
@@ -54,10 +61,11 @@ function MainAction({ action, definition, status, name }: { readonly action: Act
   const { does, words } = action;
   const looks = { className: styles.main, "data-tb": "harness.main", "data-tb-action": does, "aria-describedby": name };
   if (does === "page") return <a {...looks} href={definition.installPage ?? undefined} target="_blank" rel="noreferrer">{t(words.id, words.values)}</a>;
-  const pressed = asking || (does === "refresh" && status.checking), busy = pressed || action.busy === true;
+  const pressed = asking || (does === "refresh" && status.checking) || (does === "signIn" && signIn.busy), busy = pressed || action.busy === true;
   const press = (): void => {
     if (busy) return;
     if (does === "provider") return openSettings("models.provider");
+    if (does === "signIn") return signIn.start();
     if (does !== "refresh" && does !== "install" && does !== "update" && does !== "version") return openClassic();
     setAsking(true);
     void (does === "refresh" ? checkHarness(status.id) : startProgram(status, does === "install" ? "harness.install" : "harness.update", does === "version" ? (status.install ?? undefined) : undefined)).finally(() => setAsking(false));
@@ -107,23 +115,60 @@ function Facts({ row, provider }: { readonly row: RowShown; readonly provider: s
   );
 }
 
+/** A profile of a harness, with the slow actions whose end an earlier look at the section said. */
+interface OfProfile {
+  readonly definition: HarnessDefinition;
+  readonly status: HarnessStatus;
+  readonly profile: HarnessProfile;
+  readonly harness: string;
+  readonly told: ReadonlySet<string>;
+}
+/** Sign in of a profile: it starts at once, or shows what OpenCode can be connected to. */
+function useSignsIn({ definition, status, harness }: Omit<OfProfile, "told" | "profile">, onOpen?: () => void) {
+  const [listed, setListed] = useState(false);
+  const { start, busy, question } = useSignIn(status, harness);
+  const list = (): void => {
+    setListed(true);
+    onOpen?.();
+  };
+  return { listed, list, question, signIn: { busy, start: definition.signInWith === "providers" ? list : start } };
+}
+/** What a profile runs on and what can be done about it, in the opened row of a harness with one, else in the profile. */
+function RunsOnPart({ definition, status, profile, harness, told, listed, onList }: OfProfile & { readonly listed: boolean; readonly onList: () => void }) {
+  const job = useSignInJob(status), said = job !== null && (jobRuns(job) || (job.state === "failed" && !told.has(job.id)));
+  return (
+    <>
+      {definition.signInWith === "providers" ? <Providers status={status} harness={harness} told={told} listed={listed} onList={onList} /> : <Account status={status} harness={harness} />}
+      {/* The line of a sign-in has the command itself. */}
+      {(status.state === "signed-out" || status.note === "sign-in-unchecked") && !said && <InTerminal command={profile.signInCommand} />}
+    </>
+  );
+}
+
 /** One of a harness's several profiles, which has a state and a next step of its own. */
-function ProfileLine({ definition, status, profile, harness }: { readonly definition: HarnessDefinition; readonly status: HarnessStatus; readonly profile: HarnessProfile; readonly harness: string }) {
+function ProfileLine({ definition, status, profile, harness, told }: OfProfile) {
   const label = useId();
   const row = rowOf(status, definition.installWith);
+  const { listed, list, question, signIn } = useSignsIn({ definition, status, harness });
+  useSignInJob(status);
+  const part = useRef<HTMLLIElement>(null);
+  const onFocus = useKeepsKeyboard(() => part.current?.querySelector<HTMLElement>("button"));
   return (
-    <li data-tb="harness.profile" data-tb-profile={profile.id} data-tb-state={status.state} data-tb-why={status.why ?? undefined} data-tb-note={status.note ?? undefined}>
+    <li ref={part} onFocus={onFocus} data-tb="harness.profile" data-tb-profile={profile.id} data-tb-state={status.state} data-tb-why={status.why ?? undefined} data-tb-note={status.note ?? undefined}>
       <div className={styles.line}>
         <span className={styles.facts}>
           <StateMark mark={row.mark} />
           <span id={label} className={styles.name} data-tb-data="">{profile.displayName || profile.id}</span>
           <Facts row={row} provider={null} />
         </span>
-        <MainAction action={row.action} definition={definition} status={status} name={label} />
+        <MainAction action={row.action} definition={definition} status={status} name={label} signIn={signIn} />
+        {question}
       </div>
+      <SignInLine which={status} definition={definition} profile={profile} harness={harness} told={told} listed={listed} />
       <div className={styles.panel}>
         <About status={status} harness={harness} provider={null} />
         <Newer definition={definition} status={status} harness={harness} />
+        {status.state !== "off" && <RunsOnPart definition={definition} status={status} profile={profile} harness={harness} told={told} listed={listed} onList={list} />}
       </div>
     </li>
   );
@@ -142,7 +187,7 @@ function HarnessRow({ definition, profiles, statuses, opened, marked, told, onOp
   const { id, off, settings } = definition;
   const panel = useId();
   const provider = useStore(setup, state => state.providerName);
-  const first = speaksFor(statuses)!;
+  const first = speaksFor(statuses)!, profile = profiles.find(each => each.id === first.id)!;
   const status: HarnessStatus = off ? { ...first, state: "off", why: null, note: null } : first;
   const row = !off && statuses.length > 1 ? rowOfAll(statuses, definition.installWith) : rowOf(status, definition.installWith);
   // Trebell Native's row leads to its provider, whatever its state.
@@ -151,9 +196,11 @@ function HarnessRow({ definition, profiles, statuses, opened, marked, told, onOp
   // A harness that is switched off is asked about itself once somebody looks at it.
   const unasked = opened && off && first.checkedAtMs === null && !first.checking;
   useEffect(() => { if (unasked) void checkHarness(first.id); }, [unasked, first.id]);
+  const { listed, list, question, signIn } = useSignsIn({ definition, status: first, harness }, () => { if (!opened) onOpen(); });
   const own = SETTINGS.filter(setting => setting.of === id && settings.some(name => rowName(setting) === `harness.${name}`));
-  // The row is drawn anew with each change of the slow action that its line shows.
+  // The row is drawn anew with each change of the slow action that its lines show.
   useProgramJob(id);
+  useSignInJob(first);
   const one = off || statuses.length < 2;
   // What held the keyboard here and went leaves it to the row's button, else to the row.
   const part = useRef<HTMLLIElement>(null);
@@ -167,9 +214,11 @@ function HarnessRow({ definition, profiles, statuses, opened, marked, told, onOp
           <span id={`${panel}n`} className={styles.name}>{harness}</span>
           <Facts row={row} provider={calls} />
         </button>
-        <MainAction action={action} definition={definition} status={status} name={`${panel}n`} />
+        <MainAction action={action} definition={definition} status={status} name={`${panel}n`} signIn={signIn} />
+        {question}
       </div>
       {!native && <ProgramLine kind={id} harness={harness} told={told} />}
+      {one && !native && <SignInLine which={first} definition={definition} profile={profile} harness={harness} told={told} listed={opened && listed} />}
       {opened && (
         <div id={panel} className={styles.panel}>
           {native && calls !== null && <p>{t("harnesses.native.calls", { provider: calls })}</p>}
@@ -177,7 +226,8 @@ function HarnessRow({ definition, profiles, statuses, opened, marked, told, onOp
           {!native && <InstallWay definition={definition} status={status} harness={harness} />}
           {one && !off && !native && <Newer definition={definition} status={status} harness={harness} />}
           {own.map(setting => <SettingRow key={setting.id} setting={setting} marked={marked === rowName(setting)} />)}
-          {statuses.length > 1 && !off && <ul className={styles.profiles}>{statuses.map((each, at) => <ProfileLine key={each.id} definition={definition} status={each} profile={profiles[at]!} harness={harness} />)}</ul>}
+          {one && !off && !native && <RunsOnPart definition={definition} status={first} profile={profile} harness={harness} told={told} listed={listed} onList={list} />}
+          {statuses.length > 1 && !off && <ul className={styles.profiles}>{statuses.map((each, at) => <ProfileLine key={each.id} definition={definition} status={each} profile={profiles[at]!} harness={harness} told={told} />)}</ul>}
           {!native && <ProgramMore status={first} harness={harness} />}
         </div>
       )}

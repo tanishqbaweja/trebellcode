@@ -2105,8 +2105,10 @@ Installing, Updating, Removing and Signing in are the running forms of the actio
 | `harnesses.account.providers` | one: {count} provider; other: {count} providers | In place of a plan, for OpenCode |
 | `harnesses.account.organization` | {plan} at {organization} | A plan with its organisation |
 | `harnesses.otherAccount` | Use another account | Beside the account |
+| `harnesses.otherAccount.question` | Use another account in {harness}? | The question, while threads work on the account it has |
 | `harnesses.otherAccount.signsOut` | {harness} takes one account at a time, so this one is signed out first. | Under it, for a harness that will not sign in over an account |
 | `harnesses.signIn.address` | Address your browser ended on | The name of the field for Codex, when its page cannot come back to this computer |
+| `harnesses.signIn.address.send` | Send the address | Its button |
 | `harnesses.signIn.wrongAddress` | This is not the address the sign-in waits for. | Under it |
 | `harnesses.signIn.useCode` | Use a code instead | Codex's other way, while the page is waited for |
 | `harnesses.signIn.terminal` | In a terminal instead | Folded under the sign-in |
@@ -2115,6 +2117,7 @@ Installing, Updating, Removing and Signing in are the running forms of the actio
 | `harnesses.signIn.noPage` | {harness} gave no page and no code. | The same, `no-page` |
 | `harnesses.signIn.noPlan` | This account's plan does not include {harness}. | The same, `no-plan` |
 | `harnesses.signIn.noStart` | The sign-in went through, and {harness} could not start with it. | The same, `no-start` |
+| `harnesses.providers` | Model providers | What OpenCode is connected to, in place of the account, and the name of the list |
 | `harnesses.provider.reading` | Reading OpenCode's providers | OpenCode's row after Sign in, until they are listed |
 | `harnesses.provider.unread` | Could not read OpenCode's providers. | The same, followed by the reason and Retry |
 | `harnesses.provider.search` | Search providers | The field over OpenCode's providers |

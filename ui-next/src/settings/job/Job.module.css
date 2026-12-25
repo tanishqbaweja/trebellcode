@@ -57,3 +57,11 @@
   align-items: center;
   gap: var(--space-1);
 }
+
+/* A code to type on another page is read from here, so it stands out and keeps its groups together. */
+.code {
+  color: var(--text);
+  font: var(--fs-title) / var(--lh-ui) var(--font-mono);
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+}

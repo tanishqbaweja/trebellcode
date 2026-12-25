@@ -1,7 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import type { Job } from "../../protocol/wire";
 import { harnessWords } from "../../sidebar/rows";
-import { whyNot } from "../harnesses/failures";
+import { whyNot, whyNotSignedIn } from "../harnesses/failures";
 import type { Words } from "../table";
 import { askSettings } from "../values";
 import { failedJobs } from "./failed";
@@ -27,6 +27,15 @@ const ofHarness = (id: "harnesses.job.install" | "harnesses.job.update" | "harne
     return [words, said].filter(Boolean).join(" ");
   },
 });
+/** Signing in to a harness (HARNESS-SIGNIN-01). One that names a provider connects OpenCode to it. */
+const signIn: JobKind = {
+  name: target => ({ id: "settings.job.name.signIn", values: { name: harnessWords(harnessIn(target)) } }),
+  setting: target => `harnesses.${harnessIn(target)}`,
+  why: (error, target) => {
+    const { words, said } = whyNotSignedIn(error, harnessWords(harnessIn(target)));
+    return [words, said].filter(Boolean).join(" ");
+  },
+};
 /** The jobs this window can show. A chapter adds its own. */
 const JOB_KINDS = {
   "storage.clean": { name: () => ({ id: "settings.job.name.clean" }), setting: () => "storage.now" },
@@ -34,6 +43,7 @@ const JOB_KINDS = {
   "harness.install": ofHarness("harnesses.job.install"),
   "harness.update": ofHarness("harnesses.job.update"),
   "harness.remove": ofHarness("harnesses.job.remove"),
+  "harness.signIn": signIn,
 } as const satisfies Readonly<Record<string, JobKind>>;
 export type ShownKind = keyof typeof JOB_KINDS;
 /** What this window knows of a kind of job, or nothing of one it does not show. */

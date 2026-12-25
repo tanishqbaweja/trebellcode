@@ -1727,6 +1727,8 @@ export class AgentRuntimeManager{
   }
   /** Tells the windows that the models of a harness may be others now. */
   modelsChanged(instance){for(const listener of [...this.#modelListeners]){try{listener({runtime:instance.kind,instanceId:instance.id,environmentId:null})}catch{}}}
+  /** Asks a profile that nobody has asked yet, where it runs on this computer and is not switched off. */
+  async askOnce(instance){if(this.#here(undefined)&&this.#known.get(instance.id)?.profile!==JSON.stringify(instance))await this.#check(instance)}
   /** Asks one harness again, whether it is switched off or not, and answers with what is known of it then. */
   async checkAgain(instanceId){
     const instance=this.instances().find(item=>item.id===String(instanceId||""));if(!instance)throw new Error("Runtime profile was not found");

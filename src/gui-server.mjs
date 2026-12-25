@@ -2458,7 +2458,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     try{
       await client.connect();
       const account=await client.request("account/read",{}).catch(()=>null);
-      if(account?.requiresOpenaiAuth&&!account?.account)throw new Error("Codex is not authenticated. Run codex login or use Sign in from Agents & models.");
+      if(account?.requiresOpenaiAuth&&!account?.account)throw new Error("Codex has no account signed in. Sign in to Codex in Settings, then try again.");
       // The tier the person's own Codex config runs new threads at (config/read for no folder, so no project's layers), read beside
       // the model list: each model that lists it takes it as its default tier, which the Speed picker shows while
       // nothing is picked (withConfiguredCodexServiceTier). A Codex that cannot say within 3 s leaves the list as Codex gave it.
@@ -4203,7 +4203,11 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           const [payload,said]=await Promise.all([selectedModelsPayload(destination),Object.hasOwn(HARNESS_MODELS,harness)?agentRuntimes.versionHere(destination.instance):null]);version=said;
           harnessCatalog(destination).keep(destinationKey(destination),payload);
           return json(res,200,{...payload,...known(payload)});
-        }catch(error){return json(res,503,{...none(error instanceof Error?error.message:String(error)),...known()})}
+        }catch(error){
+          // Why there is no list is the harness's own state as a rule, such as nobody being signed in. Where nobody has asked it yet it is asked now.
+          if(harness!=="native")await agentRuntimes.askOnce(destination.instance).catch(()=>{});
+          return json(res,503,{...none(error instanceof Error?error.message:String(error)),...known()});
+        }
       }
       const runtime=selectedAgentRuntime,provider=selectedProvider,scope=submitScope(runtime,provider);
       try{

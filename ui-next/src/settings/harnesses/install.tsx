@@ -17,6 +17,7 @@ import { jobKey, jobRuns, jobs, type ShownKind } from "../job/jobs";
 import { whyNot } from "./failures";
 import { useKeepsKeyboard } from "./keeps-keyboard";
 import { harnessList, ROUTE, type HarnessDefinition } from "./list";
+import { useNewestJob, useRefusedJob, type Fits } from "./newest-job";
 import body from "../SettingsBody.module.css";
 import styles from "./Harnesses.module.css";
 
@@ -30,24 +31,14 @@ const NODE_PAGE = "https://nodejs.org";
 
 const targetOf = (status: HarnessStatus) => ({ harness: status.kind, profile: status.id });
 /** Starts the slow action of a harness's program. version: the release to put in the place of the one that is there. */
-export function startProgram(status: HarnessStatus, kind: ProgramKind, version?: string): Promise<void> {
+export async function startProgram(status: HarnessStatus, kind: ProgramKind, version?: string): Promise<void> {
   const asked = { runtime: status.kind, instanceId: status.id, environmentId: null, ...(version === undefined ? {} : { version }) };
-  return startJob(jobKey(kind, targetOf(status)), ROUTE, { action: kind === "harness.remove" ? "remove" : "install", ...asked });
+  await startJob(jobKey(kind, targetOf(status)), ROUTE, { action: kind === "harness.remove" ? "remove" : "install", ...asked });
 }
 
-const isOf = (job: Job, harness: string): boolean => KINDS.includes(job.kind) && (job.target as { readonly harness?: unknown } | null)?.harness === harness;
+const changes = (harness: string): Fits => (kind, target) => KINDS.includes(kind) && target["harness"] === harness;
 /** The newest slow action on a harness's program, whichever of its profiles it was started for: they are told of it all. */
-export const useProgramJob = (harness: string): Job | null =>
-  useStore(jobs, ({ known }) => Object.values(known).filter(job => isOf(job, harness)).sort((a, b) => Number(jobRuns(a)) - Number(jobRuns(b)) || a.startedAtMs - b.startedAtMs).at(-1) ?? null);
-/** The action of a harness's program that the server refused to start at all, as what names it. */
-const readKey = (key: string): { readonly kind: ShownKind; readonly target: Readonly<Record<string, string>> } => {
-  const [kind, target] = JSON.parse(key) as [ShownKind, readonly (readonly [string, string])[] | null];
-  return { kind, target: Object.fromEntries(target ?? []) };
-};
-const useRefused = (harness: string) => {
-  const key = useStore(jobs, ({ refused }) => Object.keys(refused).find(each => { const { kind, target } = readKey(each); return KINDS.includes(kind) && target["harness"] === harness; }) ?? null);
-  return key === null ? null : readKey(key);
-};
+export const useProgramJob = (harness: string): Job | null => useNewestJob(changes(harness));
 
 const LEADS: Readonly<Record<string, StringId>> = { "harness.install": "harnesses.install.failed", "harness.update": "harnesses.update.failed", "harness.remove": "harnesses.removeCopy.failed" };
 /** Why it did not go through, with the page that helps where there is one. */
@@ -64,7 +55,7 @@ export function Failure({ kind, error, harness }: { readonly kind: string; reado
 }
 /** How the slow action of a harness's program goes, under its row's line whether the row is open or not. told: the ends an earlier look at the section said. */
 export function ProgramLine({ kind: runtime, harness, told }: { readonly kind: string; readonly harness: string; readonly told: ReadonlySet<string> }) {
-  const job = useProgramJob(runtime), refused = useRefused(runtime);
+  const job = useProgramJob(runtime), refused = useRefusedJob(changes(runtime));
   const shown = refused ?? (job && !told.has(job.id) ? { kind: job.kind as ShownKind, target: job.target } : null);
   if (shown === null) return null;
   const done = (result: NonNullable<Job["result"]>): string => shown.kind === "harness.remove" ? t("harnesses.removeCopy.done", { size: formatSize(Number(result["bytes"])) })

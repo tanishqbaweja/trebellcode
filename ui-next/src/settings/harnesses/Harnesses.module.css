@@ -218,3 +218,112 @@ button.facts:hover .name {
     grid-column: 3;
   }
 }
+
+/* The account, beside the settings of an opened row and with their look. */
+.panel > [data-tb="harness.account"] {
+  justify-self: stretch;
+  margin-inline: calc(-1 * var(--space-3)) 0;
+  padding-block: var(--space-2);
+  padding-inline-end: 0;
+}
+
+.who {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-4);
+}
+
+.terminal {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.terminal > button {
+  margin-block: 0;
+}
+
+/* The model providers of OpenCode: many, so they stand in a list of their own that is searched and scrolls. */
+.providers {
+  display: grid;
+  gap: var(--space-2);
+  justify-self: stretch;
+}
+
+.providers > ul {
+  max-height: 24rem;
+  overflow-y: auto;
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+}
+
+.providers li + li {
+  border-top: var(--border-w) solid var(--border);
+}
+
+.provider {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 0;
+  background: none;
+  color: var(--text);
+  text-align: start;
+  cursor: pointer;
+}
+
+.provider:hover {
+  background: var(--raised);
+}
+
+.provider svg {
+  flex: none;
+  width: var(--ic);
+  height: var(--ic);
+  color: var(--text-2);
+}
+
+.provider small {
+  margin-inline-start: auto;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.under {
+  padding: 0 var(--space-3) var(--space-3) calc(var(--ic) + var(--space-3) + var(--space-2));
+}
+
+.ways,
+.way {
+  display: grid;
+  gap: var(--space-2);
+  justify-items: start;
+}
+
+.way + .way {
+  padding-top: var(--space-2);
+}
+
+/* What a way asks for: its words, then where the answer goes. */
+.answer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  color: var(--text-2);
+}
+
+.answer input,
+.find {
+  width: 17rem;
+  max-width: 100%;
+  min-height: 32px;
+  padding: var(--space-1) var(--space-2);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+}

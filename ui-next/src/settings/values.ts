@@ -254,10 +254,14 @@ export function createValues(transport: Transport, now: () => number = Date.now,
 }
 
 /** Asks one of the settings' routes. It throws what the server says is wrong. */
+/** A question the server refused, with what else it said beside the reason, such as a code. */
+export interface Refusal extends Error {
+  readonly answer: Readonly<Record<string, unknown>>;
+}
 export async function askSettings(fetchSettings: Fetch, url: string, body?: unknown): Promise<unknown> {
   const response = await fetchSettings(url, body === undefined ? { headers: { accept: "application/json" } } : { method: "POST", headers: { "content-type": "application/json", accept: "application/json" }, body: JSON.stringify(body) });
   const answer: unknown = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(isRecord(answer) && typeof answer["error"] === "string" ? answer["error"] : String(response.status));
+  if (!response.ok) throw Object.assign(new Error(isRecord(answer) && typeof answer["error"] === "string" ? answer["error"] : String(response.status)), { answer: isRecord(answer) ? answer : {} }) satisfies Refusal;
   return answer;
 }
 /** The settings whose change goes through a route of its own, by their key. A section that has one names it as its code loads. */

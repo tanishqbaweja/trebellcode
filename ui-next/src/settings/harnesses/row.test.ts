@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { HARNESS_NOTES, HARNESS_REASONS, HARNESS_STATES } from "../../../../src/ui-protocol/harnesses.mjs";
+import { runsOn } from "../../harness/account";
 import { harnessChanged, learnStatus, notReady, useKnown, type HarnessStatus } from "../../harness/status";
 import { stateAbout, stateWord, versionNumber } from "../../harness/words";
 import { t } from "../../strings/strings";
 import { isOwn, nameOf, PROJECT_SETTINGS, rowName, SETTINGS, type ValueSetting } from "../table";
-import { whyNot } from "./failures";
+import { whyNot, whyNotSignedIn } from "./failures";
 import { rowOf, rowOfAll, speaksFor } from "./row";
 
 // What a harness's row says (HARNESS-LIST-01, HARNESS-STATE-01) and its switch (HARNESS-USE-01), as the window works them out.
 const status = (more: Partial<HarnessStatus>): HarnessStatus => ({ id: "claude-default", kind: "claude", state: "ready", why: null, note: null, checking: false, checkedAtMs: 1, available: true, authenticated: true, ...more });
+const account = (by: NonNullable<HarnessStatus["account"]>["by"], more: Partial<NonNullable<HarnessStatus["account"]>> = {}) => ({ by, label: null, address: null, organization: null, ...more });
 const line = (more: Partial<HarnessStatus>) => { const { mark, words, version, newer, runsOn, action } = rowOf(status(more)); return [mark, words, version, newer, runsOn && ("name" in runsOn ? runsOn.name : runsOn.words), action?.does ?? null]; };
 
 test("HARNESS-STATE-01: every state has its word, its mark and the one action that helps, and only a sign-in that was read as missing offers Sign in", () => {
@@ -36,9 +38,9 @@ test("HARNESS-STATE-01: each reason and each note has its sentence, what the pro
 
 test("HARNESS-LIST-01: a row has the version's number, what the harness runs on without a mail address, and Update only for a version Trebell Code can put in place", () => {
   assert.deepEqual(["2.1.330 (Claude Code)", "codex-cli 0.181.0", "2026.12.15-1a2b3c", "grok 1.0.41 (abc)", "", null].map(versionNumber), ["2.1.330", "0.181.0", "2026.12.15-1a2b3c", "1.0.41", null, null]);
-  assert.deepEqual(line({ version: "0.181.0", account: { label: "ChatGPT Plus" }, update: { latest: "0.183.0", newer: true, canUpdate: true } }), ["done", "Ready", "0.181.0", null, "ChatGPT Plus", "update"]);
-  assert.deepEqual(line({ version: "0.181.0", account: { label: "sam@example.com" }, update: { latest: "0.183.0", newer: true, canUpdate: false } }), ["done", "Ready", "0.181.0", "0.183.0", "Signed in", null]);
-  assert.deepEqual([line({ account: { connectedProviders: 1 } })[4], line({ account: { connectedProviders: 3 } })[4], line({ note: "own-endpoint", authenticated: null })[4], line({ authenticated: null })[4]], ["1 provider", "3 providers", "An address of your own", null]);
+  assert.deepEqual(line({ version: "0.181.0", account: account("sign-in", { label: "ChatGPT Plus" }), update: { latest: "0.183.0", newer: true, canUpdate: true } }), ["done", "Ready", "0.181.0", null, "ChatGPT Plus", "update"]);
+  assert.deepEqual(line({ version: "0.181.0", account: account("sign-in", { address: "sam@example.com" }), update: { latest: "0.183.0", newer: true, canUpdate: false } }), ["done", "Ready", "0.181.0", "0.183.0", "Signed in", null]);
+  assert.deepEqual([line({ account: account("provider", { count: 1 }) })[4], line({ account: account("provider", { count: 3 }) })[4], line({ note: "own-endpoint", account: account("endpoint"), authenticated: null })[4], line({ authenticated: null })[4]], ["1 provider", "3 providers", "An address of your own", null]);
   // A harness that is not ready keeps its own next step, whatever is newer.
   assert.deepEqual(line({ state: "signed-out", version: "1.0.0", update: { latest: "1.1.0", newer: true, canUpdate: true } }).slice(3), ["1.1.0", null, "signIn"]);
 });
@@ -56,8 +58,24 @@ test("HARNESS-INSTALL-01, HARNESS-UPDATE-01, HARNESS-VERSION-01: while its progr
   assert.equal(rowOf(status({ state: "installing", work: "update", update: { latest: "0.183.0", newer: true, canUpdate: true } })).newer, null, "it is on its way");
   // One that is only being updated takes a message all the same.
   assert.deepEqual([true, false].map(available => notReady(status({ state: "installing", work: "update", available }))), [false, true]);
+  // So does one that signs in to another account, which has the one before until then.
+  assert.deepEqual([true, false].map(available => notReady(status({ state: "signing-in", available }))), [false, true]);
   const both = rowOfAll([status({ state: "installing", work: "update" }), status({ id: "work", state: "installing", work: "update" })]);
   assert.deepEqual([both.words, both.action?.busy], ["Updating", true]);
+});
+
+test("HARNESS-SIGNIN-01, HARNESS-KEY-01: what a harness runs on reads the same everywhere: a plan, with its organisation where there is room, a provider's key, a cloud or a provider by its name, and never a mail address", () => {
+  const says = (...given: Parameters<typeof runsOn>) => { const on = runsOn(...given); return on && ("name" in on ? on.name : on.words); };
+  const team = account("sign-in", { label: "Claude Team", address: "ada@example.com", organization: "Lovelace Ltd" });
+  assert.deepEqual([says(team), says(team, true), says(account("sign-in", { address: "ada@example.com" }), true), says(null)], ["Claude Team", "Claude Team at Lovelace Ltd", "Signed in", null]);
+  assert.deepEqual([says(account("key", { label: "anthropic" })), says(account("service", { label: "Amazon Bedrock" })), says(account("provider", { label: "OpenRouter", count: 1 }))], ["Anthropic API key", "Amazon Bedrock", "OpenRouter"]);
+});
+
+test("HARNESS-SIGNIN-01: each reason a sign-in did not go through has its words, with what the program said where that tells more", () => {
+  const said = (code: string | null, facts: Record<string, unknown> = {}) => whyNotSignedIn({ code, message: "the program's words", facts }, "Codex");
+  assert.deepEqual([said("not-finished", { minutes: 10 }), said("not-finished", { minutes: 1 }).words, said("no-page")], [{ words: "It was not finished in 10 minutes.", said: null }, "It was not finished in 1 minute.", { words: "Codex gave no page and no code.", said: null }]);
+  assert.deepEqual([said("no-plan"), said("no-start"), said("refused"), said(null)].map(({ words, said: more }) => [words, more]), [["This account's plan does not include Codex.", "the program's words"], ["The sign-in went through, and Codex could not start with it.", "the program's words"], [null, "the program's words"], [null, "the program's words"]]);
+  for (const code of ["cannot-start", "no-folder", "no-ipv6"]) assert.equal(typeof said(code).words, "string", code);
 });
 
 test("HARNESS-INSTALL-01, HARNESS-UPDATE-01 e: each reason a program was not changed has its words with what they name, and only where they leave it open stands what the program said", () => {

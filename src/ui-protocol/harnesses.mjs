@@ -36,6 +36,17 @@ export const harnessAccount=z.object({
   /** The program is signed in with it in a terminal too; it is signed out before another account; the program has no command to sign out. */
   everywhere:z.literal(true).optional(),oneAtATime:z.literal(true).optional(),signsOut:z.literal(false).optional(),
 });
+/** The model providers an OpenCode can be connected to, as `action:"ways"` of POST /api/agent-runtime-auth gives them (HARNESS-SIGNIN-01, S3-26). */
+const wayField=z.object({
+  key:z.string().min(1),label:z.string(),kind:z.enum(["text","choice"]),placeholder:z.string().nullable(),about:z.string().nullable().optional(),required:z.boolean(),
+  options:z.array(z.object({value:z.string(),label:z.string(),about:z.string().nullable()})).optional(),
+  /** What it holds at first; and the answers to other fields that it is asked for. */
+  value:z.string().optional(),when:z.array(z.object({key:z.string(),op:z.enum(["eq","neq"]),value:z.union([z.string(),z.number(),z.boolean()])})),
+});
+export const signInWay=z.object({id:z.string().min(1),kind:z.enum(["page","key"]),label:z.string(),fields:z.array(wayField)});
+/** variable: the variable of this computer that connects it, which nothing here takes away. */
+export const signInProvider=z.object({id:z.string().min(1),name:z.string().min(1),connected:z.boolean(),variable:z.string().nullable(),ways:z.array(signInWay)});
+export const signInWays=z.object({providers:z.array(signInProvider)});
 export const harnessStatus=z.object({
   id:z.string().min(1),kind:z.string().min(1),state,why:why.nullable(),note:note.nullable(),
   /** The limit a check ran out of; what the program printed or its provider said; a sentence of the server's for a why the window does not know. */
