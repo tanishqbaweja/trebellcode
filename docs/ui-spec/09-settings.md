@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 **Changelog.**
 
+- 2026-12-25 (S3-1): SETTINGS-ACCESS-01: "Pictures from the web", new, since a site whose pictures show by themselves could not be taken back. SETTINGS-WINDOW-01: a section opens at its top.
 - 2026-12-25 (S3-1): SETTINGS-PRIVATE-01 is built. The browser itself lays the bars over the text that is there, so no part of the window draws one and nothing in the page changes: the hook `cover` is gone, a screen reader reads the text as it is, and a selection shows on the bar. New are the tooltip, a chart in its frame, what shows while the cover loads and when it cannot (check e). SETTINGS-REPORT-01: the answer with the facts holds no `app`, since the window knows whether it is the desktop app or a browser tab, and a list of harnesses that could not be read says so (`settings.about.health.failed`). SETTINGS-LICENCES-01 is built on the two reads the classic UI has.
 - 2026-12-25 (S3-1): SETTINGS-ACCESS-01's switches, SETTINGS-DESKTOP-01, SETTINGS-ALERTS-01, SETTINGS-BACKGROUND-01, SETTINGS-ABOUT-01 and the region of SETTINGS-TIME-01 are built. A worktree Trebell made goes by its project's switches, not by the copy it holds. Windows keeps the region's name beside its short time, and both are read from there, since what Electron reads does not follow a change. The state of an update says which step failed. What the desktop app cannot read stands in the place of the section's rows.
 - 2026-12-25 (S3-1): SETTINGS-KEYS-01 is built, the key of window pictures left to SETTINGS-DESKTOP-01. SETTINGS-SEARCH-01: the 61 commands come after the other settings unless their name is what was typed or starts with it, and project actions are found from M4 on, where they run in the new UI.
@@ -435,6 +436,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | `access.level` | New threads start at | choice | Supervised | `defaultPermissionMode` | First | yes | permissions, approval, ask, allow, trust, safe, sandbox, and the five levels' names |
   | `access.browser` | Agents may use Trebell's browser | switch | On | `agentBrowser` (S3-13) | First; desktop app | yes | web, website, page, internet, click, screenshot |
   | `access.computer` | Agents may use this computer's screen, mouse and keyboard | switch | On | `agentComputer` (S3-13) | First; desktop app on Windows | yes | computer use, desktop, control, screenshot, click, type |
+  | `access.pictures` | Pictures from the web | list | No sites | `trebell-next:pictures` | More | no | images, web, sites, trust, load, block, tracking |
 
   The access level's picker says under each name what it allows:
 
@@ -447,6 +449,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | Read only | Reads and answers. Changes nothing and runs no command. |
 
   Under it stands "From the next thread": a thread that exists keeps its own level (COMPOSER-ACCESS-01). The two switches work "From the next message". Their sentences name the harnesses whose agents can use these tools (Trebell Native and Codex today), and the second says that agents can look at the screen in any access level and use the mouse and keyboard only at Full access.
+  "Pictures from the web" lists the sites whose pictures the person let show by themselves (CONV-TEXT-04), each with Remove, which takes one away at once and offers Undo. The list is this browser's, or this app's.
 - **States:** per setting, SETTINGS-ROW-01's.
 - **Data:** the level and its five values (`src/trebell-state.mjs:28`, `:153`); what each level lets through (`evaluatePolicy`, `src/policy-engine.mjs:138-168`; reads inside the project that ask nothing, `src/native-read-approval.mjs:7-14`); which harnesses take the app's own tools, `dynamicTools` (`src/runtime-capabilities.mjs:37`, `:40`); where the computer's tools exist (`ui/src/desktop-tool-availability.js:1-6`); what a submit says the window can answer, `desktopTools` (`src/ui-protocol/submit.mjs:39`), read where the server chooses a turn's tools (`src/turn-submit.mjs:189`).
 
@@ -462,8 +465,9 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - b. Given a Codex thread started with the browser's tools and the switch turned off, when its agent calls `trebell_browser` `open`, then the call is answered `success:false` with "Agent browser is only available in the desktop app." and no window gets it.
   - c. Given the switch off for this computer and on for the project parser, then a thread of parser has the browser and a General chat has not.
   - d. Given the start screen on parser with no level picked, when parser's level is set to Auto in Projects, then the composer reads Auto; given Read only picked in the composer first, it stays Read only.
-  - e. Given a browser tab, then Access shows the level alone.
-- **Test hooks:** `data-tb="settings.row"` with the ids above; `data-tb="settings.option"` with `data-tb-value`.
+  - e. Given a browser tab, then Access shows the level, and under More the sites, and neither switch.
+  - f. Given two sites whose pictures show by themselves, when one is removed, then its pictures wait again in every thread, the other's go on showing, the keyboard is on the other's Remove, and Undo puts it back in its place.
+- **Test hooks:** `data-tb="settings.row"` with the ids above; `data-tb="settings.option"` with `data-tb-value`; `settings.list` with `data-tb-setting="access.pictures"`, `settings.entry` with `data-tb-entry` (the site as its address begins).
 - **Sources:** `src/turn-submit.mjs:186-189`; `src/policy-engine.mjs:138-168`; `ui/src/components/SettingsPage.jsx:1363`; COMPOSER-ACCESS-01; DESKTOP-TOOLS-01; LEDGER-SET-6, LEDGER-SET-9, LEDGER-DESK-12, LEDGER-DESK-13.
 
 ## General

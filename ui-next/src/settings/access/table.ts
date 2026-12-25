@@ -35,4 +35,8 @@ export const ACCESS: readonly Setting[] = [
     read: ({ agentComputer }) => agentComputer !== false, change: value => ({ agentComputer: value }),
     words: "computer use desktop control screenshot click type",
   },
+  {
+    id: "access.pictures", name: "settings.access.pictures", about: "settings.access.pictures.about", place: "more", control: { kind: "own", wide: true },
+    words: "images web sites trust load block tracking",
+  },
 ];

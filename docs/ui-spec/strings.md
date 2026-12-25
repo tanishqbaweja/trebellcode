@@ -1124,6 +1124,10 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `settings.access.browser.others` | A browser that a harness or an MCP server brings along has its own switch, in Harnesses or Connections. | Under it |
 | `settings.access.computer` | Agents may use this computer's screen, mouse and keyboard | The setting's name |
 | `settings.access.computer.about` | They can look at the screen in any access level, and use the mouse and keyboard only at Full access. For {harnesses}. | Its sentence |
+| `settings.access.pictures` | Pictures from the web | The setting's name |
+| `settings.access.pictures.about` | In a reply they wait until you show them. Those of these sites show by themselves. | Its sentence, over the sites |
+| `settings.access.pictures.none` | No sites yet. Where a picture waits, you can let its whole site. | In the list's place |
+| `settings.access.pictures.removed` | Pictures from {site} wait for you again | The toast after Remove, with Undo |
 
 ### General (SETTINGS-GENERAL-01, SETTINGS-ASK-01, SETTINGS-PRIVATE-01, SETTINGS-TIME-01, SETTINGS-BACKGROUND-01)
 

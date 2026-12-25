@@ -527,4 +527,8 @@ export const SETTINGS_STRINGS = {
   "settings.section.labs": "Labs",
   "settings.section.labs.about": "Things that are still being tested",
   "settings.labs.top": "What stands here can change or go.",
+  "settings.access.pictures": "Pictures from the web",
+  "settings.access.pictures.about": "In a reply they wait until you show them. Those of these sites show by themselves.",
+  "settings.access.pictures.none": "No sites yet. Where a picture waits, you can let its whole site.",
+  "settings.access.pictures.removed": "Pictures from {site} wait for you again",
 } as const satisfies Record<string, StringEntry>;

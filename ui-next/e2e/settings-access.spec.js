@@ -36,3 +36,14 @@ test("SETTINGS-ACCESS-01 e: a browser tab shows the access level alone, and the 
   await app(page,async()=>{expect(await rows(page)).toEqual(["access.level"])});
   const linux=await context.newPage();await app(linux,async()=>{expect(await rows(linux)).toEqual(["access.level","access.browser"])},"linux");
 });
+
+test("SETTINGS-ACCESS-01 f: a site whose pictures show by themselves is taken back alone, the keyboard goes on in the list, Undo puts it back in its place, and with none left the list says how one comes to it",async({page})=>{
+  await page.addInitScript(()=>{if(!localStorage.getItem("trebell-next:pictures"))localStorage.setItem("trebell-next:pictures",JSON.stringify({sites:["https://one.example","https://two.example","http://three.example:8080"]}))});
+  await app(page,async()=>{
+    await hook(page,"settings.more").click();const entries=hook(row(page,"access.pictures"),"settings.entry"),names=()=>entries.evaluateAll(all=>all.map(each=>each.dataset.tbEntry)),remove=at=>hook(entries.nth(at),"settings.remove"),kept=()=>page.evaluate(()=>JSON.parse(localStorage.getItem("trebell-next:pictures")).sites);
+    await expect.poll(names).toEqual(["https://one.example","https://two.example","http://three.example:8080"]);await remove(1).focus();await page.keyboard.press("Enter");await expect.poll(names).toEqual(["https://one.example","http://three.example:8080"]);expect(await kept()).toEqual(["https://one.example","http://three.example:8080"]);await expect(remove(1)).toBeFocused();
+    await expect(hook(page,"toast.undo")).toContainText("Pictures from https://two.example wait for you again");await hook(page,"toast.undoButton").click();await expect.poll(kept).toEqual(["https://one.example","https://two.example","http://three.example:8080"]);
+    for(let left=2;left>=0;left--){await remove(left).focus();await page.keyboard.press("Enter");await expect(entries).toHaveCount(left)}
+    await expect(hook(row(page,"access.pictures"),"settings.empty")).toContainText("No sites yet.");await expect(hook(row(page,"access.pictures"),"settings.list")).toBeFocused();expect(await kept()).toEqual([]);
+  });
+});

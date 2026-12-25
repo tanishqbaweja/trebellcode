@@ -29,8 +29,8 @@ const changed = (): void => {
   for (const listener of listeners) listener();
 };
 
-// Read as the first picture on screen asks, and again once another window changes it.
-function trustedSites(): ReadonlySet<string> {
+/** The sites whose pictures load by themselves. Read as the first picture on screen asks, and again once another window changes them. */
+export function trustedSites(): ReadonlySet<string> {
   if (trusted) return trusted;
   const kept = readJson(localStore(), nextKey("pictures")) as { readonly sites?: unknown } | null;
   trusted = new Set(Array.isArray(kept?.sites) ? kept.sites.filter(site => typeof site === "string") : []);
@@ -51,12 +51,14 @@ export function showPicture(picture: WebPicture): void {
   changed();
 }
 
-/** The person's press on Always show: every picture of the site, in every thread and window from now on. */
-export function trustSite(picture: WebPicture): void {
-  trusted = new Set([...trustedSites(), picture.origin]);
+/** From now on the pictures of these sites load by themselves, in every thread and window, and no others. */
+export function trustSites(sites: Iterable<string>): void {
+  trusted = new Set(sites);
   writeNextJson(localStore(), "pictures", { sites: [...trusted] });
   changed();
 }
+/** The person's press on Always show: every picture of the site. */
+export const trustSite = (picture: WebPicture): void => trustSites([...trustedSites(), picture.origin]);
 
 export function onPictures(listener: () => void): () => void {
   if (listeners.size === 0 && typeof window !== "undefined") window.addEventListener("storage", fromAnotherWindow);
