@@ -349,8 +349,8 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",startingTit
   }
   return {
     list,seen,touch,asked,wake,forget,
-    /** What a thread is called, an archived one or a helper's too, or null for one that is gone. */
-    title(threadId){const id=String(threadId??""),thread=threads.feedThread(id),meta=metaOf(id);return thread||catalogRuntime(meta)==="codex"?titleOf({id,thread,meta}):null},
+    /** What a thread is called, an archived one or a helper's too: "" for one without a name, or null for one that is gone. */
+    title(threadId){const id=String(threadId??""),thread=threads.feedThread(id),meta=metaOf(id);return thread||catalogRuntime(meta)==="codex"?titleOf({id,thread,meta})??"":null},
     close(){closed=true;clearTimeout(timer);clearImmediate(immediate);timer=null;immediate=null;dirty.clear();reads.clear();for(const stop of stops)try{stop()}catch{}},
   };
 }

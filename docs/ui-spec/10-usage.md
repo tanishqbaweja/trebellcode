@@ -589,7 +589,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
 
 - **Rules:**
   - The rows are one list for the keyboard (SETTINGS-LIST-01).
-  - A turn is one row however many models it used, the one it used most first (LEDGER-USAGE-4). Its cost reads "About" when any part was worked out, and "No price" only when no part has one. `title` is the thread's name as the feed gives it (WIRE-FEED-03), an archived one's too, and null once it was deleted. `atMs` is when the turn ended, and of one that runs its last report.
+  - A turn is one row however many models it used, the one it used most first (LEDGER-USAGE-4). Its cost reads "About" when any part was worked out, and "No price" only when no part has one. `title` is the thread's name as the feed gives it (WIRE-FEED-03), an archived one's too, empty for one without a name, which reads "Untitled thread", and null once it was deleted. `atMs` is when the turn ended, and of one that runs its last report.
   - What is no turn says what it is: a compaction Trebell Native made, "Compacting a thread"; a text a provider's model wrote, "A short text" (PROVIDER-TEXTS-01).
   - A model that counts as another, or not at all, is named as it ran, with "Counts as GPT-6 Luna" or "Not counted".
   - A thread that was deleted reads "A thread that is gone", and has nothing to open.

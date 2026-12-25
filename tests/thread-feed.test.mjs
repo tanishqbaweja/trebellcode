@@ -413,3 +413,9 @@ test("WIRE-FEED-03, PRIN-ATTENTION-01: turns that only answered the progress of 
   const report=endedTurn(threadStore,thread.id,{endMs:start+15_000});
   assert.deepEqual(shown(),{run:"idle",unseen:"finished",lastError:null,attention:`${thread.id}:${report}:finished:1`});
 });
+
+test("USAGE-TURNS-01: the feed names a thread by its ID, an archived one and Codex's too, with nothing for one without a name and null for one that is gone",async t=>{
+  const {feed,threadStore,state,repo}=await feedOn(t),named=relayThread(threadStore,{cwd:repo,name:"Fix the parser"}),bare=relayThread(threadStore,{cwd:repo,archived:true});
+  assert.deepEqual([named.id,bare.id,codexThread(state,"cx-1",{cwd:repo,preview:"Tidy the changelog"}),"never"].map(id=>feed.title(id)),["Fix the parser","","Tidy the changelog",null]);
+  threadStore.delete(named.id);assert.equal(feed.title(named.id),null);
+});

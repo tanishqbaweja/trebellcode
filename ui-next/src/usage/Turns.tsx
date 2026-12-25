@@ -78,7 +78,7 @@ function Row({ turn, ran, place, opened, stop }: { readonly turn: Turn; readonly
         <span data-tb-data="">{times.past(atMs, Date.now())}</span>
         <span className={styles.name}>
           {names !== null && <span>{names}</span>}
-          {title !== null ? <span className={names === null ? undefined : styles.under} data-tb-data="">{title}</span> : (threadId !== null || names === null) && <span className={names === null ? undefined : styles.under}>{t("usage.latest.gone")}</span>}
+          {title !== null ? <span className={names === null ? undefined : styles.under} data-tb-data="">{title || t("sidebar.row.untitled")}</span> : (threadId !== null || names === null) && <span className={names === null ? undefined : styles.under}>{t("usage.latest.gone")}</span>}
         </span>
         {place && <span>{placeWords(place)}</span>}
         <span>{ran}</span>
