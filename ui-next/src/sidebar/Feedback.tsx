@@ -8,6 +8,7 @@ import { pressOnce } from "../press/press-once";
 import { settingsWindow } from "../settings/window";
 import { Question } from "../shell/Question";
 import { t } from "../strings/strings";
+import { usageWindow } from "../usage/open";
 import { DONE, feedback, finishDialog, titleOf, undoLast } from "./actions";
 import styles from "./Feedback.module.css";
 
@@ -22,11 +23,11 @@ export function FailureLine() {
   );
 }
 
-/** The toast of what was taken away in Settings stands in its window while that is open: nothing outside it takes a press then. */
+/** The toast of what was changed in Settings or in Usage stands in that window while it is open: nothing outside it takes a press then. */
 function useStand(): Element {
-  const open = useStore(settingsWindow, state => state.open !== null);
+  const settings = useStore(settingsWindow, state => state.open !== null), usage = useStore(usageWindow, state => state.open !== null);
   const [stand, setStand] = useState<Element>(document.body);
-  useLayoutEffect(() => setStand((open && document.querySelector('[data-tb="modal.settings"]')) || document.body), [open]);
+  useLayoutEffect(() => setStand(((settings || usage) && document.querySelector('[data-tb="modal.settings"], [data-tb="modal.usage"]')) || document.body), [settings, usage]);
   return stand;
 }
 

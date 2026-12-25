@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (S3-10): COMPOSER-SLASH-01: `/usage` opens Usage.
 - 2026-12-25 (S2-land): COMPOSER-FOLLOW-01: a message typed before the harness's models are read goes to the thread's own model (check h). COMPOSER-SEND-01: a press on Send while the models load waits for them (check f).
 - 2026-12-25 (S3-7): COMPOSER-CONTEXT-01: the tooltip's two lines on what the turn and the thread cost are built, with when they say nothing.
 - 2026-12-25 (S3-4): COMPOSER-MODEL-01: the thread's own provider and the lines of the others are built. A picker whose own provider has no model to offer still opens where another one has a key, and says why under the name of its own. A provider's line that failed has Retry under it (`composer.model.retry`), and a model of another provider names that one for the tests.
@@ -233,6 +234,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - on a harness with a Plan mode, `/plan` turns that mode on for the next message and keeps what was typed after it;
   - `/palette`: open the command palette (08-palette-and-find);
   - `/new`: open a new draft (SIDEBAR-NEW-01);
+  - `/usage`: open Usage (USAGE-WINDOW-01, M3);
   - `/feedback`, on a Codex thread alone: send OpenAI the thread and its logs with the words typed after it. The words stay until they have gone.
 
   After Trebell's commands come the harness's own, each with what the harness says it does on one line. The thread's own session's list takes the place of the harness's general one as soon as it comes.
@@ -252,7 +254,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A command kept in a folder has the folder in its name (`/git/commit`), and runs like any other.
   - A skill that is off for the thread or the draft is not in the menu, and is there again as soon as it is switched on (CONNECT-SKILLS-01, M3).
 - **Checks:**
-  - a. Given an open Native thread, when the person types "/", then the menu offers `/compact`, `/plan`, `/model`, `/palette` and `/new`; on the start screen it offers no `/compact`.
+  - a. Given an open Native thread, when the person types "/", then the menu offers `/compact`, `/plan`, `/model`, `/palette`, `/new` and, from M3, `/usage`; on the start screen it offers no `/compact`.
   - b. Given "/pl", when the person presses Enter, then the draft reads "/plan" and nothing runs; Enter again puts "Create a clear execution plan, then carry it out." in the draft.
   - c. Given "/plan add tests", when the person presses Enter, then the draft reads "Create a clear execution plan, then carry it out. add tests".
   - d. Given the models still loading, when the person types "/palette" and presses Enter, then the palette opens.

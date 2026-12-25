@@ -57,9 +57,8 @@ export const priceForms = createStore<{
   readonly typed: Readonly<Record<string, TypedPrice>>;
 }>(() => ({ letters: "", open: null, enter: false, typed: {} }));
 export const openPrice = (key: string | null, enter = false): void => priceForms.setState({ open: key, enter });
-/** Opens a model's row in the list that has it: the one that shows, else what its ID finds. */
-export function showPrice(model: ModelOf): void {
-  const listed = prices.store.getState().answer?.rows.some(row => keyOf(row) === keyOf(model)) === true;
+/** Opens a model's row in the list that has it: the one that shows as the list opens, else what its ID finds. listed: whether the first has it. */
+export function showPrice(model: ModelOf, listed = prices.store.getState().answer?.rows.some(row => keyOf(row) === keyOf(model)) === true): void {
   priceForms.setState({ letters: listed ? "" : model.id });
   openPrice(keyOf(model), true);
 }

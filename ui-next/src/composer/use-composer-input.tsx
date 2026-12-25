@@ -114,6 +114,7 @@ export function useComposerInput(props: ComposerProps, draft: Draft, input: RefO
     if (name === "model" && relay && models.state.state === "ready") picker.showModels();
     else if (name === "model") onConfigure();
     else if (name === "new") commands.newChat?.();
+    else if (name === "usage") commands.usage?.();
     else commands.commandPalette?.();
   };
   const pick = (item: MenuItem, tab = false) => {

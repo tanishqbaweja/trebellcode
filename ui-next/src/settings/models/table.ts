@@ -19,4 +19,8 @@ export const MODELS: readonly Setting[] = [
     words: "token secret credential OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY GOOGLE_API_KEY XAI_API_KEY META_API_KEY AGENTROUTER_API_KEY JUSTWORKER_API_KEY JUST_WORKER_API_KEY HCNSEC_API_KEY HNSEC_API_KEY VYCEAI_API_KEY VYCE_API_KEY",
   },
   { id: "models.prices", name: "models.prices", about: "models.prices.about", place: "first", control: { kind: "own", wide: true }, words: "cost price dollars tokens billing expensive" },
+  {
+    id: "models.countAs", name: "models.countAs", about: "models.countAs.about", place: "more", control: { kind: "own", wide: true },
+    changed: settings => Array.isArray(settings["modelsCountAs"]) && settings["modelsCountAs"].length > 0, words: "preview alias same model merge leave out exclude total usage",
+  },
 ];

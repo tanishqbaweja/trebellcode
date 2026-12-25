@@ -1,0 +1,688 @@
+/* What stands in Usage (USAGE-WINDOW-01). Its window and its parts are UsageWindow.module.css's. */
+.quiet {
+  max-width: var(--lane-w);
+  color: var(--text-2);
+}
+
+.quiet a {
+  color: var(--text);
+}
+
+/* What is of another time or place than the one picked, until the answer comes. */
+.before {
+  opacity: 0.5;
+  /* An answer that is there in a moment changes nothing on its way. */
+  transition: opacity var(--dur-fast) 150ms;
+}
+
+.chart h4,
+.models h4 {
+  margin: 0;
+  font-size: var(--fs-ui);
+  font-weight: var(--fw-strong);
+}
+
+/* What is picked: a time, a place, and cost or tokens, each after its name. */
+.choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+}
+
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.choice > span {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.choice .picker {
+  height: 32px;
+  border: var(--border-w) solid var(--border);
+  color: var(--text);
+  font-size: var(--fs-ui);
+}
+
+/* Six figures, each with its lines. */
+.figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--space-5);
+  margin: var(--space-4) 0 0;
+}
+
+.figures dt,
+.figures dd {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.figures dd {
+  overflow-wrap: anywhere;
+}
+
+.figures dd + dd {
+  margin-block-start: var(--space-1);
+}
+
+.figures .value {
+  color: var(--text);
+  font-size: var(--fs-title);
+  font-weight: var(--fw-strong);
+  line-height: var(--lh-title);
+  font-variant-numeric: proportional-nums;
+}
+
+/* The chart: who is in it over it, a card with the bars, and under it what is not in them. */
+.chart,
+.models {
+  margin-block-start: var(--space-5);
+}
+
+.over {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+}
+
+.names {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-1);
+  margin: 0 calc(-1 * var(--space-2)) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.names button {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 28px;
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  cursor: pointer;
+}
+
+.names button:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.names .colour {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+/* One that is taken out keeps its colour as a frame. */
+.names button[aria-pressed="false"] {
+  color: var(--text-3);
+  text-decoration: line-through;
+}
+
+.names button[aria-pressed="false"] .colour {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--harness);
+}
+
+.colour {
+  --harness: var(--chart-added);
+  display: block;
+  flex: none;
+  background: var(--harness);
+}
+
+.colour[data-tb-harness="native"] {
+  --harness: var(--chart-native);
+}
+
+.colour[data-tb-harness="codex"] {
+  --harness: var(--chart-codex);
+}
+
+.colour[data-tb-harness="claude"] {
+  --harness: var(--chart-claude);
+}
+
+.colour[data-tb-harness="cursor"] {
+  --harness: var(--chart-cursor);
+}
+
+.colour[data-tb-harness="grok"] {
+  --harness: var(--chart-grok);
+}
+
+.colour[data-tb-harness="opencode"] {
+  --harness: var(--chart-opencode);
+}
+
+.colour[data-tb-harness="antigravity"] {
+  --harness: var(--chart-antigravity);
+}
+
+.colour[data-tb-harness="muse"] {
+  --harness: var(--chart-muse);
+}
+
+.card {
+  margin-block-start: var(--space-2);
+  padding: var(--space-4) 0 var(--space-3);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-card);
+  background: var(--card);
+}
+
+.nothing {
+  display: grid;
+  height: 190px;
+  place-items: center;
+  color: var(--text-3);
+}
+
+/* The numbers at the left, each with a thin line, and the bars on the lowest. The rows are as high as the numbers stand apart (Chart.tsx). */
+.plot {
+  display: grid;
+  grid-template-columns: 60px minmax(0, 1fr);
+}
+
+.mark {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  height: 0;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.mark > span {
+  justify-self: end;
+  padding-inline-end: var(--space-2);
+  line-height: 0;
+}
+
+.mark::after {
+  height: 0;
+  margin-inline-end: var(--space-3);
+  border-top: var(--border-w) solid var(--border);
+  content: "";
+}
+
+.mark:first-child::after {
+  border-color: var(--border-strong);
+}
+
+.bars {
+  z-index: 1;
+  display: flex;
+  grid-column: 2;
+  justify-content: flex-end;
+  margin-inline-end: var(--space-3);
+}
+
+/* A bar's place is as high as the chart, so that the pointer need not find a low bar. */
+.bars > div {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.bars > div:hover,
+.bars > div[aria-describedby] {
+  background: color-mix(in srgb, var(--text) 7%, transparent);
+}
+
+.bars > div:focus-visible {
+  outline-offset: 0;
+}
+
+.bars .colour:first-child {
+  border-start-start-radius: 4px;
+  border-start-end-radius: 4px;
+}
+
+.days {
+  position: relative;
+  grid-column: 2;
+  justify-self: end;
+  height: 26px;
+  margin-inline-end: var(--space-3);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.days > span {
+  position: absolute;
+  bottom: 0;
+  translate: -50% 0;
+  white-space: nowrap;
+}
+
+.days > span[data-tb-end="first"] {
+  translate: 0 0;
+}
+
+.days > span[data-tb-end="last"] {
+  translate: -100% 0;
+}
+
+.tip b {
+  font-weight: var(--fw-strong);
+}
+
+.tipRow {
+  display: grid;
+  grid-template-columns: 10px auto minmax(0, 1fr);
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.tipRow .colour {
+  height: 3px;
+  border-radius: 2px;
+}
+
+.tipRow > span {
+  color: var(--text-2);
+}
+
+.line {
+  margin-block-start: var(--space-2);
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+/* A line that opens what stands under it. */
+.fold {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--row-h);
+  margin: var(--space-1) 0 0 calc(-1 * var(--space-1));
+  padding: 0 var(--space-2) 0 var(--space-1);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.fold:hover {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.fold svg {
+  width: var(--ic);
+  height: var(--ic);
+}
+
+.table {
+  max-height: var(--opened-max-h);
+  overflow: auto;
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-card);
+}
+
+.table table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-small);
+}
+
+.table th,
+.table td {
+  padding: var(--space-1) var(--space-3);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.table th:first-child {
+  text-align: start;
+}
+
+.table thead th {
+  position: sticky;
+  top: 0;
+  background: var(--raised);
+  color: var(--text-2);
+}
+
+.table th {
+  font-weight: normal;
+}
+
+.table tbody tr + tr > * {
+  border-top: var(--border-w) solid var(--border);
+}
+
+.table td:last-child {
+  color: var(--text);
+}
+
+/* Rows whose parts stand under each other: the models, and the latest turns. */
+.rows {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.models > .rows {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto auto minmax(6.5rem, auto);
+  margin-block-start: var(--space-1);
+}
+
+.turns {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.2fr) fit-content(8rem) minmax(0, 1fr) auto minmax(5rem, auto);
+}
+
+.several {
+  grid-template-columns: auto minmax(0, 1.2fr) fit-content(7rem) fit-content(8rem) minmax(0, 1fr) auto minmax(5rem, auto);
+}
+
+.heads,
+.turns > .rows,
+.rows > li,
+.row {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+.heads {
+  padding: 0 var(--space-2);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.heads,
+.row {
+  column-gap: var(--space-4);
+}
+
+.heads > :nth-last-child(-n + 2) {
+  text-align: end;
+}
+
+.rows > li {
+  align-items: center;
+  margin-inline: calc(-1 * var(--space-2));
+  border-radius: var(--radius-ctl);
+}
+
+.turns .rows > li {
+  margin-inline: 0;
+}
+
+.rows > li + li {
+  border-top: var(--border-w) solid var(--border);
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+}
+
+.row {
+  align-items: center;
+  min-height: 44px;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-ctl);
+  background: none;
+  color: var(--text-2);
+  text-align: start;
+  cursor: pointer;
+}
+
+/* The last place is that of what the row wants: a price. */
+.rows > li[data-tb-wants] > .row {
+  grid-column: 1 / -2;
+  padding-inline-end: 0;
+}
+
+.act {
+  grid-column: -2 / -1;
+  justify-self: end;
+  padding-inline-end: var(--space-2);
+}
+
+.row > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.row small {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.name {
+  color: var(--text);
+}
+
+.under {
+  display: block;
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.row:hover .name > :first-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.models .row > :nth-child(3),
+.models .row > :nth-child(4),
+.turns .row > :nth-last-child(2) {
+  text-align: end;
+}
+
+.cost {
+  color: var(--text);
+  text-align: end;
+}
+
+.share {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 4.8em;
+  gap: var(--space-2);
+  align-items: center;
+  font-size: var(--fs-small);
+  white-space: nowrap;
+}
+
+.track {
+  height: 4px;
+  border-radius: 2px;
+  background: var(--raised);
+}
+
+.track .colour {
+  min-width: 2px;
+  height: 100%;
+  border-radius: 2px;
+}
+
+/* What an opened row shows. */
+.look {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: var(--space-3);
+  justify-items: start;
+  padding: var(--space-1) var(--space-2) var(--space-4);
+  color: var(--text-2);
+}
+
+.look table {
+  border-collapse: collapse;
+}
+
+.look th,
+.look td {
+  padding: 2px 0 2px var(--space-5);
+  text-align: end;
+  font-weight: normal;
+}
+
+.look tbody th,
+.look thead td {
+  padding-inline-start: 0;
+  text-align: start;
+}
+
+.look thead {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.look tr[data-tb-kind="sum"] > * {
+  border-top: var(--border-w) solid var(--border);
+  color: var(--text);
+}
+
+.facts {
+  display: grid;
+  gap: var(--space-1);
+  justify-items: start;
+}
+
+.facts small {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.counts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-4);
+  margin-block-start: var(--space-1);
+}
+
+/* A picker that reads as the other ways beside it. */
+.counts .words {
+  height: auto;
+  padding: 0;
+  color: var(--text-2);
+  font-size: var(--fs-ui);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.counts .words:hover {
+  background: none;
+  color: var(--text);
+}
+
+.used p {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  color: var(--text);
+}
+
+.used small {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}
+
+.used dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+  margin: 0;
+}
+
+.used dl > div {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.used dt {
+  color: var(--text-3);
+}
+
+.used dd {
+  margin: 0;
+}
+
+.button {
+  height: 32px;
+  margin-block-start: var(--space-3);
+  padding: 0 var(--space-4);
+  border: var(--border-w) solid var(--border-strong);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+  cursor: pointer;
+}
+
+.button[aria-disabled] {
+  color: var(--text-3);
+  cursor: default;
+}
+
+@media (width <= 720px) {
+  .figures {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .models > .rows {
+    grid-template-columns: minmax(0, 1fr) auto auto minmax(5rem, auto);
+  }
+
+  .models .share {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
+
+  .turns {
+    grid-template-columns: auto minmax(0, 1fr) auto minmax(5rem, auto);
+  }
+
+  .heads {
+    display: none;
+  }
+
+  .turns .row > :nth-child(1) {
+    grid-column: 1 / 3;
+    grid-row: 2;
+    font-size: var(--fs-small);
+  }
+
+  .turns .row > .name {
+    grid-column: 1 / 3;
+    grid-row: 1;
+  }
+
+  .turns .row > :nth-child(n + 3):not(:nth-last-child(-n + 2)) {
+    grid-column: 1 / -1;
+    font-size: var(--fs-small);
+  }
+
+  .turns .row > :nth-last-child(2) {
+    grid-column: 3;
+    grid-row: 1;
+  }
+
+  .turns .row > :nth-last-child(1) {
+    grid-column: 4;
+    grid-row: 1;
+  }
+}

@@ -14,6 +14,7 @@ export const SETTINGS_STRINGS = {
   "settings.saveFailed": "Could not save this.",
   "settings.takes.message": "From the next message",
   "settings.readAt": "Read at {time}",
+  "settings.thisComputer": "This computer",
   "settings.readFailed.again": "Still could not read this.",
   "settings.leave": "Leave without saving?",
   "settings.leave.about": "What you typed is not saved yet.",

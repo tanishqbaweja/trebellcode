@@ -14,6 +14,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-25 (S3-10): The window is there, but for What is left (USAGE-LEFT-01), whose part leads to the classic UI meanwhile. USAGE-WINDOW-01: `/usage` opens it too. The way to one spot puts the keyboard on that part's heading. USAGE-CHART-01: a week in the tooltip and in the table reads from its first day to its last, and the drawing is in whole pixels, so what is left over of the width stays free at the left. USAGE-TURNS-01: "Open the thread" puts the turn's message under the lane's top, as a message just sent stands. USAGE-HISTORY-01: a price, a time and a clearing give up the read on its way, so that no older answer lands after them.
 - 2026-12-25 (S3-10): USAGE-USED-01, USAGE-TURNS-01: the sums and the latest turns are there (S3-74, S3-75). What parts are told apart by, and what a price hangs on, stands once in a table of its own (`state_usage_keys`), and a part names it by a number: adding up by the words took over four seconds for 200,000 turns, by the number it takes under half of one. Days and hours are cut by the zone's own clock as they are added up, so nothing is kept by the quarter of an hour. In the latest turns each model's cost says whether it is about.
 - 2026-12-25 (S3-7): USAGE-HISTORY-01: how records are kept is built (S3-73). Deleting what is too old is a job (SETTINGS-JOB-01), the one that Clean up now starts, which the server starts by itself as a shorter time is saved; it goes some at a time, so that turns write in between. What a goal still counts is kept apart from the records, in `state_usage_goals`. An older Trebell Code can work on the same database: it keeps its 5,000 there, and the parts keep the rest in the sums.
 - 2026-12-25 (S3-7): USAGE-COUNT-01: every harness's record is built. An OpenCode turn is its steps together, its subagents' too, each under the model it ran on: OpenCode's answer has the last step alone, and OpenCode 2 tells what the whole session took so far, which counted every earlier turn again. A turn that a forced Stop or the retry watch ended counts too, and so does what a turn used before a restart cut it, beside what it uses as it goes on. A compaction the person asked for counts for Claude Code and OpenCode as it does for Trebell Native. A turn that failed before its first answer used nothing, and costs nothing.
@@ -86,7 +87,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
 
   | From | Goes to |
   |---|---|
-  | The sidebar's Usage; the palette's Usage | the top, with the keyboard on the window's name, so that Page Down scrolls and the first Tab is Refresh |
+  | The sidebar's Usage; the palette's Usage; `/usage` in the composer | the top, with the keyboard on the window's name, so that Page Down scrolls and the first Tab is Refresh |
   | "Usage" at a limit line (CONV-LIMIT-01) | that account's card |
   | The notice about the budget (USAGE-BUDGET-01) | the budget |
   | A setting of this window picked in Settings' search, with Enter or a click | that setting |
@@ -111,6 +112,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - e. Given a server that answers "the usage file is read-only", then the part reads "Could not read what you used." and that reason, once.
   - f. Given Usage open and nothing running, then for 10 s no request goes out; given a turn that ends behind it, then the figures and the latest turns follow within 3 s, with no press.
   - g. Given "Usage" pressed at a Claude Code turn's limit line, then Usage opens with Claude Code's card in view and marked; after Escape the keyboard is on that button again.
+- **Until USAGE-LEFT-01 is built:** the first part says "What is left of your plans is still in the classic UI in this version." with "Open the classic UI" (`data-tb="usage.classic"`), and there are two reads.
 - **Test hooks:** `data-tb="modal.usage"` with `data-tb-layer="dialog"` and `data-tb-state="opening|failed|open"`; `data-tb="usage.part"` with `data-tb-part="left|used|turns|records"` and `data-tb-state="unread|reading|read|refreshing|failed"`; inside a part `settings.reading`, `settings.readFailed`, `settings.retry`; `settings.refresh`, `settings.readAt`; `modal.close`; `data-tb-marked`.
 - **Sources:** `ui/src/components/UsagePage.jsx:41-61`, `:98-133`, `:249-252`; `src/gui-server.mjs:2731-2739`, `:2914-2921`; LAYOUT-MODAL-01; SIDEBAR-FOOTER-01; PALETTE-RUN-01; LEDGER-USAGE-13, LEDGER-USAGE-16, LEDGER-USAGE-18, LEDGER-USAGE-21.
 
@@ -549,7 +551,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - e. Given 1 year in a modal 920 px wide, then there are 365 bars of 2 px; given a 700 px window, then 53 bars and "By the week".
   - f. Given Cost and a day with only unpriced turns, then that day has no bar and the line counts them; given Tokens, it has one.
   - g. Given the keyboard on the chart, when ArrowLeft is pressed twice, then the tooltip stands at the third bar from the right, and Escape takes it away before it closes Usage (COMPONENT-TIP-01).
-- **Test hooks:** `data-tb="usage.chart"` with `data-tb-by="hour|day|week|month"` and `data-tb-unit`; `data-tb="usage.bar"` with `data-tb-start`; `data-tb="usage.barPart"` with `data-tb-harness`; `data-tb="usage.chartName"` with `data-tb-harness` and `aria-pressed`; `data-tb="tooltip"` over a bar; `data-tb="usage.numbers"` with `aria-expanded`.
+- **Test hooks:** `data-tb="usage.chart"` with `data-tb-by="hour|day|week|month"` and `data-tb-unit`; `data-tb="usage.bar"` with `data-tb-start`; `data-tb="usage.barPart"` with `data-tb-harness`; `data-tb="usage.chartName"` with `data-tb-harness` and `aria-pressed`; `data-tb="tooltip"` over a bar; `data-tb="usage.mark"` for a number of the scale; `data-tb="usage.chartLine"` with `data-tb-says="hidden|noPrice"`; `data-tb="usage.numbers"` with `aria-expanded`.
 - **Sources:** `ui/src/components/UsagePage.jsx:178-189`, `:295`; PRIN-LOOK-01; PRIN-MOTION-01; HARNESS-PROFILE-01; LEDGER-USAGE-22.
 
 ### USAGE-MODELS-01 By model
@@ -598,7 +600,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - c. Given a turn on two models of which one has a price, then its cost reads "About" with that part.
   - d. Given a turn in the WSL system Ubuntu and one here, then their rows read "Ubuntu" and "This computer" (LEDGER-USAGE-6).
   - e. Given a row opened with Enter and "Open the thread" pressed, then Usage closes and that turn is in view.
-- **Test hooks:** `data-tb="usage.turn"` with `data-tb-turn-id`, `data-tb-kind="turn|compaction|text"` and `aria-expanded`; `data-tb="usage.turnModel"` with `data-tb-model`; `data-tb="usage.turnOpen"`.
+- **Test hooks:** `data-tb="usage.turn"` with `data-tb-turn-id`, `data-tb-kind="turn|compaction|text"` and `aria-expanded`; `data-tb="usage.turnModel"` with `data-tb-model`, in it `data-tb="usage.turnCounts"`; `data-tb="usage.turnOpen"`; `data-tb="usage.newest"`.
 - **Sources:** `ui/src/components/UsagePage.jsx:14-17`, `:230-243`, `:298`; CONV-SCROLL-01; LEDGER-USAGE-3, LEDGER-USAGE-4, LEDGER-USAGE-6.
 
 ## What counts
@@ -716,7 +718,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - d. Given a server that answers "the usage file is read-only" to the clearing, then everything stays, and the line says that and "Could not clear the records." (LEDGER-USAGE-21).
   - e. Given 90 days picked in Storage with 3,120 older records, then the question names 3,120; Escape leaves Always; confirmed, they are gone at once and the line reads "They are kept for 90 days."
   - f. Given a thread at $3.00 of a goal of $5.00, when the records are cleared, then Usage has none of it and the goal still reads $3.00.
-- **Test hooks:** `data-tb="usage.records"` with `data-tb-count` and `data-tb-since`; `data-tb="usage.clear"` with `data-tb-state="idle|clearing|failed"`; `data-tb="dialog.clearUsage"` and `data-tb="dialog.keepUsage"` with `dialog.confirm` and `dialog.cancel`; `settings.row` with `data-tb-setting="storage.usage"`; schema `usageKeepResult`.
+- **Test hooks:** `data-tb="usage.records"` with `data-tb-count` and `data-tb-since`; `data-tb="usage.keepChange"`; `data-tb="usage.clear"` with `data-tb-state="idle|clearing|failed"`; `data-tb="dialog.clearUsage"` and `data-tb="dialog.keepUsage"` with `dialog.confirm` and `dialog.cancel`; `settings.row` with `data-tb-setting="storage.usage"`; schema `usageKeepResult`.
 - **Sources:** `src/sqlite-state-collections.mjs:9`, `:68-74`, `:166-176`; `src/trebell-state.mjs:634-683`; `ui/src/components/UsagePage.jsx:190-201`, `:244-246`; SETTINGS-STORAGE-01; LEDGER-USAGE-14, LEDGER-USAGE-21.
 
 ## The server work of this chapter

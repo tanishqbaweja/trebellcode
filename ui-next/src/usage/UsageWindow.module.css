@@ -1,0 +1,63 @@
+/* Usage's own part of a large window (SettingsWindow.module.css has the rest): how wide it is, its head, and its parts. */
+.window {
+  --modal-w: 920px;
+}
+
+/* The one that scrolls. The head stays at its top, and what a way brings into view stands under it. */
+.page {
+  height: 100%;
+  padding: 0 var(--space-6) var(--space-6);
+  overflow-y: auto;
+  scroll-padding-top: var(--space-7);
+  scrollbar-gutter: stable;
+}
+
+.head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  height: 56px;
+  margin-inline: calc(-1 * var(--space-6));
+  padding-inline: var(--space-6) var(--space-7);
+  border-bottom: var(--border-w) solid var(--border);
+  background: var(--canvas);
+}
+
+.head h2 {
+  font: var(--fw-title) var(--fs-title) / var(--lh-title) var(--font-title);
+}
+
+.part {
+  margin: var(--space-4) calc(-1 * var(--space-3)) 0;
+  padding: var(--space-3);
+  border-radius: var(--radius-card);
+}
+
+.part[data-tb-marked] {
+  background: var(--raised);
+}
+
+.part h3 {
+  margin-block-end: var(--space-2);
+  font: var(--fw-title) var(--fs-heading) / var(--lh-title) var(--font-title);
+}
+
+.head h2:focus-visible,
+.part h3:focus-visible {
+  outline: none;
+}
+
+@media (width <= 900px) {
+  .page {
+    padding: 0 var(--space-4) var(--space-4);
+  }
+
+  .head {
+    margin-inline: calc(-1 * var(--space-4));
+    padding-inline: var(--space-4) var(--space-7);
+  }
+}

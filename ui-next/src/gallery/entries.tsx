@@ -12,6 +12,7 @@ import { SettingsGalleryPage } from "./settings/SettingsPage";
 import { SidebarGalleryPage } from "./sidebar/SidebarPage";
 import { ThreadsGalleryPage } from "./threads/ThreadsPage";
 import { TimelineGalleryPage } from "./timeline/TimelinePage";
+import { UsageGalleryPage } from "./usage/UsagePage";
 
 // The gallery's entries: each draws a part of the new UI in one state, on the whole window, at /next/gallery/<id>. Tests open them by
 // address, and the strings check draws every entry that does not throw, so a part added here is checked for its strings too.
@@ -76,4 +77,5 @@ export const GALLERY_ENTRIES: readonly GalleryEntry[] = [
   { id: "composer", title: "gallery.entry.composer", Component: ComposerGalleryPage },
   { id: "sidebar", title: "gallery.entry.sidebar", Component: SidebarGalleryPage },
   { id: "settings", title: "gallery.entry.settings", Component: SettingsGalleryPage },
+  { id: "usage", title: "gallery.entry.usage", Component: UsageGalleryPage },
 ];

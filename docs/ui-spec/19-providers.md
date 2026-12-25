@@ -14,7 +14,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
-- 2026-12-25 (S3-10): PROVIDER-SAME-01: `POST /api/models-count-as` is built (S3-66), with its four refusals. A model that is left out is none that others can count as either.
+- 2026-12-25 (S3-10): PROVIDER-LOOK-01 is there. For a harness that names a turn's cost itself it says so and offers no price, as one of the person's own would change nothing there, and where a harness gave one number for all tokens it says why there is none. PROVIDER-SAME-01 is there, in Settings and in the closer look: `POST /api/models-count-as` changes one entry (S3-66), with four refusals, and a `GET` names the models. A model that is left out is none that others can count as either. Both ways offer Undo.
 - 2026-12-25 (S3-7): PROVIDER-PRICE-01: the list of public prices is there (S3-64), from the makers' pages of this day, each named beside its prices. A fourth length joined the three, 100,000 tokens, from which Claude Haiku 5.5 costs more. A model's first row counts for every day before the next, as its maker's page names no older price; a name a maker took back and answers with a newer model has its price from that day on, and none before it. `turnCost` works out every cost: a long prompt at Fast whose maker names no price for both counts at Fast's, and a cost a harness names in another currency than dollars is not taken for one.
 - 2026-12-25 (S3-7): PROVIDER-PRICE-01: Prices is in the section, after the keys until the settings between them come. A model keeps its place while Settings is open, two of one name show their IDs, and what was typed for a price stays as in any form. Put back and Remove go at once, with Undo.
 - 2026-12-25 (S3-7): PROVIDER-PRICE-01: `GET /api/model-prices` is built, and of S3-61 the part that changes one model's price. A row says besides whether the price is the person's for that very model (`own`), and whether its harness gave one number for the tokens of each turn (`oneNumber`), which no price can turn into a cost: such a model does not stand among those that lack one, and its form says so. `listed` is gone, as nothing in Prices hangs on it. OpenCode says 0 for a model it knows no price of and for one a plan covers, so a price goes before its 0. Finding asks the providers with a key for their lists, and starts no harness. An entry made for a price alone is marked `added: false`, so that a price brings no model into a list.
@@ -537,7 +537,7 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   - b. Given the preview without a price, then its turns now have GPT-6 Luna's; given a cost its harness named, then that stays.
   - c. Given `test-model` left out, then no figure, bar or row of Usage has it, and the latest turns show it with "Not counted".
   - d. Given A counting as B, then B is not offered a model to count as, and A is not offered as one others count as.
-- **Test hooks:** `settings.list` with `data-tb-setting="models.countAs"`; `settings.entry` with `data-tb-entry` and `data-tb-state="counts-as|left-out"`; `data-tb="models.countAsPick"`; `settings.fieldError`; schemas `modelsCountAsResult` and `countableModelsResult`.
+- **Test hooks:** `settings.list` with `data-tb-setting="models.countAs"`; `settings.entry` with `data-tb-entry` and `data-tb-state="counts-as|left-out"`; `data-tb="models.countAsPick"` with `data-tb-field="model|as"` and `data-tb-value`; `settings.fieldError`; schemas `modelsCountAsResult` and `countableModelsResult`.
 - **Sources:** `src/trebell-state.mjs:634-674`; `ui/src/components/UsagePage.jsx:173-177`; USAGE-COUNT-01; USAGE-MODELS-01.
 
 ### PROVIDER-LOOK-01 A closer look at one model
@@ -567,7 +567,7 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   - c. Given a model without a price, then "Set a price" leads to its fields in Prices, and once a price is saved and Usage opened again, its costs are there.
   - d. Given 5 of 12 turns without a cost, then the look says "5 turns have no cost." and works out the million from the other 7.
   - e. Given the time changed from 30 days to 7 with a model open, then it stays open with the figures of 7 days, and closes when it has no turn in them.
-- **Test hooks:** `data-tb="usage.model"` (USAGE-MODELS-01) with `aria-expanded`; `data-tb="models.look"` with `data-tb-model` and `data-tb-state="split|sum|no-price"`; `data-tb="models.lookKind"` with `data-tb-kind="newInput|storing|stored|output|sum"`; `data-tb="models.lookCountAs"`; `data-tb="models.lookLeaveOut"`.
+- **Test hooks:** `data-tb="usage.model"` (USAGE-MODELS-01) with `aria-expanded`; `data-tb="models.look"` with `data-tb-model` and `data-tb-state="split|sum|no-price"`; `data-tb="models.lookKind"` with `data-tb-kind="newInput|storing|stored|output|sum"`; `data-tb="models.lookLine"` with `data-tb-says="noCost|plan|million|turns|counted"`; `data-tb="models.lookPrice"` with `data-tb-by="harness|yours|public|none"`; `data-tb="models.lookCountAs"`; `data-tb="models.lookLeaveOut"`.
 - **Sources:** `ui/src/components/UsagePage.jsx:173-177`, `:296-298`; `ui/src/usage-pricing.js:7-33`; USAGE-MODELS-01; PRIN-VOICE-02.
 
 ## A company's gateway

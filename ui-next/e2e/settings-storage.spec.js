@@ -126,7 +126,7 @@ test("SETTINGS-STORAGE-01 e and g: a time that takes steps at once asks first wi
 test("SETTINGS-STORAGE-01, SETTINGS-WINDOW-01: Storage leads to the worktree rules in Git and to Usage, is found by the words people use, and ends with what is never touched",async({page})=>{
   await app(page,async()=>{
     await openStorage(page);await expect(hook(page,"settings.row")).toHaveCount(5);await expect(page.locator('[data-tb-page="storage"] > :last-child')).toHaveText("Project files and Git branches are never touched.");
-    await kept(page,"usage").getByRole("button",{name:"Usage"}).click();await expect(hook(page,"dialog.classicSettings")).toBeVisible();await hook(page,"dialog.cancel").click();
+    await kept(page,"usage").getByRole("button",{name:"Usage"}).click();await expect(hook(page,"modal.settings")).toHaveCount(0);await expect(page.locator('[data-tb="usage.part"][data-tb-part="records"]')).toHaveAttribute("data-tb-marked","true");await page.keyboard.press("Escape");await expect(hook(page,"modal.usage")).toHaveCount(0);await openStorage(page);
     await kept(page,"worktrees").getByRole("button",{name:"Git"}).focus();await page.keyboard.press("Enter");await expect(page.locator('[data-tb="settings.section"][data-tb-section="git"]')).toBeFocused();await expect(page.locator('[data-tb="settings.section"][data-tb-section="git"]')).toHaveAttribute("aria-current","true");
     for(const [words,id] of [["vacuum","storage.shrink"],["tidy up","storage.now"],["uploads","storage.files"],["tool output","storage.steps"]]){await hook(page,"settings.search").fill(words);await expect(hook(page,"settings.result").first()).toHaveAttribute("data-tb-setting",id)}
   });
