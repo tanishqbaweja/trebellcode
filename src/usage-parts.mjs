@@ -1,0 +1,106 @@
+import { isSplit, tokensByKind } from "./turn-cost.mjs";
+
+// The usage records as every sum reads them (docs/ui-spec/10-usage.md USAGE-HISTORY-01, USAGE-USED-01, S3-73 and S3-74): each in parts, a row for
+// each speed and length its requests ran at. What a sum is told apart by, and what a price hangs on, stands once in a table of its own, and a part
+// names it by a number: two years of a busy home are added up in a fraction of a second so, and in seconds by the words themselves. Each function
+// here works on a connection it is given.
+
+/** What parts are told apart by. kind: turn, compaction or text. */
+const KEY=Object.freeze(["runtime","profile","provider","model","environment_id","speed","over_tokens","billed","split","kind"]);
+const SUMMED=Object.freeze(["new_input","storing","stored","output","thinking","whole","cost_usd"]);
+const PART=Object.freeze(["record_id","part","at","key_id","thread_id","turn_id","turn","model_turn","outside",...SUMMED]);
+const place=value=>String(value??"").trim()||null;
+
+/**
+ * A record as its parts, with its tokens by kind whichever way its harness counts them. A turn that came with one number has it in whole, and nothing
+ * by kind. The cost its harness named stands at the first part.
+ */
+export function usagePartRows(record){
+  const native=record.runtime==="native",split=isSplit(record),named=record.cost?.currency==="USD"&&Number.isFinite(Number(record.cost.amount))?Number(record.cost.amount):null;
+  const parts=split&&record.parts?.length?record.parts:[{speed:null,over:0,usage:record.usage}];
+  return parts.map(({speed,over,usage},part)=>{
+    const tokens=split?tokensByKind(usage,record.runtime):tokensByKind(null),whole=split?0:Math.max(0,Number(record.usage?.totalTokens)||0);
+    return {record_id:String(record.id),part,at:Number(record.at)||Date.now(),kind:record.kind||(String(record.turnId??"").startsWith("compaction:")?"compaction":"turn"),
+      runtime:String(record.runtime||"unknown"),profile:record.profile||(native?null:record.provider)||null,provider:native?record.provider||null:null,model:record.model||null,
+      environment_id:place(record.environmentId),thread_id:record.threadId||null,turn_id:record.turnId||null,speed:speed||null,over_tokens:Number(over)||0,billed:record.billed||null,split:split?1:0,outside:0,
+      new_input:tokens.newInput,storing:tokens.storing,stored:tokens.stored,output:tokens.output,thinking:tokens.thinking,whole,cost_usd:named===null?null:part===0?named:0};
+  });
+}
+
+/** Makes the two tables. One that holds the words themselves is of a build that was never released, and is made anew from the records. */
+export function createUsageParts(db){
+  const columns=db.prepare("PRAGMA table_info(state_usage_parts)").all();if(columns.length&&!columns.some(({name})=>name==="key_id"))db.exec("DROP TABLE state_usage_parts");
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS state_usage_keys (
+      id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE, runtime TEXT NOT NULL, profile TEXT, provider TEXT, model TEXT, environment_id TEXT, speed TEXT, over_tokens INTEGER NOT NULL, billed TEXT, split INTEGER NOT NULL, kind TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS state_usage_parts (
+      record_id TEXT NOT NULL, part INTEGER NOT NULL, at INTEGER NOT NULL, key_id INTEGER NOT NULL, thread_id TEXT, turn_id TEXT, turn INTEGER NOT NULL, model_turn INTEGER NOT NULL, outside INTEGER NOT NULL DEFAULT 0,
+      new_input INTEGER NOT NULL, storing INTEGER NOT NULL, stored INTEGER NOT NULL, output INTEGER NOT NULL, thinking INTEGER NOT NULL, whole INTEGER NOT NULL, cost_usd REAL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS state_usage_parts_record_idx ON state_usage_parts(record_id,part);
+    CREATE INDEX IF NOT EXISTS state_usage_parts_turn_idx ON state_usage_parts(thread_id,turn_id);
+    CREATE INDEX IF NOT EXISTS state_usage_parts_first_idx ON state_usage_parts(at) WHERE part=0 AND outside=0;
+    CREATE INDEX IF NOT EXISTS state_usage_parts_sums_idx ON state_usage_parts(at,key_id,turn,model_turn,${SUMMED.join(",")});
+  `);
+}
+
+/**
+ * Writes a record's parts in the place of those it had. turn stands at the first record that is kept of a turn, and model_turn at the first of each
+ * model of it, so that adding both up counts each turn once: a turn can have a record for each of its models, and one more from before a restart.
+ */
+export function usagePartsWriter(db){
+  const list=columns=>`(${columns.join(",")}) VALUES(${columns.map(()=>"?").join(",")})`;
+  const drop=db.prepare("DELETE FROM state_usage_parts WHERE record_id=?"),keep=db.prepare(`INSERT OR IGNORE INTO state_usage_keys${list(["name",...KEY])}`),keyOf=db.prepare("SELECT id FROM state_usage_keys WHERE name=?"),put=db.prepare(`INSERT INTO state_usage_parts${list(PART)}`);
+  const held=db.prepare("SELECT p.turn,k.model FROM state_usage_parts p JOIN state_usage_keys k ON k.id=p.key_id WHERE p.record_id=? AND p.part=0");
+  const others=db.prepare("SELECT k.model FROM state_usage_parts p JOIN state_usage_keys k ON k.id=p.key_id WHERE p.thread_id=? AND p.turn_id=? AND p.part=0 AND p.record_id<>? AND k.kind='turn'");
+  return record=>{
+    const rows=usagePartRows(record),[first]=rows,before=held.get(first.record_id),counts=first.kind==="turn";
+    const beside=counts&&first.thread_id&&first.turn_id?others.all(first.thread_id,first.turn_id,first.record_id):[];
+    const turn=counts?before?.turn??Number(beside.length===0):0,modelTurn=Number(counts&&!beside.some(({model})=>model===first.model));
+    drop.run(first.record_id);
+    for(const row of rows){
+      const key=KEY.map(name=>row[name]),name=JSON.stringify(key);keep.run(name,...key);
+      const all={...row,key_id:keyOf.get(name).id,turn:row.part===0?turn:0,model_turn:row.part===0?modelTurn:0};put.run(...PART.map(column=>all[column]));
+    }
+  };
+}
+
+/** Whether the parts are not those of the records that are there, told by how many there are and the time of the newest. */
+export function usagePartsBehind(db){
+  const tally=sql=>{const {n,last}=db.prepare(sql).get();return `${n} ${last}`};
+  return tally("SELECT COUNT(*) AS n,MAX(at) AS last FROM state_usage")!==tally("SELECT COUNT(*) AS n,MAX(at) AS last FROM state_usage_parts WHERE part=0 AND outside=0");
+}
+/**
+ * Gives a record that has none its parts: every record as these tables come to a database, and what a Trebell Code that knows no parts wrote
+ * meanwhile, a record with another time. Such a one keeps its newest records alone, so many, and takes the others out, whose parts stay here, so no
+ * sum loses them. With fewer than that there, it cleared them, and their parts go too.
+ */
+export function fillUsageParts(db,most){
+  const write=usagePartsWriter(db);
+  for(const {payload_json:text} of db.prepare("SELECT u.payload_json FROM state_usage u LEFT JOIN state_usage_parts p ON p.record_id=u.id AND p.part=0 WHERE p.record_id IS NULL OR p.at<>u.at ORDER BY u.at").all()){let record=null;try{record=JSON.parse(text)}catch{}if(record?.id)write(record)}
+  if(Number(db.prepare("SELECT COUNT(*) AS n FROM state_usage").get().n)<most)db.exec("DELETE FROM state_usage_parts WHERE outside=0 AND record_id NOT IN (SELECT id FROM state_usage)");
+}
+/** Lets go of the names no part goes by any more. */
+export const pruneUsageKeys=db=>db.exec("DELETE FROM state_usage_keys WHERE id NOT IN (SELECT DISTINCT key_id FROM state_usage_parts)");
+
+/** A thread's parts, in the order of their turns. */
+export const threadUsageParts=(db,threadId)=>db.prepare(`SELECT p.record_id,p.part,p.at,p.thread_id,p.turn_id,${SUMMED.map(name=>`p.${name}`).join(",")},${KEY.map(name=>`k.${name}`).join(",")}
+  FROM state_usage_parts p JOIN state_usage_keys k ON k.id=p.key_id WHERE p.thread_id=? AND p.outside=0 ORDER BY p.at,p.record_id,p.part`).all(threadId);
+
+// A step, a key and what is known of the cost in one number, by which SQLite adds up four times as fast as by several columns.
+const KEYS_MOST=2**22,KNOWN=3;
+/**
+ * What was used from one moment until another, added up by steps of time and by what tells parts apart: {step, key, named, turns, modelTurns, last,
+ * and the seven sums}. step counts steps of so many ms, from where offset puts the first. named: 2 where the harness said a cost, 1 where it said 0
+ * and 0 where it said none.
+ */
+export function usageGroups(db,{from,to,step=2**52,offset=0}){
+  const rows=db.prepare(`SELECT ((at+?)/?)*${KEYS_MOST*KNOWN}+key_id*${KNOWN}+COALESCE((cost_usd>0)+1,0) AS name,SUM(turn) AS turns,SUM(model_turn) AS modelTurns,MAX(at) AS last,${SUMMED.map(name=>`SUM(${name}) AS ${name}`).join(",")}
+    FROM state_usage_parts INDEXED BY state_usage_parts_sums_idx WHERE at>=? AND at<? GROUP BY name`).all(BigInt(offset),BigInt(step),from,to);
+  return rows.map(({name,...sums})=>({...sums,step:Math.floor(name/(KEYS_MOST*KNOWN)),key:Math.floor(name%(KEYS_MOST*KNOWN)/KNOWN),named:name%KNOWN}));
+}
+/** What tells parts apart, by the number a part has of it. */
+export const usageKeys=db=>new Map(db.prepare(`SELECT id,${KEY.join(",")} FROM state_usage_keys`).all().map(({id,...key})=>[id,key]));
+/** The time of the first part, or null. */
+export const firstUsageAt=db=>db.prepare("SELECT MIN(at) AS at FROM state_usage_parts").get().at;

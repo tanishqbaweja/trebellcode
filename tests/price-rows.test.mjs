@@ -11,16 +11,17 @@ import { modelPricesResult, ownModelsResult } from "../src/ui-protocol/index.mjs
 import { providerStandIn, providerWorld } from "./fixtures/provider-stand-in.mjs";
 
 const LONG={timeout:60_000},DAY=86_400_000;
-/** A row of what a model used (state.usedModels). */
-const ran=(runtime,provider,model,more={})=>({runtime,provider,model,speed:null,over_tokens:0,split:1,day:20_800,named:null,cost:null,last:1,turns:1,new_input:1_000_000,storing:0,stored:0,output:0,...more});
+/** What models used, as state.usageGroups gives it: each with what tells its parts apart. named: 2 where its harness said a cost, 1 where that was 0. */
+const ran=(runtime,provider,model,{split=1,cost=null,turns=1,...more}={})=>[{runtime,provider,model,speed:null,over_tokens:0,split},{step:20_800,named:0,cost_usd:cost,modelTurns:turns,last:1,new_input:1_000_000,storing:0,stored:0,output:0,...more}];
+const usedBy=(...ran)=>({keys:new Map(ran.map(([of],key)=>[key,of])),groups:ran.map(([,group],key)=>({...group,key}))});
 const own=(runtime,provider,id,more={})=>({id,name:null,runtime,provider,effort:null,serviceTier:null,inputPrice:1,outputPrice:null,cacheReadPrice:null,cacheWritePrice:null,...more});
 const say=({rows})=>rows.map(({harness,provider,id,by})=>[harness,provider,id,by].join(" "));
 
 test("PROVIDER-PRICE-01: the models that ran stand without a price first, then by what they cost, and after them the others the person set a price for",()=>{
-  const answer=priceRows({used:[
-    ran("native","openai","gpt-6-luna",{turns:7}),ran("claude",null,"claude-opus-5-5",{named:1,cost:4.1,turns:2}),ran("native","hcnsec","glm-5.3",{turns:3}),ran("native","hcnsec","glm-6",{turns:14}),
-    ran("codex",null,"gpt-5.6-sol",{turns:1}),ran("cursor",null,"composer-2",{split:0,new_input:0,turns:40}),ran("grok",null,"grok-4.7",{named:1,cost:.5}),
-  ],own:[own("native","openai","gpt-6-luna",{name:"Luna",inputPrice:3}),own("native","meta","muse-spark-1.3"),own("codex",null,"no-price",{inputPrice:null,name:"Mine"})]});
+  const answer=priceRows({used:usedBy(
+    ran("native","openai","gpt-6-luna",{turns:7}),ran("claude",null,"claude-opus-5-5",{named:2,cost:4.1,turns:2}),ran("native","hcnsec","glm-5.3",{turns:3}),ran("native","hcnsec","glm-6",{turns:14}),
+    ran("codex",null,"gpt-5.6-sol",{turns:1}),ran("cursor",null,"composer-2",{split:0,new_input:0,turns:40}),ran("grok",null,"grok-4.7",{named:2,cost:.5}),
+  ),own:[own("native","openai","gpt-6-luna",{name:"Luna",inputPrice:3}),own("native","meta","muse-spark-1.3"),own("codex",null,"no-price",{inputPrice:null,name:"Mine"})]});
   assert.deepEqual(say(answer),["native hcnsec glm-6 ","native hcnsec glm-5.3 ","codex  gpt-5.6-sol public","claude  claude-opus-5-5 harness","native openai gpt-6-luna yours","grok  grok-4.7 harness","cursor  composer-2 ","native meta muse-spark-1.3 yours"]);
   const [glm,,sol,opus,luna,,composer]=answer.rows;
   assert.deepEqual(glm,{harness:"native",provider:"hcnsec",id:"glm-6",name:"glm-6",by:null,price:null,own:false,public:null,oneNumber:false,turns:14});
@@ -32,16 +33,16 @@ test("PROVIDER-PRICE-01: the models that ran stand without a price first, then b
 });
 
 test("PROVIDER-PRICE-01: OpenCode's 0 for a model is no word against a price, a model that counts as another has that one's, and one without a price of its own says so",()=>{
-  const {rows}=priceRows({used:[ran("opencode",null,"openai/gpt-5.5",{named:0,cost:0}),ran("opencode",null,"local/qwen",{named:0,cost:0}),ran("opencode",null,"anthropic/claude-opus-5-5",{named:1,cost:2}),ran("codex",null,"gpt-6-luna-preview")],
+  const {rows}=priceRows({used:usedBy(ran("opencode",null,"openai/gpt-5.5",{named:1,cost:0}),ran("opencode",null,"local/qwen",{named:1,cost:0}),ran("opencode",null,"anthropic/claude-opus-5-5",{named:2,cost:2}),ran("codex",null,"gpt-6-luna-preview")),
     countAs:[{harness:"codex",provider:null,model:"gpt-6-luna-preview",as:"gpt-6-luna"}]});
   assert.deepEqual(rows.map(({id,by,price,own:mine})=>[id,by,price?.newInput??null,mine]),[["openai/gpt-5.5","public",5,false],["anthropic/claude-opus-5-5","harness",4,false],["gpt-6-luna-preview","public",.1,false],["local/qwen","harness",null,false]]);
   // Once the person sets a price for it, that counts.
-  assert.equal(priceRows({used:[ran("opencode",null,"local/qwen",{named:0,cost:0})],own:[own("opencode",null,"local/qwen")]}).rows[0].by,"yours");
+  assert.equal(priceRows({used:usedBy(ran("opencode",null,"local/qwen",{named:1,cost:0})),own:[own("opencode",null,"local/qwen")]}).rows[0].by,"yours");
 });
 
 test("PROVIDER-PRICE-01: Find a model has every model of the lists that were read, of the person's own and of the makers' prices, by name, ID, harness and provider",()=>{
   const lists=[{agentRuntime:"native",provider:"hcnsec",models:["glm-5.3","mine"],metadata:{models:[{id:"glm-5.3",name:"GLM 5.3"},{id:"mine",name:"mine",custom:true}]}},{agentRuntime:"codex",models:["gpt-6-luna"],metadata:{models:[{id:"gpt-6-luna",name:"GPT-6 Luna"}]}}];
-  const find=words=>priceRows({used:[ran("claude",null,"claude-haiku-5-5",{named:1,cost:1})],own:[own("codex",null,"luna-mine",{inputPrice:null,name:"Mine"})],lists,find:words});
+  const find=words=>priceRows({used:usedBy(ran("claude",null,"claude-haiku-5-5",{named:2,cost:1})),own:[own("codex",null,"luna-mine",{inputPrice:null,name:"Mine"})],lists,find:words});
   assert.deepEqual(find("gpt-6 luna").rows.slice(0,2).map(({harness,provider,name,turns})=>[harness,provider,name,turns]),[["codex",null,"GPT-6 Luna",0],["native","openai","GPT-6 Luna",0]]);
   assert.deepEqual(say(find("hcnsec")),["native hcnsec glm-5.3 "]);assert.equal(find("hcnsec").rows[0].name,"GLM 5.3");
   assert.deepEqual(say(find("mine")),["codex  luna-mine "]);assert.deepEqual(find("nothing like it").rows,[]);

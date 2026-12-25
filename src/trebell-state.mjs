@@ -8,7 +8,8 @@ import { normalizeMcpServers } from "./mcp-registry.mjs";
 import { redactSecretValue, withoutSecretEnvironment } from "./secret-redactor.mjs";
 import { normalizeRecipes } from "./recipes.mjs";
 import { normalizeProjectHooks } from "./project-hooks.mjs";
-import { CHECKPOINTS_KEPT,SqliteStateCollections,threadMetaCatalogProjection,usagePartRows } from "./sqlite-state-collections.mjs";
+import { CHECKPOINTS_KEPT,SqliteStateCollections,threadMetaCatalogProjection } from "./sqlite-state-collections.mjs";
+import { usagePartRows } from "./usage-parts.mjs";
 import { normalizeRuntimeReasoningEffort } from "./model-reasoning-effort.mjs";
 import { normalizeRuntimeModelServiceTier } from "./model-service-tier.mjs";
 import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT, normalizeModelOptionSettings } from "./model-options.mjs";
@@ -715,12 +716,22 @@ export class TrebellStateStore {
   }
   /** The parts of a thread's records, a row for each (usagePartRows). usageVersion is another number once any record changed. */
   threadParts(threadId){const id=String(threadId||"");return this.collections?this.collections.threadParts(id):this.state.usageRecords.filter(item=>item.threadId===id).flatMap(usagePartRows)}
-  /** What each model used since a moment (SqliteStateCollections.usedModels). */
-  usedModels(since){
-    if(this.collections)return this.collections.usedModels(since);
-    return this.state.usageRecords.filter(({at})=>at>=since).flatMap(usagePartRows).filter(({model})=>model!==null)
-      .map(row=>({...row,day:Math.floor(row.at/86_400_000),named:row.cost_usd===null?null:Number(row.cost_usd>0),cost:row.cost_usd,last:row.at,turns:Number(row.part===0&&row.kind==="turn")}));
+  /**
+   * What was used from one moment until another, added up by steps of time and by what tells parts apart (usageGroups in src/usage-parts.mjs): the
+   * groups, and by the number each has what its key stands for.
+   */
+  usageGroups({from,to,step=2**52,offset=0}){
+    if(this.collections)return {keys:this.collections.usageKeys(),groups:this.collections.usageGroups({from,to,step,offset})};
+    const keys=new Map(),groups=[],turns=new Set();
+    const first=name=>!turns.has(name)&&Boolean(turns.add(name));
+    for(const {at,part,turn_id:turn,thread_id:thread,...row} of this.state.usageRecords.filter(item=>item.at>=from&&item.at<to).flatMap(usagePartRows)){
+      const counts=part===0&&row.kind==="turn",of=turn?`${thread} ${turn}`:row.record_id;
+      keys.set(groups.length,row);groups.push({...row,key:groups.length,step:Math.floor((at+offset)/step),named:row.cost_usd===null?0:1+Number(row.cost_usd>0),turns:Number(counts&&first(of)),modelTurns:Number(counts&&first(`${of} ${row.model}`)),last:at});
+    }
+    return {keys,groups};
   }
+  /** When the oldest record is from, or null. */
+  firstUsageAt(){return this.collections?this.collections.firstUsageAt():this.state.usageRecords.reduce((first,{at})=>first===null||at<first?at:first,null)}
   /** What a cost hangs on beside the public prices: the person's models with their prices, and which count as another. The same objects until one changes. */
   turnPrices(){const {customModels,modelsCountAs}=this.state.settings;return {own:Array.isArray(customModels)?customModels:NOTHING,countAs:Array.isArray(modelsCountAs)?modelsCountAs:NOTHING}}
   threadUsage(threadId,{since=0}={}){

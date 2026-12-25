@@ -3155,7 +3155,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     // How many records a time of so many days would delete, for the question before it is set.
     if(url.pathname==="/api/usage/keep"&&req.method==="GET")return json(res,200,{records:state.usageOlderThan(url.searchParams.get("days"))});
     // What models cost (PROVIDER-PRICE-01): those that ran lately with those the person set a price for, or the ones ?find= names.
-    if(url.pathname==="/api/model-prices"&&req.method==="GET")return json(res,200,priceRows({used:state.usedModels(Date.now()-USED_DAYS*86_400_000),...state.turnPrices(),lists:knownLists(),find:(url.searchParams.get("find")||"").trim().slice(0,200)}));
+    if(url.pathname==="/api/model-prices"&&req.method==="GET")return json(res,200,priceRows({used:state.usageGroups({from:Date.now()-USED_DAYS*86_400_000,to:Date.now()+1,step:86_400_000}),...state.turnPrices(),lists:knownLists(),find:(url.searchParams.get("find")||"").trim().slice(0,200)}));
     if(url.pathname==="/api/own-models"&&req.method==="POST"){
       try{
         const {customModels}=state.updateSettings(withOwnModel(state.settings(),await readJsonBody(req,64*1024),{listed:modelListed}));
