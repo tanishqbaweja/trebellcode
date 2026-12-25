@@ -1285,7 +1285,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   const threadDatabase=new ThreadDatabase(agentThreads.path);
   const storageCleanup=new StorageCleanupService({state,env,terminals,worktreeCleanup,database:threadDatabase,threads:agentThreads,
     // Old steps are never taken from a pinned thread, nor from one whose turn runs.
-    spared:threadId=>Boolean(agentRelay)&&(agentRelay.section(threadId)==="Pinned"||agentRelay.running(threadId)),log:message=>{cleanupLogs.push({at:Date.now(),stream:"storage-cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
+    spared:threadId=>Boolean(agentRelay)&&(agentRelay.section(threadId)==="Pinned"||agentRelay.running(threadId)),
+    // What a thread came to is less without them.
+    usageGone:()=>agentRelay?.costsChanged?.(),log:message=>{cleanupLogs.push({at:Date.now(),stream:"storage-cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
   const cloneJobs=new CloneJobService({state,environments,env,log:message=>appServer?.logs?.push({at:Date.now(),stream:"clone",text:safeLogText(String(message)+"\n")})});
   await cloneJobs.recoverInterrupted();
   const codexAppServers=new Map(),codexAppServerStarts=new Map(),codexThreadServerKeys=new Map(),codexThreadReleases=new Map();
@@ -2666,8 +2668,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             delete patch.agentRuntime;delete patch.agentRuntimeInstanceId;
           }
           const next=state.updateSettings(patch);
-          // Records that are too old by the time just set go now, as a job every window sees (USAGE-HISTORY-01).
           if("customModels" in patch)agentRelay?.costsChanged?.();
+          // Records that are too old by the time just set go now, as a job every window sees (USAGE-HISTORY-01).
           if("usageKeepDays" in patch&&state.usageOlderThan(next.usageKeepDays)>0)startStorageJob("clean",{jobs,cleanup:storageCleanup,database:threadDatabase});
           if("harnessesOff" in patch||"agentRuntimeInstances" in patch)agentRuntimes.harnessesChanged();
           if("modelProvider" in patch && patch.modelProvider!==previous){
