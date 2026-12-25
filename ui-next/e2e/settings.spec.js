@@ -74,10 +74,10 @@ test("SETTINGS-SAVE-01 b and d: a save that fails puts the value back and says w
 
 test("SETTINGS-SAVE-01 c: a slow save says so after a moment, shows the new value at once, and what is pressed meanwhile goes after it, the last only",async({page})=>{
   await app(page,async({posts,saved})=>{
-    await page.route(/\/api\/settings$/,async route=>{if(route.request().method()==="POST")await new Promise(resolve=>setTimeout(resolve,700));await route.continue()});
+    let go;const held=new Promise(resolve=>{go=resolve});await page.route(/\/api\/settings$/,async route=>{if(route.request().method()==="POST")await held;await route.continue()});
     await openGeneral(page);const restart=row(page,"general.continue"),toggle=control(page,"general.continue");
     await toggle.click();await expect(toggle).toHaveAttribute("aria-checked","true");await expect(hook(restart,"settings.saving")).toHaveText("Saving");
-    await toggle.click();await toggle.click();await toggle.click();await expect(toggle).toHaveAttribute("aria-checked","false");
+    await toggle.click();await toggle.click();await toggle.click();await expect(toggle).toHaveAttribute("aria-checked","false");expect(posts).toHaveLength(1);go();
     await expect(hook(restart,"settings.saving")).toHaveCount(0,{timeout:10_000});expect(posts).toEqual([{continueThreadsAfterRestart:true},{continueThreadsAfterRestart:false}]);
     expect((await saved()).continueThreadsAfterRestart).toBe(false);await expect(toggle).toHaveAttribute("aria-checked","false");
   });
