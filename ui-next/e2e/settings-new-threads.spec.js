@@ -33,7 +33,7 @@ test("PROVIDER-START-01 a and e, LEDGER-NATIVE-5: the row says what a new thread
     // The second value begins with that, saved at once, and the two pickers change it.
     await pick(page,"models.start","A harness and a model");await expect(pair(page)).toHaveAttribute("data-tb-provider","anthropic");await expect(now(page)).toHaveCount(0);const anthropic=model=>({harness:"native",profile:null,provider:"anthropic",model});
     await expect.poll(()=>posts).toEqual([{newThread:anthropic(null)}]);await expect(hook(pair(page),"models.pickModel")).toHaveAccessibleName("Model The one used last there");await expect(hook(pair(page),"models.pickHarness")).toHaveAccessibleName("Harness Trebell Native");
-    await hook(pair(page),"models.pickModel").click();await expect(hook(page,"composer.model.option")).toHaveText(["The one used last there","Claude Opus 5.5","Claude Haiku 5.5"]);await expect(hook(page,"composer.model.provider")).toHaveText(["OpenAI API"]);
+    await hook(pair(page),"models.pickModel").click();await expect(hook(page,"composer.model.option")).toHaveText(["The one used last there","Claude Opus 5.5","Claude Haiku 5.5"]);await expect(hook(page,"composer.model.provider")).toHaveText(["OpenAI"]);
     await model(page,"claude-opus-5-5").click();await expect(hook(pair(page),"models.pickModel")).toHaveText("Claude Opus 5.5");await expect(hook(pair(page),"models.pickModel")).toBeFocused();await expect.poll(async()=>(await settings()).newThread).toEqual(anthropic("claude-opus-5-5"));
     await pick(page,"models.provider",/^OpenAI API/);await close(page);await expect(composer(page)).toHaveText("Trebell Native, Claude Opus 5.5");
     for(const count of [1,2]){await input(page).fill("Hello");await input(page).press("Enter");await lasts(page).toHaveCount(count)}
@@ -57,7 +57,7 @@ test("PROVIDER-START-01 b, c and d: a harness named here counts at once where no
     await expect.poll(()=>posts.at(-1)).toEqual({projectId:ids.parser,patch:{newThread:{harness:"codex",profile:null,provider:null,model:null}},resetKeys:[]});await close(page);await starts("parser","Codex");await starts("docs","Claude Code");await starts(null,"Claude Code");
     // What a person picked in a draft stays, whatever is named, and an untouched draft follows.
     await starts("docs","Claude Code");await harness(page).click();await page.locator('[data-tb="start.harness"][data-tb-harness="muse"]').click();await open(page);await hook(pair(page),"models.pickHarness").click();await option(page,"cursor").click();await expect(pair(page)).toHaveAttribute("data-tb-harness","cursor");await close(page);await expect(harness(page)).toContainText("Muse Code");
-    await hook(page,"sidebar.newThread").click();await expect(harness(page)).toContainText("Cursor");
+    await hook(page,"sidebar.newThread").click();await starts("docs","Cursor");
     // Off for the project, it stays named, and a draft there starts with what was used last until it is on again.
     await open(page,"projects");const uses=row(page,"harness.use");await uses.locator('[data-tb-value="codex"]').click();await expect(unusable(page)).toHaveText("Codex is switched off. New threads start with what you used last.");await expect(unusable(page)).toHaveAttribute("data-tb-why","off");await close(page);await starts("parser","Muse Code");
     await open(page,"projects");await uses.locator('[data-tb-value="codex"]').click();await expect(unusable(page)).toHaveCount(0);await close(page);await starts("parser","Codex");expect((await api("/api/settings")).newThread.harness).toBe("cursor");
