@@ -1,7 +1,8 @@
 // What a session of each harness gets of the person's MCP servers (src/session-servers.mjs; docs/ui-spec/18-connections.md CONNECT-REACH-01). Nothing is started.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { handed, serversFor, withoutWords } from "../src/session-servers.mjs";
+import { networkInterfaces } from "node:os";
+import { addressElsewhere, handed, serversFor, withoutWords } from "../src/session-servers.mjs";
 
 const SECRET="s3cret-value",same={environmentId:null,on:true,for:{},rest:true,variables:[]};
 const files={...same,id:"mcp-files",name:"files",kind:"program",command:"npx",args:["-y","@example/files-mcp"],folder:null,variables:[{name:"LEVEL",from:"value",value:"1"}]};
@@ -39,4 +40,19 @@ test("CONNECT-REACH-01 d and e: another key or sign-in is no other set, another 
   assert.equal(print([files,keyed,{...docs,url:"https://other.example.com/mcp"}],{secretsOf:id=>id==="mcp-docs"?{KEY:"another"}:secretsOf(id)}),now);
   for(const list of [[files,keyed],[files,keyed,{...docs,name:"papers"}],[{...files,args:[]},keyed,docs],[docs,files,keyed]])assert.notEqual(print(list),now);
   assert.notEqual(print(LIST,{secretsOf:id=>id==="mcp-keyed"?{TOKEN:"another"}:secretsOf(id)}),now,"a program has its variables from its start");assert.doesNotMatch(now,new RegExp(SECRET));
+});
+
+test("CONNECT-REACH-01: an OpenCode server the person runs counts as this computer by any of its own addresses, and one on another computer goes without each server, with where it is",()=>{
+  const own=Object.values(networkInterfaces()).flat().find(({family,internal})=>family==="IPv4"&&!internal)?.address;
+  for(const url of [null,"","no address","http://127.0.0.1:4096","http://localhost:4096/","http://[::1]:4096",...(own?[`http://${own}:4096`]:[])])assert.equal(addressElsewhere(url),null,String(url));
+  assert.equal(addressElsewhere("https://me:pass@team.example.com:4096/base"),"team.example.com:4096","neither a name nor a password of the address is said");
+  assert.equal(withoutWords({server:"files",why:"elsewhere",facts:{address:"team.example.com:4096"}}),"Went without files: the OpenCode server at team.example.com:4096 runs on another computer.");
+});
+
+test("CONNECT-REACH-01: in a WSL system or on a linked computer a harness calls a service itself, with its headers, and no small program is asked for there",()=>{
+  const there=[{...keyed,environmentId:"wsl"},{...docs,environmentId:"wsl"}],given=harness=>handed(serversFor(there,harness,{environmentId:"wsl",env:{},secretsOf}).servers,harness,{address,bridge:()=>assert.fail("not there"),there:true});
+  const program={command:"npx",args:["--token="+SECRET],env:[{name:"TOKEN",value:SECRET}]};
+  assert.deepEqual(given("cursor"),[{name:"keyed files",...program},{type:"http",name:"docs",url:docs.url,headers:[{name:"Authorization",value:"Bearer "+SECRET}],otherwise:null}]);
+  assert.deepEqual(given("codex"),{"mcp_servers.keyed_files":{...program,env:{TOKEN:SECRET}},"mcp_servers.docs":{url:docs.url,http_headers:{Authorization:"Bearer "+SECRET}}});
+  assert.deepEqual(given("claude").docs,{type:"http",url:docs.url,headers:{Authorization:"Bearer "+SECRET}});
 });

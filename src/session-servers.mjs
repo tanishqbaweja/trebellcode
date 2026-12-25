@@ -7,9 +7,9 @@ import { bridgeFor } from "./mcp-bridge.mjs";
 // What a session of a harness gets of the person's MCP servers, and what it goes without (docs/ui-spec/18-connections.md CONNECT-REACH-01, S3-41). The list
 // says who gets a server (src/connections.mjs). Here each stands in the form its harness takes. Trebell Native calls them itself (src/native-mcp-broker.mjs).
 
-// A harness that may write what it is handed into files of its own never gets a value that is hidden from the person: the small program stands before such
-// a program. The same goes for a folder, where a harness has no place for one.
-const HANDS_ON=new Set(),TAKES_FOLDER=new Set(["codex"]);
+// What a harness writes down of what it is handed is its own affair, and can be another with each version. So none gets a value that is hidden from the
+// person: the small program stands before a program that has one, and before one with a folder where the harness has no place for that.
+const TAKES_FOLDER=new Set(["codex"]);
 /** What is known of a server that has to be answered before it can be of use, as the reason a thread goes without it. */
 const holdsBack=known=>known?.state==="signed-out"?"signed-out":known?.state==="no-key"&&["asks-key","key-refused"].includes(known.why)?"asks-key":null;
 
@@ -49,7 +49,7 @@ function codexNames(servers,taken){
  * there: the session runs on another computer or in a WSL system, where nothing of Trebell Code's stands between, and it calls a service itself.
  */
 export function handed(servers,harness,{address,taken=[],there=false,bridge=bridgeFor}){
-  const behind=server=>!there&&(server.hidden&&!HANDS_ON.has(harness)||server.folder!==null&&!TAKES_FOLDER.has(harness));
+  const behind=server=>!there&&(server.hidden||server.folder!==null&&!TAKES_FOLDER.has(harness));
   const program=server=>behind(server)?bridge(address(server.id)):{command:server.command,args:[...server.args],env:server.env.map(item=>({...item})),...(server.folder===null?{}:{folder:server.folder})};
   const names=harness==="codex"?codexNames(servers,taken):servers.map(({name})=>name);
   const web=server=>there?{url:server.url,...(Object.keys(server.headers).length?{headers:server.headers}:{})}:{url:address(server.id)};

@@ -208,7 +208,7 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
   function opened(){
     if(!unsaid)return [];
     unsaid=false;const early=waiting;waiting=[];
-    return [frame("turn/started",{turn:wireTurn()}),phase(atWork()),...early.flatMap(item=>notice(item.id,item.title,item.tone))];
+    return [frame("turn/started",{turn:wireTurn()}),phase(atWork()),...early.flatMap(item=>notice(item.id,item.title,item.tone,item.without))];
   }
   const phase=value=>{turn.phase=value;return inTurn("trebell/turn/phase",{phase:value})};
   const atWork=()=>({kind:"working",startedAtMs:turn.startedAtMs,...(servers.size?{servers:[...servers]}:{})});

@@ -973,7 +973,7 @@ export class OpenCodeAgentSession{
   async takeServers(servers){
     const before=new Map(this.servers.map(({name,config})=>[name,JSON.stringify(config)])),names=new Set(servers.map(({name})=>name));this.servers=servers;if(!this.client)return;
     await Promise.all([...before.keys()].filter(name=>!names.has(name)).map(name=>this.dropServer(name).catch(()=>{})));
-    await this.addServers(servers.filter(({name,config})=>before.get(name)!==JSON.stringify(config)));
+    if(!this.addsWithEachTurn)await this.addServers(servers.filter(({name,config})=>before.get(name)!==JSON.stringify(config)));
   }
   dropServer(name){return this.client.mcp.disconnect({path:{name},query:{directory:this.cwd}})}
   addServers(servers){return Promise.all(servers.map(server=>configureOpenCodeMcpServers(this.client,{cwd:this.cwd,servers:[server]})))}

@@ -1190,6 +1190,9 @@ export class ClaudeAgentSession{
     if(!this.sdk)await this.#loadSdk();
     // Another model, effort or speed goes to the process that runs; anything else of its launch policy opens a new one below.
     if(this.live&&!this.live.closed&&onlyTold(this.live.key,this.#queryKey()))await this.#tell(this.live);
+    // So do other servers of the person's. One that does not answer is let go for a new one, unless work runs in it that this would end.
+    if(this.serversDue&&this.live&&!this.live.closed&&!await this.#sendMcpServers(this.live,{changed:true})&&!this.live?.backgroundTasks.size)await this.#closeLive(this.live);
+    this.serversDue=false;
     const key=this.#queryKey(),live=this.live;
     if(live&&!live.closed&&live.key===key){
       // Claude can switch itself to Plan (EnterPlanMode, a denied ExitPlanMode): a process left there goes back to the mode it opened
@@ -1342,14 +1345,11 @@ export class ClaudeAgentSession{
     return Number.isFinite(own)&&own>0?own:30_000;
   }
   /**
-   * The person's servers are others than when the session began: the Claude Code that runs takes them before its next message, and nothing starts anew
-   * (CONNECT-REACH-01). Trebell's own stay.
+   * The person's servers are others than when the session began (CONNECT-REACH-01). The Claude Code that runs takes them with the next message, whose turn
+   * then says which of them did not start, and nothing starts anew. Trebell's own stay.
    */
-  async takeServers(servers){
-    this.mcpServers={...servers,...Object.fromEntries(Object.entries(this.mcpServers).filter(([,server])=>isOwnServer(server)))};
-    const live=this.live;if(!live||live.closed)return;
-    // One that does not answer is let go, and the next message opens the conversation with them.
-    if(!await this.#sendMcpServers(live,{changed:true}))await this.#closeLive(live);
+  takeServers(servers){
+    this.mcpServers={...servers,...Object.fromEntries(Object.entries(this.mcpServers).filter(([,server])=>isOwnServer(server)))};this.serversDue=true;
   }
   // Gives the running Claude Code the thread's MCP servers, Trebell's in-process ones among them, before its first prompt, so their
   // tools are there when the turn starts. The whole map goes each time, as setMcpServers replaces the set Claude Code has. Settles true

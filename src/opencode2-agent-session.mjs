@@ -374,6 +374,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
   }
   // The person's servers go before every turn too, for the same reason as Trebell's own tools: OpenCode lets go of a folder's when it sat idle. OpenCode
   // itself says of one that did not start.
+  addsWithEachTurn=true;
   dropServer(name){return openCode2Within(MCP_ADD_TIMEOUT_MS,"OpenCode did not let go of a server.",signal=>this.client.mcp.remove({server:name,location:{directory:this.cwd}},{signal}))}
   addServers(servers){
     return Promise.all(servers.map(({name,config:{enabled,...config}})=>openCode2Within(MCP_ADD_TIMEOUT_MS,"OpenCode did not take a server.",signal=>this.client.mcp.add({server:name,location:{directory:this.cwd},config:{...config,disabled:enabled===false}},{signal})).catch(()=>{})));

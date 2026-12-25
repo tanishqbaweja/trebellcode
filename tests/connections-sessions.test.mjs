@@ -1,42 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Connections } from "../src/connection-service.mjs";
-import { ConnectionSecrets } from "../src/connection-secrets.mjs";
 import { NativeMcpBroker } from "../src/native-mcp-broker.mjs";
 import { nativeMcpServersForSession } from "../src/mcp-registry.mjs";
-import { asking, harnessWorld } from "./fixtures/harness-world.mjs";
 import { mcpWeb, programDoing } from "./fixtures/mcp-stand-ins.mjs";
 import { providerWorld } from "./fixtures/provider-stand-in.mjs";
 import { onCleanup } from "./fixtures/scripted-acp.mjs";
 
-// What a session starts with of the person's MCP servers (docs/ui-spec/18-connections.md CONNECT-KEYS-01, CONNECT-SERVERS-01): each variable in its
-// place, one that lacks a variable left out, and what the session learns of a server told as what is known of it.
+// What a Trebell Native session starts with of the person's MCP servers (docs/ui-spec/18-connections.md CONNECT-KEYS-01, CONNECT-SERVERS-01): each variable
+// in its place, and what the session learns of a server told as what is known of it. The other harnesses are in connections-reach.test.mjs.
 const LONG={timeout:90_000},SECRET="s3cret-files-value";
-/** A relay with one harness's stand-in, and the person's list beside it. */
-async function world(t,kind,options={}){
-  let service=null;const connections={sessionEntries:()=>service.sessionEntries(),cover:text=>service.cover(text),learnedFrom:(...told)=>service.learnedFrom(...told)},w=await harnessWorld(t,kind,{relayOptions:{connections},...options});
-  const env={DOCS_LEVEL:"2",TREBELL_HOME:await mkdtemp(join(w.root,"kept-"))};let agentServers=[];service=new Connections({state:{settings:()=>({agentServers}),setServers:next=>{agentServers=next}},env,secrets:new ConnectionSecrets({env}),ask:async()=>({state:"works",why:null,facts:{},said:null,tools:1})});return {...w,service,kept:env.TREBELL_HOME};
-}
-const files={name:"files",kind:"program",command:"files-mcp",args:["--token=${FILES_TOKEN}"],variables:[{name:"FILES_TOKEN",from:"secret",value:SECRET},{name:"DOCS_LEVEL",from:"computer"},{name:"MODE",from:"value",value:"quick"}]};
-
-test("CONNECT-KEYS-01 a and b, LEDGER-SET-5: Claude Code, Cursor and Muse Code start a server with its secret and this computer's variables, and go without one that lacks a variable",LONG,async t=>{
-  const whole=[["FILES_TOKEN",SECRET],["DOCS_LEVEL","2"],["MODE","quick"]],lacks={name:"lacks",kind:"program",command:"lacks-mcp",variables:[{name:"NOT_THERE",from:"computer"}]};
-  for(const kind of ["claude","cursor","muse"]){
-    const w=await world(t,kind),window=await w.open(asking([kind]));for(const server of [files,lacks])assert.equal((await w.service.change({action:"add",server})).status,200);
-    const {turnId,threadId}=await w.send(window,w.draft("m-1",w.project));assert.equal((await w.ended(window,turnId)).status,"completed");
-    if(kind==="claude")assert.deepEqual(w.stand.calls[0].log.findLast(([name])=>name==="setMcpServers")[1],{files:{type:"stdio",command:"files-mcp",args:["--token="+SECRET],env:Object.fromEntries(whole)}});
-    // Muse Code takes it as one its session can go without.
-    else if(kind==="muse"){
-      const starts=(await readFile(w.stand.muse.log,"utf8")).split(/\r?\n/).filter(Boolean).map(text=>JSON.parse(text).frame).filter(frame=>frame?.method==="session/start");
-      assert.deepEqual(starts.at(-1).params.config.mcpServers.files,{transport:"stdio",command:"files-mcp",args:["--token="+SECRET],env:Object.fromEntries(whole),mode:"optional"});
-    }else assert.deepEqual((await w.stand.fx.log()).find(({method})=>method==="session/new").params.mcpServers,[{name:"files",command:"files-mcp",args:["--token="+SECRET],env:whole.map(([name,value])=>({name,value}))}]);
-    // Nothing of the thread, its window or what Trebell keeps holds the secret but the secrets' own file.
-    assert.doesNotMatch(JSON.stringify([w.store.get(threadId),window.frames,w.service.list(),w.requests]),new RegExp(SECRET));assert.deepEqual(await readdir(w.kept),["connection-secrets.json"]);
-  }
-});
 
 test("CONNECT-KEYS-01, CONNECT-SERVERS-01 e: a Trebell Native thread starts a program with its secret, learns how many tools it has, and starts it again with a changed one before the next message",LONG,async t=>{
   const w=await providerWorld(step=>onCleanup(t,step),{secrets:{openai:"openai-good"}}),window=await w.open(),got=join(w.root,"got.json"),{command,args}=programDoing("writes",got),read=async()=>JSON.parse(await readFile(got,"utf8")).env.FILES_TOKEN;
