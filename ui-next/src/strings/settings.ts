@@ -524,4 +524,7 @@ export const SETTINGS_STRINGS = {
   "settings.about.health.codex": "What Codex printed goes when Trebell Code ends.",
   "settings.general.private": "Cover private details",
   "settings.general.private.about": "Lays a bar over mail and network addresses, keys and sums of money, for when you share your screen. What you copy or send stays the same.",
+  "settings.section.labs": "Labs",
+  "settings.section.labs.about": "Things that are still being tested",
+  "settings.labs.top": "What stands here can change or go.",
 } as const satisfies Record<string, StringEntry>;

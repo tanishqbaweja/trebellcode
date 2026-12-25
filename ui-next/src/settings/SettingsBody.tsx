@@ -106,7 +106,8 @@ interface OwnOfSection {
   readonly List?: ComponentType<ListProps>;
   readonly Last?: ComponentType;
 }
-const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { List: Harnesses }, appearance: { Above: FolderRead }, models: { Above: ModelsHead }, projects: { List: Projects }, shortcuts: { List: Shortcuts }, desktop: { Above: DesktopRead }, storage: { Above: Held, Last: Untouched } };
+const LabsTop = () => <p className={styles.quiet}>{t("settings.labs.top")}</p>;
+const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { List: Harnesses }, appearance: { Above: FolderRead }, models: { Above: ModelsHead }, projects: { List: Projects }, shortcuts: { List: Shortcuts }, desktop: { Above: DesktopRead }, storage: { Above: Held, Last: Untouched }, labs: { Above: LabsTop } };
 
 /** A section's settings in their order, the fold last. */
 export function SettingsList({ section, settings: all, go, Above, List, Last }: OwnOfSection & {

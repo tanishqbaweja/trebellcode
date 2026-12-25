@@ -1,5 +1,6 @@
 import { inDesktop } from "../shell/desktop";
 import type { StringId } from "../strings/strings";
+import { LABS } from "./labs/table";
 
 // The sections of Settings (SETTINGS-WINDOW-01). Step 3 builds them one after the other: one that is not here yet is still the classic UI's.
 
@@ -27,10 +28,12 @@ export const EVERY_SECTION: readonly SectionPlace[] = [
   { id: "desktop", heading: "settings.heading.app", name: "settings.section.desktop", about: "settings.section.desktop.about", desktop: true },
   { id: "projects", heading: "settings.heading.work", name: "settings.section.projects", about: "settings.section.projects.about" },
   { id: "storage", heading: "settings.heading.work", name: "settings.section.storage", about: "settings.section.storage.about" },
+  { id: "labs", heading: null, name: "settings.section.labs", about: "settings.section.labs.about" },
   { id: "about", heading: null, name: "settings.section.about", about: "settings.section.about.about" },
 ];
-/** Those this window has. */
-export const SECTIONS: readonly SectionPlace[] = EVERY_SECTION.filter(({ desktop }) => !desktop || inDesktop());
+/** Those a window has: some only in the desktop app, and Labs only while something is being tested. */
+export const sectionsWith = (labs: readonly unknown[]): readonly SectionPlace[] => EVERY_SECTION.filter(({ id, desktop }) => (!desktop || inDesktop()) && (id !== "labs" || labs.length > 0));
+export const SECTIONS = sectionsWith(LABS);
 /** What Settings shows the first time. */
 export const FIRST_SECTION = "harnesses";
 /** The list of what is not as it came, which the rail's foot opens in a section's place (SETTINGS-CHANGED-01). */
