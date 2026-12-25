@@ -21,24 +21,34 @@ export interface Reads<Answer> {
   readonly store: StoreApi<ReadOf<Answer>>;
   /** Reads it again, once more when a read is on its way already: what changed meanwhile may not be in that one's answer. */
   read(): Promise<void>;
+  /** Reads it because another thing is asked for now: a read on its way is given up, and only the answer to this one lands. */
+  anew(): Promise<void>;
 }
-export function createReads<Answer>(ask: () => Promise<Answer>, now: () => number = Date.now): Reads<Answer> {
+/** ask: gives the answer, and gives up as its signal says so. */
+export function createReads<Answer>(ask: (signal: AbortSignal) => Promise<Answer>, now: () => number = Date.now): Reads<Answer> {
   const store = createStore<ReadOf<Answer>>(() => ({ answer: null, reading: false, readAtMs: null, failed: null }));
-  let flight: Promise<void> | null = null, again = false;
+  let flight: Promise<void> | null = null, again = false, asked = new AbortController();
   const run = async (): Promise<void> => {
     store.setState({ reading: true });
     do {
       again = false;
-      const read = await ask().then(answer => ({ answer, readAtMs: now(), failed: null }), (error: unknown) => ({ failed: error instanceof Error ? error.message : String(error) }));
+      const { signal } = asked;
+      const read = await ask(signal).then(answer => ({ answer, readAtMs: now(), failed: null }), (error: unknown) => ({ failed: error instanceof Error ? error.message : String(error) }));
       if (!again) flight = null;
-      store.setState({ ...read, reading: again });
+      store.setState(signal.aborted ? { reading: again } : { ...read, reading: again });
     } while (again);
+  };
+  const read = (): Promise<void> => {
+    if (flight) again = true;
+    return (flight ??= run());
   };
   return {
     store,
-    read: () => {
-      if (flight) again = true;
-      return (flight ??= run());
+    read,
+    anew: () => {
+      asked.abort();
+      asked = new AbortController();
+      return read();
     },
   };
 }

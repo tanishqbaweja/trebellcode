@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type Ref, type RefObject } from "react";
 import { useTimes } from "../format/times";
 import { pressOnce } from "../press/press-once";
 import { t } from "../strings/strings";
@@ -72,6 +72,20 @@ export function ReadFailed({ words, reason, reading, onRetry, onward }: {
   );
 }
 
+/** When something was read, and Refresh, which keeps the keyboard while it reads: a press meanwhile reads nothing more. A read over in a moment shows nothing of itself. */
+export function Refresh({ readAtMs, reading, onRead, ref }: { readonly readAtMs: number | null; readonly reading: boolean; readonly onRead: () => void; readonly ref?: Ref<HTMLButtonElement> }) {
+  const times = useTimes();
+  const slow = useSlow(reading);
+  return (
+    <div className={styles.read}>
+      {readAtMs !== null && <span data-tb="settings.readAt">{t("settings.readAt", { time: times.clock(readAtMs) })}</span>}
+      <button ref={ref} type="button" className={styles.back} data-tb="settings.refresh" aria-disabled={(reading && slow) || undefined} onClick={pressOnce(() => { if (!reading) onRead(); })}>
+        {reading && slow ? <span data-tb="settings.refreshing">{t("action.refresh.doing")}</span> : t("action.refresh")}
+      </button>
+    </div>
+  );
+}
+
 /** What a section says of its own read: beside its name when it was read, with Refresh, and over its settings that it reads or could not. Refresh is what Retry leaves the keyboard to. */
 export function ReadState({ read: { reading, readAtMs, failed }, words, onRead }: {
   readonly read: SectionRead;
@@ -79,21 +93,11 @@ export function ReadState({ read: { reading, readAtMs, failed }, words, onRead }
   readonly words: { readonly reading: string; readonly failed: string };
   readonly onRead: () => void;
 }) {
-  const times = useTimes();
   const slow = useSlow(reading);
   const refresh = useRef<HTMLButtonElement>(null);
   return (
     <>
-      {readAtMs !== null && (
-        <Aside>
-          <div className={styles.read}>
-            <span data-tb="settings.readAt">{t("settings.readAt", { time: times.clock(readAtMs) })}</span>
-            <button ref={refresh} type="button" className={styles.back} data-tb="settings.refresh" aria-disabled={reading || undefined} onClick={pressOnce(() => { if (!reading) onRead(); })}>
-              {reading && slow ? <span data-tb="settings.refreshing">{t("action.refresh.doing")}</span> : t("action.refresh")}
-            </button>
-          </div>
-        </Aside>
-      )}
+      {readAtMs !== null && <Aside><Refresh ref={refresh} readAtMs={readAtMs} reading={reading} onRead={onRead} /></Aside>}
       {readAtMs === null && failed === null && slow && <p className={styles.quiet} role="status" data-tb="settings.reading">{words.reading}</p>}
       {failed !== null && <ReadFailed words={words.failed} reason={failed} reading={reading} onRetry={onRead} onward={refresh} />}
     </>

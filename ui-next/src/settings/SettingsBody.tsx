@@ -14,6 +14,7 @@ import { Changed } from "./changed/Changed";
 import { DesktopRead } from "./desktop/Desktop";
 import { desktopRead } from "./desktop/held";
 import { focusControl } from "./focus";
+import { HOLD_MS, holdInView } from "./hold";
 import { MarkedContext, markOf } from "./marked";
 import { ModelsHead } from "./models/Models";
 import { showSection, type OpenSettings, type Way } from "./open";
@@ -37,8 +38,6 @@ import styles from "./SettingsBody.module.css";
 /** How long the setting a way led to stays marked, and how long a highlighted result rests before it shows. */
 const MARK_MS = 1_600;
 const REST_MS = 120;
-/** How long a setting keeps its place while something above it still loads (LEDGER-SET-14). */
-const HOLD_MS = 10_000;
 
 /** The row a way leads to: in Projects the one of the place it names, which the section may still have to turn to, a harness's own in that harness's row, and among the keys the one of its provider. */
 function rowOf(within: HTMLElement, { setting, place, provider }: Way): HTMLElement | null {
@@ -65,21 +64,9 @@ function land(row: HTMLElement, list: HTMLElement, focus: boolean, mark: (row: s
   });
   if (focus && !focusControl(row)) comes.observe(row, { childList: true, subtree: true });
   const timer = setTimeout(() => mark(null), MARK_MS);
-  // What is read later and comes above it must not push it away, until the person moves the view or works in it.
-  const page = list.parentElement!;
-  const at = row.getBoundingClientRect().top;
-  const watcher = new ResizeObserver(() => { page.scrollTop += row.getBoundingClientRect().top - at; });
-  for (const child of list.children) watcher.observe(child);
-  const stop = (): void => {
-    watcher.disconnect();
-    comes.disconnect();
-    for (const name of ["wheel", "pointerdown", "keydown"]) page.removeEventListener(name, stop);
-  };
-  for (const name of ["wheel", "pointerdown", "keydown"]) page.addEventListener(name, stop, { passive: true });
-  const over = setTimeout(stop, HOLD_MS);
+  const stop = holdInView(row, list, () => comes.disconnect());
   return () => {
     clearTimeout(timer);
-    clearTimeout(over);
     stop();
   };
 }

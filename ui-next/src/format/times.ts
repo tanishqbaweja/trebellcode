@@ -31,7 +31,8 @@ const DAY = 24 * 60 * 60_000;
 let clock: Clock = "computer";
 /** What the desktop app read of it. A browser tab knows its own first language alone. */
 let region: Region | null = null;
-const language = (): string | undefined => region?.locale ?? (typeof navigator === "undefined" ? undefined : navigator.language);
+/** The language of this computer, which names its region. */
+export const language = (): string | undefined => region?.locale ?? (typeof navigator === "undefined" ? undefined : navigator.language);
 let locale = localeOf(language());
 let zone = "";
 const formats = new Map<string, Intl.DateTimeFormat>();
@@ -80,7 +81,7 @@ const leadingNought = (region: string | undefined): boolean =>
 
 // One format is made once for each way of writing: making one takes longer than using it a thousand times. The region's own styles carry its
 // clock, a leading nought and all, so with another clock the time is asked for by its parts.
-function written(at: Date, options: Intl.DateTimeFormatOptions, given?: string): string {
+function formatOf(options: Intl.DateTimeFormatOptions, given?: string): Intl.DateTimeFormat {
   const key = `${given ?? ""} ${JSON.stringify(options)}`;
   let format = formats.get(key);
   if (!format) {
@@ -93,8 +94,9 @@ function written(at: Date, options: Intl.DateTimeFormatOptions, given?: string):
     };
     formats.set(key, (format = new Intl.DateTimeFormat(given ?? locale, asked)));
   }
-  return format.format(at);
+  return format;
 }
+const written = (at: Date, options: Intl.DateTimeFormatOptions, given?: string): string => formatOf(options, given).format(at);
 
 /** The ways to write a moment. */
 export interface Times {
@@ -112,19 +114,27 @@ export interface Times {
   readonly coming: (atMs: number, nowMs: number) => string;
   /** The day of a moment to come, without its time: Thursday within a week, else 24 December. */
   readonly comingDay: (atMs: number, nowMs: number) => string;
+  /** A moment gone by: its time alone today, else the date with it. */
+  readonly past: (atMs: number, nowMs: number) => string;
+  /** From one day to another: 21 to 27 Dec, as the region writes that. */
+  readonly days: (fromMs: number, toMs: number, nowMs: number) => string;
+  /** A month of a year: Dec 2026. */
+  readonly month: (atMs: number) => string;
 }
+/** The day and the month, with the year where one of the moments is of another than this. */
+const dated = (nowMs: number, ...atMs: readonly number[]): Intl.DateTimeFormatOptions => ({ month: "short", day: "numeric", ...(atMs.every(at => new Date(at).getFullYear() === new Date(nowMs).getFullYear()) ? {} : { year: "numeric" }) });
 /** The ways to write a moment, in the region of a language where a test names one. */
 export const timesIn = (given?: string): Times => ({
   clock: atMs => written(new Date(atMs), { timeStyle: "short" }, given),
   full: atMs => written(new Date(atMs), { dateStyle: "medium", timeStyle: "short" }, given),
   log: atMs => written(new Date(atMs), { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", second: "2-digit" }, given),
   day: atMs => written(new Date(atMs), { weekday: "short", day: "numeric", month: "short" }, given),
-  date: (atMs, nowMs) => {
-    const at = new Date(atMs);
-    return written(at, { month: "short", day: "numeric", ...(at.getFullYear() === new Date(nowMs).getFullYear() ? {} : { year: "numeric" }) }, given);
-  },
+  date: (atMs, nowMs) => written(new Date(atMs), dated(nowMs, atMs), given),
   coming: (atMs, nowMs) => written(new Date(atMs), { ...(atMs - nowMs < 6 * DAY ? { weekday: "short" } : { month: "short", day: "numeric" }), hour: "numeric", minute: "2-digit" }, given),
   comingDay: (atMs, nowMs) => written(new Date(atMs), atMs - nowMs < 6 * DAY ? { weekday: "long" } : { day: "numeric", month: "long" }, given),
+  past: (atMs, nowMs) => written(new Date(atMs), new Date(atMs).toDateString() === new Date(nowMs).toDateString() ? { timeStyle: "short" } : { ...dated(nowMs, atMs), hour: "numeric", minute: "2-digit" }, given),
+  days: (fromMs, toMs, nowMs) => formatOf(dated(nowMs, fromMs, toMs), given).formatRange(new Date(fromMs), new Date(toMs)),
+  month: atMs => written(new Date(atMs), { month: "short", year: "numeric" }, given),
 });
 
 let current = timesIn();

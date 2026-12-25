@@ -1,6 +1,6 @@
 /* Settings over the view (LAYOUT-MODAL-01): a margin of the view stays around it, and it scrolls inside itself. */
 .window {
-  width: min(1080px, calc(100vw - 2 * var(--space-6)));
+  width: min(var(--modal-w, 1080px), calc(100vw - 2 * var(--space-6)));
   height: min(820px, calc(100vh - 2 * var(--space-6)));
   max-width: none;
   max-height: none;

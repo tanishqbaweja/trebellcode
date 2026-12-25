@@ -7,6 +7,7 @@ import { openSettings } from "./open";
 import { useParts } from "./parts";
 import { hasOwn } from "./places";
 import { sameValue } from "./same-value";
+import { SaveFailed } from "./SaveFailed";
 import { useScope, useShown } from "./scope";
 import { Source, Differ } from "./source";
 import { heldBy, isChanged, isOwn, rowName, type OwnSetting, type Setting, type SettingValue, type ValueSetting, type Words } from "./table";
@@ -16,6 +17,7 @@ import styles from "./SettingsBody.module.css";
 
 // One setting, one row (SETTINGS-ROW-01): its name and what it does, its control, and under it what there is to say of it, how its save went
 // among it.
+export { SaveFailed };
 
 /** A save that answers within this says nothing. */
 const SAVING_MS = 200;
@@ -23,16 +25,6 @@ const SAVING_MS = 200;
 const say = ({ id, values }: Words): string => t(id, values);
 /** Whether a control takes the row's whole width under the words. */
 const isWide = ({ control }: Setting): boolean => control.kind === "switches" || (control.kind === "text" && control.lines !== undefined) || ((control.kind === "own" || control.kind === "part") && control.wide === true);
-
-/** A failed save, with the reason and a way to send it again. */
-export function SaveFailed({ failure, onRetry }: { readonly failure: Pick<Failure, "reason" | "fails">; readonly onRetry: () => void }) {
-  return (
-    <p className={styles.failure} role="alert" data-tb="settings.error">
-      {failure.fails ? t(failure.fails.id, failure.fails.values) : t("settings.saveFailed")} <span data-tb-data="">{failure.reason}</span>{" "}
-      <button type="button" data-tb="settings.retry" onClick={pressOnce(onRetry)}>{t("action.retry")}</button>
-    </p>
-  );
-}
 
 function Row({ setting, words, marked, state, reason, slow = false, failure = null, onRetry, back, ask, children }: {
   readonly setting: Setting;
