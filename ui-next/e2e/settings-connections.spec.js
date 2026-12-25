@@ -67,6 +67,8 @@ test("CONNECT-SERVER-01 b, d and e: a command is taken apart as a shell does, on
     await page.keyboard.press("Escape");await expect(ask).toHaveCount(0);expect(await servers()).toHaveLength(2);
     // A switch turned while the question is open, in another window, holds.
     await hook(entry(page,"files-mcp"),"settings.remove").click();await change({action:"set",id:(await servers())[0].id,fields:{on:false}});await hook(ask,"dialog.confirm").click();await expect(entry(page,"files-mcp")).toHaveCount(0);expect((await servers()).map(({name,on})=>[name,on])).toEqual([["docs",false]]);await state(page,"docs","off");
+    // An answer that is still held back has nowhere to go once the test ends.
+    await page.unrouteAll({behavior:"wait"});
   });
 });
 

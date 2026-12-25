@@ -350,7 +350,7 @@ test("COMPOSER-SLASH-01, LEDGER-COMP-66, LEDGER-COMP-71: Claude Code's / menu of
   const {socket}=await watch(page,{harness:"claude",models:({harness})=>listOf(harness,{inventory:{commands}}),answer:method=>method==="thread/compact/start"?{}:undefined});
   const item=name=>page.locator(`[data-tb="composer.menu.item"][data-tb-command="${name}"]`),items=()=>hook(page,"composer.menu.item").evaluateAll(all=>all.map(one=>one.dataset.tbCommand));
   await composing(page,"claude");await page.keyboard.type("/");
-  await expect.poll(items).toEqual(["compact","plan","model","palette","new","review","release-notes"]);
+  await expect.poll(items).toEqual(["compact","plan","model","palette","new","usage","review","release-notes"]);
   await expect(item("review")).toContainText("Review the changes on this branch");
   await expect(item("compact")).toContainText("Compact the thread's context");
   await expect(item("model")).toContainText("Choose the model");
@@ -389,9 +389,9 @@ test("COMPOSER-SLASH-01, LEDGER-COMP-79: a session's own commands take the place
   const {socket}=await watch(page,{models:({harness})=>listOf(harness,{inventory:{commands:["old"]}}),answer:method=>method==="thread/compact/start"?{}:undefined});
   const items=()=>hook(page,"composer.menu.item").evaluateAll(all=>all.map(one=>one.dataset.tbCommand));
   await composing(page);await page.keyboard.type("/");
-  await expect.poll(items).toEqual(["compact","plan","model","palette","new","old"]);
+  await expect.poll(items).toEqual(["compact","plan","model","palette","new","usage","old"]);
   socket.frame("thread/providerMetadata/updated",{threadId,type:"available_commands_update",update:{commands:[{name:"deploy",description:"Ship it"}]}});
-  await expect.poll(items).toEqual(["compact","plan","model","palette","new","deploy"]);
+  await expect.poll(items).toEqual(["compact","plan","model","palette","new","usage","deploy"]);
   await page.keyboard.type("compact");await page.keyboard.press("Enter");
   await expect.poll(()=>socket.sent("thread/compact/start").map(call=>call.params.threadId)).toEqual([threadId]);expect(socket.sent(submit)).toEqual([]);
 });
