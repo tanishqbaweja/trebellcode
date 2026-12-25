@@ -978,7 +978,7 @@ export class AgentRuntimeManager{
    */
   async installFor(instance,{version=null,act,quiet=null}){
     const {kind}=instance;
-    if(kind==="antigravity")return await this.#installAntigravity(instance,{act,swap:run=>this.#whenFree(kind,{act,quiet},run)});
+    if(kind==="antigravity")return await this.#installAntigravity(instance,{act,swap:run=>this.#whenFree(kind,{act,quiet},()=>{act.stoppable(false);return run()})});
     return await this.#whenFree(kind,{act,quiet},()=>this.#install({runtime:kind},null,instance.id,{act,version}));
   }
   /** Takes away the copy of a harness that Trebell Code downloaded itself, for a job. */
@@ -988,6 +988,8 @@ export class AgentRuntimeManager{
     return await this.probe(instance,{environmentId:null,fresh:true,refresh:true});
   }
   async #whenFree(runtime,{act,quiet},run){
+    // Nothing is changed yet, so what waits here can be cancelled.
+    act.stoppable(true);
     for(;;){
       if(this.#installing.has(runtime))await act.wait(`Waiting for ${RUNTIMES[runtime].name}`,this.untilInstalled(runtime));
       await quiet?.done(act);act.signal.throwIfAborted();
@@ -1004,9 +1006,11 @@ export class AgentRuntimeManager{
   installs(){
     return {running:[...this.#installing].map(([runtime,{id,startedAt}])=>({runtime,id,startedAt})),ended:[...this.#installEnded].map(([runtime,ended])=>({runtime,...ended}))};
   }
-  // The answer of the install of this harness on its way, as install() gives it (a failure rejects with its error), or null when none runs.
+  // The answer of the install of this harness on its way, as install() gives it (a failure rejects with its error), or null when none runs. A job's
+  // (installFor) gives null when it changed nothing yet, as a turn began before it could.
   waitForInstall(kind){
-    const runtime=this.#installTarget(kind)?.runtime;return runtime?this.#installing.get(runtime)?.done||null:null;
+    const runtime=this.#installTarget(kind)?.runtime,done=runtime?this.#installing.get(runtime)?.done:null;
+    return done?done.then(value=>value&&"value" in value?value.value:value):null;
   }
   // A harness's binary is never started while an install or update of that harness replaces it, nor replaced while a start of it is
   // on its way: on Windows an update cannot replace a binary a starting process holds open (the update fails), and a start in the

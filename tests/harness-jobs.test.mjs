@@ -3,8 +3,10 @@
 // is the test's own (fixtures/harness-computer.mjs).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { join } from "node:path";
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname, join } from "node:path";
 import { failed, harnessComputer, missing, said, until } from "./fixtures/harness-computer.mjs";
+import { ACP_REGISTRY_URL, antigravityListed, antigravityRegistryTarget } from "../src/antigravity-runtime-installer.mjs";
 import { entry, HARNESS_RELEASES } from "../src/harness-releases.mjs";
 import { frameIssues, harnessStatus, job as jobSchema } from "../src/ui-protocol/index.mjs";
 
@@ -89,6 +91,9 @@ test("HARNESS-INSTALL-01: a harness that is not there by its name, one in anothe
   const w=await harnessComputer(t,{here:{claude:"2.1.330"},newest:{claude:"2.1.331"}}),gate=held();await w.checked("claude");
   assert.throws(()=>w.harnesses.start({action:"install",runtime:"claude",instanceId:"nobody"}),/no such harness/);assert.throws(()=>w.harnesses.start({action:"install",runtime:"native"}),/no such harness/);
   assert.throws(()=>w.harnesses.start({action:"install",runtime:"claude",environmentId:"wsl"}),/on this computer alone/);assert.throws(()=>w.harnesses.start({action:"dance"}),/installed, updated or removed/);
+  // A classic window that finds a job's update under way waits for it, and gets the answer it knows.
+  const own=held();w.npmFails=()=>own.promise;const mine=w.press("claude");await until(()=>w.installed().length,"npm");const heard=w.manager.waitForInstall("claude");own.resolve();const answer=await heard;assert.deepEqual([answer.ok,answer.runtime,answer.targetVersion,(await w.end(mine)).state],[true,"claude","2.1.331","done"]);
+  await w.put("claude","2.1.330");await w.manager.checkAgain("claude-default");w.ran.length=0;
   w.npmFails=()=>gate.promise;const classic=w.manager.install("claude",{environmentId:null,id:"window-1"});await until(()=>w.installed().length,"npm");const job=w.press("claude");await until(()=>w.job(job.id).step==="Waiting for Claude Code","the wait");
   gate.resolve();await classic;assert.deepEqual(ends(await w.end(job)),["done",null,"2.1.331"]);assert.equal(w.installed().length,1,"the newest is there already");
 });
@@ -130,4 +135,30 @@ test("HARNESS-UPDATE-01 g, h: a Muse Code that Meta's launcher does not run is t
   w.settings.agentRuntimeInstances=[{id:"muse-default",kind:"muse",displayName:"Muse Code",enabled:true,binaryPath:muse,environment:{}},{id:"opencode-default",kind:"opencode",displayName:"OpenCode",enabled:true,serverUrl:"http://127.0.0.1:4096",environment:{}}];await w.checked("opencode");await w.manager.checkAgain("muse-default");
   await until(()=>w.status("muse").update,"what is known of Muse Code's releases");const {by,canUpdate,binary,message}=w.status("muse").update;assert.deepEqual([by,canUpdate,binary.toLowerCase(),message],[null,false,muse.toLowerCase(),undefined]);
   await until(()=>w.status("opencode").update?.serverVersion,"the server's version");assert.deepEqual([w.status("opencode").update.serverVersion,w.status("opencode").update.serverAddress],["1.18.30","http://127.0.0.1:4096"]);
+});
+
+test("HARNESS-UPDATE-01, LEDGER-HARN-23: a Muse Code that Meta's launcher runs is updated by the launcher itself, with its update on, and one that stays where it was says so with its path",slow,async t=>{
+  const windows=process.platform==="win32",latest="1.4.20-R9000.1",w=await harnessComputer(t,{settings:{harnessesOff:[]},fetch:async url=>String(url).includes("muse")?Response.json({version:latest,tag:latest,latest}):new Response("",{status:503})});let version="1.4.14-R7309.1",moves=true,env=null;
+  const script="# muse-code/launcher-7\n# MUSE_SYNC_UPDATE\n",muse=await w.place("","tools",windows?"muse.cmd":"muse");await writeFile(muse,windows?"@powershell -File \"%~dp0.muse-launcher.ps1\" %*\r\n":"#!/bin/sh\n"+script);if(windows)await writeFile(join(dirname(muse),".muse-launcher.ps1"),script);
+  w.answers.muse=(args,options)=>{if(args[0]!=="--version")return missing("muse");if(options.env?.MUSE_SYNC_UPDATE==="1"){env=options.env;if(moves)version=latest}return said(`Muse Code ${version.split("-")[0]} (${version})\n`)};
+  w.settings.agentRuntimeInstances=[{id:"muse-default",kind:"muse",displayName:"Muse Code",enabled:true,binaryPath:muse,environment:{}}];await w.manager.checkAgain("muse-default");const update=()=>w.status("muse").update;await until(()=>update()?.newer,"the newer release");
+  assert.deepEqual([update().by,update().tool,update().latest,update().canUpdate],["launcher","Meta's launcher",latest,true]);moves=false;const still=await w.end(w.press("muse"));assert.deepEqual([still.kind,still.state,still.error.code,still.error.facts.version],["harness.update","failed","unmoved",version]);assert.equal(still.error.facts.path.toLowerCase(),muse.toLowerCase());assert.equal(env.MUSE_NO_AUTO_UPDATE,"0");
+  moves=true;assert.deepEqual(ends(await w.end(w.press("muse"))),["done",null,latest]);
+});
+
+test("HARNESS-UPDATE-01 and P-276: a Claude Code of its own installer is offered what its own release channel names, not what npm has, and is updated by itself",slow,async t=>{
+  const exe=process.platform==="win32"?".exe":"",w=await harnessComputer(t,{newest:{claude:"2.1.340"},fetch:async url=>String(url).includes("claude-code-releases/latest")?new Response("2.1.331\n"):String(url).includes("registry.npmjs.org")?Response.json({version:"2.1.340"}):new Response("",{status:503})});
+  const claude=await w.place("2.1.330","home",".local","bin","claude"+exe);w.env.PATH=dirname(claude);w.answers.claude=args=>{if(args[0]!=="update")return null;w.placed.set(claude.toLowerCase(),"2.1.331");return said("Successfully updated\n")};
+  await w.checked("claude");const {by,latest,canUpdate,command}=w.status("claude").update;assert.deepEqual([by,latest,canUpdate],["own","2.1.331",true]);assert.match(command,/claude(?:\.exe)?"? update$/);assert.deepEqual(ends(await w.end(w.press("claude"))),["done",null,"2.1.331"]);assert.deepEqual(w.installed(),[]);
+});
+
+test("HARNESS-UPDATE-01: Trebell Code's own copy of Antigravity has Update once the list names a newer one that Google itself serves, says its size, and is gone from its row once it is removed",slow,async t=>{
+  const target=antigravityRegistryTarget(),name=process.platform==="win32"?"agy_acp_server.exe":"agy_acp_server.par";let host="dl.google.com";
+  const w=await harnessComputer(t,{settings:{harnessesOff:[]},fetch:async url=>String(url)===ACP_REGISTRY_URL?Response.json({agents:[{id:"antigravity-acp",version:"1.4.4",distribution:{binary:{[target]:{archive:`https://${host}/agy-extensions/releases/agy-acp-server.zip`,cmd:"./"+name,sha256:"0".repeat(64)}}}}]}):new Response("",{status:503})});
+  const current=join(w.env.TREBELL_HOME,"agent-runtimes","antigravity","current"),install=JSON.stringify({runtime:"antigravity",version:"1.4.3"});await mkdir(current,{recursive:true});await writeFile(join(current,name),"x".repeat(1000));await writeFile(join(current,"install.json"),install);
+  await w.manager.checkAgain("antigravity-default");const status=()=>w.status("antigravity");await until(()=>status().update?.latest,"the listed version");
+  const {by,tool,latest,newer,canUpdate}=status().update;assert.deepEqual([by,tool,latest,newer,canUpdate,status().copy],["download","Trebell Code","1.4.4",true,true,{version:"1.4.3",bytes:1000+install.length}]);
+  const job=await w.end(w.harnesses.start({action:"remove",runtime:"antigravity"}).job);assert.deepEqual([job.kind,job.state,job.result],["harness.remove","done",{bytes:1000+install.length}]);assert.deepEqual([status().state,status().copy],["not-installed",undefined]);
+  // What the list names from anywhere else is not offered at all.
+  assert.equal(await antigravityListed({fetchImpl:w.manager.fetchImpl}),"1.4.4");host="example.com";assert.equal(await antigravityListed({fetchImpl:w.manager.fetchImpl}),null);
 });

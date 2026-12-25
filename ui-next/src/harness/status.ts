@@ -43,10 +43,15 @@ interface Known {
 }
 export const useKnown = create<Known>(() => ({ of: {}, lists: 0 }));
 
-/** Keeps a status the server gave, if it is one, and gives it back. */
+/** Whether a status is from before the one that is held: a read that was on its way while a check ended, which said more since (WIRE-HARNESS-01). */
+const older = (status: HarnessStatus, held: HarnessStatus | undefined): boolean =>
+  typeof held?.checkedAtMs === "number" && (typeof status.checkedAtMs === "number" ? status.checkedAtMs < held.checkedAtMs : status.state === "checking");
+/** Keeps a status the server gave, if it is one, and gives back what is known then. */
 export function learnStatus(value: unknown): HarnessStatus | null {
   const status = value as HarnessStatus | null | undefined;
   if (typeof status?.id !== "string" || typeof status.state !== "string") return null;
+  const held = useKnown.getState().of[status.id];
+  if (older(status, held)) return held!;
   useKnown.setState(({ of }) => ({ of: { ...of, [status.id]: status } }));
   return status;
 }

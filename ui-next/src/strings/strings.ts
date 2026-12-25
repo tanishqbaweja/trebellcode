@@ -580,6 +580,7 @@ const STRINGS = {
   "composer.model.label": "{harness}, {model}",
   "composer.model.choose": "Choose a model",
   "composer.model.gone": "{model} is no longer offered. Choose a model to send.",
+  "composer.model.needs": "Needs {harness} {version}",
   "composer.thinking": "Thinking",
   "composer.thinking.default": "Default",
   "composer.thinking.defaultNote": "The provider's own level",

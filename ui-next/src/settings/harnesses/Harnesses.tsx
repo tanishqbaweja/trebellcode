@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useStore } from "zustand";
 import { useTimes } from "../../format/times";
 import { useKnown, type HarnessStatus } from "../../harness/status";
@@ -20,6 +20,7 @@ import { settled } from "../settled";
 import { rowName, SETTINGS } from "../table";
 import { settingsValues, useSettings } from "../values";
 import { InstallWay, Newer, ProgramLine, ProgramMore, startProgram, useProgramJob } from "./install";
+import { useKeepsKeyboard } from "./keeps-keyboard";
 import { checkHarness, harnessList, readHarnesses, type HarnessDefinition, type HarnessProfile } from "./list";
 import { rowOf, rowOfAll, speaksFor, type Action, type Mark, type RowShown } from "./row";
 import body from "../SettingsBody.module.css";
@@ -71,16 +72,6 @@ function MainAction({ action, definition, status, name }: { readonly action: Act
   );
 }
 
-/** Keeps the keyboard in a row when what held it goes, as Cancel does at a job's end: on the row's button, else on the row itself (KEYS-RETURN-01). */
-function useKeepsKeyboard() {
-  const part = useRef<HTMLLIElement>(null), held = useRef<Element | null>(null);
-  useLayoutEffect(() => {
-    if (held.current === null || held.current.isConnected) return;
-    held.current = null;
-    if (document.activeElement === document.body) (part.current?.querySelector<HTMLElement>('[data-tb="harness.main"]') ?? part.current?.querySelector<HTMLElement>('[data-tb="harness.row"]'))?.focus({ preventScroll: true });
-  });
-  return { ref: part, onFocus: (event: FocusEvent<HTMLLIElement>) => { held.current = event.target; } };
-}
 
 /** The sentence of a state with what the program said under it, and more time for a check that ran out of it (HARNESS-TIME-01). */
 function About({ status, harness, provider }: { readonly status: HarnessStatus; readonly harness: string; readonly provider: string | null }) {
@@ -164,8 +155,11 @@ function HarnessRow({ definition, profiles, statuses, opened, marked, told, onOp
   // The row is drawn anew with each change of the slow action that its line shows.
   useProgramJob(id);
   const one = off || statuses.length < 2;
+  // What held the keyboard here and went leaves it to the row's button, else to the row.
+  const part = useRef<HTMLLIElement>(null);
+  const onFocus = useKeepsKeyboard(() => part.current?.querySelector<HTMLElement>('[data-tb="harness.main"]') ?? part.current?.querySelector<HTMLElement>('[data-tb="harness.row"]'));
   return (
-    <li {...useKeepsKeyboard()} className={styles.row} data-tb-setting={`harnesses.${id}`} data-tb-marked={marked === `harnesses.${id}` || undefined}>
+    <li ref={part} onFocus={onFocus} className={styles.row} data-tb-setting={`harnesses.${id}`} data-tb-marked={marked === `harnesses.${id}` || undefined}>
       <div className={styles.line}>
         <button type="button" className={styles.facts} data-tb="harness.row" data-tb-harness={id} data-tb-state={status.state} data-tb-why={status.why ?? undefined} data-tb-note={status.note ?? undefined}
           aria-expanded={opened} aria-controls={opened ? panel : undefined} onClick={pressOnce(onOpen)}>

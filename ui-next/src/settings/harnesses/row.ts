@@ -19,7 +19,7 @@ export interface RowShown {
   readonly mark: Mark;
   readonly words: string;
   readonly version: string | null;
-  /** A newer version, where the row's action does not put it in place. */
+  /** A newer version, where the row's action does not put it in place and it is not on its way. */
   readonly newer: string | null;
   readonly runsOn: RunsOn | null;
   readonly action: Action | null;
@@ -67,7 +67,7 @@ export function rowOf(status: HarnessStatus, installWith?: HarnessDefinition["in
     mark: MARKS[state],
     words: stateWord(status),
     version: versionNumber(version),
-    newer: updates ? null : latest,
+    newer: updates || state === "installing" ? null : latest,
     runsOn: runsOnOf(status),
     action: updates ? { does: "update", words: { id: "action.update" } } : helps(status, installWith),
   };

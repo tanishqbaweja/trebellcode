@@ -2052,7 +2052,7 @@ Installing, Updating, Removing and Signing in are the running forms of the actio
 | `harnesses.update.byHand` | Update it with {command} | Under it, where the person has to run it, with Copy |
 | `harnesses.update.unknown` | Update it the way you installed it. It is at {path}. | The same, where Trebell Code cannot tell what installed it |
 | `harnesses.update.held` | {version} is out. npm on this computer takes it from {date}. | The same, for a version npm still holds back |
-| `harnesses.update.toolBehind` | {tool} has no newer version yet. | The same, for a tool that lags behind the maker |
+| `harnesses.update.toolBehind` | {tool} has no newer version yet. | The same, for a tool that lags behind the maker, and why its update failed: `tool-behind` |
 | `harnesses.update.serverOld` | The OpenCode server at {address} still runs {version}. Restart it to use the new one. | A profile at a server on this computer |
 | `harnesses.update.done` | Updated to {version} | The end of an update |
 | `harnesses.update.same` | The update ran, and {harness} is still {version}. It runs from {path}. | The end of one that changed nothing |

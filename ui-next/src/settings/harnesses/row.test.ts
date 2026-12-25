@@ -52,6 +52,7 @@ test("HARNESS-INSTALL-01, HARNESS-UPDATE-01, HARNESS-VERSION-01: while its progr
   assert.deepEqual(pressed({ ...faulty, update: { latest: "0.176.1", newer: true, canUpdate: true } }), ["This version does not work here", "version", "Install 0.176.1", undefined]);
   assert.deepEqual(pressed({ ...faulty, update: { latest: "0.176.1", newer: true, canUpdate: false } })[1], "refresh");
   assert.equal(rowOf(status({ ...faulty, update: { latest: "0.176.1", newer: true, canUpdate: false } })).newer, null, "its sentence names the version, which can be an older one");
+  assert.equal(rowOf(status({ state: "installing", work: "update", update: { latest: "0.183.0", newer: true, canUpdate: true } })).newer, null, "it is on its way");
   // One that is only being updated takes a message all the same.
   assert.deepEqual([true, false].map(available => notReady(status({ state: "installing", work: "update", available }))), [false, true]);
   const both = rowOfAll([status({ state: "installing", work: "update" }), status({ id: "work", state: "installing", work: "update" })]);
@@ -91,6 +92,21 @@ test("WIRE-HARNESS-01: a status the server sends takes the place of the one befo
   harnessChanged({ list: true });
   assert.equal(useKnown.getState().lists, before + 1);
   assert.deepEqual([learnStatus(undefined), notReady(null), notReady(status({})), notReady(status({ state: "checking" })), notReady(status({ state: "off" })), notReady(status({ state: "no-key" }))], [null, false, false, false, false, true]);
+});
+
+test("WIRE-HARNESS-01 b, HARNESS-KEPT-01: an answer that was on its way while a check ended never undoes what that check said", () => {
+  useKnown.setState({ of: {}, lists: 0 });
+  const state = () => useKnown.getState().of["claude-default"]?.state;
+  learnStatus(status({ state: "checking", checkedAtMs: null }));
+  learnStatus(status({ state: "ready", checkedAtMs: 20 }));
+  assert.equal(learnStatus(status({ state: "signed-out", checkedAtMs: 10 }))?.state, "ready");
+  learnStatus(status({ state: "checking", checkedAtMs: null }));
+  assert.equal(state(), "ready");
+  // What is known changes without a new check too, and a switch counts at once.
+  learnStatus(status({ state: "installing", work: "update", checkedAtMs: 20 }));
+  assert.equal(state(), "installing");
+  learnStatus(status({ state: "off", checkedAtMs: null }));
+  assert.equal(state(), "off");
 });
 
 test("HARNESS-USE-01: each harness but Trebell Native has its switch, all of them make one list, and a project has them as one setting", () => {

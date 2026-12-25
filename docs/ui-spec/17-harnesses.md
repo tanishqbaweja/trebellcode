@@ -14,6 +14,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 **Changelog.**
 
 - 2026-12-25 (S3-9): HARNESS-INSTALL-01, HARNESS-UPDATE-01 and HARNESS-KEPT-01: installing, updating and removing run as jobs on the server. The status names the slow action (`work`), and a job of Update all its place among the others (`batch`). An update that has to wait for turns waits for background work too, and for a turn that begins at the last moment.
+- 2026-12-25 (S3-9): HARNESS-STATE-01: while a harness's program is installed, updated or removed its button says so and takes no press, and Cancel stands in the line of the job, as in every slow action (SETTINGS-JOB-01). HARNESS-INSTALL-01: an end is said once.
 - 2026-12-25 (S3-9): HARNESS-AUTO-01: harnesses keep themselves up to date on the server, and a status says when a newer version comes by itself, what it waits for or why it did not go through.
 - 2026-12-25 (S3-9): HARNESS-UPDATE-01: an update runs with the tool that installed the harness, to the newest release this program can have now: none that npm still holds back, none of another line and none with a known fault. A tool with nothing newer yet says so. HARNESS-VERSION-01: Codex and Claude Code are judged by their release too, before anything of them is started, and the models that need a newer one stand beside a harness's list.
 - 2026-12-25 (S3-4): HARNESS-KEPT-01: another key saved in the new Settings leaves the turns that run on it to their end, for every harness. A message sent the moment such a turn ends goes to the harness as it starts again, Codex too, whose app-server stops then. A removed key where a variable holds one stops nothing. `/api/harnesses` names every profile (`known`), which a key's row reads for who stands on it.
@@ -105,7 +106,7 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
 
   Trebell Native's row has only point 1, the provider it calls and "Provider and key", which goes to Models in Settings. Its states are Ready, No API key and Key refused, by PROVIDER-KEY-01.
 - **States:** the list: not checked yet (every row reads Checking) / checked / being checked again (the rows stand, the head reads "Refreshing") / could not be read. A row: closed / open / its action under way.
-- **Data:** S3-20. `GET /api/agent-runtimes?as=known` answers at once, in the shape the route has today (`snapshot`, `src/agent-runtime-manager.mjs:1860-1892`), with what the server knows of this computer's harnesses, and starts the checks that are due; `&refresh=1` makes every check due, reads PATH again (`:1853-1859`) and asks for the newest versions. Refresh in a row asks that harness alone: `{"action":"probe","instanceId","refresh":true}` (`src/gui-server.mjs:2618-2621`, which takes no `refresh` today) answers with its new status. To what the route answers today `as=known` adds, in each status, `state`, `why` and `note` (S3-30), `checking` and `checkedAtMs`, and in each definition `off` (S3-21), `installWith` and `installPage` (S3-22), `signInWith` (S3-26), `maker` and `terms` (S3-28), `usagePage` (S3-70, USAGE-LEFT-01), `chats` (S3-80, WELCOME-ASK-01) and `settings`. With the feature `harnesses` in its hello (WIRE-HARNESS-01), a window gets each status as its check ends, and `{"list":true}` when profiles, added harnesses or what is switched off changed, whoever changed it: it then reads the list again. A request without `as` answers as today.
+- **Data:** S3-20. `GET /api/agent-runtimes?as=known` answers at once, in the shape the route has today (`snapshot`, `src/agent-runtime-manager.mjs:1860-1892`), with what the server knows of this computer's harnesses, and starts the checks that are due; `&refresh=1` makes every check due, reads PATH again (`:1853-1859`) and asks for the newest versions. Refresh in a row asks that harness alone: `{"action":"probe","instanceId","refresh":true}` (`src/gui-server.mjs:2618-2621`, which takes no `refresh` today) answers with its new status. To what the route answers today `as=known` adds, in each status, `state`, `why` and `note` (S3-30), `checking` and `checkedAtMs`, and in each definition `off` (S3-21), `installWith`, `installPage` and `installHost` (S3-22), `signInWith` (S3-26), `maker` and `terms` (S3-28), `usagePage` (S3-70, USAGE-LEFT-01), `chats` (S3-80, WELCOME-ASK-01) and `settings`. With the feature `harnesses` in its hello (WIRE-HARNESS-01), a window gets each status as its check ends, and `{"list":true}` when profiles, added harnesses or what is switched off changed, whoever changed it: it then reads the list again. A request without `as` answers as today.
 
   The same status stands in `harnessStatus` of `GET /api/bootstrap`, for the app's default harness, and in `status` beside the answer of `GET /api/models?harness=`, for the profile whose models were asked for (WIRE-COEXIST-02).
 
@@ -152,7 +153,7 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
   - d. Given a second read that answers 500, then the rows stay, the head says the check failed with the reason, and Retry reads again.
   - e. Given Codex with the profiles Codex (ready) and Work (signed out), then its row reads "1 of 2 profiles ready", and opened, each profile has its own state and Work has Sign in.
   - f. Given Trebell Native's row, when the person presses "Provider and key", then Models shows with the provider in view.
-- **Test hooks:** `data-tb="harness.row"` with `data-tb-harness`, `data-tb-state` and `aria-expanded`; `data-tb="harness.main"` with `data-tb-action="provider|install|page|update|signIn|addKey|replaceKey|refresh|cancel|none"`; `data-tb="harness.state"`, `data-tb="harness.version"`, `data-tb="harness.newer"`, `data-tb="harness.runsOn"`, `data-tb="harness.about"`, `data-tb="harness.said"`, `data-tb="harness.command"`; `data-tb="harness.readAt"` and `data-tb="harness.refresh"` in the section's head; schema `harnessChanged`.
+- **Test hooks:** `data-tb="harness.row"` with `data-tb-harness`, `data-tb-state` and `aria-expanded`; `data-tb="harness.main"` with `data-tb-action="provider|install|page|update|version|remove|signIn|addKey|replaceKey|refresh"`; `data-tb="harness.state"`, `data-tb="harness.version"`, `data-tb="harness.newer"`, `data-tb="harness.runsOn"`, `data-tb="harness.about"`, `data-tb="harness.said"`, `data-tb="harness.command"`; `data-tb="harness.readAt"` and `data-tb="harness.refresh"` in the section's head; schema `harnessChanged`.
 - **Sources:** `src/agent-runtime-manager.mjs:38-47`, `:842-852`, `:1853-1892`; `src/path-refresh.mjs:60-73`; `src/login-shell-environment.mjs:5-23`; `ui/src/components/SettingsPage.jsx:25`, `:481-494`, `:1237-1255`; `ui/src/display-labels.js:4-36`; LEDGER-HARN-24, LEDGER-HARN-40, LEDGER-HARN-41, LEDGER-HARN-42, LEDGER-HARN-71, LEDGER-HARN-72.
 
 ### HARNESS-STATE-01 A harness's state
@@ -165,7 +166,7 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
   | `off` | Off | Switched off. It is not offered for new threads, and its threads stay. | its switch |
   | `checking` | Checking | none | none |
   | `not-installed` | Not installed | {harness} is not on this computer. | Install, or its maker's page (HARNESS-INSTALL-01) |
-  | `installing` | Installing, Updating or Removing | the step of its job | Cancel, where it can be stopped |
+  | `installing` | Installing, Updating or Removing | the step of its job, in the job's own line, with Cancel where it can be stopped | the same word, which takes no press |
   | `signed-out` | Signed out | No account is signed in to {harness}. | Sign in |
   | `signing-in` | Signing in | what the sign-in waits for | Cancel |
   | `no-key` | No API key | {harness} is set to run on an API key, and none is saved. | Add a key |
@@ -327,6 +328,7 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
   - An install that never finished reads Not installed with `unfinished`, and Install puts the release npm recorded there again, or for Muse Code runs its launcher once with updates on. A program that is there and fails for a reason of its own, such as its config file, has no Install or Update for it: its row says what the check printed (LEDGER-HARN-7).
   - A file is unpacked only with room for the download, what it unpacks to and 512 MB more, and nothing is changed until the new copy has started once (LEDGER-HARN-1).
   - Remove closes the sessions at rest that run the copy and waits for those with a turn, as an update does.
+  - The line that says how it goes stands under the row's own, whether the row is open or not. Its end is said once: it is gone when the section is opened again.
   - A harness that is there but not where Trebell Code looks is named by its program's path (HARNESS-ENV-01).
 - **Checks:**
   - a. Given no npm on this computer, when the person presses Install for Codex, then the row says it needs Node.js with the way to its page, and nothing is installed; given Node.js put there since, the next press installs Codex, with no restart.
@@ -335,7 +337,7 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
   - d. Given Trebell Code's own copy of Antigravity, when the person removes it, then its folder is gone, its sign-in and threads are there, and the row reads Not installed or finds Google's own program.
   - e. Given Enter held on Install, then one job starts.
   - f. Given an npm that fails and prints the address of a registry with a token in it, then the row shows its words and neither the page, the job nor the log holds the token.
-- **Test hooks:** `data-tb="job"` with `data-tb-job="harness.install|harness.remove"` inside the row; `data-tb="harness.failure"` with `data-tb-code`, and `data-tb="harness.failure.page"` for a page that helps; `data-tb="harness.removeCopy"`, `data-tb="dialog.removeCopy"`.
+- **Test hooks:** `data-tb="job"` with `data-tb-job="harness.install|harness.remove"` inside the row; `data-tb="harness.failure"` with `data-tb-code`, and `data-tb="harness.failure.page"` for a page that helps; `data-tb="harness.command"` with `data-tb="harness.copy"` where the person is to run it; `data-tb="harness.more"`, `data-tb="harness.program"`, `data-tb="harness.removeCopy"`, `data-tb="dialog.removeCopy"`.
 - **Sources:** `src/agent-runtime-manager.mjs:85-108`, `:306-308`, `:924-1026`; `src/antigravity-runtime-installer.mjs:99-102`, `:157-221`; `src/harness-install-plan.mjs:271-284`; `ui/src/components/SettingsPage.jsx:569-630`; LEDGER-HARN-1, LEDGER-HARN-7.
 
 ### HARNESS-UPDATE-01 Updating one harness, and all of them
@@ -396,7 +398,7 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
   - h. Given an OpenCode update while a profile uses a server on this computer that still runs the old version, then that profile's row says so.
   - i. Given an open Claude Code thread, when Codex's update ends, then the thread's connection, model and draft are as they were and only Codex is asked again.
   - j. Given an OpenCode 1.x that bun put there and a 2.x that is newer, then Update names the newest 1.x and runs bun with that version.
-- **Test hooks:** `data-tb="harness.updateAll"`; `data-tb="harness.newer"` with `data-tb-state="update|by-hand|held|unmoved|server-old"`; `data-tb="job"` with `data-tb-job="harness.update"`; `data-tb="harness.failure"`.
+- **Test hooks:** `data-tb="harness.updateAll"`; `data-tb="harness.newer"` in the opened row with `data-tb-state="update|by-hand|tool-behind|held|server-old"`; `data-tb="job"` with `data-tb-job="harness.update"`; `data-tb="harness.failure"`, one that left the version where it was with `data-tb-code="unmoved"`.
 - **Sources:** `src/agent-runtime-manager.mjs:93-124`, `:924-1265`; `src/harness-install-plan.mjs:112-388`; `src/muse-maintenance.mjs:106-174`; `src/gui-server.mjs:1427`, `:1945-1951`, `:2372-2383`, `:2622-2640`; `ui/src/components/SettingsPage.jsx:41-72`, `:310-330`, `:569-630`; LEDGER-HARN-20, LEDGER-HARN-23, LEDGER-HARN-36, LEDGER-HARN-37, LEDGER-HARN-38, LEDGER-PERF-28.
 
 ### HARNESS-AUTO-01 Harnesses that keep themselves up to date

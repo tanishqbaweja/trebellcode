@@ -46,6 +46,14 @@ test("COMPOSER-MODEL-01: a Cursor catalog keeps the settings provider separate f
   assert.deepEqual(nativeModelsOf(cursor, true).models, []);
 });
 
+test("HARNESS-VERSION-01 c, COMPOSER-MODEL-01, P-205: a model that needs a newer version of its harness stands apart from those that can be picked, with that version, and is no default", () => {
+  const relay = { runtime: "codex", provider: null } as const;
+  const answer = { agentRuntime: "codex", ready: true, models: ["gpt-6"], defaultModel: "gpt-6-astra", needsUpdate: [{ id: "gpt-6-astra", name: "GPT-6 Astra", from: "0.183.0" }, { id: "nameless" }] };
+  const { models, defaultModel, toCome } = nativeModelsOf(answer, true, relay);
+  assert.deepEqual([models.map(({ id }) => id), defaultModel, toCome], [["gpt-6"], null, [{ id: "gpt-6-astra", name: "GPT-6 Astra", from: "0.183.0" }]]);
+  assert.equal(nativeModelsOf({ ...answer, needsUpdate: undefined }, true, relay).toCome, undefined);
+});
+
 test("PRIN-NATIVE-01: a listed model cannot enable Send when the selected Native catalog says it is not ready", () => {
   const unavailable = nativeModelsOf({ ...CATALOG, ready: false, error: "Provider is not ready" }, true);
   assert.deepEqual(unavailable.state, { state: "failed", reason: "Provider is not ready" });

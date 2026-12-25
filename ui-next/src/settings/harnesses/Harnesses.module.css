@@ -103,6 +103,7 @@ button.facts:hover .name {
 }
 
 .main[aria-disabled] {
+  background: none;
   color: var(--text-3);
   cursor: default;
 }

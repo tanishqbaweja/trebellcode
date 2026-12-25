@@ -14,25 +14,27 @@ const CODEX=new URL("./codex-app-server.mjs",import.meta.url).href;
 const kindOf=name=>Object.keys(PACKAGES).find(kind=>PACKAGES[kind]===name),windows=process.platform==="win32";
 export async function until(check,what,ms=15_000){for(const end=Date.now()+ms;;){const found=await check();if(found)return found;if(Date.now()>end)throw new Error("Still waiting for "+what);await new Promise(resolve=>setTimeout(resolve,5))}}
 
+/** The folder of an npm prefix that holds the commands of its packages. */
+export const npmBin=prefix=>windows?prefix:join(prefix,"bin");
+/** Lays a harness out in an npm prefix as npm does: its package with its version, and the launcher of its command, which starts script with Node.js. */
+export async function npmPackage(prefix,kind,version,script="process.exitCode=1;\n"){
+  const name=PACKAGES[kind],folder=join(prefix,...(windows?[]:["lib"]),"node_modules",...name.split("/")),at=join(folder,"bin",kind+".mjs");await mkdir(join(folder,"bin"),{recursive:true});
+  await writeFile(join(folder,"package.json"),JSON.stringify({name,version}));await writeFile(at,script);
+  if(windows)return void await writeFile(join(prefix,kind+".cmd"),`@"${process.execPath}" "%~dp0node_modules\\${name.replaceAll("/","\\")}\\bin\\${kind}.mjs" %*\r\n`);
+  const program=join(folder,"bin",kind);await writeFile(program,`#!/bin/sh\nexec "${process.execPath}" "${at}" "$@"\n`,{mode:0o755});
+  await mkdir(npmBin(prefix),{recursive:true});await rm(join(npmBin(prefix),kind),{force:true});await symlink(program,join(npmBin(prefix),kind));
+}
 /**
  * here: the harnesses npm put there, by their version. newest: what npm's registry names of each. npm: whether npm is on it. answers: what other
  * programs answer, by their name, as a function of their arguments and options that gives a result.
  */
 export async function harnessComputer(t,{here={},newest={},npm=true,answers={},instances=[],settings={},quiet=false,platform=process.platform,fetch=async()=>new Response("",{status:503}),releases,now=Date.now}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-harness-computer-"));t.after(()=>rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100}));
-  const prefix=windows?join(root,"AppData","Roaming","npm"):join(root,"npm-global"),modules=windows?join(prefix,"node_modules"):join(prefix,"lib","node_modules"),bin=windows?prefix:join(prefix,"bin");
+  const prefix=windows?join(root,"AppData","Roaming","npm"):join(root,"npm-global"),modules=windows?join(prefix,"node_modules"):join(prefix,"lib","node_modules"),bin=npmBin(prefix);
   const file=async(path,text="",mode)=>{await mkdir(dirname(path),{recursive:true});await writeFile(path,text,mode?{mode}:{})};
   const world={root,prefix,ran:[],npm,newest,answers,working:0,npmFails:null};
-  // A package in npm's own layout, with the launcher npm writes for its command.
-  world.put=async(kind,version)=>{
-    const name=PACKAGES[kind],folder=join(modules,...name.split("/")),script=join(folder,"bin",kind+".mjs");
-    await file(join(folder,"package.json"),JSON.stringify({name,version}));
-    // Codex is started to read its account. No other program is: each answers through run below.
-    await file(script,kind==="codex"?`process.argv.splice(2,0,${JSON.stringify(root)});await import(${JSON.stringify(CODEX)});\n`:"process.exitCode=1;\n");
-    if(windows)return void await file(join(bin,kind+".cmd"),`@"${process.execPath}" "%~dp0node_modules\\${name.replaceAll("/","\\")}\\bin\\${kind}.mjs" %*\r\n`);
-    const program=join(folder,"bin",kind);await file(program,`#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`,0o755);
-    await mkdir(bin,{recursive:true});await rm(join(bin,kind),{force:true});await symlink(program,join(bin,kind));
-  };
+  // Codex is started to read its account. No other program is: each answers through run below.
+  world.put=(kind,version)=>npmPackage(prefix,kind,version,kind==="codex"?`process.argv.splice(2,0,${JSON.stringify(root)});await import(${JSON.stringify(CODEX)});\n`:undefined);
   // One that something else than npm put at a place of the test's own, under root. It is never started: run answers for it.
   world.placed=new Map();world.place=async(version,...path)=>{const at=join(root,...path);await file(at,"",0o755);world.placed.set(at.toLowerCase(),version);return at};
   world.version=async kind=>JSON.parse(await readFile(join(modules,...PACKAGES[kind].split("/"),"package.json"),"utf8").catch(()=>"{}")).version??null;

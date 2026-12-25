@@ -2767,7 +2767,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             const waiting=agentRuntimes.waitForInstall(body.runtime);
             if(!waiting)return json(res,200,{waited:false,...await agentRuntimes.snapshot()});
             const installed=await waiting;
-            const snapshot=await agentRuntimes.snapshot();
+            const snapshot=await agentRuntimes.snapshot();if(!installed?.runtime)return json(res,200,{waited:false,...snapshot});
             const active=installed.runtime===snapshot.selectedRuntime;
             return json(res,200,{installed,...snapshot,...(active?await runtimeRefreshPayload(req,{agentSnapshot:snapshot}):{})});
           }

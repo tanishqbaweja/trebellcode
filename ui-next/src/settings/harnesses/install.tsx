@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { useStore } from "zustand";
@@ -15,6 +15,7 @@ import { startJob, startJobs } from "../job/actions";
 import { JobLine } from "../job/JobAction";
 import { jobKey, jobRuns, jobs, type ShownKind } from "../job/jobs";
 import { whyNot } from "./failures";
+import { useKeepsKeyboard } from "./keeps-keyboard";
 import { harnessList, ROUTE, type HarnessDefinition } from "./list";
 import body from "../SettingsBody.module.css";
 import styles from "./Harnesses.module.css";
@@ -96,7 +97,7 @@ export function Newer({ definition, status, harness }: { readonly definition: Ha
   const { update, install, state } = status;
   if (!update || state === "not-installed") return null;
   const { latest, newer, canUpdate, command, by, tool, binary, held, toolBehind, serverVersion, serverAddress } = update;
-  const line = (what: string, words: ReactNode) => <p key={what} data-tb="harness.newer" data-tb-state={what}>{words}</p>;
+  const line = (what: string, words: ReactNode, how?: ReactNode) => <div key={what} data-tb="harness.newer" data-tb-state={what}><p>{words}</p>{how && <p>{how}</p>}</div>;
   const lines: ReactNode[] = [];
   if (state === "wrong-version") {
     // The version to install is the row's button. Where the person has to do it, this says how.
@@ -105,7 +106,7 @@ export function Newer({ definition, status, harness }: { readonly definition: Ha
   } else if (newer && latest) {
     const how = canUpdate ? by === "download" ? t("harnesses.update.gets", { host: definition.installHost ?? "" }) : command && <WithCommand id="harnesses.update.runs" command={command} />
       : toolBehind ? t("harnesses.update.toolBehind", { tool: tool ?? "" }) : command ? <WithCommand id="harnesses.update.byHand" command={command} copy /> : t("harnesses.update.unknown", { path: binary ?? "" });
-    lines.push(line(canUpdate ? "update" : toolBehind ? "tool-behind" : "by-hand", <><span>{t("harnesses.update.out", { harness, version: versionNumber(latest) ?? latest })}</span> <span>{how}</span></>));
+    lines.push(line(canUpdate ? "update" : toolBehind ? "tool-behind" : "by-hand", t("harnesses.update.out", { harness, version: versionNumber(latest) ?? latest }), how));
   }
   if (held) lines.push(line("held", held.fromMs === null ? t("harnesses.update.out", { harness, version: held.version }) : t("harnesses.update.held", { version: held.version, date: times.date(held.fromMs, Date.now()) })));
   if (serverVersion) lines.push(line("server-old", t("harnesses.update.serverOld", { address: serverAddress ?? "", version: serverVersion })));
@@ -165,16 +166,10 @@ export function UpdateAll() {
   const going = useStore(jobs, ({ known }) => Object.values(known).filter(job => job.batch && jobRuns(job)).sort((a, b) => a.batch!.number - b.batch!.number)[0] ?? null);
   const [asking, setAsking] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const line = useRef<HTMLDivElement>(null);
   const newer = definitions.filter(({ id, off }) => !off && Object.values(of).some(status => status.kind === id && status.state !== "off" && status.update?.newer === true && status.update.canUpdate === true)).length;
-  const shows = newer > 1 || going !== null || asking || failed !== null;
-  // Once nothing is left to update the line goes, and the keyboard that was on it to Refresh, over the same list.
-  useLayoutEffect(() => {
-    const own = line.current;
-    if (own) return () => { if (own.contains(document.activeElement)) document.querySelector<HTMLElement>('[data-tb="harness.refresh"]')?.focus({ preventScroll: true }); };
-    return undefined;
-  }, [shows]);
-  if (!shows) return null;
+  // Once there are not several left to update the line goes, and the keyboard that was on it to Refresh, over the same list.
+  const onFocus = useKeepsKeyboard(() => document.querySelector<HTMLElement>('[data-tb="harness.refresh"]'));
+  if (newer < 2 && going === null && !asking && failed === null) return null;
   const busy = asking || going !== null;
   const press = async (): Promise<void> => {
     if (busy) return;
@@ -183,7 +178,7 @@ export function UpdateAll() {
     setAsking(false);
   };
   return (
-    <div ref={line} className={styles.above}>
+    <div onFocus={onFocus} className={styles.above}>
       <p role="status">{newer > 0 && t("harnesses.newer", { count: newer })}</p>
       <button type="button" className={styles.main} data-tb="harness.updateAll" aria-disabled={busy || undefined} onClick={pressOnce(() => void press())}>
         {going ? t("harnesses.updateAll.running", { number: going.batch!.number, all: going.batch!.all }) : t("harnesses.updateAll")}
