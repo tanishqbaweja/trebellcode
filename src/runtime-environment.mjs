@@ -1,5 +1,6 @@
-import { isSecretEnvironmentName } from "./secret-redactor.mjs";
+import { carriesCredentials, CREDENTIAL_SETTING_WORDS, isSecretEnvironmentName } from "./secret-names.mjs";
 import { placedHomeFolder } from "./local-home-path.mjs";
+export { carriesCredentials, CREDENTIAL_SETTING_WORDS };
 
 const BASELINE_KEYS=Object.freeze([
   "PATH","PATHEXT","SystemRoot","WINDIR","COMSPEC","TEMP","TMP","TMPDIR",
@@ -145,21 +146,6 @@ export const TOOLCHAIN_ENVIRONMENT_KEYS=Object.freeze([
   // SYSTEMROOT, SYSTEMDRIVE, WINDIR and the other variables Windows itself needs.
   "ProgramFiles","ProgramFiles(x86)","ProgramW6432","OS","PROCESSOR_ARCHITECTURE","NUMBER_OF_PROCESSORS",
 ]);
-
-// A toolchain value that carries a credential although its name does not: a URL with userinfo (https://user:pass@host, or a token
-// as the user); a connect string's user/password@ (jdbc:oracle:thin:scott/tiger@//db:1521/svc); or a setting whose name holds one
-// of these words anywhere, whatever its case, as documented credential settings do (-Dhttps.proxyPassword, -Daws.secretKey,
-// -Dsonar.login, -Dnewrelic.config.license_key, an OpenTelemetry Authorization header) and a C define or a Go -X flag can
-// (-DSENTRY_AUTH_TOKEN=, -X=main.apiToken=). A setting's name is the run of letters, digits, _, . and - before its =, so a path's
-// words (--sysroot=/opt/keys/sdk) are not one. environment-manager.mjs checks a remote host's values the same way.
-export const CREDENTIAL_SETTING_WORDS=Object.freeze(["pass","pwd","secret","token","credential","key","login","auth"]);
-const URL_USERINFO=/[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]+@/i;
-const CREDENTIAL_SETTING=new RegExp("(?:"+CREDENTIAL_SETTING_WORDS.join("|")+")[A-Za-z0-9_.-]*=","i");
-// The user starts the value or follows a space, :, =, a comma or ;, and neither part holds a / or \. An absolute path's folder
-// before an @ (/opt/homebrew/opt/openssl@3) follows a /, so it passes; a relative path's (-Ivendor/openssl@3/include,
-// src:lib/vendor@1) and one past a space in its path (/home/me/My Projects/openssl@3) read as user/password@, and the value is dropped.
-const CONNECT_USERINFO=/(?:^|[ \t\n\r\v\f:=,;])[^ \t\n\r\v\f/\\:=,;@]+\/[^ \t\n\r\v\f/\\@]+@/;
-export function carriesCredentials(value){const text=String(value??"");return URL_USERINFO.test(text)||CREDENTIAL_SETTING.test(text)||CONNECT_USERINFO.test(text)}
 
 // The proxy an external harness reaches its API through, as the person's terminal gives it: both spellings, as curl, Go and Rust read
 // the lower-case ones (curl reads http_proxy only that way). A proxy that holds a user name or password (http://user:pass@proxy:8080,

@@ -1,17 +1,15 @@
 import { homedir } from "node:os";
 import { win32 } from "node:path";
-import { ADDRESS_USER, FLAG_VALUE, isPairingLink, MASK, NAMED_SECRET, PEOPLE_SHAPES, replaceWebAddresses, SECRET_FLAGS } from "./people-secrets.mjs";
+import { ADDRESS_USER, FLAG_VALUE, isPairingLink, MASK, NAMED_SECRET, PEOPLE_SHAPES, replaceWebAddresses } from "./people-secrets.mjs";
+import { isSecretCliArgument, isSecretCliFlag, isSecretEnvironmentName } from "./secret-names.mjs";
 
-const SECRET_ENV_KEY=/(?:^|_)(?:api_?key|token|secret|password|credential|authorization|cookie)(?:$|_)/i;
 const SENSITIVE_KEYS=new Set([
   "authorization","apikey","xapikey","cookie","password","secret","accesstoken","refreshtoken","authtoken",
   "bearertoken","credential","credentials","proof","challenge","privatekey","clientsecret",
 ]);
 
 function normalizedKey(value){return String(value||"").replace(/[^a-z0-9]/gi,"").toLowerCase()}
-export function isSecretEnvironmentName(value){return SECRET_ENV_KEY.test(String(value||""))}
-export function isSecretCliFlag(value){return SECRET_FLAGS.has(String(value||"").trim().toLowerCase())}
-export function isSecretCliArgument(value){return /^--(?:api-key|token|password|secret|credential)(?:=|$)/i.test(String(value||"").trim())}
+export { isSecretCliArgument, isSecretCliFlag, isSecretEnvironmentName };
 export function withoutSecretEnvironment(value={}){
   if(!value||typeof value!=="object"||Array.isArray(value))return {};
   return Object.fromEntries(Object.entries(value).filter(([key])=>!isSecretEnvironmentName(key)));

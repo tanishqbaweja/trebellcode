@@ -2,8 +2,8 @@ import { randomBytes } from "node:crypto";
 import { normalizeMcpServers } from "./mcp-registry.mjs";
 import { MASK } from "./people-secrets.mjs";
 import { HARNESS_SENDERS } from "./relay-thread-view.mjs";
-import { carriesCredentials } from "./runtime-environment.mjs";
-import { isSecretCliArgument, isSecretCliFlag, isSecretEnvironmentName, redactSecretText } from "./secret-redactor.mjs";
+import { carriesCredentials, isSecretCliArgument, isSecretCliFlag, isSecretEnvironmentName } from "./secret-names.mjs";
+import { redactSecretText } from "./secret-redactor.mjs";
 
 // The person's MCP servers, one list for every harness (docs/ui-spec/18-connections.md CONNECT-SERVERS-01, CONNECT-SERVER-01, S3-40), kept as the
 // setting agentServers. The classic UI reads and writes one entry for each harness (mcpServers). Those are a view that is made of the list here:
@@ -288,7 +288,7 @@ export function filledIn(server,{env=process.env,secrets={}}={}){
  */
 export function sessionEntries(list,{env=process.env,secretsOf=()=>({})}={}){
   return viewed(list).flatMap(({server,entry})=>{
-    if(!server.variables.some(({from})=>from!=="value")&&server.kind!=="web")return [server.args.some(arg=>PLACE.test(arg))?{...entry,args:filledIn(server,{env}).args}:entry];
+    if(!server.variables.some(({from})=>from!=="value")&&server.kind!=="web")return [server.args.some(arg=>placesIn(arg).length)?{...entry,args:filledIn(server,{env}).args}:entry];
     const filled=filledIn(server,{env,secrets:secretsOf(server.id)});if(filled.missing)return [];
     return [server.kind==="web"?{...entry,url:filled.url,bearerTokenEnv:null,...(server.headers.length?{headers:filled.headers}:{})}:{...entry,args:filled.args,env:filled.env}];
   });
