@@ -161,7 +161,7 @@ function Servers({ labelledBy }: OwnControl) {
   return (
     <div ref={box} className={styles.servers} data-tb="settings.list" data-tb-setting="connections.servers">
       <ReadState read={refreshing ? { ...read, reading: true } : read} words={{ reading: t("connections.servers.reading"), failed: t("connections.servers.failed") }} onRead={refresh} />
-      {read.answer !== null && servers.length === 0 && <p className={body.quiet} data-tb="settings.empty">{t("connections.servers.none")}</p>}
+      {read.answer !== null && servers.length === 0 && !adding && <p className={body.quiet} data-tb="settings.empty">{t("connections.servers.none")}</p>}
       {servers.length > 0 && <ul {...list} className={styles.list} aria-labelledby={labelledBy}>{servers.map(server => <Row key={server.id} held={server} opened={open === server.id} stop={stop === server.id} unreadable={read.answer?.keysUnreadable ?? null} />)}</ul>}
       {adding && <ServerForm form={adding} server={null} onDone={done} />}
       {read.answer !== null && <button ref={add} type="button" className={styles.save} data-tb="settings.add" hidden={adding !== null} onClick={pressOnce(() => { openServer(null); openForm(null); })}>{t("connections.servers.add")}</button>}

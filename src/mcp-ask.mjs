@@ -50,9 +50,13 @@ export async function connectWeb(makeClient,{url,headers={},fetchFn}){
 
 /** Where a program is, by its path, one beside the folder it starts in, or its name on this computer's PATH; null where there is none. */
 const programAt=(command,folder,env)=>commandOnPath(/^\.{1,2}[\\/]/.test(command)&&folder?join(folder,command):command,{env});
+// A service often puts its reason into JSON. The reason is what a person reads.
+function reasonIn(text){
+  try{const told=JSON.parse(text),reason=told?.error_description??told?.error?.message??told?.message??told?.detail??told?.error;return typeof reason==="string"&&reason?reason:text}catch{return text}
+}
 /** The first words of what a server said, on one line, with the secrets in it covered. */
 export function firstWords(text,cover=words=>words){
-  const line=String(text??"").split(/\r?\n/).map(part=>part.trim()).find(Boolean);
+  const line=reasonIn(String(text??"")).split(/\r?\n/).map(part=>part.trim()).find(Boolean);
   return line?redactSecretText(cover(line),{forPeople:true}).slice(0,SAID):null;
 }
 const is=(state,why=null,{facts={},said=null,tools=null,status=null}={})=>({state,why,facts,said,tools,...(status===null?{}:{status})});

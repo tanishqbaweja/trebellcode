@@ -57,6 +57,8 @@ test("CONNECT-SERVER-01 a and c, CONNECT-KEYS-01 a: JSON fills the form in with 
 
 test("CONNECT-SERVER-01 b, d and e: a command is taken apart as a shell does, one that is not on this computer is saved and says so, and Remove asks with the keyboard on Cancel",async({page})=>{
   await app(page,async({servers,change,web})=>{
+    // The answer to a press can come after the word of how the server fared meanwhile.
+    await page.route("**/api/connections",async route=>{const response=await route.fetch();if(route.request().method()==="POST")await new Promise(resolve=>setTimeout(resolve,400));await route.fulfill({response})});
     const docs=await web();await change({action:"add",server:{name:"docs",kind:"web",url:docs.url}});await open(page);await add(page,'"C:\\Program Files\\tool\\files-tool.exe" --root "H:\\my notes"');await expect(field(page,"command")).toHaveValue("C:\\Program Files\\tool\\files-tool.exe");await expect(field(page,"args")).toHaveValue("--root\nH:\\my notes");
     // What is neither of the three says so once the field is left.
     await put(page).fill("{ broken");await expect(wrong(page)).toHaveCount(0);await page.keyboard.press("Tab");await expect(wrong(page)).toHaveText("This is neither a web address, nor a command, nor the JSON of a server.");await expect(save(page)).toHaveAttribute("aria-disabled","true");

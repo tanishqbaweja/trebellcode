@@ -24,6 +24,8 @@ body {
   /* Numbers read in tabular figures, so a count or a clock does not jitter as it changes. */
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
+  /* A box to tick is the browser's own, in the ink of the text: a colour is for live work and for what waits. */
+  accent-color: var(--text);
 }
 
 button,
