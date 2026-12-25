@@ -36,11 +36,12 @@ const OPENAI_CATALOG={
 
 /**
  * A Native thread whose turns ran before the window opened, as the relay stores them: access is the level the thread started at, which
- * its record keeps; each turn is {user, reply, model, modelLabel, access}, what it ran with.
+ * its record keeps; each turn is {user, reply, model, modelLabel, access}, what it ran with. provider: whose models it runs on, where that is
+ * another one than the harness's own, since a thread is only ever offered those.
  */
-function seedThread(harness,name,{access,turns=[]}){
+function seedThread(harness,name,{access,provider=null,turns=[]}){
   const thread=harness.seedThread(name,[]);
-  harness.threadStore.update(thread.id,{providerMeta:{...thread.providerMeta,permissionProfile:access}});
+  harness.threadStore.update(thread.id,{providerMeta:{...thread.providerMeta,permissionProfile:access,...(provider?{modelProvider:provider}:{})}});
   turns.forEach((step,index)=>{
     const turn=harness.threadStore.addTurn(thread.id,{inputText:step.user,items:[{type:"agentMessage",id:`reply-${index}`,text:step.reply}],model:step.model,modelLabel:step.modelLabel,permissionProfile:step.access});
     harness.threadStore.finishTurn(thread.id,turn.id,{status:"completed"});
@@ -141,7 +142,7 @@ test("COMPOSER-EFFORT-01 b: High and Fast picked on GPT-6 Luna are saved in the 
   const {harness,script}=await startScriptedRelay({submit:{models:async()=>OPENAI_CATALOG}});
   const before=await savedPicks(page);
   try{
-    const thread=seedThread(harness,"Speed it up",{access:"supervised",turns:[]});
+    const thread=seedThread(harness,"Speed it up",{access:"supervised",provider:"openai"});
     script.push(()=>({text:"Done."}));
     const bridge=await openThread(page,harness,thread.id,OPENAI_CATALOG);
     await expect(modelPicker(page)).toHaveAttribute("data-tb-model","gpt-5.6");
@@ -185,7 +186,7 @@ for(const reset of [false,true])test(`WIRE-COEXIST-02: a delayed Thinking save i
   try{
     const efforts={...before.modelReasoningEfforts,[first]:"low",[second]:"medium"};
     await savePicks(page,{modelReasoningEfforts:efforts});
-    const thread=seedThread(harness,"Check both levels",{access:"supervised"});
+    const thread=seedThread(harness,"Check both levels",{access:"supervised",provider:"openai"});
     await openThread(page,harness,thread.id,OPENAI_CATALOG);
     await expect(thinkingPicker(page)).toHaveAttribute("data-tb-level","low");
     await openThread(other,harness,thread.id,OPENAI_CATALOG);
@@ -229,7 +230,7 @@ test("WIRE-COEXIST-02: an interrupted Thinking reply cannot undo a reset in the 
   try{
     const efforts={...before.modelReasoningEfforts,[first]:"low",[second]:"medium"};
     await savePicks(page,{modelReasoningEfforts:efforts});
-    const thread=seedThread(harness,"Check both levels",{access:"supervised"});
+    const thread=seedThread(harness,"Check both levels",{access:"supervised",provider:"openai"});
     await openThread(page,harness,thread.id,OPENAI_CATALOG);
     await openThread(other,harness,thread.id,OPENAI_CATALOG);
     await expect(thinkingPicker(other)).toHaveAttribute("data-tb-level","low");
@@ -278,7 +279,7 @@ test("COMPOSER-PICKS-01: a Thinking level picked while the settings read is on i
   const before=await savedPicks(page);
   try{
     await savePicks(page,{...before,modelReasoningEfforts:{...before.modelReasoningEfforts,"native:openai:gpt-5.6":"low"}});
-    const thread=seedThread(harness,"Think it over",{access:"supervised",turns:[]});
+    const thread=seedThread(harness,"Think it over",{access:"supervised",provider:"openai"});
     // The page's read of the settings waits until the test lets it go; its saves go at once.
     let release=()=>{};
     const held=new Promise(resolve=>{release=resolve});

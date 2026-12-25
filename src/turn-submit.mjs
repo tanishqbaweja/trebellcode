@@ -631,6 +631,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
       }
       if(steer&&!goesNext(record))return;
     }
+    // A window can queue a message before it has read the harness's models. One that names none goes to the thread's own (WIRE-SUBMIT-01).
+    if(thread&&!asked.model)asked.model=threadOf(thread.id)?.model??null;
     // Only a send that starts a turn checks its model, before it makes anything (a thread, a General chat's folder).
     const metadata=await untilCancelled(record,turnModel(record));
     if(record.state!=="running")return;

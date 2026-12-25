@@ -222,6 +222,17 @@ test("COMPOSER-FOLLOW-01, COMPOSER-QUEUE-01: a message queued behind a Codex tur
   assert.deepEqual((await window.request("thread/queue/list",{threadId})).data,[]);assert.equal((await w.requests("turn/start")).at(-1).params.sandboxPolicy.type,"readOnly");
 });
 
+test("WIRE-SUBMIT-01: a message to a Codex thread that names no model goes to the thread's own, queued behind its turn or sent after it, and a new thread's is refused",slow,async t=>{
+  const w=await world(t,{scripts:{Long:[{say:"First part",phase:"commentary",hold:"go"},{say:"Done."}]},steps:[{say:"Next."}]}),window=await w.open();
+  assert.equal((await w.send(window,w.draft("m-0",w.project,{model:null}))).error.code,"model-not-offered");
+  const {threadId,turnId}=await w.send(window,w.draft("m-1",w.project,{text:"Long work",model:"gpt-5.6-sol",thinking:"high"}));
+  await window.waitFor(frame=>frame.method==="item/agentMessage/delta");
+  assert.equal((await w.send(window,w.draft("m-2",{threadId},{text:"After it",followUp:"queue",model:null}))).step,"queue");
+  await w.release("go");await w.ended(window,turnId);await window.waitFor(frame=>frame.method==="turn/completed"&&frame.params.turn.id!==turnId);
+  const last=await w.send(window,w.draft("m-3",{threadId},{model:null}));await w.ended(window,last.turnId);
+  assert.deepEqual((await w.requests("turn/start")).map(({params})=>[params.model,params.effort]),Array(3).fill(["gpt-5.6-sol","high"]));
+});
+
 test("COMPOSER-HARNESS-01, LEDGER-COMP-68, LEDGER-COMP-129: thinking, speed and Plan go to Codex as its own settings, and a thread goes on with them until the person picks others",slow,async t=>{
   const w=await world(t,{}),window=await w.open(),sent=await w.send(window,w.draft("m-1",w.project,{thinking:"high",speed:"priority",collaborationMode:"plan"})),{threadId}=sent;await w.ended(window,sent.turnId);
   const settings=async()=>{const {thread}=await window.request("trebell/thread/view",{threadId});return [thread.model,thread.settings.effort,thread.settings.serviceTier,thread.settings.collaborationMode.mode]};

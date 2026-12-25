@@ -31,7 +31,7 @@ import { openSettings } from "../settings/open";
 import { AccessPicker, ModelPicker, SpeedPicker, ThinkingPicker, type OtherProvider } from "./Pickers";
 import { HarnessOptions, harnessOptionsOf } from "./HarnessOptions";
 import type { ComposerRuntime, SavedPicks, SavedPicksSource } from "./saved-picks";
-import { composerButton, sendReasonText, type ComposerButton, type ComposerStatus, type ModelsState } from "./send-state";
+import { composerButton, sendReasonText, takesPress, type ComposerButton, type ComposerStatus, type ModelsState } from "./send-state";
 import { submitDraftOf } from "./sent-drafts";
 import type { ComposerSession } from "./session";
 import { agentCommandIn, commandToken, type ComposerCommands } from "./slash";
@@ -389,8 +389,8 @@ export function Composer(props: ComposerProps) {
       if (canSave) editing.save(draft);
       return "off";
     }
-    if (button.kind !== "send" || button.state !== "ready") return "off";
-    if (attaching) {
+    if (button.kind !== "send" || !takesPress(button)) return "off";
+    if (attaching || button.state !== "ready") {
       if (!waiting) {
         setWaiting({ draftKey, draft, project: props.project ?? null, mode: button.mode });
         // A mouse press leaves the keyboard where the person can keep typing or retry an import that the server refuses.
@@ -404,11 +404,13 @@ export function Composer(props: ComposerProps) {
       setOpenPicker("model");
       return "asked";
     }
+    // A follow-up can go before the list is read. It names the model that shows all the same: the thread's own, or the one picked.
+    const named = chosen ?? (model.id === null ? null : { id: model.id, label: model.label ?? model.id, row: {} });
     const sent = submitDraftOf(draft);
     // The draft leaves the composer the moment the person sends; the model it goes with is the last one used, where a new draft starts.
     session.drafts.clear(draftKey);
     if (chosen !== null && button.mode === "send") session.picks.used(runtime, chosen.id, useOf(of));
-    onSend({ draftKey, threadId, draft: sent, followUp: button.mode === "send" ? null : button.mode, picks: sendPicks(chosen, of) });
+    onSend({ draftKey, threadId, draft: sent, followUp: button.mode === "send" ? null : button.mode, picks: sendPicks(named, of) });
     return "sent";
   };
   // The plan is carried out by a message of the person's own, which the thread shows, out of the harness's Plan mode where it has one.
@@ -488,9 +490,9 @@ export function Composer(props: ComposerProps) {
     const present = new Set(draft.files.flatMap(file => file.mergedFrom ? [file.id, file.mergedFrom] : [file.id]));
     const unchanged = waiting.draftKey === draftKey && sameProject(waiting.project, props.project ?? null) && waiting.draft.text === draft.text &&
       draft.files.every(file => expected.has(file.id)) && waiting.draft.files.every(file => present.has(file.id));
-    if (unchanged && button.kind === "send" && button.mode === waiting.mode && button.state === "ready") {
-      if (attaching) return;
-      send();
+    if (unchanged && button.kind === "send" && button.mode === waiting.mode) {
+      if (button.reason === "models-loading" || (button.state === "ready" && attaching)) return;
+      if (button.state === "ready") send();
     }
     setWaiting(null);
   });
@@ -690,7 +692,7 @@ export function Composer(props: ComposerProps) {
                 checkingTurn={checkingTurn}
                 button={waiting && button.kind === "send" ? { ...button, state: "waiting" as const } : button}
                 attaching={attaching?.mention} overBy={overBy} harness={harness} models={modelsState} keyless={native?.keyless}
-                onPress={() => { if (button.kind === "stop") stop(); else if (button.kind === "continue") carryOn(); else if (button.kind === "carryOut") carryOut(); else if (!waiting && button.state === "ready") editor.pressSend(); }}
+                onPress={() => { if (button.kind === "stop") stop(); else if (button.kind === "continue") carryOn(); else if (button.kind === "carryOut") carryOut(); else if (!waiting && takesPress(button)) editor.pressSend(); }}
               />
             </span>
           </>}
@@ -824,7 +826,7 @@ function SendButton({ button, target, draft, checkingTurn, attaching, overBy, ha
   const action = button.kind === "send" ? button.mode : button.kind;
   const held = useRef<{ action: string; target?: string; draft: Draft; enabled: boolean } | null>(null);
   const begin = () => {
-    held.current = { action, target, draft, enabled: button.kind === "stop" ? !button.stopping && !checkingTurn : button.kind === "continue" ? !button.pressed : button.kind === "carryOut" || button.state === "ready" };
+    held.current = { action, target, draft, enabled: button.kind === "stop" ? !button.stopping && !checkingTurn : button.kind === "continue" ? !button.pressed : button.kind === "carryOut" || takesPress(button) };
   };
   const press = {
     onPointerDown: begin,
@@ -871,9 +873,10 @@ function SendButton({ button, target, draft, checkingTurn, attaching, overBy, ha
     );
   }
   const ready = button.state === "ready";
-  const reason = button.reason !== null ? sendReasonText(button.reason, overBy, harness, models, keyless) : attaching ? t("composer.waitingFile", { file: attaching }) : null;
+  const waits = button.state === "waiting";
+  const reason = waits && button.reason === "models-loading" ? t("composer.waitingModels") : button.reason !== null ? sendReasonText(button.reason, overBy, harness, models, keyless) : attaching ? t("composer.waitingFile", { file: attaching }) : null;
   const tip = reason ?? (button.mode === "queue" ? t("composer.queue.tooltip") : button.mode === "steer" ? t("composer.steer.tooltip") : undefined);
-  const words = button.reason === "connecting" ? t("composer.connecting") : button.mode === "queue" ? t("composer.queue") : button.mode === "steer" ? t("composer.steer") : t("composer.send");
+  const words = button.reason === "connecting" ? t("composer.connecting") : waits ? t("composer.waiting") : button.mode === "queue" ? t("composer.queue") : button.mode === "steer" ? t("composer.steer") : t("composer.send");
   return (
     <button
       type="button"
