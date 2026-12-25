@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 **Changelog.**
 
+- 2026-12-25 (S3-18): SETTINGS-KEY-01: what is typed into a field for a secret stands in that field alone.
 - 2026-12-25 (S3-1): SETTINGS-ACCESS-01: "Pictures from the web", new, since a site whose pictures show by themselves could not be taken back. SETTINGS-WINDOW-01: a section opens at its top.
 - 2026-12-25 (S3-1): SETTINGS-PRIVATE-01 is built. The browser itself lays the bars over the text that is there, so no part of the window draws one and nothing in the page changes: the hook `cover` is gone, a screen reader reads the text as it is, and a selection shows on the bar. New are the tooltip, a chart in its frame, what shows while the cover loads and when it cannot (check e). SETTINGS-REPORT-01: the answer with the facts holds no `app`, since the window knows whether it is the desktop app or a browser tab, and a list of harnesses that could not be read says so (`settings.about.health.failed`). SETTINGS-LICENCES-01 is built on the two reads the classic UI has.
 - 2026-12-25 (S3-1): SETTINGS-ACCESS-01's switches, SETTINGS-DESKTOP-01, SETTINGS-ALERTS-01, SETTINGS-BACKGROUND-01, SETTINGS-ABOUT-01 and the region of SETTINGS-TIME-01 are built. A worktree Trebell made goes by its project's switches, not by the copy it holds. Windows keeps the region's name beside its short time, and both are read from there, since what Electron reads does not follow a change. The state of an update says which step failed. What the desktop app cannot read stands in the place of the section's rows.
@@ -318,6 +319,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 - **States:** none / typed / testing / saved / from a variable / refused / could not be tested / the key file cannot be read, with its path and what to do.
 - **Data:** a provider's key and its test (`checkKey`, `src/provider-manager.mjs:954-979`); where the key in use comes from (`#keySource`, `:875-879`); an unreadable key file (`#keysUnwritable`, `:835-838`), whose words show as they come. Which services have a key, and what Remove stops: PROVIDER-KEY-01, HARNESS-KEY-01, CONNECT-KEYS-01, CONNECT-BITBUCKET-01.
 - **Rules:**
+  - What is typed stands in its field alone, never in the page's markup, which holds the value of every other field. This goes for each field for a secret, a question's too (REQUEST-QUESTION-01).
   - A key is written, tested and removed. It is never read back, not in part and not as dots of its length, and no route, log or report holds it.
   - One press is one request (COMPONENT-PRESS-01). A key typed and sent while another is being tested goes once that one has answered, and the last key sent is the one that counts.
   - A service with no way to test a key keeps it untested, and the row says that the first use tells.

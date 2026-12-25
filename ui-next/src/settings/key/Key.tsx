@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { ignorePressRest, pressOnce } from "../../press/press-once";
+import { HiddenInput } from "../../shell/HiddenInput";
 import { Question } from "../../shell/Question";
 import { t } from "../../strings/strings";
 import { focusControl } from "../focus";
@@ -115,7 +116,7 @@ export function Key({ id, service, held, way, name, data, labelledBy, describedB
       </div>
       {writes && (
         <div className={styles.line}>
-          <input type="password" className={styles.field} data-tb="settings.keyField" value={typed} autoComplete="off" autoCapitalize="off" spellCheck={false} readOnly={off} aria-disabled={off || undefined}
+          <HiddenInput className={styles.field} data-tb="settings.keyField" value={typed} autoComplete="off" autoCapitalize="off" spellCheck={false} readOnly={off} aria-disabled={off || undefined}
             aria-labelledby={labelledBy} aria-describedby={describedBy} onChange={event => entry.type(event.currentTarget.value.trim())} onKeyDown={keys} />
           <button type="button" className={styles.save} data-tb="settings.keySave" aria-describedby={labelledBy} aria-disabled={off || typed === "" || undefined} onClick={pressOnce(send)}>{t("action.save")}</button>
           {held.from !== null && <button type="button" className={body.back} data-tb="settings.keyCancel" aria-describedby={labelledBy} onClick={pressOnce(back)}>{t("action.cancel")}</button>}

@@ -7,6 +7,7 @@ import { MAX_FILES } from "../composer/limits";
 import { inField } from "../keys/focus";
 import { lazyPart } from "../app/lazy-part";
 import { pressOnce } from "../press/press-once";
+import { HiddenInput } from "../shell/HiddenInput";
 import { harnessName } from "../sidebar/rows";
 import type { QuestionItem } from "../protocol/wire";
 import { threadOwner, useTrebell } from "../store/store";
@@ -336,7 +337,7 @@ function QuestionBody({ sheet, session, busy }: { readonly sheet: QuestionSheet;
             ))}
             {q.custom && (
               <>
-                {q.secret ? <input {...own} type="password" /> : (
+                {q.secret ? <HiddenInput {...own} /> : (
                   <textarea {...own} rows={1} onPaste={event => {
                     // A picture on the clipboard goes with the answer. Text stays text, even where a picture of it comes along.
                     const files = [...event.clipboardData.files];

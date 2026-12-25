@@ -120,7 +120,7 @@ function Row({ held, opened, stop, unreadable }: { readonly held: ConnectionServ
   const form = useStore(serverForm, state => (state.form?.of === held.id ? state.form : null)), failure = useStore(settingsValues.store, state => state.failed[save] ?? null), marked = useContext(MarkedContext) === save;
   const mark = MARK[server.state], pulses = useMayPulse() && mark === "working", action = actionOf(server);
   useEffect(() => settingsValues.show(save), [save]);
-  const back = (): void => { queueMicrotask(() => { if (document.activeElement === document.body) row.current?.querySelector<HTMLElement>('[data-tb="connection.edit"], button[aria-expanded]')?.focus(); }); };
+  const back = (): void => { queueMicrotask(() => { if (document.activeElement === document.body) (row.current?.querySelector<HTMLElement>('[data-tb="connection.edit"]') ?? row.current?.querySelector<HTMLElement>("button[aria-expanded]"))?.focus(); }); };
   const act = (): void => {
     if (action === "refresh") return void askServer(server.id).catch(() => {});
     openServer(server.id);

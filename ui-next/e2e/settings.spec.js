@@ -26,7 +26,7 @@ test("SETTINGS-WINDOW-01 a and b, LAYOUT-MODAL-01 a: Ctrl+, opens Settings over 
   await app(page,async({posts})=>{
     await input(page).fill("Half a thought");await input(page).evaluate(el=>el.setSelectionRange(4,4));
     await openSettings(page);await expect(search(page)).toBeFocused();
-    await expect(hook(page,"settings.section")).toHaveText(["Harnesses","Models","Git","Access","General","Appearance","Shortcuts","Projects","Storage","About"]);await expect(place(page,"harnesses")).toHaveAttribute("aria-current","true");await expect(modal(page).getByRole("heading",{level:3})).toHaveText(["Agents","The app","Your work"]);
+    await expect(hook(page,"settings.section")).toHaveText(["Harnesses","Models","Connections","Git","Access","General","Appearance","Shortcuts","Projects","Storage","About"]);await expect(place(page,"harnesses")).toHaveAttribute("aria-current","true");await expect(modal(page).getByRole("heading",{level:3})).toHaveText(["Agents","The app","Your work"]);
     await expect(modal(page).getByRole("heading",{name:"Harnesses"})).toBeVisible();await expect(hook(page,"harness.row").first()).toContainText("Trebell Native");
     // Nothing behind it takes a key: neither a command of the window nor a letter for the draft.
     await page.keyboard.press("Control+b");await expect(hook(page,"layout.sidebar")).toBeVisible();
