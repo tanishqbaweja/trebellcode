@@ -9,7 +9,7 @@ import { hook } from "./helpers.js";
 // What new threads start with and who writes short texts (19-providers PROVIDER-START-01, PROVIDER-TEXTS-01), with the settings of the GUI server's
 // own. The providers, Codex and the program on this computer are stand-ins. What the server refuses is in tests/short-texts.test.mjs.
 const row=(page,id)=>page.locator(`[data-tb="settings.row"][data-tb-setting="${id}"]`),control=(page,id)=>row(page,id).locator('[data-tb="settings.control"]'),start=page=>row(page,"models.start"),texts=page=>row(page,"models.shortTexts");
-const pair=page=>hook(page,"models.pick"),now=page=>hook(start(page),"models.now"),unusable=page=>hook(page,"models.unusable"),option=(page,value)=>page.locator(`[data-tb="settings.option"][data-tb-value="${value}"]`),model=(page,id)=>page.locator(`[data-tb="composer.model.option"][data-tb-model="${id}"]`);
+const pair=page=>hook(page,"models.pick"),now=page=>hook(start(page),"models.now"),unusable=page=>hook(page,"models.unusable"),option=(page,value)=>page.locator(`[role="menuitemradio"][data-tb="settings.option"][data-tb-value="${value}"]`),model=(page,id)=>page.locator(`[data-tb="composer.model.option"][data-tb-model="${id}"]`);
 const pick=async(page,id,name)=>{await control(page,id).click();await page.getByRole("menuitemradio",{name}).click()},input=page=>hook(page,"composer.input"),composer=page=>hook(page,"composer.model"),harness=page=>hook(page,"start.harnessPicker");
 const open=async(page,section="models")=>{await page.keyboard.press("Control+,");await expect(hook(page,"modal.settings")).toHaveAttribute("data-tb-state","open");await page.locator(`[data-tb="settings.section"][data-tb-section="${section}"]`).click();await expect(hook(page,"settings.row").first()).toBeVisible()},close=page=>page.keyboard.press("Escape");
 const lasts=page=>expect(page.locator('[data-tb="turn.item"][data-tb-phase="final"]'));
@@ -29,7 +29,7 @@ const providers=options=>end=>{const standIn=providerStandIn();return providerWo
 test("PROVIDER-START-01 a and e, LEDGER-NATIVE-5: the row says what a new thread starts with now, and one of another provider's models named there takes the next thread to that provider, and its second message too",async({page})=>{
   await app(page,providers(),async({posts,standIn,settings})=>{
     await expect(composer(page)).toHaveText("Trebell Native, gpt-6-luna");await open(page);await expect(control(page,"models.start")).toHaveText("What you used last");await expect(now(page)).toHaveText("Now Trebell Native, gpt-6-luna.");await expect(hook(start(page),"settings.takesEffect")).toHaveText("From the next thread");
-    await pick(page,"models.provider",/^Anthropic API/);await expect(now(page)).toHaveText("Now Trebell Native, Anthropic API. You pick its model when you send.");
+    await pick(page,"models.provider",/^Anthropic API/);await expect(now(page)).toHaveText("Now Trebell Native, Anthropic. You pick its model when you send.");
     // The second value begins with that, saved at once, and the two pickers change it.
     await pick(page,"models.start","A harness and a model");await expect(pair(page)).toHaveAttribute("data-tb-provider","anthropic");await expect(now(page)).toHaveCount(0);const anthropic=model=>({harness:"native",profile:null,provider:"anthropic",model});
     await expect.poll(()=>posts).toEqual([{newThread:anthropic(null)}]);await expect(hook(pair(page),"models.pickModel")).toHaveAccessibleName("Model The one used last there");await expect(hook(pair(page),"models.pickHarness")).toHaveAccessibleName("Harness Trebell Native");
