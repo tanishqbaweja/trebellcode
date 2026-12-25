@@ -12,6 +12,7 @@ async function app(page,run){
     const standIn=providerStandIn(),w=await providerWorld(close=>closes.push(close),{settings:{modelProvider:"anthropic"},secrets:{anthropic:"anthropic-good"},standIn:{...standIn,fetchFn:(url,init)=>/^http:\/\/127\.0\.0\.1/.test(String(url))?fetch(url,init):standIn.fetchFn(url,init)}});
     const web=async options=>{const stand=await mcpWeb(options);closes.push(stand.close);return stand},change=async body=>(await w.ask("/api/connections",body)).body.server;
     await page.goto(w.url+"/next/");await expect(input(page)).toBeVisible();await expect(hook(page,"layout.shell")).toHaveAttribute("data-tb-connection","ready");
+    await hook(page,"composer.model").click();await hook(page,"composer.model.option").first().click();
     const say=async words=>{
       await input(page).fill(words);await expect(hook(page,"composer.send")).toHaveAttribute("data-tb-state","ready");await input(page).press("Enter");
       await expect(page.locator('[data-tb="turn.item"][data-tb-kind="userMessage"]').last()).toHaveText(words);await expect(page.locator('[data-tb="turn.item"][data-tb-phase="final"]').last()).toHaveText("Done.");await expect(hook(page,"turn.stop")).toHaveCount(0);
@@ -21,14 +22,15 @@ async function app(page,run){
 }
 
 test("CONNECT-REACH-01 c, CONV-NOTICE-01: a turn says in one line which server it went without and why, once in the thread, also after a reload, and says it again only after the thread has had the server",async({page})=>{
-  await app(page,async({web,change,say})=>{
+  // Tall enough for all its turns: only the rows in view are drawn.
+  await page.setViewportSize({width:1280,height:1800});await app(page,async({web,change,say})=>{
     const tracker=await web({bearer:"right-key-1"}),{id}=await change({action:"add",server:{name:"tracker",kind:"web",url:tracker.url}});await change({action:"add",server:{name:"files",kind:"program",...programDoing("works"),variables:[{name:"FILES_ROOT",from:"computer"},{name:"FILES_TOKEN",from:"secret"}]}});
     await say("Hello.");await expect(gone(page)).toHaveCount(2);
     await expect(line(page,"tracker")).toHaveText("Went without tracker: it wants a key.");await expect(line(page,"tracker")).toHaveAttribute("data-tb-why","asks-key");await expect(line(page,"tracker")).toHaveAttribute("data-tb-tone","warning");await expect(line(page,"tracker").getByRole("img",{name:"Warning"})).toBeVisible();
     await expect(line(page,"files")).toHaveText("Went without files: FILES_ROOT, FILES_TOKEN are not set.");await expect(line(page,"files")).toHaveAttribute("data-tb-why","not-set");
-    // Under the message it was about, before anything the turn did, and still there in the next turn's time and after a reload.
-    const under=()=>page.locator('[data-tb="turn.item"]').evaluateAll(items=>items.map(item=>item.dataset.tbKind).slice(0,3));expect(await under()).toEqual(["userMessage","notice","notice"]);
-    await say("Go on.");await expect(gone(page)).toHaveCount(2);await page.reload();await expect(input(page)).toBeVisible();await expect(gone(page)).toHaveCount(2);expect(await under()).toEqual(["userMessage","notice","notice"]);
+    // Under the message and the context it went with, before anything the turn did, and still there in the next turn's time and after a reload.
+    const under=()=>page.locator('[data-tb="turn.item"]').evaluateAll(items=>items.map(item=>item.dataset.tbKind).slice(0,4));expect(await under()).toEqual(["userMessage","context","notice","notice"]);
+    await say("Go on.");await expect(gone(page)).toHaveCount(2);await page.reload();await expect(input(page)).toBeVisible();await expect(gone(page)).toHaveCount(2);expect(await under()).toEqual(["userMessage","context","notice","notice"]);
     // With its key the thread has it, and without it again that is news.
     await change({action:"key",id,value:"right-key-1"});await say("And now?");await expect(line(page,"tracker")).toHaveCount(1);
     await change({action:"key",id,value:null});await say("Once more.");await expect(line(page,"tracker")).toHaveCount(2);await expect(line(page,"tracker").last()).toHaveText("Went without tracker: KEY is not set.");
