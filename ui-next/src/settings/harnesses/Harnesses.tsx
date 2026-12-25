@@ -26,7 +26,7 @@ import { checkHarness, harnessList, readHarnesses, type HarnessDefinition, type 
 import { Providers } from "./providers";
 import { rowOf, rowOfAll, speaksFor, type Action, type Mark, type RowShown } from "./row";
 import { ProfileContext, replaceKeyOf } from "./runs-on";
-import { Account, InTerminal, SignInLine, useSignIn, useSignInJob } from "./sign-in";
+import { Account, Instead, SignInLine, useSignIn, useSignInJob } from "./sign-in";
 import body from "../SettingsBody.module.css";
 import styles from "./Harnesses.module.css";
 
@@ -143,14 +143,12 @@ function useSignsIn({ definition, status, harness }: Omit<OfProfile, "told" | "p
 const runsOnSetting = ({ id, settings }: HarnessDefinition) => (settings.includes("runsOn") ? (SETTINGS.find(setting => setting.of === id && rowName(setting) === "harness.runsOn") ?? null) : null);
 /** What a profile runs on and what can be done about it, in the opened row of a harness with one, else in the profile. */
 function RunsOnPart({ definition, status, profile, harness, told, listed, onList }: OfProfile & { readonly listed: boolean; readonly onList: () => void }) {
-  const job = useSignInJob(status), said = job !== null && (jobRuns(job) || (job.state === "failed" && !told.has(job.id)));
   // On a key its row says so, and there is no account.
   if (profile.signIn?.method === "api-key") return null;
   return (
     <>
       {definition.signInWith === "providers" ? <Providers status={status} harness={harness} told={told} listed={listed} onList={onList} /> : <Account status={status} harness={harness} />}
-      {/* The line of a sign-in has the command itself. */}
-      {(status.state === "signed-out" || status.note === "sign-in-unchecked") && !said && <InTerminal command={profile.signInCommand} />}
+      {status.note === "sign-in-unchecked" && <Instead which={status} profile={profile} told={told} listed={listed} />}
     </>
   );
 }
@@ -179,6 +177,7 @@ function ProfileLine({ definition, status, profile, harness, told, marked }: OfP
       <SignInLine which={status} definition={definition} profile={profile} harness={harness} told={told} listed={listed} />
       <div className={styles.panel}>
         <About status={status} harness={harness} provider={null} />
+        {status.state === "signed-out" && <Instead which={status} profile={profile} told={told} listed={listed} />}
         <Newer definition={definition} status={status} harness={harness} />
         {setting && status.state !== "off" && <ProfileContext.Provider value={{ status, profile }}><SettingRow setting={setting} marked={marked === rowName(setting)} /></ProfileContext.Provider>}
         {status.state !== "off" && <RunsOnPart definition={definition} status={status} profile={profile} harness={harness} told={told} listed={listed} onList={list} />}
@@ -239,6 +238,7 @@ function HarnessRow({ definition, profiles, statuses, opened, marked, told, onOp
         <div id={panel} className={styles.panel}>
           {native && calls !== null && <p>{t("harnesses.native.calls", { provider: calls })}</p>}
           {one && <About status={status} harness={harness} provider={calls} />}
+          {one && status.state === "signed-out" && <Instead which={status} profile={profile} told={told} listed={listed} />}
           {!native && <InstallWay definition={definition} status={status} harness={harness} />}
           {one && !off && !native && <Newer definition={definition} status={status} harness={harness} />}
           <ProfileContext.Provider value={{ status: first, profile }}>

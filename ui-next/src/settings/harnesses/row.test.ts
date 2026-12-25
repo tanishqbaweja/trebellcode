@@ -7,6 +7,7 @@ import { stateAbout, stateWord, versionNumber } from "../../harness/words";
 import { t } from "../../strings/strings";
 import { isOwn, nameOf, PROJECT_SETTINGS, rowName, SETTINGS, type ValueSetting } from "../table";
 import { whyNot, whyNotSignedIn } from "./failures";
+import { isOver } from "./newest-job";
 import { rowOf, rowOfAll, speaksFor } from "./row";
 
 // What a harness's row says (HARNESS-LIST-01, HARNESS-STATE-01) and its switch (HARNESS-USE-01), as the window works them out.
@@ -76,6 +77,16 @@ test("HARNESS-SIGNIN-01: each reason a sign-in did not go through has its words,
   assert.deepEqual([said("not-finished", { minutes: 10 }), said("not-finished", { minutes: 1 }).words, said("no-page")], [{ words: "It was not finished in 10 minutes.", said: null }, "It was not finished in 1 minute.", { words: "Codex gave no page and no code.", said: null }]);
   assert.deepEqual([said("no-plan"), said("no-start"), said("refused"), said(null)].map(({ words, said: more }) => [words, more]), [["This account's plan does not include Codex.", "the program's words"], ["The sign-in went through, and Codex could not start with it.", "the program's words"], [null, "the program's words"], [null, "the program's words"]]);
   for (const code of ["cannot-start", "no-folder", "no-ipv6"]) assert.equal(typeof said(code).words, "string", code);
+});
+
+test("HARNESS-SIGNIN-01: what a sign-in came to is told while it holds: until its account goes or a key takes its place, and a failure that left nobody signed in until somebody is", () => {
+  const target = { harness: "claude", profile: "claude-default" }, own = { account: account("sign-in", { own: true }) }, key = { account: account("key", { label: "anthropic" }) };
+  const over = (state: "done" | "failed" | "cancelled" | "running", now: Partial<HarnessStatus>, nobody = false, provider?: string) => isOver({ state, target: provider ? { ...target, provider } : target }, status(now), nobody);
+  assert.deepEqual([over("done", own), over("done", { note: "sign-in-unchecked", authenticated: null }), over("done", { state: "signed-out" }), over("done", key)], [false, false, true, true]);
+  assert.deepEqual([over("failed", { state: "signed-out" }, true), over("failed", own, true), over("failed", own), over("failed", key)], [false, true, false, true], "one for another account has the account before it beside it");
+  assert.deepEqual([over("running", { state: "signing-in" }), over("cancelled", { state: "signed-out" }, true)], [false, false]);
+  const connected = { kind: "opencode", account: account("provider", { count: 2 }) };
+  assert.deepEqual([over("done", connected, false, "openrouter"), over("failed", connected, false, "openrouter")], [true, false], "the row counts the providers itself");
 });
 
 test("HARNESS-INSTALL-01, HARNESS-UPDATE-01 e: each reason a program was not changed has its words with what they name, and only where they leave it open stands what the program said", () => {

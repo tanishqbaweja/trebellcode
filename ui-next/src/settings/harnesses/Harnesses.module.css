@@ -50,6 +50,12 @@ button.facts {
   cursor: pointer;
 }
 
+/* What stands right under a row would run into a ring around it, and a list that scrolls cuts one off, so theirs is drawn within. */
+button.facts:focus-visible,
+.provider:focus-visible {
+  outline-offset: calc(-1 * var(--focus-w));
+}
+
 button.facts:hover .name {
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -124,7 +130,9 @@ button.facts:hover .name {
 }
 
 .withCommand > button {
+  display: inline-flex;
   margin-inline-start: var(--space-2);
+  vertical-align: middle;
 }
 
 /* How many have a newer version, and one press for all of them. */
@@ -303,6 +311,10 @@ button.facts:hover .name {
   justify-items: start;
 }
 
+.provider + .ways {
+  padding-top: var(--space-2);
+}
+
 .way + .way {
   padding-top: var(--space-2);
 }
@@ -334,6 +346,12 @@ button.facts:hover .name {
   gap: var(--space-1);
   justify-self: stretch;
   border-radius: var(--radius-ctl);
+}
+
+/* What stands under several is said of them all. */
+.key + .key,
+.key + .key ~ p {
+  margin-top: var(--space-2);
 }
 
 .key[data-tb-marked] {

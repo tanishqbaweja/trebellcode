@@ -52,6 +52,10 @@
   justify-content: flex-start;
 }
 
+.needs form p {
+  text-align: start;
+}
+
 .show {
   display: inline-flex;
   align-items: center;

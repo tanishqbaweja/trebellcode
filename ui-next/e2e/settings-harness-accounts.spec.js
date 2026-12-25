@@ -79,7 +79,18 @@ test("HARNESS-SIGNIN-01: Use a code instead shows the code to type large with Co
     await hook(entry(page,"codex"),"job.copy").click();expect(await page.evaluate(()=>window.copied)).toEqual(["QZ4T-8KPWN"]);
     await hook(entry(page,"codex"),"job.cancel").focus();await page.keyboard.press("Enter");await expect(line(page,"codex")).toHaveText("Cancelled");await expect(row(page,"codex")).toHaveAttribute("data-tb-state","signed-out");await expect(main(page,"codex")).toBeFocused();
     await main(page,"codex").click();await hook(entry(page,"codex"),"harness.signIn.useCode").click();await expect(shown).toBeVisible();await release("code-typed");await expect(row(page,"codex")).toContainText("ChatGPT Plus",{timeout:20_000});
+    // What it came to goes with the account that it brought.
+    await expect(line(page,"codex")).toHaveText("Signed in");await row(page,"codex").click();await hook(entry(page,"codex"),"harness.signOut").click();await hook(page,"dialog.confirm").click();await expect(row(page,"codex")).toHaveAttribute("data-tb-state","signed-out",{timeout:20_000});await expect(line(page,"codex")).toHaveCount(0);
   },{scenario:{account:SIGNED_OUT}});
+});
+
+test("HARNESS-SIGNIN-01: a harness that is signed in from a terminal after its sign-in here failed reads ready once Refresh is pressed, with nothing left of the failure",async({page})=>{
+  await app(page,async({signIns})=>{
+    await openHarnesses(page);await row(page,"claude").click();const terminal=hook(entry(page,"claude"),"harness.signIn.terminal");await expect(terminal).toHaveCount(1);await main(page,"claude").click();const field=hook(entry(page,"claude"),"job.code");await expect(field).toBeVisible({timeout:20_000});await expect(terminal).toHaveCount(1);
+    await field.fill("wrong-code");await field.press("Enter");await expect(line(page,"claude")).toHaveAttribute("data-tb-state","failed",{timeout:20_000});await expect(row(page,"claude")).toHaveAttribute("data-tb-state","signed-out");
+    await expect(terminal).toHaveCount(1);await terminal.click();await expect(hook(entry(page,"claude"),"harness.command")).toHaveText("claude auth login");await signIns.inTerminal("claude",{email:"ada@example.com",plan:"pro"});
+    await hook(page,"harness.refresh").click();await expect(row(page,"claude")).toContainText("Claude Pro",{timeout:20_000});await expect(line(page,"claude")).toHaveCount(0);await expect(terminal).toHaveCount(0);await expect(account(page,"claude")).toContainText("Claude Pro");
+  });
 });
 
 test("HARNESS-SIGNIN-01 b and LEDGER-HARN-14: a sign-in goes on once Settings is closed, one that is refused then is a notice with the reason that opens the row, and one that goes through interrupts nobody",async({page})=>{
@@ -118,7 +129,9 @@ test("HARNESS-SIGNIN-01 d, h: OpenCode's row reads its providers once Sign in is
       const key=hook(provider("openrouter"),"harness.provider.key");await expect(provider("openrouter")).toContainText("OpenCode keeps this key itself.");await expect(key).toHaveAttribute("type","password");await key.fill(" bad-made-up-key ");await key.press("Enter");
       await expect(line(page,"opencode")).toHaveText("Could not connect OpenRouter. Rejected",{timeout:20_000});await expect(key).toHaveValue("bad-made-up-key");await key.fill("or-made-up-key");await provider("openrouter").getByRole("button",{name:"Connect"}).click();
       await expect(provider("openrouter")).toHaveAttribute("data-tb-state","connected",{timeout:20_000});await expect(key).toHaveValue("");await expect(row(page,"opencode")).toContainText("2 providers");expect(server.kept.get("openrouter")).toBe("or-made-up-key");
-      await hook(provider("openrouter"),"harness.provider.disconnect").click();await expect(provider("openrouter")).toHaveAttribute("data-tb-state","free",{timeout:20_000});await expect(row(page,"opencode")).toContainText("OpenCode Zen");
+      // Its entry shows once that it is connected, the end of the sign-in is only read aloud, and it says nothing of it once it is not.
+      await expect(line(page,"opencode")).toHaveText("Connected");expect((await line(page,"opencode").locator("..").boundingBox()).width).toBeLessThan(2);
+      await hook(provider("openrouter"),"harness.provider.disconnect").click();await expect(provider("openrouter")).toHaveAttribute("data-tb-state","free",{timeout:20_000});await expect(row(page,"opencode")).toContainText("OpenCode Zen");await expect(line(page,"opencode")).toHaveCount(0);
       // A way that asks for something first: what it asks for hangs on the answer before.
       await search.fill("");await provider("github-copilot").getByRole("button",{name:"GitHub Copilot"}).click();const way=hook(provider("github-copilot"),"harness.provider.way"),fields=hook(way,"harness.provider.field");await expect(fields).toHaveCount(1);await fields.first().click();await page.getByRole("option",{name:"GitHub Enterprise"}).or(page.getByRole("menuitemradio",{name:"GitHub Enterprise"})).first().click();
       await expect(fields).toHaveCount(2);await fields.nth(1).fill("acme.example");const popup=page.waitForEvent("popup");await way.getByRole("button",{name:"Login with GitHub Copilot"}).click();await popup;await expect(hook(provider("github-copilot"),"job.show")).toContainText("WDJB-MJHT");server.finish();

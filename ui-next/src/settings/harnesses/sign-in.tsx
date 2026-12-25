@@ -16,7 +16,7 @@ import { askJobs, jobKey, jobRuns, jobs } from "../job/jobs";
 import type { Refusal } from "../values";
 import { whyNotSignedIn } from "./failures";
 import type { HarnessDefinition, HarnessProfile } from "./list";
-import { useNewestJob, useRefusedJob } from "./newest-job";
+import { isOver, useNewestJob, useRefusedJob } from "./newest-job";
 import body from "../SettingsBody.module.css";
 import styles from "./Harnesses.module.css";
 
@@ -152,29 +152,42 @@ export function SignInFailure({ error, harness, provider = null }: { readonly er
 
 /** The newest sign-in of a profile, of OpenCode's to whichever provider. */
 export const useSignInJob = ({ id }: Which): Job | null => useNewestJob((kind, { profile }) => kind === KIND && profile === id);
-/**
- * How the sign-in of a profile goes, under its line whether the row is open or not. told: the ends an earlier look at the section said. shown: the sign-ins of
- * providers that the open list of them says itself.
- */
-export function SignInLine({ which, definition, profile, harness, told, listed }: {
-  readonly which: Which;
-  readonly definition: HarnessDefinition;
+interface OfSignIn {
+  readonly which: HarnessStatus;
   readonly profile: HarnessProfile;
-  readonly harness: string;
+  /** The ends an earlier look at the section said. */
   readonly told: ReadonlySet<string>;
+  /** The open list of OpenCode's providers says itself how the sign-in of each goes. */
   readonly listed: boolean;
-}) {
-  const job = useSignInJob(which), refused = useRefusedJob((kind, { profile: of }) => kind === KIND && of === which.id);
-  const target = refused?.target ?? (job && !told.has(job.id) ? (job.target as Readonly<Record<string, string>>) : null), provider = target?.["provider"] ?? null;
-  if (target === null || (provider !== null && listed)) return null;
-  const waits = refused === null && jobRuns(job), code = job?.error?.code;
+}
+/** The sign-in that a profile's line tells of: what it was for, and its job unless the server refused to start it. */
+function useTells({ which, told, listed }: Omit<OfSignIn, "profile">): { readonly target: Readonly<Record<string, string>>; readonly job: Job | null } | null {
+  const job = useSignInJob(which), refused = useRefusedJob((kind, { profile }) => kind === KIND && profile === which.id);
+  // The one that failed and left nobody signed in.
+  const [nobody, setNobody] = useState<string | null>(null);
+  if (job?.state === "failed" && which.state === "signed-out" && nobody !== job.id) setNobody(job.id);
+  const target = refused?.target ?? (job && !told.has(job.id) && !isOver(job, which, nobody === job.id) ? (job.target as Readonly<Record<string, string>>) : null);
+  return target === null || (listed && target["provider"] !== undefined) ? null : { target, job: refused === null ? job : null };
+}
+/** Whether the line of a sign-in has the harness's own command under it: while it waits, and when it failed. */
+const hasCommand = (job: Job | null): boolean => jobRuns(job) || job?.state === "failed";
+
+/** How the sign-in of a profile goes, under its line whether the row is open or not. */
+export function SignInLine({ definition, harness, ...of }: OfSignIn & { readonly definition: HarnessDefinition; readonly harness: string }) {
+  const { which, profile } = of, tells = useTells(of);
+  if (tells === null) return null;
+  const { target, job } = tells, provider = target["provider"] ?? null;
   return (
     <div className={styles.went}>
-      <JobLine kind={KIND} target={target} done={() => t(provider === null ? "harnesses.account.signedIn" : "harnesses.provider.connected")} failed={error => <SignInFailure error={error} harness={harness} provider={provider} />}
+      <JobLine kind={KIND} target={target} done={() => t("harnesses.account.signedIn")} failed={error => <SignInFailure error={error} harness={harness} provider={provider} />}
         refuses={({ code: not }) => (not === "wrong-address" ? t("harnesses.signIn.wrongAddress") : null)} beside={definition.signInCode === true && job?.needs?.show === null && <UseCode which={which} />} />
-      {(waits || (refused === null && job?.state === "failed")) && <InTerminal command={profile.signInCommand} open={code === "no-page"} />}
+      {hasCommand(job) && <InTerminal command={profile.signInCommand} open={job?.error?.code === "no-page"} />}
     </div>
   );
+}
+/** The harness's own command where nobody is signed in, or it does not say, unless the line of a sign-in has it. */
+export function Instead(of: OfSignIn) {
+  return hasCommand(useTells(of)?.job ?? null) ? null : <InTerminal command={of.profile.signInCommand} />;
 }
 
 /** Sign-outs on their way, and why the last one of a profile did not go through, until the next press. */

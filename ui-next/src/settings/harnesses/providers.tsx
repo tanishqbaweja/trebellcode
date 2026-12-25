@@ -134,7 +134,8 @@ function Entry({ which, harness, provider: { id, name, connected, variable, ways
   const job = useStore(jobs, ({ known }) => known[key] ?? null), refused = useStore(jobs, state => state.refused[key] !== undefined);
   const [leaves, setLeaves] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
-  const runs = jobRuns(job), busy = leaves || which.state === "signing-in" || which.state === "installing";
+  // That it is connected the entry says itself, so the end of its sign-in is only read aloud.
+  const runs = jobRuns(job), done = job?.state === "done" && !refused, busy = leaves || which.state === "signing-in" || which.state === "installing";
   const onFocus = useKeepsKeyboard(() => button.current);
   const disconnect = async (): Promise<void> => {
     setLeaves(true);
@@ -152,8 +153,8 @@ function Entry({ which, harness, provider: { id, name, connected, variable, ways
       <button ref={button} type="button" className={styles.provider} aria-expanded={opened} aria-controls={opened ? panel : undefined} tabIndex={stop ? 0 : -1} onClick={pressOnce(onOpen)}>
         <Caret aria-hidden="true" focusable="false" /><span data-tb-data="">{name}</span>{connected && <small>{variable === null ? t("harnesses.provider.connected") : t("settings.key.variable", { name: variable })}</small>}
       </button>
-      {(refused || (job && !told.has(job.id))) && (
-        <div className={styles.under}><JobLine kind={KIND} target={target} done={() => t("harnesses.provider.connected")} failed={error => <SignInFailure error={error} harness={harness} provider={name} />} /></div>
+      {(refused || (job && !told.has(job.id) && (!done || connected))) && (
+        <div className={done ? line.aloud : styles.under}><JobLine kind={KIND} target={target} done={() => t("harnesses.provider.connected")} failed={error => <SignInFailure error={error} harness={harness} provider={name} />} /></div>
       )}
       {opened && (
         <div id={panel} className={`${styles.under} ${styles.ways}`}>

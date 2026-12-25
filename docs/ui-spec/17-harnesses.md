@@ -477,7 +477,7 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
 
   OpenCode's providers are many: they stand in a list with a search, the connected ones first, and each opens to its ways. They are OpenCode's own answer, whose server may have to start for it. Until it comes the row reads "Reading OpenCode's providers"; when none comes it says so with the reason and Retry.
 
-  Under "In a terminal instead" stands the harness's own command with the profile's folder in it, with Copy.
+  Under "In a terminal instead" stands the harness's own command with the profile's folder in it, with Copy. It stands where the row says that nobody is signed in, and under a sign-in that waits or did not go through.
 
   When it does not work the row says "Could not sign in to {harness}.", why, and what the program itself said:
 
@@ -518,6 +518,7 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
   - Sign out ends the profile's sessions and keeps its threads. While a turn runs in one of them it asks first and says how many threads it stops. For a sign-in that belongs to the whole computer (every harness but Antigravity, and Codex and Claude Code with a folder of their own) it says that the same program is signed out in the terminal too. It counts for every profile on that sign-in.
   - "Use another account" keeps the one in use until the new one is through, and then stops the threads the person agreed to; a turn begun meanwhile ends as it began. Where a program will not sign in over an account that is there, it is signed out first, and the row says so before.
   - A sign-in made in a terminal is picked up: the next message works, and Refresh shows it. A sign-out there shows within a minute (P-287; `src/agent-runtime-manager.mjs:58-71`).
+  - What a sign-in came to is told while it holds: "Signed in" goes with the account, and a failure that left nobody signed in goes once somebody is. What OpenCode is connected to its row and its list say themselves.
   - A profile whose folder is under a user this computer does not have starts no sign-in and says why (LEDGER-HARN-29; `src/agent-runtime-manager.mjs:913-920`).
   - A profile set to a key has no sign-in: "Runs on" sets it back first.
   - In OpenCode's opened row stands how many providers it is connected to, with Sign in, which shows their list. What a way asks for before it goes on stands over its button, as OpenCode words it. A key that was typed stays in its field until OpenCode took it.
