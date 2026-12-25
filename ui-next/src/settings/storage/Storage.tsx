@@ -39,7 +39,7 @@ export function Held() {
       <ReadState read={read} words={{ reading: t("settings.storage.reading"), failed: t("settings.storage.failed") }} onRead={() => void held.read()} />
       {answer && (
         <ul>
-          {line("database", t("settings.storage.held.threads", { count: answer.database.threads, size: formatSize(answer.database.bytes) }), <span>{t("settings.storage.held.threads.empty", { size: formatSize(answer.database.emptyBytes) })}</span>)}
+          {line("database", t("settings.storage.held.threads", { count: answer.database.threads, size: formatSize(answer.database.bytes) }), answer.database.emptyBytes > 0 && <span>{t("settings.storage.held.threads.empty", { size: formatSize(answer.database.emptyBytes) })}</span>)}
           {line("files", t("settings.storage.held.files", { count: answer.attachments.count, size: formatSize(answer.attachments.bytes) }))}
           {line("terminals", t("settings.storage.held.terminals", { count: answer.terminalHistory.count }))}
           {line("worktrees", t("settings.storage.held.worktrees", { count: answer.worktrees.managed }), way("settings.section.git", () => showSection("git")))}
@@ -120,8 +120,14 @@ function AskSteps({ value, onAnswer }: Asked) {
   return slow ? <p className={body.quiet} role="status">{t("settings.storage.reading")}</p> : null;
 }
 
+/** Nothing is empty. Where that is because it was just given back, the line under the row says so. */
+function useNothingToGive() {
+  const empty = useHeld(({ database }) => database.emptyBytes === 0), given = useStore(jobs, ({ known }) => known[jobKey(SHRINK)]?.state === "done");
+  return empty ? (given ? "said" : NOTHING_EMPTY) : null;
+}
+
 export const STORAGE_PARTS: Readonly<Record<string, Parts>> = {
-  "storage.shrink": { Own: Shrink, Below: Shrunk, useOff: () => (useHeld(({ database }) => database.emptyBytes === 0) ? NOTHING_EMPTY : null) },
+  "storage.shrink": { Own: Shrink, Below: Shrunk, useOff: useNothingToGive },
   "storage.now": { Own: Clean, Below: Cleaned, useOff: () => (useHeld(({ ruled }) => !ruled) ? NO_RULE : null) },
   "storage.steps": { Line: Waits, Ask: AskSteps },
 };

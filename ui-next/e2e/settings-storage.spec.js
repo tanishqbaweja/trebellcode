@@ -49,6 +49,14 @@ test("SETTINGS-STORAGE-01 a and f, SETTINGS-ERROR-01 a, b and c, LEDGER-SET-28: 
   });
 });
 
+test("SETTINGS-STORAGE-01: with nothing empty the row says why it is off, or right after giving back only what that came to, and a list at the edge of Settings stays over it",async({page})=>{
+  await app(page,async({tell})=>{
+    await page.route(ROUTE,route=>route.fulfill({json:{...FIGURES,database:{...FIGURES.database,emptyBytes:0}}}));await openStorage(page);const shrink=row(page,"storage.shrink");await expect(hook(shrink,"settings.offReason")).toHaveText("There is no empty space to give back.");await expect(kept(page,"database")).toHaveText("Threads: 1,840 (2.3 GB)");
+    tell(aJob("job-1",{state:"done",canCancel:false,endedAtMs:Date.now(),result:{bytes:712_376_320}}));await expect(job(page,"storage.shrink")).toHaveText("Gave back 679.4 MB.");await expect(hook(shrink,"settings.offReason")).toHaveCount(0);await expect(control(page,"storage.shrink")).toHaveAttribute("aria-disabled","true");
+    const steps=control(page,"storage.steps");await steps.click();const list=page.getByRole("menu"),[box,button,edge]=await Promise.all([list.boundingBox(),steps.boundingBox(),hook(page,"modal.settings").boundingBox()]);expect(box.x+box.width).toBeLessThanOrEqual(edge.x+edge.width);expect(Math.abs(box.x+box.width-button.x-button.width),"it ends where its button ends").toBeLessThanOrEqual(1);
+  });
+});
+
 test("SETTINGS-STORAGE-01 c, SETTINGS-SAVE-01, LEDGER-SET-12: a number of days is whole and at most 3650, none is never, and each rule is saved alone",async({page})=>{
   await app(page,async({posts,saved})=>{
     await openStorage(page);const files=control(page,"storage.files"),terminals=control(page,"storage.terminals");await expect(files).toHaveAttribute("placeholder","Never");await expect(row(page,"storage.files")).toContainText("Days");

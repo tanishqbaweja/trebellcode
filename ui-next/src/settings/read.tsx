@@ -28,7 +28,7 @@ export function useSlow(going: boolean): boolean {
 }
 
 /**
- * A read that failed: what could not be read, why, and Retry, which stands there with the keyboard while it reads again. Each failure is said.
+ * A read that failed: what could not be read, why, and Retry, which stands there with the keyboard while it reads again. Each failure after a press is said.
  * Once a read worked, the keyboard goes to onward, or else to what the read brought.
  */
 export function ReadFailed({ words, reason, reading, onRetry, onward }: {
@@ -38,11 +38,16 @@ export function ReadFailed({ words, reason, reading, onRetry, onward }: {
   readonly onRetry: () => void;
   readonly onward?: RefObject<HTMLElement | null>;
 }) {
+  // How often it failed again after a press. A read that went by itself, as when the section opens, is no answer to the person.
   const [times, setTimes] = useState(0);
+  const pressed = useRef(false);
   const line = useRef<HTMLParagraphElement>(null);
   const was = useRef(reading);
   useEffect(() => {
-    if (was.current && !reading) setTimes(count => count + 1);
+    if (was.current && !reading && pressed.current) {
+      pressed.current = false;
+      setTimes(count => count + 1);
+    }
     was.current = reading;
   }, [reading]);
   useLayoutEffect(() => {
@@ -58,7 +63,11 @@ export function ReadFailed({ words, reason, reading, onRetry, onward }: {
   return (
     <p ref={line} className={styles.failure} role="alert" data-tb="settings.readFailed">
       <span key={times}>{times > 0 ? t("settings.readFailed.again") : words} {reason !== "" && <span data-tb-data="">{reason}</span>}</span>{" "}
-      <button type="button" data-tb="settings.retry" aria-disabled={reading || undefined} onClick={pressOnce(() => { if (!reading) onRetry(); })}>{t("action.retry")}</button>
+      <button type="button" data-tb="settings.retry" aria-disabled={reading || undefined} onClick={pressOnce(() => {
+        if (reading) return;
+        pressed.current = true;
+        onRetry();
+      })}>{t("action.retry")}</button>
     </p>
   );
 }
