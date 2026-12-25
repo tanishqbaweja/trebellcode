@@ -26,7 +26,7 @@ export function repositoryMcpProcessConfig({root,env=process.env,execPath=proces
 }
 
 export function mergeAcpMcpServers(servers=[],repositoryServer=null){
-  const rows=(Array.isArray(servers)?servers:[]).map(server=>({...server,args:[...(server.args||[])],env:(server.env||[]).map(item=>({...item}))}));
+  const rows=(Array.isArray(servers)?servers:[]).map(server=>server.url?{...server}:{...server,args:[...(server.args||[])],env:(server.env||[]).map(item=>({...item}))});
   if(!repositoryServer)return rows;
   const next={name:repositoryServer.name,command:repositoryServer.command,args:[...(repositoryServer.args||[])],env:(repositoryServer.env||[]).map(item=>({...item}))};
   const index=rows.findIndex(server=>String(server?.name||"")===next.name);if(index>=0)rows[index]=next;else rows.push(next);return rows;

@@ -11,6 +11,8 @@ const load=()=>modules??=Promise.all([
 ]).then(all=>Object.assign({},...all));
 
 const PATH="/mcp/",HERE=new Set(["127.0.0.1","::1","::ffff:127.0.0.1"]),MOST_BYTES=32*1024*1024;
+// A server that listens on an address of this computer's own network is called from that same address.
+const fromHere=({remoteAddress,localAddress})=>HERE.has(remoteAddress)||remoteAddress!==undefined&&remoteAddress===localAddress;
 export const isMcpAddress=pathname=>pathname.startsWith(PATH);
 const isRequest=message=>typeof message?.method==="string"&&message.id!==undefined,isAnswer=message=>message?.method===undefined&&message?.id!==undefined;
 const refuse=(res,status,message)=>{res.writeHead(status,{"content-type":"application/json"});res.end(JSON.stringify({jsonrpc:"2.0",id:null,error:{code:-32000,message}}))};
@@ -41,7 +43,7 @@ export class McpAddresses{
   async handle(req,res,pathname){
     const [ticket,what=""]=pathname.slice(PATH.length).split("/"),held=this.#tickets.get(ticket);
     // Only a harness of this computer has a ticket. A page in a browser names where it comes from, and has no business here.
-    if(!held||!HERE.has(req.socket.remoteAddress)||req.headers.origin!==undefined)return refuse(res,403,"This address is not good any more.");
+    if(!held||!fromHere(req.socket)||req.headers.origin!==undefined)return refuse(res,403,"This address is not good any more.");
     try{
       if(what==="program"){
         const entry=this.entryOf(held.id);if(req.method!=="GET"||!entry?.command)return refuse(res,404,"This is no program.");

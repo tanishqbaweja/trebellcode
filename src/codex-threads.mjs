@@ -43,13 +43,14 @@ const plainly=error=>text(error?.message||error).replace(/\s+/g," ");
  * went, in words, or null; loaded(threadId): whether it has one now; switchProfile(threadId, instanceId): the thread goes on in another
  * profile of the same Codex home; deleted(threadId): Trebell's own records of a deleted thread go; project(cwd): Trebell's project of a
  * folder; profile(): the profile Codex's threads are listed for; atHand(): whether Codex runs already; documentTexts(paths): of files the
- * person attached, {path, textPath} for each whose text was put in a file. state: the threads' records; notes: what Codex does not keep of a
+ * person attached, {path, textPath} for each whose text was put in a file. servers: the person's MCP servers for Codex's threads, or null (what a
+ * thread is handed as Codex loads it, below). state: the threads' records; notes: what Codex does not keep of a
  * turn (src/codex-turn-notes.mjs).
  * send(method, params): a frame for every window that reads Codex threads; ask({threadId, turnId, method, params, permissionMode}):
  * {answer, cancel}, one request of the person, which waits for a window that can take it. touch(threadId): what the thread feed shows of it
  * changed; turnEnded(threadId, turn): its queue may go on; cost(threadId): what the thread's turns came to, or null.
  */
-export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,loaded=()=>false,switchProfile=null,deleted=()=>{},project=()=>null,profile=()=>null,atHand=()=>false,documentTexts=null,state,notes,send,ask,touch=()=>{},turnEnded=()=>{},cost=()=>null,version="0.0.0",now=()=>Date.now(),log=()=>{},env=process.env,newId=randomUUID,idleMs=IDLE_MS,sweepMs=SWEEP_MS,busyWaitsMs=BUSY_WAITS_MS}){
+export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,loaded=()=>false,switchProfile=null,deleted=()=>{},project=()=>null,profile=()=>null,atHand=()=>false,documentTexts=null,servers=null,state,notes,send,ask,touch=()=>{},turnEnded=()=>{},cost=()=>null,version="0.0.0",now=()=>Date.now(),log=()=>{},env=process.env,newId=randomUUID,idleMs=IDLE_MS,sweepMs=SWEEP_MS,busyWaitsMs=BUSY_WAITS_MS}){
   const follows=new Map(),starting=new Map(),taken=new Map(),initialize={
     clientInfo:{name:"trebell-code",title:"Trebell Code",version},
     capabilities:{experimentalApi:true,mcpServerOpenaiFormElicitation:true,extensions:{"openai/form":{},"openai/elicitation":{form:{}}}},
@@ -104,7 +105,18 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
   }
   // Codex gives MCP servers a second before a thread's first answer is written without their tools. One that is fetched as it starts takes
   // longer. A person who set that time in Codex keeps it.
-  const patience=own=>own&&own.mcp_optional_startup_grace_ms==null&&Object.keys(own.mcp_servers||{}).length?{config:{mcp_optional_startup_grace_ms:SERVERS_GRACE_MS}}:{};
+  const patience=(own,given)=>own&&own.mcp_optional_startup_grace_ms==null&&(Object.keys(own.mcp_servers||{}).length||Object.keys(given?.servers??{}).length)?{mcp_optional_startup_grace_ms:SERVERS_GRACE_MS}:{};
+  // Codex is handed the person's own servers as it loads a thread (CONNECT-REACH-01), and keeps to those as long as it has the thread. handedTo: what
+  // each thread was given, whose addresses end with its app-server (servers.keep).
+  const handedTo=new Map(),handOut=(environmentId,own)=>servers?.give({environmentId:environmentId||null,taken:Object.keys(own?.mcp_servers||{})})??null;
+  const loadedWith=(own,given)=>{const config={...patience(own,given),...given?.servers};return Object.keys(config).length?{config}:{}};
+  function handOver(threadId,given){if(given){handedTo.set(threadId,given);servers.keep(threadId,given)}}
+  // A thread that is due others than it was loaded with is let go first, so that the message that comes loads it with them.
+  async function withServersOfNow(threadId){
+    if(!servers?.has(threadId)||runs(threadId)||running(threadId)!==null)return;
+    const given=handedTo.get(threadId);if(!(given&&!given.closed?given.due():servers.wanted(metaOf(threadId).environmentId||null)))return;
+    follows.get(threadId)?.window.close();await servers.letGo(threadId);
+  }
   // A model that takes no sound reads a recording as any other file: the message names each file it has. Codex would refuse the sound, and keep it
   // in the thread for every later message to stumble over.
   async function forEars(threadId,input,model){
@@ -292,7 +304,10 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     const made=open();begin(made,threadId);
     made.ready=(async()=>{
       const {cwd,runtimeInstanceId,environmentId}=metaOf(threadId),own=environmentId?null:await ownSettings(runtimeInstanceId,cwd);
-      const resumed=await outOfArchive(threadId,()=>call(made,"thread/resume",{threadId,...(cwd?{cwd}:{}),excludeTurns:true,...patience(own)},{timeoutMs:START_MS}));
+      // One that Codex has already, from the classic UI, keeps to what it was loaded with.
+      const given=servers?.has(threadId)?null:handOut(environmentId,own);
+      const resumed=await outOfArchive(threadId,()=>call(made,"thread/resume",{threadId,...(cwd?{cwd}:{}),excludeTurns:true,...loadedWith(own,given)},{timeoutMs:START_MS})).catch(error=>{given?.close();throw error});
+      handOver(threadId,given);
       settle(threadId,resumed||{});made.status=resumed?.thread?.status||null;
       if(resumed?.thread)snapshot(threadId,listed(resumed.thread,metaOf(threadId).threadSnapshot));
       if(resumed?.thread?.status?.type==="active"){
@@ -450,15 +465,15 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     if(closing)throw fault("Trebell is shutting down.");
     onStartup?.("launch");
     const [place,own]=await Promise.all([projectless||environmentId?null:projectOf(runtimeInstanceId,params.cwd),environmentId?null:ownSettings(runtimeInstanceId,params.cwd)]);
-    const made=open();made.ready=Promise.resolve();
+    const made=open(),given=handOut(environmentId,own);made.ready=Promise.resolve();
     try{
-      const started=await using(made,()=>call(made,"thread/start",{...params,...patience(own),...(place?.id?{projectId:place.id}:{}),_trebellInstanceId:runtimeInstanceId,_trebellEnvironmentId:environmentId,_trebellPermissionMode:permissionProfile},{timeoutMs:START_MS})),thread=started?.thread;
+      const started=await using(made,()=>call(made,"thread/start",{...params,...loadedWith(own,given),...(place?.id?{projectId:place.id}:{}),_trebellInstanceId:runtimeInstanceId,_trebellEnvironmentId:environmentId,_trebellPermissionMode:permissionProfile},{timeoutMs:START_MS})),thread=started?.thread;
       if(!thread?.id)throw fault("Codex started no thread.");
-      const threadId=String(thread.id);begin(made,threadId);
+      const threadId=String(thread.id);begin(made,threadId);handOver(threadId,given);
       state.updateThreadMeta(threadId,{projectless:projectless===true,permissionProfile,threadSnapshot:compactThreadSnapshot({...listed(thread),id:threadId,runtime:"codex",createdAt:thread.createdAt||seconds(now()),updatedAt:thread.updatedAt||seconds(now())})});
       settle(threadId,started);release(made);if(place?.fault)unfiled(made,place.fault);touch(threadId);
       return {thread:record(threadId)};
-    }catch(error){made.window.close();throw error}
+    }catch(error){given?.close();made.window.close();throw error}
   }
   /** turn/start. Codex answers with the turn's id, at times before it begins it. modelLabel: the model's name, for the turn's line. */
   async function startTurn(threadId,{permissionProfile=null,modelLabel=null,...params},{clientId=null,onStartup=null,onSend=null,checkSelection=null}={}){
@@ -467,6 +482,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     const sending={stopped:false},stopped=new Promise((_,reject)=>{sending.interrupt=()=>{sending.stopped=true;reject(fault("Stop was pressed before the turn started."))}});stopped.catch(()=>{});
     starting.set(threadId,sending);onSend?.(sending);touch(threadId);
     try{
+      await Promise.race([withServersOfNow(threadId),stopped]);
       let made=await Promise.race([follow(threadId,{onStartup}),stopped]);checkSelection?.();
       // Codex takes a turn/start in a running turn as a message into it. A resume can start what waits in Codex's own queue.
       if(made.timeline.running()!==null&&!made.timeline.held())throw fault("Codex is already at work in this thread. Queue the message, or send it into the running turn.");
@@ -476,7 +492,9 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       const {cwd,runtimeInstanceId,environmentId,codexSettings}=metaOf(threadId),own=await ownSettings(runtimeInstanceId,cwd,{environmentId,ask:()=>call(made,"config/read",{includeLayers:false,...(cwd?{cwd}:{})})});
       if(own&&own.model_reasoning_summary==null)params.summary??="auto";
       if(params.input)params.input=await forEars(threadId,params.input,params.model||codexSettings?.model);
-      const go=target=>{target.timeline.expect({model:params.model||metaOf(threadId).codexSettings?.model||null,modelLabel:text(modelLabel)||null,permissionProfile:level,message:Boolean(params.input?.length)});
+      // The servers the message goes without stand first in the turn it begins, each once for its reason.
+      const gone=handedTo.has(threadId)?servers.goesWithout(threadId,handedTo.get(threadId).without):[];
+      const go=target=>{for(const {title,without} of gone)emit(target,target.timeline.notice(`without-${now()}-${without.id}`,title,"warning",without));target.timeline.expect({model:params.model||metaOf(threadId).codexSettings?.model||null,modelLabel:text(modelLabel)||null,permissionProfile:level,message:Boolean(params.input?.length)});
         // A turn Codex starts by itself later takes nothing of one it refused.
         return call(target,"turn/start",{threadId,...params,...(clientId?{clientUserMessageId:clientId}:{}),_trebellPermissionMode:level},{timeoutMs:START_MS}).catch(error=>{target.timeline.expect({});throw error})};
       const kept=metaOf(threadId).threadSnapshot||{};if(!kept.name&&!kept.preview&&typed)snapshot(threadId,{preview:codexItem({type:"userMessage",id:"draft",content:[{type:"text",text:typed}]}).content[0]?.text||null});

@@ -45,7 +45,7 @@ function hostName(value){
   const text=String(value??"").trim();if(!text)return null;
   try{return new URL("http://"+(text.includes(":")&&!text.startsWith("[")&&text.split(":").length>2?`[${text}]`:text)).hostname||null}catch{return null}
 }
-const loopbackName=name=>name==="localhost"||name==="[::1]"||/^127(?:\.\d{1,3}){3}$/.test(String(name||""));
+export const loopbackName=name=>name==="localhost"||name==="[::1]"||/^127(?:\.\d{1,3}){3}$/.test(String(name||""));
 // A header value as a refusal repeats it: printable ASCII only, and not too long to read.
 const shown=value=>String(value).replace(/[^\x20-\x7e]/g,"?").slice(0,200);
 const firstValue=value=>String(value??"").split(",")[0].trim();

@@ -306,8 +306,8 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     this.client=clientFor(OpenCode,this.server);
     await openCode2ServerInfo(this.client);
     const location={directory:this.cwd};
-    if(this.repositoryMcp)onStartup?.("servers");
-    await this.#addRepositoryMcp();
+    if(this.repositoryMcp||this.servers.length)onStartup?.("servers");
+    await this.#addRepositoryMcp();await this.addServers(this.servers);
     // The commands (OpenCode lists MCP prompts among them, which can take long), skills and agents hold up nothing: the composer gets
     // them, and a turn's agent its id, whenever OpenCode lists them.
     const [commands,skills,agents]=openCode2InventoryReads(this.client,location,{listMs:null}),announce=openCodeListsAsListed(this,{commands,skills,agents},{agents:openCode2PrimaryAgents});
@@ -371,6 +371,12 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
       read(signal=>this.client.session.form.list({sessionID},{signal})),
     ]);
     return {approvals,forms};
+  }
+  // The person's servers go before every turn too, for the same reason as Trebell's own tools: OpenCode lets go of a folder's when it sat idle. OpenCode
+  // itself says of one that did not start.
+  dropServer(name){return openCode2Within(MCP_ADD_TIMEOUT_MS,"OpenCode did not let go of a server.",signal=>this.client.mcp.remove({server:name,location:{directory:this.cwd}},{signal}))}
+  addServers(servers){
+    return Promise.all(servers.map(({name,config:{enabled,...config}})=>openCode2Within(MCP_ADD_TIMEOUT_MS,"OpenCode did not take a server.",signal=>this.client.mcp.add({server:name,location:{directory:this.cwd},config:{...config,disabled:enabled===false}},{signal})).catch(()=>{})));
   }
   // A turn whose add fails goes on without the repository tools, and the session's MCP status says why.
   async #addRepositoryMcp(){
@@ -464,7 +470,7 @@ export class OpenCode2AgentSession extends OpenCodeAgentSession{
     const running=this.activePrompt;if(running&&!running.wake)throw new Error("OpenCode already has a running turn.");
     if(running){this.takeOverWake();await running.finished}
     await this.afterLostTurn();
-    await this.#addRepositoryMcp();await this.#applySelection();await this.#applyPermissionRules();
+    await this.#addRepositoryMcp();await this.addServers(this.servers);await this.#applySelection();await this.#applyPermissionRules();
     if(agent){const agentId=this.agentIds.get(String(agent))||String(agent);await this.client.session.switchAgent({sessionID:this.sessionId,agent:agentId})}
     try{await this.client.session.instructions.entry.put({sessionID:this.sessionId,key:"trebell.runtime",value:runtimeInstructions({harness:"OpenCode",model:this.model})})}catch{}
     // A session that could not reconnect to its stream follows it again before it sends, so the turn's events reach it.

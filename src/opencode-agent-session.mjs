@@ -920,14 +920,14 @@ const REPORTED_ERROR_MS=60_000;
 const COMMAND_LIST_TIMEOUT_MS=12_000;
 
 export class OpenCodeAgentSession{
-  constructor({command="opencode",cwd,env=process.env,serverUrl=null,permissionMode="supervised",onUpdate,onPermission,onQuestion,onWakeTurn=null,repositoryMcp=null,readStateFile=undefined}={}){
+  constructor({command="opencode",cwd,env=process.env,serverUrl=null,permissionMode="supervised",onUpdate,onPermission,onQuestion,onWakeTurn=null,repositoryMcp=null,servers=[],readStateFile=undefined}={}){
     this.command=command;this.cwd=cwd;this.env=env;this.serverUrl=serverUrl;this.permissionMode=normalizePermissionMode(permissionMode||"supervised");this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;this.onWakeTurn=onWakeTurn;
     this.server=null;this.client=null;this.v2Client=null;this.sessionId=null;this.sessionSetup=null;this.initializeResult={agentCapabilities:{loadSession:true,sessionCapabilities:{fork:{},resume:{},close:{}}},agentInfo:{name:"OpenCode"}};
     this.model=null;this.serverNews=createServerNews();this.modelMap=new Map();this.contextByModel=new Map();this.modelNames=new Map();this.modelVariants=new Map();this.variant=null;
     this.partText=new Map();this.closed=false;this.eventAbort=new AbortController();this.eventTask=null;
     // summarizing: the person's Compact runs; compactionId: OpenCode's own compaction that runs.
     this.summarizing=false;this.compactionId=null;
-    this.messageRoles=new Map();this.repositoryMcp=repositoryMcp;this.repositoryMcpStatus=[];this.readStateFile=readStateFile;
+    this.messageRoles=new Map();this.repositoryMcp=repositoryMcp;this.repositoryMcpStatus=[];this.servers=servers;this.readStateFile=readStateFile;
     // The session's permission rules as OpenCode holds them, the folders its agents trust, and the newest message time seen (client
     // message IDs must sort after it).
     this.sessionPermission=[];this.trustedDirectories=[];this.messageClock=0n;
@@ -969,6 +969,15 @@ export class OpenCodeAgentSession{
     this.onUpdate?.({sessionId:this.sessionId,update:openCodeUsage(this.use.size>1?tokens:step,{size,cost,step})});
   }
   // onStartup: told each step as it begins (WIRE-SUBMIT-02).
+  /** The person's servers are others than when the session began: OpenCode gets them before the next message (CONNECT-REACH-01). */
+  async takeServers(servers){
+    const before=new Map(this.servers.map(({name,config})=>[name,JSON.stringify(config)])),names=new Set(servers.map(({name})=>name));this.servers=servers;if(!this.client)return;
+    await Promise.all([...before.keys()].filter(name=>!names.has(name)).map(name=>this.dropServer(name).catch(()=>{})));
+    await this.addServers(servers.filter(({name,config})=>before.get(name)!==JSON.stringify(config)));
+  }
+  dropServer(name){return this.client.mcp.disconnect({path:{name},query:{directory:this.cwd}})}
+  addServers(servers){return Promise.all(servers.map(server=>configureOpenCodeMcpServers(this.client,{cwd:this.cwd,servers:[server]})))}
+
   async start({providerSessionId=null,model=null,onStartup=null}={}){
     if(!this.serverUrl)onStartup?.("launch");
     const [{createOpencodeClient},{createOpencodeClient:createOpencodeV2Client}]=await loadOpenCodeClients();
@@ -979,7 +988,10 @@ export class OpenCodeAgentSession{
     onStartup?.("initialize");
     this.client=createOpencodeClient(openCodeClientOptions(this.server,this.cwd));
     this.v2Client=createOpencodeV2Client(openCodeClientOptions(this.server,this.cwd));
-    if(this.repositoryMcp){onStartup?.("servers");this.repositoryMcpStatus=await configureOpenCodeMcpServers(this.client,{cwd:this.cwd,servers:[{name:this.repositoryMcp.name,config:this.repositoryMcp.openCode}]})}
+    if(this.repositoryMcp||this.servers.length)onStartup?.("servers");
+    if(this.repositoryMcp)this.repositoryMcpStatus=await configureOpenCodeMcpServers(this.client,{cwd:this.cwd,servers:[{name:this.repositoryMcp.name,config:this.repositoryMcp.openCode}]});
+    // The person's own beside each other: one that takes long to start holds up none of the others.
+    await this.addServers(this.servers);
     // The session's commands, skills and agents are read beside its setup. Only the agents hold its creation, for at most
     // COMMAND_LIST_TIMEOUT_MS:
     // their rules name the folders the session's rules keep allowed. The commands (OpenCode lists MCP prompts among them, which can take

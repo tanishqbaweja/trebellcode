@@ -59,7 +59,7 @@ const AHEAD=new Set(["hookPrompt","contextCompaction"]);
 const answerParts=output=>typeof output==="string"?[{type:"inputText",text:output}]:list(output).map(part=>part?.type==="input_text"?{type:"inputText",text:text(part.text)}:part?.type==="input_image"?{type:"inputImage",imageUrl:text(part.image_url)}:part).filter(part=>part?.type);
 
 /** A notice of a turn: what Codex itself tells the person, in its place among the steps (WIRE-SHAPE-02). */
-export const noticeItem=(id,title,tone="info")=>({type:"notice",id,title,tone});
+export const noticeItem=(id,title,tone="info",without=null)=>({type:"notice",id,title,tone,...(without?{without}:{})});
 // What Trebell keeps of a turn that Codex does not: its notices, and what Codex asked with the person's answer (REQUEST-KEPT-01).
 const isKept=item=>item.type==="notice"||item.type==="question";
 
@@ -312,9 +312,9 @@ export function createCodexTimeline({threadId,now=()=>Date.now(),env=process.env
       entry.item={...item,notSent};return inTurn("item/notSent",{itemId:item.id,notSent});
     });
   }
-  function notice(id,words,tone="info"){
+  function notice(id,words,tone="info",without=null){
     if(!words)return [];
-    const item=noticeItem(id,words,tone);
+    const item=noticeItem(id,words,tone,without);
     if(!turn||turn.status!=="inProgress"||unsaid){waiting=[...waiting.filter(held=>held.id!==id),item].slice(-20);return []}
     const held=turn.entries.get(id),at=now();
     turn.entries.set(id,{item,open:false,startedAtMs:held?.startedAtMs??at,completedAtMs:at,parts:[]});

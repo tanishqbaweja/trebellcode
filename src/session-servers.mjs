@@ -1,5 +1,7 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
+import { networkInterfaces } from "node:os";
 import { filledIn, reaches } from "./connections.mjs";
+import { loopbackName } from "./local-request-guard.mjs";
 import { bridgeFor } from "./mcp-bridge.mjs";
 
 // What a session of a harness gets of the person's MCP servers, and what it goes without (docs/ui-spec/18-connections.md CONNECT-REACH-01, S3-41). The list
@@ -28,7 +30,7 @@ export function serversFor(list,harness,{environmentId=null,env=process.env,secr
     servers.push({id:server.id,name:server.name,kind:server.kind,hidden:server.variables.some(({from})=>from!=="value"),...filled});
   }
   // A web service's headers are added at its address, where they are read anew: another key is no other set.
-  const print=createHash("sha256").update(JSON.stringify(servers.map(({headers:_added,...server})=>server.kind==="web"?[server.id,server.name]:server))).digest("hex");
+  const print=createHash("sha256").update(JSON.stringify(servers.map(server=>server.kind==="web"&&environmentId===null?[server.id,server.name]:server))).digest("hex");
   return {servers,without,print};
 }
 
@@ -44,17 +46,20 @@ function codexNames(servers,taken){
 /**
  * The servers as a harness takes them. address(id): an address of Trebell Code's own for one of them, for this session (src/mcp-address.mjs).
  * taken: the names Codex's own settings have. Cursor and its like get, beside a web service's address, what takes its place where they take none (otherwise).
+ * there: the session runs on another computer or in a WSL system, where nothing of Trebell Code's stands between, and it calls a service itself.
  */
-export function handed(servers,harness,{address,taken=[],bridge=bridgeFor}){
-  const behind=server=>server.hidden&&!HANDS_ON.has(harness)||server.folder!==null&&!TAKES_FOLDER.has(harness);
+export function handed(servers,harness,{address,taken=[],there=false,bridge=bridgeFor}){
+  const behind=server=>!there&&(server.hidden&&!HANDS_ON.has(harness)||server.folder!==null&&!TAKES_FOLDER.has(harness));
   const program=server=>behind(server)?bridge(address(server.id)):{command:server.command,args:[...server.args],env:server.env.map(item=>({...item})),...(server.folder===null?{}:{folder:server.folder})};
   const names=harness==="codex"?codexNames(servers,taken):servers.map(({name})=>name);
-  const each=servers.map((server,at)=>server.kind==="web"?{name:names[at],url:address(server.id)}:{name:names[at],...program(server)});
-  if(harness==="codex")return Object.fromEntries(each.map(({name,url,command,args,env,folder})=>[`mcp_servers.${name}`,url?{url}:{command,args,env:asObject(env),...(folder?{cwd:folder}:{})}]));
-  if(harness==="claude")return Object.fromEntries(each.map(({name,url,command,args,env})=>[name,url?{type:"http",url}:{type:"stdio",command,args,env:asObject(env)}]));
+  const web=server=>there?{url:server.url,...(Object.keys(server.headers).length?{headers:server.headers}:{})}:{url:address(server.id)};
+  const each=servers.map((server,at)=>({name:names[at],...(server.kind==="web"?web(server):program(server))}));
+  if(harness==="codex")return Object.fromEntries(each.map(({name,url,headers,command,args,env,folder})=>[`mcp_servers.${name}`,url?{url,...(headers?{http_headers:headers}:{})}:{command,args,env:asObject(env),...(folder?{cwd:folder}:{})}]));
+  if(harness==="claude")return Object.fromEntries(each.map(({name,url,headers,command,args,env})=>[name,url?{type:"http",url,...(headers?{headers}:{})}:{type:"stdio",command,args,env:asObject(env)}]));
   if(harness==="opencode")return each.map(({name,url,command,args,env})=>({name,config:url?{type:"remote",url,enabled:true,oauth:false}:{type:"local",command:[command,...args],environment:asObject(env),enabled:true}}));
   if(harness==="muse")return each.map(({name,url,command,args,env})=>url?{name,url}:{name,command,args,env});
-  return each.map(({name,url,command,args,env})=>url?{type:"http",name,url,headers:[],otherwise:{name,...bridge(url)}}:{name,command,args,env});
+  // No small program stands in for a service on another computer: a harness there that takes no web address goes without it.
+  return each.map(({name,url,headers={},command,args,env})=>url?{type:"http",name,url,headers:Object.entries(headers).map(([header,value])=>({name:header,value})),otherwise:there?null:{name,...bridge(url)}}:{name,command,args,env});
 }
 
 /** What a thread's line says of a server it goes without, for a window that has no words of its own for it. */
@@ -64,4 +69,15 @@ export function withoutWords({server,why,facts={}},{harness="This harness"}={}){
     "signed-out":"it needs you to sign in.","asks-key":"it wants a key.","not-set":`${names.join(", ")} ${names.length>1?"are":"is"} not set.`,
     elsewhere:`the OpenCode server at ${facts.address} runs on another computer.`,"not-taken":`${harness} takes no servers from Trebell Code.`,
   }[why]??"it did not start.");
+}
+/** The same line as an item of the turn it is about (WIRE-SHAPE-02, a notice): the thread keeps it as it keeps every word of a harness's own. */
+export const withoutItem=({server,id,why,facts},harness)=>({
+  type:"dynamicToolCall",id:`harness-notice:${randomUUID()}`,namespace:"agent",tool:withoutWords({server,why,facts},{harness}),arguments:{},status:"completed",contentItems:null,success:true,
+  rawOutput:{level:"warning",without:{server,id,why,facts}},
+});
+/** Where a harness's own server answers, as a line names it, when that is another computer, and null for this one or none. */
+export function addressElsewhere(url){
+  let at;try{at=new URL(String(url??""))}catch{return null}
+  const name=at.hostname.replace(/^\[|\]$/g,"");
+  return loopbackName(at.hostname)||Object.values(networkInterfaces()).flat().some(({address})=>address===name)?null:at.host;
 }

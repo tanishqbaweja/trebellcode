@@ -1341,13 +1341,23 @@ export class ClaudeAgentSession{
     const name=Object.keys(this.env||{}).find(key=>key.toUpperCase()===MCP_TIMEOUT_VARIABLE),own=name===undefined?MCP_START_MS:Number(this.env[name]);
     return Number.isFinite(own)&&own>0?own:30_000;
   }
+  /**
+   * The person's servers are others than when the session began: the Claude Code that runs takes them before its next message, and nothing starts anew
+   * (CONNECT-REACH-01). Trebell's own stay.
+   */
+  async takeServers(servers){
+    this.mcpServers={...servers,...Object.fromEntries(Object.entries(this.mcpServers).filter(([,server])=>isOwnServer(server)))};
+    const live=this.live;if(!live||live.closed)return;
+    // One that does not answer is let go, and the next message opens the conversation with them.
+    if(!await this.#sendMcpServers(live,{changed:true}))await this.#closeLive(live);
+  }
   // Gives the running Claude Code the thread's MCP servers, Trebell's in-process ones among them, before its first prompt, so their
   // tools are there when the turn starts. The whole map goes each time, as setMcpServers replaces the set Claude Code has. Settles true
   // once Claude Code answers, whose turn names the servers it goes on without, or once its process ended first; false when neither came in
   // time (mcpBoundMs).
-  #sendMcpServers(live,{ownServers=false}={}){
+  #sendMcpServers(live,{ownServers=false,changed=false}={}){
     const servers=Object.fromEntries(Object.entries(this.mcpServers).filter(([,server])=>!ownServers||isOwnServer(server))),startMs=this.#serverStartMs();
-    if(Object.keys(servers).length===0)return Promise.resolve(true);
+    if(Object.keys(servers).length===0&&!changed)return Promise.resolve(true);
     const theirs=Object.keys(servers).filter(name=>!isOwnServer(servers[name]));
     const naming=theirs.length?setTimeout(()=>this.#emit({sessionUpdate:"startup",startup:"servers",servers:theirs}),MCP_SAID_MS):null;naming?.unref?.();
     return new Promise(settle=>{

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { goneWithout } from "./items.mjs";
 
 // The person's connections (docs/ui-spec/18-connections.md CONNECT-SERVERS-01, WIRE-CONNECT-01): what a read of the list gives, and what the windows
 // are told as one of its servers or the list itself changes. A server goes whole each time, and no value of a secret, nor of a variable of this
@@ -34,4 +35,8 @@ export const connectionServer=z.discriminatedUnion("kind",[
 ]);
 /** keysUnreadable: why no secret can be saved, which names the file, or null. */
 export const connectionsResult=z.object({readAtMs:z.number(),servers:z.array(connectionServer),keysUnreadable:z.string().nullable()});
-export const connectionChanged=z.object({server:connectionServer.optional(),list:z.literal(true).optional()}).refine(({server,list})=>Boolean(server)!==Boolean(list),{message:"names one thing that changed"});
+/** One server a thread goes without, and why. own: the harness's own server it is, or null for one of the person's list. told: whether a message before went without it already. */
+export const threadWithout=goneWithout.extend({own:z.strictObject({harness:name,profile:name,name}).nullable(),told:z.boolean()});
+/** threadId: the thread that goes without the servers of without now, the whole list each time. */
+export const connectionChanged=z.object({server:connectionServer.optional(),list:z.literal(true).optional(),threadId:name.optional(),without:z.array(threadWithout).optional()})
+  .refine(({server,list,threadId,without})=>[server,list,threadId].filter(Boolean).length===1&&Boolean(threadId)===Boolean(without),{message:"names one thing that changed"});
