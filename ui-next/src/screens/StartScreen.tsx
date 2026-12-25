@@ -75,9 +75,12 @@ export default function StartScreen({ request }: { readonly request: DraftReques
   const choices = useHarnessChoices(place);
   const picked = useSyncExternalStore(listener => session.picks.subscribe(NEW_DRAFT_KEY, listener), () => session.picks.get(NEW_DRAFT_KEY).startIn);
   const active = useStore(setup, defaultStart);
-  const runsIn = startOf(choices, picked, session.picks.lastStart, active, useChoicesRead(place));
+  const [opening, setOpening] = useState(false);
+  const scope = useProjectPicks(appSavedPicks, request, project, opening);
+  const named = useSyncExternalStore(scope.saved.subscribe, () => scope.saved.get().newThread);
+  const runsIn = startOf(choices, picked, named, session.picks.lastStart, active, useChoicesRead(place));
   const native = runsIn.harness === "native";
-  const { models: nativeModels, native: side } = useNativeComposer(session, NEW_DRAFT_KEY, null, native);
+  const { models: nativeModels, native: side } = useNativeComposer(session, NEW_DRAFT_KEY, null, native, native, named?.provider ?? null);
   const harnessModels = useHarnessModels(runsIn.harness, runsIn.profile);
   useSendsTo(native ? null : runsIn.harness, !native && (harnessModels.state.state === "failed" || harnessModels.state.state === "empty"));
   const setupBlock = useStore(setup, nativeSendBlock);
@@ -91,7 +94,6 @@ export default function StartScreen({ request }: { readonly request: DraftReques
     return () => clearTimeout(timer);
   }, [sendId]);
   const previous = usePreviousDraft(session.drafts);
-  const [opening, setOpening] = useState(false);
   const origin = useOrigin(request);
   const [restored] = useState(() => request.number === 0 && session.drafts.get(NEW_DRAFT_KEY) !== EMPTY_DRAFT ? session.drafts.homeTarget : undefined);
   // Resolve the initial choice once. Text typed before the list answers must not inherit a previous draft's destination.
@@ -103,7 +105,6 @@ export default function StartScreen({ request }: { readonly request: DraftReques
   }, [target, restored, projects, request, session]);
   const limits = useAccessLimits(runsIn.harness, runsIn.profile, project?.path ?? null);
   const effortLimits = useEffortLimits(runsIn.harness, runsIn.profile, project?.path ?? null);
-  const scope = useProjectPicks(appSavedPicks, request, project, opening);
   const focus = (): void => start.current?.querySelector("textarea")?.focus({ preventScroll: true });
   useLayoutEffect(() => {
     if (!request.keepRowFocus && (request.number > 0 || document.activeElement === document.body)) focus();
@@ -123,6 +124,9 @@ export default function StartScreen({ request }: { readonly request: DraftReques
     selectDraftTarget(request, restorePrevious(session, previous, locationOf(project)));
     focus();
   };
+  // The model Settings names is for a draft that starts in the harness, the profile and the provider it names. No profile is the harness's own, which its list has first.
+  const own = choices.find(({ harness }) => harness === runsIn.harness)?.profiles[0]?.id ?? null;
+  const namedModel = named !== null && named.harness === runsIn.harness && (named.profile ?? own) === (runsIn.profile ?? own) && (!native || named.provider === null || named.provider === side.provider) ? named.model : null;
   const send = (sent: ComposerSend): void => {
     const id = newClientMessageId();
     const target = project && locationOf(project);
@@ -191,6 +195,7 @@ export default function StartScreen({ request }: { readonly request: DraftReques
           models={native ? nativeModels : harnessModels}
           native={native ? side : undefined}
           saved={scope.saved}
+          namedModel={namedModel}
           setupBlock={native ? setupBlock : null}
           followUpMode="queue"
           onSend={send}

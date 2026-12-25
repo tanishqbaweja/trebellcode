@@ -2969,8 +2969,6 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `models.countAs.as` | Counts as {model} | An entry; a model in the latest turns |
 | `models.countAs.not` | Not counted | The same |
 | `models.countAs.reading` | Reading the models | The list before its first answer, from 200 ms on |
-| `models.countAs.model` | Model | The name of the form's first picker |
-| `models.countAs.choose` | Choose a model | In either picker until one is picked |
 | `models.countAs.pick` | Counts as | The name of the form's second picker |
 | `models.countAs.leaveOut` | Nothing, leave it out | Its last entry |
 | `models.countAs.others` | {names} counts as this model already. | Why a model cannot count as another, for one that others count as |

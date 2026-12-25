@@ -26,7 +26,7 @@ const model = (catalog: NativeModels, id: string): NativeModel => {
   assert.ok(found, `${id} is listed`);
   return found;
 };
-const pick = (patch: Partial<Parameters<typeof modelChoice>[0]>) => modelChoice({ catalog: OPENAI, picked: null, thread: null, last: null, fallback: null, ...patch });
+const pick = (patch: Partial<Parameters<typeof modelChoice>[0]>) => modelChoice({ catalog: OPENAI, picked: null, thread: null, last: null, named: null, ...patch });
 
 // Only Codex names its own speeds and keeps Standard as a pick.
 const ONE_FASTER = { tiers: ["fast"], names: {}, standard: null };
@@ -39,6 +39,19 @@ test("COMPOSER-EFFORT-01, LEDGER-COMP-67, LEDGER-COMP-134: Codex's speeds go by 
   assert.deepEqual(speedChoice(saved("priority"), "openai", entry, "codex"), { ...shape, tier: "priority", sends: "priority" });
   assert.deepEqual(speedChoice(NOTHING, "openai", own, "codex"), { ...shape, tier: "priority", sends: null });
   assert.deepEqual(speedChoice(saved("default"), "openai", own, "codex"), { ...shape, tier: "", sends: "default" });
+});
+
+test("PROVIDER-OWN-01 a: a model the person added for Codex stands at the level and speed they gave it until another is picked, and has Codex's usual levels, as Codex names none for it", () => {
+  const row = (more: Record<string, unknown>) => ({ id: "luna", label: "Luna", row: { id: "luna", ...more } }), at = (level: string): SavedLevels => ({ efforts: { "codex:openai:luna": level }, tiers: {} });
+  const own = row({ custom: true, effort: "low", serviceTier: null }), five = ["minimal", "low", "medium", "high", "xhigh"];
+  assert.deepEqual(thinkingChoice(NOTHING, "openai", own, "codex"), { levels: five, offersDefault: false, measured: "low", level: "low" });
+  assert.equal(thinkingChoice(at("high"), "openai", own, "codex")?.level, "high");
+  assert.deepEqual(thinkingChoice(NOTHING, "openai", row({ custom: true, effort: null }), "codex"), { levels: five, offersDefault: true, measured: null, level: "" });
+  // One Codex lists keeps its own levels and speeds.
+  const listed = row({ supportedReasoningEfforts: ["low", "high"], serviceTiers: [{ id: "priority", name: "Fast" }], effort: "high", serviceTier: "fast" });
+  assert.deepEqual(thinkingChoice(NOTHING, "openai", listed, "codex"), { levels: ["low", "high"], offersDefault: false, measured: "high", level: "high" });
+  assert.deepEqual([speedChoice(NOTHING, "openai", listed, "codex")?.tier, speedChoice({ efforts: {}, tiers: { "codex:openai:luna": "default" } }, "openai", listed, "codex")?.tier], ["priority", ""]);
+  assert.equal(thinkingChoice(NOTHING, "openai", row({ supportedReasoningEfforts: ["low", "high"], effort: "max" }), "codex")?.level, "", "a level its model does not take is none");
 });
 
 test("COMPOSER-EFFORT-01: identical model ids in Cursor and Native have distinct levels and only advertised relay options", () => {
@@ -54,25 +67,25 @@ test("COMPOSER-EFFORT-01: identical model ids in Cursor and Native have distinct
 });
 
 test("COMPOSER-PICKS-01: the person's pick wins over the thread's own model and every default, and a thread shows its own model while nothing is picked", () => {
-  assert.deepEqual(pick({ picked: "gpt-5", thread: { id: "gpt-5.6", label: "GPT-5.6" }, last: "gpt-6-luna", fallback: "gpt-6-luna" }), { id: "gpt-5", label: "GPT-5", source: "picked" });
-  assert.deepEqual(pick({ thread: { id: "gpt-5.6", label: null }, last: "gpt-5", fallback: "gpt-5" }), { id: "gpt-5.6", label: "GPT-5.6", source: "thread" }, "the list's name for the thread's model");
+  assert.deepEqual(pick({ picked: "gpt-5", thread: { id: "gpt-5.6", label: "GPT-5.6" }, last: "gpt-6-luna", named: "gpt-6-luna" }), { id: "gpt-5", label: "GPT-5", source: "picked" });
+  assert.deepEqual(pick({ thread: { id: "gpt-5.6", label: null }, last: "gpt-5", named: "gpt-5" }), { id: "gpt-5.6", label: "GPT-5.6", source: "thread" }, "the list's name for the thread's model");
   // A pick the list does not offer (made before the provider changed) is no pick.
   assert.deepEqual(pick({ picked: "claude-opus-5", thread: { id: "gpt-5", label: null } }), { id: "gpt-5", label: "GPT-5", source: "thread" });
 });
 
-test("COMPOSER-PICKS-01 c: a new draft lands on the last model used with Trebell Native, else the default model, else the list's own, each only where the list offers it", () => {
-  assert.equal(pick({ last: "gpt-5", fallback: "gpt-5.6" }).id, "gpt-5");
-  assert.equal(pick({ last: "claude-opus-5", fallback: "gpt-5.6" }).id, "gpt-5.6", "a last model the list does not offer is passed over");
-  assert.equal(pick({ last: "claude-opus-5", fallback: "o9" }).id, "gpt-6-luna", "then the list's default");
+test("COMPOSER-PICKS-01 c, PROVIDER-START-01: a new draft lands on the model Settings names for new threads, else on the last one used there, else on the list's own, each only where the list offers it", () => {
+  assert.equal(pick({ last: "gpt-5", named: "gpt-5.6" }).id, "gpt-5.6");
+  assert.equal(pick({ last: "gpt-5", named: "o9" }).id, "gpt-5", "a named model the list does not offer is passed over");
+  assert.equal(pick({ last: "claude-opus-5", named: "o9" }).id, "gpt-6-luna", "then the list's default");
   assert.equal(pick({}).source, "landed");
   // A provider that names no default lands on no model, so the composer asks, unless a saved choice is listed or it lists one model.
-  assert.deepEqual(modelChoice({ catalog: META, picked: null, thread: null, last: null, fallback: null }), { id: null, label: null, source: "none" });
-  assert.equal(modelChoice({ catalog: META, picked: null, thread: null, last: "muse-wonder-1.0", fallback: null }).id, "muse-wonder-1.0");
-  assert.deepEqual(modelChoice({ catalog: ONE, picked: null, thread: null, last: null, fallback: null }), { id: "claude-sonnet-4-6", label: "claude-sonnet-4-6", source: "landed" });
+  assert.deepEqual(modelChoice({ catalog: META, picked: null, thread: null, last: null, named: null }), { id: null, label: null, source: "none" });
+  assert.equal(modelChoice({ catalog: META, picked: null, thread: null, last: "muse-wonder-1.0", named: null }).id, "muse-wonder-1.0");
+  assert.deepEqual(modelChoice({ catalog: ONE, picked: null, thread: null, last: null, named: null }), { id: "claude-sonnet-4-6", label: "claude-sonnet-4-6", source: "landed" });
 });
 
 test("COMPOSER-PICKS-01: a thread the window has not read yet lands on no model, as its own is not known, and a pick made while it opens stays", () => {
-  assert.deepEqual(pick({ opening: true, last: "gpt-5", fallback: "gpt-5.6" }), { id: null, label: null, source: "opening" });
+  assert.deepEqual(pick({ opening: true, last: "gpt-5", named: "gpt-5.6" }), { id: null, label: null, source: "opening" });
   assert.deepEqual(pick({ opening: true, picked: "gpt-5" }), { id: "gpt-5", label: "GPT-5", source: "picked" });
   // Read, it shows its own model; a thread whose record names none lands as a new draft does.
   assert.deepEqual(pick({ thread: { id: "gpt-5.6", label: null }, last: "gpt-5" }), { id: "gpt-5.6", label: "GPT-5.6", source: "thread" });
@@ -80,11 +93,11 @@ test("COMPOSER-PICKS-01: a thread the window has not read yet lands on no model,
 });
 
 test("COMPOSER-MODEL-01: a thread whose model the list no longer offers has no model and names the one gone; until the list is read the picker names the pick or the thread's own", () => {
-  assert.deepEqual(pick({ thread: { id: "gpt-4o", label: "GPT-4o" }, last: "gpt-5", fallback: "gpt-5" }), { id: null, label: "GPT-4o", source: "gone" });
+  assert.deepEqual(pick({ thread: { id: "gpt-4o", label: "GPT-4o" }, last: "gpt-5", named: "gpt-5" }), { id: null, label: "GPT-4o", source: "gone" });
   assert.deepEqual(pick({ thread: { id: "gpt-4o", label: null } }), { id: null, label: "gpt-4o", source: "gone" });
-  assert.deepEqual(modelChoice({ catalog: LOADING, picked: null, thread: { id: "gpt-5.6", label: "GPT-5.6" }, last: "gpt-5", fallback: null }), { id: "gpt-5.6", label: "GPT-5.6", source: "thread" });
-  assert.deepEqual(modelChoice({ catalog: LOADING, picked: null, thread: null, last: "gpt-5", fallback: null }), { id: null, label: null, source: "none" });
-  assert.deepEqual(modelChoice({ catalog: LOADING, picked: "gpt-5", thread: null, last: null, fallback: null }), { id: "gpt-5", label: "gpt-5", source: "picked" });
+  assert.deepEqual(modelChoice({ catalog: LOADING, picked: null, thread: { id: "gpt-5.6", label: "GPT-5.6" }, last: "gpt-5", named: null }), { id: "gpt-5.6", label: "GPT-5.6", source: "thread" });
+  assert.deepEqual(modelChoice({ catalog: LOADING, picked: null, thread: null, last: "gpt-5", named: null }), { id: null, label: null, source: "none" });
+  assert.deepEqual(modelChoice({ catalog: LOADING, picked: "gpt-5", thread: null, last: null, named: null }), { id: "gpt-5", label: "gpt-5", source: "picked" });
 });
 
 test("COMPOSER-EFFORT-01 a: GPT-6 Luna with nothing saved reads Max, the level it was measured at, offers None to Max and no Default; Fast picked leaves Thinking at Max", () => {

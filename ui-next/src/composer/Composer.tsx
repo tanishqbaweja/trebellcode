@@ -31,7 +31,7 @@ import { openSettings } from "../settings/open";
 import { AccessPicker, ModelPicker, SpeedPicker, ThinkingPicker, type OtherProvider } from "./Pickers";
 import { HarnessOptions, harnessOptionsOf } from "./HarnessOptions";
 import type { ComposerRuntime, SavedPicks, SavedPicksSource } from "./saved-picks";
-import { composerButton, sendReasonText, takesPress, type ComposerButton, type ComposerStatus, type ModelsState } from "./send-state";
+import { composerButton, sendReasonText, type ComposerButton, type ComposerStatus, type ModelsState } from "./send-state";
 import { submitDraftOf } from "./sent-drafts";
 import type { ComposerSession } from "./session";
 import { agentCommandIn, commandToken, type ComposerCommands } from "./slash";
@@ -152,6 +152,8 @@ export interface ComposerProps {
   readonly native?: NativeSide;
   /** The settings' saved picks: the Thinking levels and Speeds kept for each model, and the default model and access level. */
   readonly saved: SavedPicksSource;
+  /** The model Settings names for new threads, where this draft starts as it says (PROVIDER-START-01). */
+  readonly namedModel?: string | null;
   /** A model list alone cannot confirm the active harness or provider. */
   readonly setupBlock?: ComposerStatus["setupBlock"];
   /** How a message sent during a turn goes: queued after it, or steered into it (followUpMode, COMPOSER-FOLLOW-01). */
@@ -289,7 +291,7 @@ export function Composer(props: ComposerProps) {
   // What the pickers show, and so what a send goes with (COMPOSER-PICKS-01): the person's picks, else the thread's own, else the defaults,
   // which only a new draft lands on.
   const provider = props.relay ? models.provider : native?.provider ?? models.provider ?? ownProvider;
-  const model = modelChoice({ catalog: models, picked: picks.model, thread: ownModel === null ? null : { id: ownModel, label: ownModelLabel }, last: lastModel, fallback: props.relay ? null : saved.defaultModel, opening: threadState !== "read" });
+  const model = modelChoice({ catalog: models, picked: picks.model, thread: ownModel === null ? null : { id: ownModel, label: ownModelLabel }, last: lastModel, named: props.namedModel ?? null, opening: threadState !== "read" });
   const shownModel = model.id === null ? null : (models.models.find(item => item.id === model.id) ?? null);
   // The working mode and the agent are the harness's own. An agent it no longer lists is not sent to it.
   const mode = props.relay?.plans ? picks.mode ?? ownMode ?? "default" : null;
@@ -359,6 +361,10 @@ export function Composer(props: ComposerProps) {
       command: props.relay !== undefined && agentCommandIn(draft.text, { plans: props.relay.plans, listed: models.commands ?? [] }) !== null },
     stopPressed,
   );
+  // A press while the harness's own list is on its way waits for it. One while the settings, or a project's, are not read does nothing: what
+  // it would go with is not known, and a read that failed waits for the person.
+  const listComing = button.kind === "send" && button.reason === "models-loading" && models.state.state === "loading" && saved.state !== "loading";
+  const takesPress = button.kind === "send" && (button.state === "ready" || listComing);
   const overBy = Math.max(0, draft.text.length - MAX_DRAFT_CHARS);
   // The models note: what the composer would send with is not there, when a send would need it (a follow-up goes to the turn's model).
   const modelsNote = turn === "none" && !sending && (models.state.state === "failed" || models.state.state === "empty");
@@ -387,8 +393,8 @@ export function Composer(props: ComposerProps) {
       if (canSave) editing.save(draft);
       return "off";
     }
-    if (button.kind !== "send" || !takesPress(button)) return "off";
-    if (attaching || button.state !== "ready") {
+    if (button.kind !== "send" || !takesPress) return "off";
+    if (attaching || listComing) {
       if (!waiting) {
         setWaiting({ draftKey, draft, project: props.project ?? null, mode: button.mode });
         // A mouse press leaves the keyboard where the person can keep typing or retry an import that the server refuses.
@@ -489,7 +495,7 @@ export function Composer(props: ComposerProps) {
     const unchanged = waiting.draftKey === draftKey && sameProject(waiting.project, props.project ?? null) && waiting.draft.text === draft.text &&
       draft.files.every(file => expected.has(file.id)) && waiting.draft.files.every(file => present.has(file.id));
     if (unchanged && button.kind === "send" && button.mode === waiting.mode) {
-      if (button.reason === "models-loading" || (button.state === "ready" && attaching)) return;
+      if (listComing || (button.state === "ready" && attaching)) return;
       if (button.state === "ready") send();
     }
     setWaiting(null);
@@ -688,9 +694,9 @@ export function Composer(props: ComposerProps) {
                 target={button.kind === "stop" ? stopKeys.at(-1) : button.kind === "continue" ? stoppedTurn ?? undefined : button.kind === "carryOut" ? plannedTurn ?? undefined : turnId ?? draftKey}
                 draft={draft}
                 checkingTurn={checkingTurn}
-                button={waiting && button.kind === "send" ? { ...button, state: "waiting" as const } : button}
+                button={waiting && button.kind === "send" ? { ...button, state: "waiting" as const } : button} takesPress={takesPress}
                 attaching={attaching?.mention} overBy={overBy} harness={harness} models={modelsState} keyless={native?.keyless}
-                onPress={() => { if (button.kind === "stop") stop(); else if (button.kind === "continue") carryOn(); else if (button.kind === "carryOut") carryOut(); else if (!waiting && takesPress(button)) editor.pressSend(); }}
+                onPress={() => { if (button.kind === "stop") stop(); else if (button.kind === "continue") carryOn(); else if (button.kind === "carryOut") carryOut(); else if (!waiting && takesPress) editor.pressSend(); }}
               />
             </span>
           </>}
@@ -807,8 +813,10 @@ function ContextMeter({ threadId, usage, cost, compacting, onCompact }: { readon
  * Send, Queue or Steer, off with its reason in its tooltip and its name while it cannot send; Stop in its place while the draft is empty
  * and a turn runs or a send is on its way, Stopping once pressed. One element in every state, so the keyboard stays on it.
  */
-function SendButton({ button, target, draft, checkingTurn, attaching, overBy, harness, models, keyless, onPress }: {
+function SendButton({ button, takesPress, target, draft, checkingTurn, attaching, overBy, harness, models, keyless, onPress }: {
   readonly button: ComposerButton;
+  /** Whether a press on Send does something now: it sends, or waits for the models and sends then. */
+  readonly takesPress: boolean;
   readonly target: string | undefined;
   readonly draft: Draft;
   readonly checkingTurn: boolean;
@@ -824,7 +832,7 @@ function SendButton({ button, target, draft, checkingTurn, attaching, overBy, ha
   const action = button.kind === "send" ? button.mode : button.kind;
   const held = useRef<{ action: string; target?: string; draft: Draft; enabled: boolean } | null>(null);
   const begin = () => {
-    held.current = { action, target, draft, enabled: button.kind === "stop" ? !button.stopping && !checkingTurn : button.kind === "continue" ? !button.pressed : button.kind === "carryOut" || takesPress(button) };
+    held.current = { action, target, draft, enabled: button.kind === "stop" ? !button.stopping && !checkingTurn : button.kind === "continue" ? !button.pressed : button.kind === "carryOut" || takesPress };
   };
   const press = {
     onPointerDown: begin,

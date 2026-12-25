@@ -1,5 +1,7 @@
 import { createStore } from "zustand/vanilla";
+import { formatPrice } from "../../format/money";
 import type { ModelPrices } from "../../protocol/wire";
+import { t } from "../../strings/strings";
 import { createReads } from "../reads";
 import { askSettings, savers, settingsValues } from "../values";
 import { halfFilled, settingsWindow } from "../window";
@@ -10,6 +12,11 @@ export type PricedModel = ModelPrices["rows"][number];
 export type Price = NonNullable<PricedModel["price"]>;
 export type PriceField = keyof Price;
 export const PRICE_FIELDS: readonly PriceField[] = ["newInput", "storing", "stored", "output"];
+/** A price in short: new input and output, as far as it names them. */
+export function shortWords({ newInput, output }: Pick<Price, "newInput" | "output">): string {
+  if (newInput === null) return t("models.price.shortOutput", { output: formatPrice(output ?? 0) });
+  return output === null ? t("models.price.shortInput", { newInput: formatPrice(newInput) }) : t("models.price.short", { newInput: formatPrice(newInput), output: formatPrice(output) });
+}
 type ModelOf = Pick<PricedModel, "harness" | "provider" | "id">;
 /** What tells a model apart, and its row on screen. */
 export const keyOf = ({ harness, provider, id }: ModelOf): string => `${harness}:${provider ?? ""}:${id}`;
@@ -84,7 +91,7 @@ settingsWindow.subscribe(({ open }, before) => {
 
 // A price goes to a route that changes one model's and nothing else, and the list is read again before it counts as saved.
 savers["ownModel"] = async change => {
-  await ask("/api/own-models", change);
+  settingsValues.learn(await ask("/api/own-models", change) as { readonly customModels: readonly unknown[] });
   await prices.read();
 };
 const SAVES = "models.prices/";

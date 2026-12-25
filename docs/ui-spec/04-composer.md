@@ -424,7 +424,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
   With nothing typed or attached the button is Continue behind a turn that was stopped or failed (COMPOSER-CONTINUE-01), and Carry it out behind one that ended with a plan the agent proposes (CONV-PROPOSAL-01).
 
-  A send pressed while a file picked from the @ menu attaches, or while the models load, is not lost: the button reads "Waiting", its tooltip says for what ("Sends once the models are loaded"), and the message goes by itself, once. A change of the text, the files or the destination ends the wait. A command typed out in full runs whatever Send waits for (COMPOSER-SLASH-01).
+  A send pressed while a file picked from the @ menu attaches, or while the models load, is not lost: the button reads "Waiting", its tooltip says for what ("Sends once the models are loaded"), and the message goes by itself, once. A change of the text, the files or the destination ends the wait. While the settings, or a project's own, are not read, a press does nothing: what the message would go with is not known. A command typed out in full runs whatever Send waits for (COMPOSER-SLASH-01).
 - **States:** ready / off (with its reason) / waiting for an attaching file or for the models / sending (until the submission's turn starts).
 - **Data:** the socket's state (WIRE-SOCKET-01); the models' answer (`ready`, `error`, COMPOSER-MODEL-01); the classic's reasons, in Send's title and the status line (`ui/src/App.jsx:1184-1200`, `:1256`); the submission and its events (WIRE-SUBMIT-01, WIRE-SUBMIT-02).
 - **Rules:**

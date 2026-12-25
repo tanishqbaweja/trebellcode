@@ -1,0 +1,28 @@
+/* What a field offers as one types: a list like a picker's, whose rows are plain. */
+.list {
+  margin: 0;
+  list-style: none;
+}
+
+.list li {
+  display: flex;
+  flex-wrap: wrap;
+  flex: none;
+  align-items: center;
+  gap: 0 var(--space-3);
+  min-height: var(--row-h);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-ctl);
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.list li:hover,
+.list li[aria-selected="true"] {
+  background: var(--raised);
+}
+
+.list small {
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}

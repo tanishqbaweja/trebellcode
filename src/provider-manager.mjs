@@ -1008,6 +1008,8 @@ export class ProviderManager {
     queueMicrotask(()=>this.onKey?.(provider.id));
     this.keyTests.set(provider.id,{ok:error?untold?null:false:true,atMs:Number(this.nowFn()),status,reason:error&&!(untold&&provider.staticModels&&(status===404||status===405))?this.#keyReason(key,error):null});
   }
+  /** What a provider said as it refused, or what kept it from answering, in one sentence for the person. */
+  wordsOf(providerId,error){return this.#keyReason(this.key(this.get(providerId).id),error)}
   // The provider's own words, or what kept it from answering: one sentence, never a part of a key.
   #keyReason(key,error){
     const said=error?.providerMessage??providerErrorMessage(String(error?.message||error).replace(/^.{0,60}? HTTP \d{3}: /,""),{environment:this.env,secret:key});

@@ -7,7 +7,7 @@ import { supportedModelServiceTiers } from "../../../../src/model-service-tier.m
 import { readProviderModels, useListOf } from "../../app/provider-models";
 import type { ProviderRow } from "../../app/providers";
 import type { NativeModel } from "../../composer/catalog";
-import { LEVEL_NAMES, nameOf, providerWords } from "../../format/names";
+import { levelWords, providerWords } from "../../format/names";
 import { useTimes } from "../../format/times";
 import { formatTokens } from "../../format/tokens";
 import { pressOnce } from "../../press/press-once";
@@ -65,12 +65,6 @@ export function ModelsLine({ row }: { readonly row: ProviderRow }) {
       )}
     </div>
   );
-}
-
-/** A level by its name, or as its id comes. */
-function levelWords(level: string): string {
-  const name = nameOf(LEVEL_NAMES, level);
-  return name === null ? level : t(name);
 }
 
 /** own: the one a new thread lands on by itself. */

@@ -1136,7 +1136,7 @@ test("COMPOSER-PICKS-01: a failed project scope stays closed to sends until Retr
     await page.route(/\/api\/scoped-settings\?projectId=safe$/,async route=>{
       if(++reads===1)return route.fulfill({status:400,json:{error:"Project unavailable"}});
       await recovered.at();
-      await route.fulfill({json:{effective:{defaultModel:"gpt-6-luna",defaultPermissionMode:"read-only"}}});
+      await route.fulfill({json:{effective:{newThread:{harness:"native",profile:null,provider:null,model:"gpt-6-luna"},defaultPermissionMode:"read-only"}}});
     });
     await home(page);
     await expect(hook(page,"start.projectsFailed")).toContainText("Project unavailable");

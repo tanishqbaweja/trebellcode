@@ -4,6 +4,7 @@ import { useTimes } from "../format/times";
 import { formatTokens } from "../format/tokens";
 import { pressOnce } from "../press/press-once";
 import type { UsageSums } from "../protocol/wire";
+import { shortWords } from "../settings/models/price-list";
 import { harnessWords } from "../sidebar/rows";
 import { t } from "../strings/strings";
 import { CountAs } from "./CountAs";
@@ -18,11 +19,6 @@ import styles from "./Usage.module.css";
 const KINDS = { newInput: "models.price.newInput", storing: "models.price.storing", stored: "models.price.stored", output: "models.price.output" } as const;
 const KIND = Object.keys(KINDS) as (keyof typeof KINDS)[];
 
-function priceWords({ newInput, output }: { readonly newInput: number | null; readonly output: number | null }): string | null {
-  if (newInput === null) return output === null ? null : t("models.price.shortOutput", { output: formatPrice(output) });
-  return output === null ? t("models.price.shortInput", { newInput: formatPrice(newInput) }) : t("models.price.short", { newInput: formatPrice(newInput), output: formatPrice(output) });
-}
-
 export function Look({ row, sums, id }: { readonly row: UsedModel; readonly sums: UsageSums; readonly id: string }) {
   const times = useTimes();
   const { harness, tokens, cost, turns, noCost, onPlan, price } = row, all = allTokens(tokens), named = harnessWords(harness);
@@ -30,7 +26,7 @@ export function Look({ row, sums, id }: { readonly row: UsedModel; readonly sums
   const kinds = KIND.filter(kind => tokens[kind] > 0), state = cost.amount === null ? "no-price" : cost.kinds === null ? "sum" : "split";
   const million = cost.amount !== null && cost.tokens > 0 ? (cost.amount / cost.tokens) * 1e6 : null;
   // Where the harness names the cost, or gave one number for all tokens, a price of the person's own would change nothing here.
-  const matters = !oneNumber(row) && !(price?.by === "harness" && cost.amount !== null), its = price === null || price.by === "harness" ? null : price, says = its && priceWords(its);
+  const matters = !oneNumber(row) && !(price?.by === "harness" && cost.amount !== null), its = price === null || price.by === "harness" ? null : price, says = its && shortWords(its);
   return (
     <div id={id} className={styles.look} data-tb="models.look" data-tb-model={modelKey(row)} data-tb-state={state}>
       <div>
@@ -65,7 +61,7 @@ export function Look({ row, sums, id }: { readonly row: UsedModel; readonly sums
           <p data-tb="models.lookPrice" data-tb-by={its?.by ?? "none"}>
             {its === null ? t("models.price.none") : (
               <>
-                {says !== null && <span>{says}</span>}{" "}
+                <span>{says}</span>{" "}
                 <small>{its.by === "yours" ? t("models.price.yours") : t("models.price.public", { provider: providerWords(its.maker ?? ""), date: times.date(Date.parse(`${sums.pricesAsOf}T00:00:00`), sums.toMs) })}</small>
               </>
             )}{" "}

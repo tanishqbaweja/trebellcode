@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { HARNESS_SENDERS } from "../../../src/relay-thread-view.mjs";
 import type { StartIn } from "../composer/picks";
-import type { ComposerRuntime } from "../composer/saved-picks";
+import type { ComposerRuntime, NamedStart } from "../composer/saved-picks";
 import { useKnown } from "../harness/status";
 import type { Folder } from "./projects";
 
@@ -62,13 +62,20 @@ export function useKnownProfiles(wanted: boolean): readonly Profile[] {
 /** Whether the server has said which harnesses and profiles there are for it. */
 export const useChoicesRead = (place: Place = null): boolean => useChoices(state => state[keyOf(place)] !== undefined);
 
+/** Why what Settings names cannot be started in now: its harness is switched off there, or its profile is gone. null while it can. */
+export function outOf(choices: readonly HarnessChoice[], named: Pick<NamedStart, "harness" | "profile">, known = true): "off" | "gone" | null {
+  const choice = choices.find(item => item.harness === named.harness);
+  if (!choice) return "off";
+  return named.profile === null || !known || choice.profiles.some(item => item.id === named.profile) ? null : "gone";
+}
 /**
- * Where a new draft's thread runs: the person's pick, else the harness last picked in this browser, else the app's default harness, else
- * Trebell Native. A remembered harness or profile that is gone since is not used, and nothing changes the app's default. known: whether the
- * profiles have been read. Until then a remembered one stands, since reading another account's models would start its harness for nothing.
+ * Where a new draft's thread runs (PROVIDER-START-01): the person's pick, else what Settings names for new threads, else the harness last picked
+ * in this browser, else the app's default harness, else Trebell Native. What Settings names counts whole or not at all. A remembered harness or
+ * profile that is gone since is not used, and nothing changes the app's default. known: whether the profiles have been read. Until then one
+ * that is named or remembered stands, since reading another account's models would start its harness for nothing.
  */
-export function startOf(choices: readonly HarnessChoice[], picked: StartIn | undefined, last: StartIn | null, active: string | null, known = true): StartIn {
-  for (const start of [picked, last, sends(active) ? { harness: active, profile: null } : null]) {
+export function startOf(choices: readonly HarnessChoice[], picked: StartIn | undefined, named: NamedStart | null, last: StartIn | null, active: string | null, known = true): StartIn {
+  for (const start of [picked, named !== null && outOf(choices, named, known) === null ? named : null, last, sends(active) ? { harness: active, profile: null } : null]) {
     const choice = start && choices.find(item => item.harness === start.harness);
     if (choice) return { harness: choice.harness, profile: !known || choice.profiles.some(item => item.id === start.profile) ? start.profile : null };
   }

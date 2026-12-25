@@ -56,6 +56,7 @@ export const CATALOG_REREAD_MS=5*60_000;
  * picked, and never over a catalog read after it.
  * - models({fresh}): the catalog, read now when fresh.
  * - keep(scope, catalog): a catalog a window's own model list read (/api/models), kept for the next send.
+ * - renew(change): puts change(catalog) in the kept one's place, as old as that was, when what was joined to it changed.
  * - known(): the kept catalog, or null. It reads nothing.
  */
 export function keptModelCatalog({read,scope,now=()=>Date.now(),log=()=>{}}){
@@ -74,6 +75,7 @@ export function keptModelCatalog({read,scope,now=()=>Date.now(),log=()=>{}}){
       return kept.catalog;
     },
     keep(at,catalog){take(at,catalog,++reads)},
+    renew(change){if(kept?.scope===scope())kept={...kept,catalog:change(kept.catalog)}},
     known:()=>kept?.scope===scope()?kept.catalog:null,
   };
 }

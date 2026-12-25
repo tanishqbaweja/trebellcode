@@ -534,4 +534,5 @@ export const SETTINGS_STRINGS = {
   "settings.access.pictures.about": "In a reply they wait until you show them. Those of these sites show by themselves.",
   "settings.access.pictures.none": "No sites yet. Where a picture waits, you can let its whole site.",
   "settings.access.pictures.removed": "Pictures from {site} wait for you again",
+  "settings.field.address": "Address",
 } as const satisfies Record<string, StringEntry>;

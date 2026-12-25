@@ -63,7 +63,7 @@ function Form({ form, all, labelledBy }: { readonly form: CountForm; readonly al
   const option = (each: Countable, checked: boolean, value: string, where = false): PickerOption => ({
     value, checked, hook: "settings.option", data: { "data-tb-value": value }, children: <><span data-tb-data="">{each.name}</span>{where && <small className={body.means}>{whereWords(each)}</small>}</>,
   });
-  const chosen = as === null ? t("models.countAs.leaveOut") : as === undefined || !model ? t("models.countAs.choose") : <span data-tb-data="">{nameIn(all, { ...model, id: as })}</span>;
+  const chosen = as === null ? t("models.countAs.leaveOut") : as === undefined || !model ? t("composer.model.choose") : <span data-tb-data="">{nameIn(all, { ...model, id: as })}</span>;
   return (
     <form ref={box} className={styles.form} data-tb="settings.form" aria-labelledby={labelledBy} aria-label={labelledBy === undefined ? t("models.countAs") : undefined} onSubmit={event => { event.preventDefault(); send(); }} onKeyDown={event => {
       if (event.key !== "Escape" || event.nativeEvent.isComposing) return;
@@ -72,7 +72,7 @@ function Form({ form, all, labelledBy }: { readonly form: CountForm; readonly al
       if (!event.repeat) leave();
     }}>
       {of === null && (
-        <Pick field="model" label={t("models.countAs.model")} value={model && keyOf(model)} words={model ? <span data-tb-data="">{nameIn(all, model)}</span> : t("models.countAs.choose")} off={saving}
+        <Pick field="model" label={t("models.model")} value={model && keyOf(model)} words={model ? <span data-tb-data="">{nameIn(all, model)}</span> : t("composer.model.choose")} off={saving}
           options={mine.map(each => option(each, model !== null && keyOf(each) === keyOf(model), keyOf(each), true))}
           onPick={key => { const picked = mine.find(each => keyOf(each) === key)!; changeCount({ model: { harness: picked.harness, provider: picked.provider, id: picked.id }, as: undefined }); }} />
       )}

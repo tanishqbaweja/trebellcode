@@ -27,6 +27,14 @@ function sumsOf({keys,groups},prices){
   return models;
 }
 
+/** What a million tokens of new input and of output cost in each model of a provider's list that has a price: {id: {newInput, output}}. */
+export function listPrices({provider,models=[]},{own=[],countAs=[]}={},now=Date.now()){
+  return Object.fromEntries(models.flatMap(id=>{
+    const price=countedPrice({runtime:"native",provider,model:id,at:now},{own,countAs})?.price;
+    return price?[[id,{newInput:price.newInput,output:price.output}]]:[];
+  }));
+}
+
 /**
  * {asOf, rows, more}. used: what the last USED_DAYS used, by the day (state.usageGroups). own, countAs: the person's models and which count as
  * another. lists: every list of models the server has read ({agentRuntime, provider, models, metadata}). find: the letters typed, or "" for the

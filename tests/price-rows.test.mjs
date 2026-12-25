@@ -65,7 +65,7 @@ test("PROVIDER-OWN-01 d: what is no price is refused by its field, with nothing 
   const change=(price,of={harness:"codex",provider:null,id:"gpt-6-luna"})=>()=>withOwnModel({customModels:[]},{action:"set",of,fields:{price}});
   for(const value of [-1,"2",Number.NaN,Number.POSITIVE_INFINITY])assert.throws(change({newInput:1,output:value}),{code:"bad-price",field:"output",message:"A price is a number of 0 or more."});
   for(const price of [{},{stored:1},[],7])assert.throws(change(price),{code:"no-price",field:"price",message:"Fill in new input, output or both."});
-  assert.throws(change({newInput:1},{harness:"codex",id:" "}),{code:"no-id",field:"id"});assert.throws(change({newInput:1},{harness:"native",provider:"elsewhere",id:"m"}),{code:"no-model"});assert.throws(()=>withOwnModel({},{action:"remove",of:{harness:"codex",id:"m"}}),{code:"no-change"});
+  assert.throws(change({newInput:1},{harness:"codex",id:" "}),{code:"no-id",field:"id"});assert.throws(change({newInput:1},{harness:"native",provider:"elsewhere",id:"m"}),{code:"no-model"});for(const change of [{action:"swap",fields:{price:null}},{action:"set",fields:{colour:"red"}},{action:"set",fields:{}},{action:"set"}])assert.throws(()=>withOwnModel({},{of:{harness:"codex",id:"m"},...change}),{code:"no-change"});
 });
 
 test("LEDGER-SET-46: a price alone brings no model into a list, and a price beside a name still gives the list that name",()=>{

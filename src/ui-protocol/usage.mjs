@@ -67,3 +67,11 @@ export const modelsCountAsResult=z.object({modelsCountAs:countAs});
 export const countableModelsResult=z.object({modelsCountAs:countAs,models:z.array(ofModel.extend({id:name,name,mine:z.boolean()}))});
 /** trebell/usage/changed (WIRE-USAGE-02), as far as it is built: records were kept or went, or what they come to is another now. */
 export const usageChanged=z.object({records:z.literal(true)});
+/** POST /api/short-texts: a program's models, how a try went, or why neither could be (PROVIDER-TEXTS-01). */
+const textCode=z.enum(["no-key","refused","not-answering","no-model","no-models","empty","not-here","cannot-write"]);
+export const shortTextsResult=z.union([
+  z.object({models:z.array(name).min(1)}).strict(),
+  z.object({ok:z.literal(true),durationMs:count,model:name}).strict(),
+  z.object({ok:z.literal(false),code:textCode,reason:z.string().nullable(),error:z.string().min(1)}).strict(),
+  z.object({error:z.string().min(1),code:textCode.optional(),reason:z.string().optional()}).strict(),
+]);

@@ -12,6 +12,7 @@ import type { ModelPrices } from "../../protocol/wire";
 import { harnessWords } from "../../sidebar/rows";
 import { setup } from "../../socket/bootstrap";
 import { t, type StringId } from "../../strings/strings";
+import { useEntryKeys } from "../entries";
 import { MarkedContext } from "../marked";
 import type { OwnControl } from "../parts";
 import { ReadFailed, useSlow } from "../read";
@@ -19,7 +20,7 @@ import { useReads } from "../reads";
 import { SaveFailed } from "../SettingRow";
 import { settled } from "../settled";
 import { settingsValues } from "../values";
-import { findPrices, keyOf, numberIn, openPrice, PRICE_FIELDS, priceForms, prices, saveOf, savePrice, typedOf, typePrice, type Price, type PriceField, type PricedModel, type TypedPrice } from "./price-list";
+import { findPrices, keyOf, numberIn, openPrice, PRICE_FIELDS, priceForms, prices, saveOf, savePrice, shortWords, typedOf, typePrice, type Price, type PriceField, type PricedModel, type TypedPrice } from "./price-list";
 import body from "../SettingsBody.module.css";
 import styles from "./Models.module.css";
 
@@ -29,10 +30,26 @@ const FIELD: Readonly<Record<PriceField, readonly [name: StringId, about: String
   newInput: ["models.price.newInput", "models.price.newInput.about"], storing: ["models.price.storing", "models.price.storing.about"],
   stored: ["models.price.stored", "models.price.stored.about"], output: ["models.price.output", "models.price.output.about"],
 };
-/** A price in short: new input and output, as far as it names them. */
-function shortWords({ newInput, output }: Pick<Price, "newInput" | "output">): string {
-  if (newInput === null) return t("models.price.shortOutput", { output: formatPrice(output ?? 0) });
-  return output === null ? t("models.price.shortInput", { newInput: formatPrice(newInput) }) : t("models.price.short", { newInput: formatPrice(newInput), output: formatPrice(output) });
+
+/** What a million tokens of each kind cost, as it is typed. */
+export function PriceFields({ id, fields, readOnly, onType }: { readonly id: string; readonly fields: TypedPrice; readonly readOnly: boolean; readonly onType: (next: TypedPrice) => void }) {
+  return (
+    <fieldset className={styles.fields}>
+      <legend>{t("models.price.unit")}</legend>
+      {PRICE_FIELDS.map(name => {
+        const [words, about] = FIELD[name], bad = numberIn(fields[name]) === undefined;
+        return (
+          <div key={name}>
+            <label htmlFor={`${id}${name}`}>{t(words)}</label>
+            <input id={`${id}${name}`} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} data-tb="models.priceField" data-tb-field={name} value={fields[name]} readOnly={readOnly}
+              aria-invalid={bad || undefined} aria-describedby={`${id}${name}a${bad ? ` ${id}${name}w` : ""}`} onChange={event => onType({ ...fields, [name]: event.currentTarget.value })} />
+            <p id={`${id}${name}a`}>{t(about)}</p>
+            {bad && <p id={`${id}${name}w`} className={styles.wrong} role="status" data-tb="settings.fieldError" data-tb-field={name}>{t("models.price.badNumber")}</p>}
+          </div>
+        );
+      })}
+    </fieldset>
+  );
 }
 
 /** The four fields of a model's price, filled with what counts now. */
@@ -75,21 +92,7 @@ function PriceForm({ row, id, labelledBy, saving }: { readonly row: PricedModel;
       if (!event.repeat) leave();
     }}>
       <p>{t(does, { harness })}</p>
-      <fieldset className={styles.fields}>
-        <legend>{t("models.price.unit")}</legend>
-        {PRICE_FIELDS.map(name => {
-          const [words, about] = FIELD[name], bad = values[name] === undefined;
-          return (
-            <div key={name}>
-              <label htmlFor={`${id}${name}`}>{t(words)}</label>
-              <input id={`${id}${name}`} type="text" inputMode="decimal" autoComplete="off" spellCheck={false} data-tb="models.priceField" data-tb-field={name} value={fields[name]} readOnly={saving}
-                aria-invalid={bad || undefined} aria-describedby={`${id}${name}a${bad ? ` ${id}${name}w` : ""}`} onChange={event => type({ ...fields, [name]: event.currentTarget.value })} />
-              <p id={`${id}${name}a`}>{t(about)}</p>
-              {bad && <p id={`${id}${name}w`} className={styles.wrong} role="status" data-tb="settings.fieldError" data-tb-field={name}>{t("models.price.badNumber")}</p>}
-            </div>
-          );
-        })}
-      </fieldset>
+      <PriceFields id={id} fields={fields} readOnly={saving} onType={type} />
       {empty && (typed !== null || pressed) && <p className={styles.wrong} role="status" data-tb="settings.fieldError" data-tb-field="price">{t("models.price.empty")}</p>}
       {more?.long && <p data-tb="models.priceMore" data-tb-for="long">{t("models.price.long", { tokens: formatTokens(more.long.over), newInput: formatPrice(more.long.newInput ?? 0), output: formatPrice(more.long.output ?? 0) })}</p>}
       {more?.fast && <p data-tb="models.priceMore" data-tb-for="fast">{t("models.price.fast", { newInput: formatPrice(more.fast.newInput ?? 0), output: formatPrice(more.fast.output ?? 0) })}</p>}
@@ -169,32 +172,14 @@ function useFound(letters: string, after: unknown): Found | null {
   return letters === "" ? null : found;
 }
 
-const entriesIn = (list: Element | null): readonly HTMLElement[] => [...(list?.querySelectorAll<HTMLElement>(":scope > li > button[aria-expanded]") ?? [])];
-
 export function Prices({ labelledBy, describedBy }: OwnControl) {
   const { answer, reading, readAtMs, failed } = useReads(prices);
   const { letters: typed, open } = useStore(priceForms);
   const letters = typed.trim(), found = useFound(letters, readAtMs);
   const slow = useSlow(answer === null && failed === null);
   const shown = letters === "" ? answer : (found?.answer ?? null), rows = shown?.rows ?? [];
-  const list = useRef<HTMLUListElement>(null), finder = useRef<HTMLInputElement>(null);
-  // Which entry Tab comes to: the one the keyboard was on last.
-  const [stop, setStop] = useState<string | null>(null);
-  const stops = rows.some(row => keyOf(row) === stop) ? stop : rows[0] && keyOf(rows[0]);
-  // Where the keyboard is in the list. What it was on can go with a price that is saved or taken back, and it goes on in its row then, else in the next one.
-  const at = useRef<{ readonly key: string; readonly place: number } | null>(null);
-  useLayoutEffect(() => {
-    if (at.current === null || (document.activeElement !== null && document.activeElement !== document.body)) return;
-    const { key, place } = at.current, entries = entriesIn(list.current);
-    (entries.find(entry => entry.parentElement!.dataset["tbEntry"] === key) ?? entries[Math.min(place, entries.length - 1)] ?? finder.current)?.focus();
-  });
-  const keys = (event: KeyboardEvent<HTMLUListElement>): void => {
-    const entries = entriesIn(list.current), on = entries.indexOf(document.activeElement as HTMLElement);
-    const to = { ArrowDown: on + 1, ArrowUp: on - 1, Home: 0, End: entries.length - 1 }[event.key];
-    if (to === undefined || on < 0) return;
-    event.preventDefault();
-    entries[Math.max(0, Math.min(entries.length - 1, to))]!.focus();
-  };
+  const finder = useRef<HTMLInputElement>(null);
+  const { stop, list } = useEntryKeys(rows.map(keyOf), finder);
   const alike = (row: PricedModel): boolean => rows.some(other => other !== row && other.name === row.name && other.harness === row.harness && other.provider === row.provider);
   const wrong = letters === "" ? failed : (found?.failed ?? null);
   return (
@@ -209,12 +194,8 @@ export function Prices({ labelledBy, describedBy }: OwnControl) {
       {wrong !== null && <ReadFailed words={t("models.prices.failed")} reason={wrong} reading={reading} onRetry={() => void prices.read()} onward={finder} />}
       {letters === "" && answer === null && failed === null && slow && <p className={body.quiet} role="status">{t("models.prices.reading")}</p>}
       {rows.length > 0 && (
-        <ul ref={list} className={body.plain} aria-labelledby={labelledBy} onKeyDown={keys} onFocus={event => {
-          const entry = event.target.closest<HTMLElement>("li"), key = entry?.dataset["tbEntry"] ?? "";
-          at.current = { key, place: entry ? [...entry.parentElement!.children].indexOf(entry) : 0 };
-          setStop(key);
-        }} onBlur={() => { at.current = null; }}>
-          {rows.map(row => <Entry key={keyOf(row)} row={row} asOf={shown!.asOf} alike={alike(row)} opened={open === keyOf(row)} stop={stops === keyOf(row)} />)}
+        <ul {...list} className={body.plain} aria-labelledby={labelledBy}>
+          {rows.map(row => <Entry key={keyOf(row)} row={row} asOf={shown!.asOf} alike={alike(row)} opened={open === keyOf(row)} stop={stop === keyOf(row)} />)}
         </ul>
       )}
       {shown !== null && rows.length === 0 && <p className={body.quiet} role="status" data-tb="models.pricesNone">{letters === "" ? t("models.prices.none") : t("models.prices.noMatch", { words: found!.letters })}</p>}

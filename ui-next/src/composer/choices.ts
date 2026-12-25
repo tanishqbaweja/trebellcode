@@ -7,11 +7,10 @@ export { ACCESS_LEVELS, isAccessLevel, savedKey, type AccessLevel, type SavedLev
 // What the composer's pickers show, and so what a send goes with (COMPOSER-PICKS-01, COMPOSER-MODEL-01, COMPOSER-EFFORT-01,
 // COMPOSER-ACCESS-01): the model, its Thinking level and its Speed, and the access level. A pick of the person's own comes first, and no
 // answer that comes after it takes it back. Without one, a thread shows its own model and access level, those its last turn ran with; a
-// new draft, or a thread whose record names no model, lands on the last model the person used with Trebell Native, else the default
-// model, else the list's own. A new draft starts at the default access level; a thread never does, since the server makes the level a
-// send starts its turn at the thread's own: one that names no level the composer knows reads Supervised. The defaults are the settings'
-// (GET /api/settings, app-settings.ts); a project's own defaults, which come before them for a new draft in that project, are read with
-// the start screen's new draft (DECISIONS, U1-13a question 2), as no screen of M1's app has a new draft yet. A thread the window has not
+// new draft lands on the model Settings names for new threads, where it starts as that says, else on the last one the person used with that
+// harness, else on the list's own. A new draft starts at the default access level; a thread never does, since the server makes the level a
+// send starts its turn at the thread's own: one that names no level the composer knows reads Supervised. What new threads start with is the
+// settings' (GET /api/settings, app-settings.ts), and before that a project's own (project-picks.ts). A thread the window has not
 // read yet lands on no model: its own is not known until it is read. A thread whose model the list no longer offers, and a provider that
 // names no default model with several to choose from, have no model: the composer asks for one. Thinking and Speed are kept for each model
 // in the settings (saved-picks.ts) and read here with the shared modules, as the classic reads them, so a send goes with the level the
@@ -41,13 +40,13 @@ export interface ModelInputs {
   readonly thread: { readonly id: string; readonly label: string | null } | null;
   /** The last model the person used with Trebell Native. */
   readonly last: string | null;
-  /** The default model: the settings' in M1's app. */
-  readonly fallback: string | null;
+  /** The model Settings names for new threads, where a new draft starts as it says (PROVIDER-START-01). */
+  readonly named: string | null;
   /** The composer's thread is not read yet, so whether it has a model of its own is not known. */
   readonly opening?: boolean;
 }
 
-export function modelChoice({ catalog, picked, thread, last, fallback, opening = false }: ModelInputs): ModelChoice {
+export function modelChoice({ catalog, picked, thread, last, named, opening = false }: ModelInputs): ModelChoice {
   const offered = (id: string | null): NativeModel | undefined => (id === null ? undefined : catalog.models.find(model => model.id === id));
   if (catalog.state.state !== "ready") {
     // Until the list is read the picker cannot open, and names what it knows: the person's pick, else the thread's own model.
@@ -62,7 +61,7 @@ export function modelChoice({ catalog, picked, thread, last, fallback, opening =
     return own ? { id: own.id, label: own.label, source: "thread" } : { id: null, label: thread.label ?? thread.id, source: "gone" };
   }
   if (opening) return { id: null, label: null, source: "opening" };
-  const landed = offered(last) ?? offered(fallback) ?? offered(catalog.defaultModel) ?? (catalog.models.length === 1 ? catalog.models[0] : undefined);
+  const landed = offered(named) ?? offered(last) ?? offered(catalog.defaultModel) ?? (catalog.models.length === 1 ? catalog.models[0] : undefined);
   return landed ? { id: landed.id, label: landed.label, source: "landed" } : { id: null, label: null, source: "none" };
 }
 
@@ -102,14 +101,20 @@ export interface ThinkingChoice {
 export interface EffortLimit { readonly max: string; readonly why: string }
 export type EffortLimits = Readonly<Record<string, EffortLimit>>;
 
+/** The levels offered for a model of the person's own that Codex does not list, which names none for it (PROVIDER-OWN-01). */
+export const CODEX_LEVELS: readonly string[] = ["minimal", "low", "medium", "high", "xhigh"];
+
 /** Thinking for a model (COMPOSER-EFFORT-01), or null for none: no model chosen, or one that takes no level, which shows no Thinking. */
 export function thinkingChoice(saved: SavedLevels, provider: string | null, model: NativeModel | null, runtime: ComposerRuntime = "native", limits: EffortLimits = {}): ThinkingChoice | null {
   if (model === null) return null;
-  const levels = supportedReasoningEfforts(runtime, provider, model.id, model.row) as string[];
+  const listed = supportedReasoningEfforts(runtime, provider, model.id, model.row) as string[];
+  const levels = listed.length === 0 && runtime === "codex" && model.row["custom"] === true ? CODEX_LEVELS : listed;
   if (levels.length === 0) return null;
+  // What the person gave a model of Codex's in Settings is where it stands until they pick another here.
+  const own = runtime === "codex" && levels.includes(String(model.row["effort"])) ? String(model.row["effort"]) : null;
   const picker = reasoningEffortPicker({ modelReasoningEfforts: saved.efforts }, runtime, provider, model.id, model.row) as { value: string; defaultOption: boolean; defaultLevel: string | null };
-  const level = levels.includes(picker.value) ? picker.value : "", limit = limits[model.id], at = limit ? levels.indexOf(limit.max) : -1;
-  const choice = { levels, offersDefault: picker.defaultOption, measured: picker.defaultLevel };
+  const level = levels.includes(picker.value) ? picker.value : (own ?? ""), limit = limits[model.id], at = limit ? levels.indexOf(limit.max) : -1;
+  const choice = { levels, offersDefault: picker.defaultOption && own === null, measured: own ?? picker.defaultLevel };
   if (!limit || at < 0) return { ...choice, level };
   // A level over the limit is not run, so the one that is shows in its place.
   const over = levels.slice(at + 1);
@@ -137,8 +142,8 @@ export function speedChoice(saved: SavedLevels, provider: string | null, model: 
   if (tiers.length === 0) return null;
   const configured = (configuredModelServiceTier({ modelServiceTiers: saved.tiers }, runtime, provider, model.id) as string | null) ?? "";
   if (runtime === "codex") {
-    const shown = codexServiceTierPickerValue(configured, model.row) as string;
-    return { tiers, tier: shown === CODEX_STANDARD_SERVICE_TIER ? "" : shown, sends: codexServiceTierForTurn({ configured, metadata: model.row }),
+    const custom = typeof model.row["serviceTier"] === "string" ? model.row["serviceTier"] : null, shown = codexServiceTierPickerValue(configured, model.row, custom) as string;
+    return { tiers, tier: shown === CODEX_STANDARD_SERVICE_TIER ? "" : shown, sends: codexServiceTierForTurn({ configured, custom, metadata: model.row }),
       names: Object.fromEntries(tiers.map(tier => [tier, modelServiceTierLabel(runtime, tier, model.row) as string])), standard: CODEX_STANDARD_SERVICE_TIER };
   }
   const tier = tiers.includes(configured) ? configured : "";
