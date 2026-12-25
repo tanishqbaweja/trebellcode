@@ -80,7 +80,10 @@ export interface PickerProps {
 const GAP = 4;
 const EDGE = 8;
 
-/** Places the list under its button, or over it where the window has more room above, whole inside the window, scrolling inside. */
+/**
+ * Places the list under its button, or over it where the window has more room above, whole inside the window, scrolling inside. In a dialog it
+ * stays inside that. It begins where the button begins, or where there is no room to its right ends where the button ends.
+ */
 export function place(list: HTMLElement, button: HTMLElement): void {
   const at = button.getBoundingClientRect(), scrolled = list.scrollTop;
   list.style.maxHeight = "";
@@ -93,7 +96,8 @@ export function place(list: HTMLElement, button: HTMLElement): void {
   list.style.maxHeight = `${String(room)}px`;
   const width = list.getBoundingClientRect().width;
   const top = downward ? at.bottom + GAP : at.top - GAP - height;
-  const left = Math.max(EDGE, Math.min(at.left, window.innerWidth - width - EDGE));
+  const inside = button.closest("dialog")?.getBoundingClientRect(), last = Math.min(inside?.right ?? Infinity, window.innerWidth) - EDGE;
+  const left = Math.max(EDGE, at.left + width <= last ? at.left : Math.min(at.right, last) - width);
   list.style.transform = `translate(${String(Math.round(left))}px, ${String(Math.round(top))}px)`;
   list.style.visibility = "visible";
   list.scrollTop = scrolled;

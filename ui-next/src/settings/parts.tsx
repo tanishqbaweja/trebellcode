@@ -38,8 +38,8 @@ export interface Parts {
   readonly Own?: ComponentType<OwnControl>;
   /** The control of a setting that is one value and has its own way to show and pick it. */
   readonly Pick?: ComponentType<PickControl>;
-  /** Why such a control is off, where that depends on more than the settings. A hook. */
-  readonly useOff?: () => Words | null;
+  /** Why such a control is off, where that depends on more than the settings, or "said" where what stands below the row says it. A hook. */
+  readonly useOff?: () => Words | "said" | null;
   /** What asks before a picked value is saved, where saving it does what cannot be undone. For a value that needs no question it answers yes by itself. */
   readonly Ask?: ComponentType<Asked>;
 }

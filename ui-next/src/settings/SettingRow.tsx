@@ -176,10 +176,10 @@ function OwnRow({ setting, marked }: { readonly setting: OwnSetting; readonly ma
   const words = useId();
   const settings = useSettings(shown => shown);
   const { Own, useOff = never } = useParts(setting.id);
-  const reason = useOff() ?? setting.off?.(settings) ?? null;
+  const why = useOff() ?? setting.off?.(settings) ?? null, reason = why === "said" ? null : why;
   return (
-    <Row setting={setting} words={words} marked={marked} state={reason ? "off" : isChanged(setting, settings) ? "changed" : "as-came"} reason={reason}>
-      {Own && <Own labelledBy={`${words}n`} describedBy={[setting.about && `${words}a`, reason && `${words}r`].filter(Boolean).join(" ") || undefined} off={reason !== null} />}
+    <Row setting={setting} words={words} marked={marked} state={why ? "off" : isChanged(setting, settings) ? "changed" : "as-came"} reason={reason}>
+      {Own && <Own labelledBy={`${words}n`} describedBy={[setting.about && `${words}a`, reason && `${words}r`].filter(Boolean).join(" ") || undefined} off={why !== null} />}
     </Row>
   );
 }

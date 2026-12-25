@@ -112,7 +112,7 @@ test("SETTINGS-SEARCH-01 d and e, LEDGER-SET-14: a setting the search shows keep
 test("SETTINGS-WINDOW-01 f and i, LEDGER-PERF-27: General asks the server for nothing of the sections it does not show, and once it stands no request goes out and nothing moves",async({page})=>{
   await app(page,async()=>{
     await openGeneral(page);await page.keyboard.press("Escape");await expect(modal(page)).toHaveCount(0);
-    await page.waitForTimeout(500);const asked=[];page.on("request",request=>asked.push(new URL(request.url()).pathname));await openSettings(page);await expect(hook(page,"settings.row")).toHaveCount(6);
+    await page.waitForTimeout(500);const asked=[];page.on("request",request=>asked.push(new URL(request.url()).pathname));await openSettings(page);await expect(hook(page,"settings.row")).toHaveCount(7);
     expect(asked.filter(path=>/^\/api\/(agent-runtimes|providers|models)/.test(path))).toEqual([]);await page.waitForTimeout(400);asked.length=0;await page.waitForTimeout(3_000);
     expect(asked).toEqual([]);expect(await page.evaluate(()=>document.getAnimations().length)).toBe(0);
   });
