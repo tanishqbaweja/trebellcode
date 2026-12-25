@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 **Changelog.**
 
+- 2026-12-25 (S3-12): SETTINGS-ADDRESS-01 is built, in a harness's row first.
 - 2026-12-25 (S3-12): SETTINGS-JOB-01: `needs` has `opened` and `address`, and an answer the program could not take is refused while the job goes on waiting.
 - 2026-12-25 (S3-1): SETTINGS-ACCESS-01: "Pictures from the web", new, since a site whose pictures show by themselves could not be taken back. SETTINGS-WINDOW-01: a section opens at its top.
 - 2026-12-25 (S3-1): SETTINGS-PRIVATE-01 is built. The browser itself lays the bars over the text that is there, so no part of the window draws one and nothing in the page changes: the hook `cover` is gone, a screen reader reads the text as it is, and a selection shows on the bar. New are the tooltip, a chart in its frame, what shows while the cover loads and when it cannot (check e). SETTINGS-REPORT-01: the answer with the facts holds no `app`, since the window knows whether it is the desktop app or a browser tab, and a list of harnesses that could not be read says so (`settings.about.health.failed`). SETTINGS-LICENCES-01 is built on the two reads the classic UI has.

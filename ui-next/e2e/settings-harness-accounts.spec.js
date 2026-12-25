@@ -206,3 +206,14 @@ test("HARNESS-KEY-01 b, c, HARNESS-KEPT-01, LEDGER-HARN-10 and LEDGER-HARN-15: a
     },{options,settings:{harnessesOff:["antigravity","claude","cursor","muse"]},npm:["grok","opencode"],programs:{"opencode --version":said("1.18.4")},scenario:{steps:[{say:"Checked."}]}});
   }finally{delete process.env.XAI_API_KEY}
 });
+
+test("HARNESS-SIGNIN-01, HARNESS-STATE-01 and LEDGER-HARN-16: Sign in is there where no account was found, and in the opened row where the harness does not say, but not for one that is slow or fails, nor for one behind an address of the person's own, and Grok Build reads signed in once it renewed its sign-in",async({page})=>{
+  await app(page,async({programs})=>{
+    await openHarnesses(page);const signIn=harness=>entry(page,harness).locator('[data-tb="harness.signIn"], [data-tb="harness.main"][data-tb-action="signIn"]');
+    await expect(row(page,"claude")).toHaveAttribute("data-tb-note","own-endpoint");await row(page,"claude").click();await expect(row(page,"claude")).toContainText("An address of your own");await expect(account(page,"claude")).toContainText("An address of your own");await expect(signIn("claude")).toHaveCount(0);await expect(hook(entry(page,"claude"),"harness.signOut")).toHaveCount(0);await expect(hook(entry(page,"claude"),"harness.otherAccount")).toHaveCount(0);
+    await expect(row(page,"cursor")).toHaveAttribute("data-tb-why","ended");await row(page,"cursor").click();await expect(main(page,"cursor")).toHaveText("Refresh");await expect(signIn("cursor")).toHaveCount(0);await expect(hook(entry(page,"cursor"),"harness.signIn.terminal")).toHaveCount(0);
+    await expect(row(page,"grok")).toHaveAttribute("data-tb-note","sign-in-unchecked");await expect(main(page,"grok")).toHaveCount(0);await row(page,"grok").click();await expect(hook(entry(page,"grok"),"harness.about")).toHaveText("Grok Build does not say whether it is signed in. The first message tells.");await expect(signIn("grok")).toHaveCount(1);await expect(signIn("grok")).toHaveText("Sign in");
+    // It says that nobody is signed in as it renews a sign-in that ran out, and knows better the moment after.
+    let times=0;programs.answers["grok models"]=()=>said(times++%2===0?"You are not logged in.\n":"You are logged in with grok.com.\n");await hook(page,"harness.refresh").click();await expect(account(page,"grok")).toContainText("Signed in",{timeout:20_000});await expect(row(page,"grok")).toHaveAttribute("data-tb-state","ready");expect(times).toBe(2);
+  },{npm:["claude","grok"],settings:{harnessesOff:["antigravity","muse","opencode"],agentRuntimeInstances:[{id:"claude-default",kind:"claude",displayName:"Claude Code",enabled:true,environment:{ANTHROPIC_BASE_URL:"https://router.example"}}]},before:async({programs})=>{programs.answers["cursor-agent --version"]={ok:false,code:1,error:null,stdout:"",stderr:"Error: Cannot find module"};programs.answers["grok models"]=said("grok-4.7\ngrok-4.5\n")}});
+});

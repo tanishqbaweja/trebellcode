@@ -2875,6 +2875,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const body=await readJsonBody(req),action=String(body.action||"login");
         // The new UI signs in and out inside the app, on this computer (harness-sign-in.mjs). Antigravity signs in once at a time, whichever UI asked.
         if(body.job===true||action==="logout"||action==="ways"){
+          // These servers run beside the programs of a real computer, for tests and the UI's own work, and sign in to nothing.
+          if(mock||offlineE2E)throw new Error("This server signs in to nothing.");
           if(antigravitySignIn&&agentRuntimes.instances().find(item=>item.id===body.instanceId)?.kind==="antigravity")throw new Error(ANTIGRAVITY_SIGNING_IN);
           const {status,value}=await answerSignIn(harnessSignIn,agentRuntimes,body);return json(res,status,value);
         }

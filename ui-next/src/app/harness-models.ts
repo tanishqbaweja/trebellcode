@@ -2,7 +2,7 @@ import { useEffect, useMemo } from "react";
 import { create, useStore } from "zustand";
 import { LOADING_MODELS, nativeModelsOf, type NativeModels } from "../composer/catalog";
 import type { ComposerRuntime } from "../composer/saved-picks";
-import { learnStatus, useStatus } from "../harness/status";
+import { learnStatus, useStatus, type HarnessStatus } from "../harness/status";
 import { setup } from "../socket/bootstrap";
 import { useTrebell } from "../store/store";
 
@@ -49,9 +49,13 @@ async function readHarnessModels(harness: ComposerRuntime, profile: string | nul
   })));
 }
 
+/** What takes a harness's models away: its account, its key or its program is not there. A harness that only does not answer now keeps the list it gave. */
+const GONE: readonly HarnessStatus["state"][] = ["signed-out", "no-key", "not-installed", "wrong-version"];
+const NO_LIST = { state: "failed", reason: null } as const;
+
 /**
  * The list for a composer that shows this harness and profile. A failed one is tried again once the app has checked its setup again, or once
- * the harness is ready.
+ * the harness is ready. One that was read counts for as long as the harness can use it (HARNESS-KEY-01 c).
  * profile: null for the harness's own, undefined while the thread's is not known yet, so no other profile is asked in its place.
  */
 export function useHarnessModels(harness: ComposerRuntime, profile: string | null | undefined): NativeModels {
@@ -61,7 +65,7 @@ export function useHarnessModels(harness: ComposerRuntime, profile: string | nul
   const change = useTrebell(state => state.modelChanges[harness] ?? 0);
   const wanted = harness !== "native" && profile !== undefined && refresh !== "checking";
   const models = useLists(state => state[keyOf(harness, profile)]?.models ?? LOADING_MODELS);
-  const works = useStatus(models.profile)?.state === "ready";
+  const status = useStatus(models.profile), works = status?.state === "ready", gone = status !== null && !status.available && GONE.includes(status.state);
   useEffect(() => { if (wanted) void readHarnessModels(harness, profile, change); }, [wanted, harness, profile, refresh, change, works]);
-  return useMemo(() => ({ ...models, provider }), [models, provider]);
+  return useMemo(() => ({ ...models, ...(gone && models.state.state === "ready" ? { state: NO_LIST } : {}), provider }), [models, provider, gone]);
 }

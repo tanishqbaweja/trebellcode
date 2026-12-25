@@ -145,7 +145,7 @@ export function SignInFailure({ error, harness, provider = null }: { readonly er
   const { words, said } = whyNotSignedIn(error, harness);
   return (
     <span data-tb="harness.failure" data-tb-code={error.code ?? undefined}>
-      {provider === null ? t("settings.signIn.failed", { name: harness }) : t("harnesses.provider.failed", { provider })} {words} {said && <span data-tb-data="">{said}</span>}
+      {provider === null ? t("settings.signIn.failed", { name: harness }) : t("harnesses.provider.failed", { provider: String(error.facts?.["name"] ?? provider) })} {words} {said && <span data-tb-data="">{said}</span>}
     </span>
   );
 }

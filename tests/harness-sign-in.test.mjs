@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { AgentRuntimeManager } from "../src/agent-runtime-manager.mjs";
 import { answerSignIn } from "../src/harness-sign-in.mjs";
 import { harnessStatus } from "../src/ui-protocol/harnesses.mjs";
 import { job as schema } from "../src/ui-protocol/jobs.mjs";
@@ -107,7 +108,7 @@ test("HARNESS-SIGNIN-01 d, g: OpenCode is connected to one provider at a time, b
   assert.deepEqual([page.target,key.state],[{harness:"opencode",profile:"opencode-default",provider:"github-copilot"},"waiting"]);assert.deepEqual(await w.needs(page),{open:DEVICE,paste:false,show:"WDJB-MJHT"});server.finish();
   for(const job of [page,key]){const end=await w.end(job);assert.equal(end.state,"done",JSON.stringify(end));assert.equal(end.result.providers.find(({id})=>id===job.target.provider).connected,true)}
   const code=await w.signIn("opencode",{provider:"anthropic",way:"0"});assert.equal((await w.needs(code)).paste,true);w.jobs.answer(code.id,"good-code");assert.equal((await w.end(code)).state,"done");
-  const refused=await w.end(await w.signIn("opencode",{provider:"acme",way:"key",key:"bad-made-up-key"}));assert.deepEqual([refused.state,refused.error],["failed",{code:"refused",message:"Rejected"}]);
+  const refused=await w.end(await w.signIn("opencode",{provider:"acme",way:"key",key:"bad-made-up-key"}));assert.deepEqual([refused.state,refused.error],["failed",{code:"refused",message:"Rejected",facts:{name:"Acme Cloud"}}]);
   assert.equal(w.used.some(([what])=>what==="stop"),false);assert.doesNotMatch(JSON.stringify([w.told,w.statuses]),/made-up-key|good-code/);
 });
 
@@ -145,4 +146,20 @@ test("HARNESS-SIGNIN-01 d: Disconnect takes away one provider of OpenCode's, and
   const w=await world(t,{here:{opencode:"1.18.4"},settings:{harnessesOff:["antigravity","muse","cursor"]},instances:[{id:"opencode-default",kind:"opencode",displayName:"OpenCode",enabled:true,serverUrl:server.url,environment:{}}]});await w.manager.checkAgain("opencode-default");const ask=body=>answerSignIn(w.account,w.manager,{action:"logout",instanceId:"opencode-default",...body});w.working=2;
   const {status,value}=await ask({provider:"openrouter"});assert.deepEqual([w.working,w.used[0]],[2,["close","opencode-default"]],"its threads go on");assert.deepEqual([status,value.stopped,value.providers.find(({id})=>id==="openrouter").connected],[200,0,false]);
   assert.deepEqual(await ask({provider:"opencode"}),{status:400,value:{error:"OpenCode still has OpenCode Zen from its own settings."}});assert.equal((await ask({})).status,400);
+});
+
+test("HARNESS-SIGNIN-01, P-188: the command for a terminal has the profile's own folder and program in it, in the shell of each system, and there is none for a harness that has no such command",()=>{
+  const on=(platform,home)=>new AgentRuntimeManager({state:{settings:()=>({})},env:{HOME:home,USERPROFILE:home,PATH:""},platform}),of=(kind,more={})=>({id:kind+"-x",kind,environment:{},...more});
+  const unix=on("linux","/home/ada"),windows=on("win32","C:\\Users\\ada");
+  assert.deepEqual(["codex","claude","cursor","grok","opencode","muse","antigravity"].map(kind=>unix.signInCommand(of(kind))),["codex login","claude auth login","cursor-agent login","grok login","opencode auth login","muse login",null]);
+  const folder=resolve("/work/it's mine/.codex");assert.equal(unix.signInCommand(of("codex",{homePath:folder})),`CODEX_HOME='${folder.replaceAll("'","'\\''")}' codex login`);assert.equal(windows.signInCommand(of("claude",{homePath:folder})),`$env:CLAUDE_CONFIG_DIR='${folder.replaceAll("'","''")}'; claude auth login`);
+  assert.equal(windows.signInCommand(of("grok",{binaryPath:"C:\\Tools\\grok next.exe"})),"& 'C:\\Tools\\grok next.exe' login");
+  for(const more of [{auth:"api-key"},{homePath:"~nobody-here/.codex"}])assert.equal(unix.signInCommand(of("codex",more)),null,JSON.stringify(more));assert.equal(unix.signInCommand(of("opencode",{serverUrl:"http://127.0.0.1:4096"})),null);
+});
+
+test("HARNESS-LIST-01, HARNESS-SIGNIN-01: the programs, checks and sign-ins of Settings are this computer's also while the classic UI works in another environment",slow,async t=>{
+  const w=await world(t),folder=join(w.root,"muse");await mkdir(folder,{recursive:true});const at=join(folder,process.platform==="win32"?"muse.cmd":"muse");await writeFile(at,"");w.env.MUSE_INSTALL_DIR=folder;
+  w.manager.environments={get:id=>id==="wsl-1"?{id,type:"wsl",name:"Ubuntu"}:null};w.settings.activeEnvironmentId="wsl-1";const muse={id:"muse-default",kind:"muse",environment:{}};
+  assert.deepEqual([w.manager.executable(muse),w.manager.programHere(muse)],["muse",at]);assert.equal(w.manager.authCommand(muse,{action:"login",environmentId:null}).command,at);
+  await w.manager.checkAgain("claude-default");assert.equal(w.status("claude").state,"signed-out");const job=await w.signIn("claude");await w.needs(job);w.jobs.cancel(job.id);assert.equal((await w.end(job)).state,"cancelled");
 });

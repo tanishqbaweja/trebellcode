@@ -46,10 +46,10 @@ export function createHarnessSignIn({jobs,runtimes,use,version="0.0.0",serverEnv
       if(await page){act.step("Waiting for the browser");await act.ask({opened:true})}
       await signing;
     },
-    async opencode(act,instance,{provider,way,key,fields}){
+    async opencode(act,instance,{provider,way,key,fields,about}){
       const server=await openCode(instance);
       try{
-        act.signal.throwIfAborted();await server.list();
+        act.signal.throwIfAborted();await server.list();about.name=server.named(provider)?.name;
         if(key!==null){act.step("Connecting");await server.key({provider,way,key,fields})}
         else await withinTime(act,async limited=>{
           act.step("Opening the page");const page=await server.page({provider,way,fields});
@@ -84,12 +84,12 @@ export function createHarnessSignIn({jobs,runtimes,use,version="0.0.0",serverEnv
     },
   };
   const wayOf=({kind},all)=>all[kind]??all.program;
-  /** Why a sign-in did not go through, for the window. hidden: what of it must not be told. */
-  function failed(error,hidden){
-    if(error instanceof JobFailure)return error;
-    const {trouble,said}=error??{};
-    if(trouble)return new JobFailure(said??"",{code:TROUBLES[trouble]??"refused",facts:trouble==="no-answer"?{minutes:5}:null});
-    return new JobFailure(signInSaid(error?.message??error,hidden)??"",{code:error?.codexSpawnFailed||error?.code==="ENOENT"?"cannot-start":"refused"});
+  /** Why a sign-in did not go through, for the window. hidden: what of it must not be told. about: what its words name. */
+  function failed(error,hidden,about){
+    const facts={...about,...(error?.trouble==="no-answer"?{minutes:5}:{}),...error?.facts},named=Object.values(facts).some(value=>value!==undefined)?{facts}:{};
+    if(error instanceof JobFailure)return new JobFailure(error.message,{code:error.code,...named});
+    if(error?.trouble)return new JobFailure(error.said??"",{code:TROUBLES[error.trouble]??"refused",...named});
+    return new JobFailure(signInSaid(error?.message??error,hidden)??"",{code:error?.codexSpawnFailed||error?.code==="ENOENT"?"cannot-start":"refused",...named});
   }
   // Whether the harness has an account now and starts with it is its own to say, once it was asked again.
   function judge(instance,said){
@@ -115,17 +115,17 @@ export function createHarnessSignIn({jobs,runtimes,use,version="0.0.0",serverEnv
     if(!ofProvider&&!agreed&&runtimes.workOf(instance)!=="signIn")askFirst(instance,profiles);
     return jobs.start({kind:"harness.signIn",target:{harness:kind,profile:id,...(ofProvider?{provider}:{})},step:`Starting ${nameOf(instance)}`,canCancel:true,together:[`harness:${kind}`],waiting:({target})=>`Waiting for ${runtimes.nameOf(target.harness)}`,
       begun:()=>{ended=runtimes.beginWork([instance],"signIn")},over:()=>ended(),run:async act=>{
-        const folder=runtimes.folderTrouble(instance);if(folder)throw new JobFailure(folder,{code:"no-folder"});
+        const folder=runtimes.folderTrouble(instance),about={};if(folder)throw new JobFailure(folder,{code:"no-folder"});
         try{
-          const came=await wayOf(instance,WAYS)(act,instance,{provider,way,key,fields,byCode});
+          const came=await wayOf(instance,WAYS)(act,instance,{provider,way,key,fields,byCode,about});
           act.stoppable(false);act.step("Checking the account");
           // The account before is no longer that of a thread: one that works on it now, where the person agreed, is stopped, and another goes to the new one next.
           await (agreed?use.stop:use.close)(profiles);await use.changed(profiles);await runtimes.askAfresh(profiles,id);
           if(!ofProvider)judge(instance,came?.said);
           return ofProvider?came:{};
         }catch(error){
-          if(act.signal.aborted)throw error;
-          await runtimes.askAfresh([instance],id);throw failed(error,[key]);
+          // It may have left the account it had before it failed. Nobody waits for that to be known.
+          void runtimes.askAfresh([instance],id).catch(()=>{});throw act.signal.aborted?error:failed(error,[key],about);
         }
       }});
   }
