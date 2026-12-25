@@ -1,7 +1,7 @@
 // What an error keeps and loses on its way into a report (docs/ui-spec/09-settings.md SETTINGS-REPORT-01).
 import test from "node:test";
 import assert from "node:assert/strict";
-import { addressesIn } from "../src/people-shapes.mjs";
+import { addressesIn, privateIn } from "../src/people-shapes.mjs";
 import { reportText } from "../src/report-text.mjs";
 
 const environment={},said=(text,names=[])=>reportText(text,{environment,names});
@@ -28,4 +28,15 @@ test("SETTINGS-PRIVATE-01: addresses of mail and network are found where they st
   assert.deepEqual(found("fe80::1ff:fe23:4567:890a%eth0, 2001:0db8:0000:0000:0000:ff00:0042:8329 and 00:1A:2b:3C:4d:5E"),[["network","fe80::1ff:fe23:4567:890a%eth0"],["network","2001:0db8:0000:0000:0000:ff00:0042:8329"],["network","00:1A:2b:3C:4d:5E"]]);
   assert.deepEqual(found("jürgen.müller+x@münchen.de"),[["mail","jürgen.müller+x@münchen.de"]]);
   for(const none of ["127.0.0.1","::1","0.0.0.0","at 14:02:33","10.0.26300.1742","1.2.3.4.5","999.1.1.1","user@host","std::vector","a::b","12:30"])assert.deepEqual(found(none),[],none);
+});
+
+test("SETTINGS-PRIVATE-01 a: what others should not read is found by its kind, and nothing else",()=>{
+  const found=(text,given)=>privateIn(text,given).map(({start,end,kind})=>[kind,text.slice(start,end)]);
+  assert.deepEqual(found("Write to ada@example.com or 10.0.0.5, it costs $12.40 (v1.2.3.4 runs)"),[["mail","ada@example.com"],["network","10.0.0.5"],["money","$12.40"]]);
+  assert.deepEqual(found("From 1.200,50 € and US$3 to £1.2M, USD 40, 15 EUR, ₹ 5,00,000 and -$2."),[["money","1.200,50 €"],["money","US$3"],["money","£1.2M"],["money","USD 40"],["money","15 EUR"],["money","₹ 5,00,000"],["money","$2"]]);
+  const key="sk-ant-api03-"+"abcdefghij0123456789".repeat(3);
+  assert.deepEqual(found(`export ANTHROPIC_KEY=${key} --token hunter2 password: s3cret Authorization: Bearer abc.def`),[["key",key],["key","hunter2"],["key","s3cret"],["key","abc.def"]]);
+  assert.deepEqual(found("postgres://ada:pw@db.example.com/x"),[["key","ada:pw"]]);
+  for(const [text,code] of [["awk '{print $1, $12}'",true],["12 files, 3.5 seconds, 100%",false],["Port 8080 in EURope, 5 USDollars",false],["a$b $x ${1}",true]])assert.deepEqual(found(text,{code}),[],text);
+  assert.deepEqual(found("It costs $5"),[["money","$5"]]);
 });

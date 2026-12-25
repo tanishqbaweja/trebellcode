@@ -1,5 +1,7 @@
-// What in a text belongs to a person and not to others: addresses of mail and network. The facts for a report leave them out
-// (src/report-text.mjs), and the window lays its bars over them (SETTINGS-PRIVATE-01), so nothing here needs Node.
+import { secretsIn } from "./people-secrets.mjs";
+
+// What in a text belongs to a person and not to others: addresses of mail and network, keys, and sums of money. The facts for a report leave
+// the addresses out (src/report-text.mjs), and the window lays its bars over all of them (SETTINGS-PRIVATE-01), so nothing here needs Node.
 
 /** This computer's own, which tell nothing of anybody. */
 const OWN=new Set(["127.0.0.1","0.0.0.0","::1","::"]);
@@ -19,5 +21,19 @@ export function addressesIn(text){
     for(const match of text.matchAll(pattern)){const start=match.index,end=start+match[0].length;if(!OWN.has(match[0])&&real(match)&&!found.some(each=>start<each.end&&end>each.start))found.push({start,end,kind})}
   };
   take("mail",MAIL);take("network",HARDWARE);take("network",FOUR,([,...parts])=>parts.every(part=>Number(part)<=255));take("network",SIX,([address])=>isSix(address));
+  return found.sort((left,right)=>left.start-right.start);
+}
+
+const SIGNS="$€£¥₹₩₽₺₫₪₱฿₴₦",CODES="USD|EUR|GBP|INR|JPY|CNY|AUD|CAD|CHF|SEK|NOK|DKK|PLN|CZK|HUF|RUB|TRY|BRL|MXN|ZAR|KRW|SGD|HKD|TWD|NZD|AED|SAR|ILS|THB|IDR|MYR|PHP|VND|UAH|NGN",AMOUNT="\\d(?:[\\d.,'\u2019]*\\d)?(?:\\s?(?:k|K|M|bn|B)(?![\\p{L}\\p{N}]))?";
+// A sign or a currency's letters before the number, or after it.
+const MONEY=new RegExp(`(?<![\\p{L}\\p{N}])(?:(?:US|CA|AU|HK|NZ|S|R)?[${SIGNS}]|(?:${CODES}))\\s?[-\u2212]?${AMOUNT}|(?<![\\p{L}\\p{N}.,])${AMOUNT}\\s?(?:[${SIGNS}]|(?:${CODES})(?![\\p{L}\\p{N}]))`,"gu");
+/** $1 and $12 in code stand for what a pattern found or a command was given. */
+const NO_SUM=/^\$\d{1,2}$/;
+
+/** Every piece of a text that others should not read, by where it stands: {start, end, kind: "key", "mail", "network" or "money"}. code: the text is code or a program's output. */
+export function privateIn(text,{code=false}={}){
+  const found=secretsIn(text).map(({start,end})=>({start,end,kind:"key"})),free=({start,end})=>!found.some(each=>start<each.end&&end>each.start);
+  for(const piece of addressesIn(text))if(free(piece))found.push(piece);
+  for(const match of text.matchAll(MONEY)){const piece={start:match.index,end:match.index+match[0].length,kind:"money"};if(!(code&&NO_SUM.test(match[0]))&&free(piece))found.push(piece)}
   return found.sort((left,right)=>left.start-right.start);
 }
