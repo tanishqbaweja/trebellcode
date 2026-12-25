@@ -23,7 +23,7 @@ async function app(page,run,{env={},files={}}={}){
   }finally{for(const end of closes.reverse())await end()}
 }
 
-test("CONNECT-SERVERS-01 a, b and f: a server added by its address is asked and works, its switch and each harness's are saved one by one, and the list asks nobody by itself",async({page})=>{
+test("CONNECT-SERVERS-01 a, b, f and g, LEDGER-SET-10: a server added by its address is asked and works, its switch and each harness's are saved one by one, the list asks nobody by itself, and a harness's name finds it",async({page})=>{
   await app(page,async({web,servers,posts})=>{
     const docs=await web();await open(page);await expect(hook(list(page),"settings.empty")).toHaveText("No servers yet. Add one, or bring in those your harnesses already use.");
     await add(page,docs.url);await expect(put(page)).toHaveAttribute("data-tb-kind","web");await expect(field(page,"name")).toHaveValue("127.0.0.1");await expect(field(page,"url")).toHaveValue(docs.url);await field(page,"name").fill("docs");await save(page).click();
@@ -36,6 +36,7 @@ test("CONNECT-SERVERS-01 a, b and f: a server added by its address is asked and 
     // Shown again, nobody is asked. Refresh in the row and over the section ask.
     const asked=docs.asked.length;await page.locator('[data-tb="settings.section"][data-tb-section="git"]').click();await page.locator('[data-tb="settings.section"][data-tb-section="connections"]').click();await expect(line(page,"docs")).toContainText("Works");await page.waitForTimeout(300);expect(docs.asked.length).toBe(asked);
     docs.on.tools=["one"];await hook(entry(page,"docs"),"connection.refresh").click();await expect(line(page,"docs")).toContainText("1 tool");docs.on.tools=["one","two"];await hook(page,"settings.refresh").click();await expect(line(page,"docs")).toContainText("2 tools");
+    for(const words of ["muse","docs"]){await hook(page,"settings.search").fill(words);await expect(hook(page,"settings.result").filter({hasText:"MCP servers"})).toHaveCount(1)}
   });
 });
 

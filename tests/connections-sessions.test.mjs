@@ -18,20 +18,23 @@ const LONG={timeout:90_000},SECRET="s3cret-files-value";
 /** A relay with one harness's stand-in, and the person's list beside it. */
 async function world(t,kind,options={}){
   let service=null;const connections={sessionEntries:()=>service.sessionEntries(),cover:text=>service.cover(text),learnedFrom:(...told)=>service.learnedFrom(...told)},w=await harnessWorld(t,kind,{relayOptions:{connections},...options});
-  const env={DOCS_LEVEL:"2",TREBELL_HOME:join(w.root,"home")};service=new Connections({state:w.state,env,secrets:new ConnectionSecrets({env}),ask:async()=>({state:"works",why:null,facts:{},said:null,tools:1})});return {...w,service};
+  const env={DOCS_LEVEL:"2",TREBELL_HOME:await mkdtemp(join(w.root,"kept-"))};let agentServers=[];service=new Connections({state:{settings:()=>({agentServers}),setServers:next=>{agentServers=next}},env,secrets:new ConnectionSecrets({env}),ask:async()=>({state:"works",why:null,facts:{},said:null,tools:1})});return {...w,service,kept:env.TREBELL_HOME};
 }
 const files={name:"files",kind:"program",command:"files-mcp",args:["--token=${FILES_TOKEN}"],variables:[{name:"FILES_TOKEN",from:"secret",value:SECRET},{name:"DOCS_LEVEL",from:"computer"},{name:"MODE",from:"value",value:"quick"}]};
 
-test("CONNECT-KEYS-01 a and b: Claude Code and Cursor start a server with its secret and this computer's variables, and go without one that lacks a variable",LONG,async t=>{
+test("CONNECT-KEYS-01 a and b, LEDGER-SET-5: Claude Code, Cursor and Muse Code start a server with its secret and this computer's variables, and go without one that lacks a variable",LONG,async t=>{
   const whole=[["FILES_TOKEN",SECRET],["DOCS_LEVEL","2"],["MODE","quick"]],lacks={name:"lacks",kind:"program",command:"lacks-mcp",variables:[{name:"NOT_THERE",from:"computer"}]};
-  for(const kind of ["claude","cursor"]){
+  for(const kind of ["claude","cursor","muse"]){
     const w=await world(t,kind),window=await w.open(asking([kind]));for(const server of [files,lacks])assert.equal((await w.service.change({action:"add",server})).status,200);
     const {turnId,threadId}=await w.send(window,w.draft("m-1",w.project));assert.equal((await w.ended(window,turnId)).status,"completed");
     if(kind==="claude")assert.deepEqual(w.stand.calls[0].log.findLast(([name])=>name==="setMcpServers")[1],{files:{type:"stdio",command:"files-mcp",args:["--token="+SECRET],env:Object.fromEntries(whole)}});
-    else assert.deepEqual((await w.stand.fx.log()).find(({method})=>method==="session/new").params.mcpServers,[{name:"files",command:"files-mcp",args:["--token="+SECRET],env:whole.map(([name,value])=>({name,value}))}]);
+    // Muse Code takes it as one its session can go without.
+    else if(kind==="muse"){
+      const starts=(await readFile(w.stand.muse.log,"utf8")).split(/\r?\n/).filter(Boolean).map(text=>JSON.parse(text).frame).filter(frame=>frame?.method==="session/start");
+      assert.deepEqual(starts.at(-1).params.config.mcpServers.files,{transport:"stdio",command:"files-mcp",args:["--token="+SECRET],env:Object.fromEntries(whole),mode:"optional"});
+    }else assert.deepEqual((await w.stand.fx.log()).find(({method})=>method==="session/new").params.mcpServers,[{name:"files",command:"files-mcp",args:["--token="+SECRET],env:whole.map(([name,value])=>({name,value}))}]);
     // Nothing of the thread, its window or what Trebell keeps holds the secret but the secrets' own file.
-    assert.doesNotMatch(JSON.stringify([w.store.get(threadId),window.frames,w.state.settings(),w.requests]),new RegExp(SECRET));const home=join(w.root,"home");
-    for(const name of await readdir(home))if(name!=="connection-secrets.json"&&!(name.startsWith("tmp")))assert.equal((await readFile(join(home,name)).catch(()=>Buffer.alloc(0))).includes(SECRET),false,name);
+    assert.doesNotMatch(JSON.stringify([w.store.get(threadId),window.frames,w.service.list(),w.requests]),new RegExp(SECRET));assert.deepEqual(await readdir(w.kept),["connection-secrets.json"]);
   }
 });
 

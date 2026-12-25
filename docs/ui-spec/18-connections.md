@@ -14,6 +14,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-25 (S3-18): CONNECT-SERVERS-01, CONNECT-SERVER-01 and CONNECT-KEYS-01 are built, with S3-40, S3-44 and what S3-42 knows of each server. What was settled on the way: the first list joins two entries of the classic UI only where their name and their variables are the same too, so that every harness is given what it was given. Turned off under the last harness it is on for, a server is off altogether, and turned on under one harness in the classic UI it comes back for that one alone. An answer names a variable of this computer with `set` and a secret with `saved`, and `keysUnreadable` says why no secret can be kept. `GET /api/connections/offers?refresh=1` asks one server and answers with it; what it offers comes with CONNECT-TOOLS-01. To come with their own items: "Counts in" (CONNECT-SCOPE-01), signing in (CONNECT-SIGNIN-01), `own` (CONNECT-OWN-01), and web services and every harness's sessions (CONNECT-REACH-01): until then a session gets what the classic UI's entries gave it.
 - 2026-12-25 (S3-1): CONNECT-GIT-01 and the setting of CONNECT-REVIEW-01 are built. "Written by {writer}" comes with PROVIDER-TEXTS-01, whose setting it leads to.
 - 2026-12-24 (S3-1): CONNECT-REVIEW-01: the server settles such threads by itself (WIRE-COEXIST-04), so the line for a server that does not, and its check, are gone.
 - First written for `spec-M3` (M3-spec).

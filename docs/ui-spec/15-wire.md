@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (S3-18): WIRE-CONNECT-01 is built for a server and for the list, with its schemas, and WIRE-HELLO-01's feature `connections` with it. A server goes whole, set-up and all, so a window needs no read after it. WIRE-COEXIST-02: `agentServers` changes by one server at a time, and the classic UI's card sends one entry at a time.
 - 2026-12-25 (S2-land): WIRE-SUBMIT-01: a message to a thread that names no model goes to the thread's own.
 - 2026-12-25 (S3-7): WIRE-USAGE-01: `cost` is built, on the frame and on the thread an answer opens, for windows with `phases` alone. A frame of its own says it where it changes with no word on the tokens, `trebell/thread/cost`: as a turn's record stands (Grok Build gives its tokens with its answer, and no usage frame), a price is saved, or records are cleared.
 - 2026-12-25 (S3-9): WIRE-HARNESS-01: a status names the slow action of its program (`work`) and Trebell Code's own copy of it (`copy`). WIRE-JOB-01: a job that one press started with others names its place among them (`batch`).
@@ -980,18 +981,25 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - No secret, sign-in, code, token or local address is in any of it.
   - `without` goes to every window with the feature, whatever thread it shows.
   - A window that did not take `connections` gets none of this.
-- **Example** (a list for now: with its schemas, S3-42, it moves into a block, which the wire test then checks):
-  - `← {"method":"trebell/connection/changed","params":{"server":{"id":"mcp-77a1","name":"docs","kind":"web","state":"works","why":null,"tools":12,"checkedAtMs":1766550004000}}}`
-  - `← {"method":"trebell/connection/changed","params":{"list":true}}`
-  - `← {"method":"trebell/connection/changed","params":{"host":{"id":"gitlab","state":"works","accounts":[{"id":"own","login":"ada","host":"gitlab.com","from":"program"}],"readAtMs":1766550004000}}}`
-  - `← {"method":"trebell/connection/changed","params":{"threadId":"th-41","without":[{"server":"docs","id":"mcp-77a1","why":"signed-out","facts":{},"own":null,"told":false}]}}`
+- **Example:**
+
+  ```
+  ← {"method":"trebell/connection/changed","params":{"server":{"id":"mcp-77a1","name":"docs","kind":"web","url":"https://mcp.example.com/mcp","headers":[{"name":"Authorization","value":"Bearer ${KEY}"}],"on":true,"for":{"cursor":false},"rest":true,"variables":[{"name":"KEY","from":"secret","saved":true}],"state":"works","why":null,"facts":{},"said":null,"tools":12,"checkedAtMs":1766550004000,"own":[]}}}
+  ← {"method":"trebell/connection/changed","params":{"server":{"id":"mcp-3f0c","name":"files","kind":"program","command":"npx","args":["-y","@example/files-mcp"],"folder":null,"on":true,"for":{},"rest":true,"variables":[{"name":"FILES_ROOT","from":"computer","set":false}],"state":"no-key","why":"not-set","facts":{"names":["FILES_ROOT"]},"said":null,"tools":null,"checkedAtMs":null,"own":[]}}}
+  ← {"method":"trebell/connection/changed","params":{"list":true}}
+  ```
+
+  To come, a code host (S3-50) and the servers a thread goes without (S3-41):
+
+  - `{"host":{"id":"gitlab","state":"works","accounts":[{"id":"own","login":"ada","host":"gitlab.com","from":"program"}],"readAtMs":1766550004000}}`
+  - `{"threadId":"th-41","without":[{"server":"docs","id":"mcp-77a1","why":"signed-out","facts":{},"own":null,"told":false}]}`
 
 - **Checks:**
   - a. Given two windows with `connections`, when one adds a server, then both get `{"list":true}` and then the server's state as its first answer comes.
   - b. Given a state pushed while a read sent before it is on its way, when that read lands with an older `checkedAtMs`, then the pushed one stays shown.
   - c. Given a thread whose turn starts without docs, then each window gets its `without` with `told` false, and with the next message sent without docs the same entry with `told` true.
   - d. Given a server entry changed in a classic window, then a window with `connections` gets `{"list":true}`; the classic window gets no frame of this method.
-- **Test hooks:** schema to come with S3-42: `connectionChanged`.
+- **Test hooks:** schemas `connectionChanged`, `connectionServer` (`src/ui-protocol/connections.mjs`); `tests/connections-server.test.mjs`.
 - **Sources:** CONNECT-SERVERS-01; CONNECT-SIGNIN-01; CONNECT-OWN-01; CONNECT-HOSTS-01; WIRE-HELLO-01; `src/window-hello.mjs:17-42`.
 
 ### WIRE-CODEX-01 Codex's threads in the timeline
