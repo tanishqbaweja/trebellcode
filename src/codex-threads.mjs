@@ -47,9 +47,9 @@ const plainly=error=>text(error?.message||error).replace(/\s+/g," ");
  * turn (src/codex-turn-notes.mjs).
  * send(method, params): a frame for every window that reads Codex threads; ask({threadId, turnId, method, params, permissionMode}):
  * {answer, cancel}, one request of the person, which waits for a window that can take it. touch(threadId): what the thread feed shows of it
- * changed; turnEnded(threadId, turn): its queue may go on.
+ * changed; turnEnded(threadId, turn): its queue may go on; cost(threadId): what the thread's turns came to, or null.
  */
-export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,loaded=()=>false,switchProfile=null,deleted=()=>{},project=()=>null,profile=()=>null,atHand=()=>false,documentTexts=null,state,notes,send,ask,touch=()=>{},turnEnded=()=>{},version="0.0.0",now=()=>Date.now(),log=()=>{},env=process.env,newId=randomUUID,idleMs=IDLE_MS,sweepMs=SWEEP_MS,busyWaitsMs=BUSY_WAITS_MS}){
+export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,loaded=()=>false,switchProfile=null,deleted=()=>{},project=()=>null,profile=()=>null,atHand=()=>false,documentTexts=null,state,notes,send,ask,touch=()=>{},turnEnded=()=>{},cost=()=>null,version="0.0.0",now=()=>Date.now(),log=()=>{},env=process.env,newId=randomUUID,idleMs=IDLE_MS,sweepMs=SWEEP_MS,busyWaitsMs=BUSY_WAITS_MS}){
   const follows=new Map(),starting=new Map(),taken=new Map(),initialize={
     clientInfo:{name:"trebell-code",title:"Trebell Code",version},
     capabilities:{experimentalApi:true,mcpServerOpenaiFormElicitation:true,extensions:{"openai/form":{},"openai/elicitation":{form:{}}}},
@@ -218,7 +218,8 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
       // What Codex will not say of this turn later is kept before a window hears it.
       if(method==="turn/started"){notes.keep(threadId,turnId,{model:params.turn.model,modelLabel:params.turn.modelLabel??null,permissionProfile:params.turn.permissionProfile});snapshot(threadId,{updatedAt:seconds(now())})}
       else if(method==="trebell/turn/plan")notes.keep(threadId,turnId,{plan:params.plan});
-      else if(method==="thread/tokenUsage/updated")follow.usage=params.tokenUsage;
+      // The turn's record had this usage before Codex's word came here, so what the thread came to holds it (S3-79).
+      else if(method==="thread/tokenUsage/updated"){follow.usage=params.tokenUsage;const came=cost(threadId);if(came)params.cost=came}
       else if(method==="item/completed"&&params.item.type==="notice")notes.keep(threadId,turnId,{notices:[...(notes.get(threadId,turnId)?.notices||[]).filter(notice=>notice.id!==params.item.id),{...params.item,after:follow.timeline.before(params.item.id)}].slice(-20)});
       // A message Codex never read is nowhere in its own thread.
       else if(method==="item/notSent")notes.keep(threadId,turnId,{unread:[...(notes.get(threadId,turnId)?.unread||[]).filter(item=>item.id!==params.itemId),{...follow.timeline.itemOf(params.itemId),after:follow.timeline.before(params.itemId)}]});
@@ -351,7 +352,7 @@ export function createCodexThreads({connect,read,runs=()=>false,ended=()=>null,l
     else await follows.get(threadId)?.ready?.catch(()=>{});
     // The person works with Codex: what its other apps did shows in the list too.
     refreshSoon(metaOf(threadId).runtimeInstanceId||profile());
-    const live=follows.get(threadId)?.timeline?.live();return {thread:{...record(threadId),historyMode:"paginated"},...(live?{liveTurn:live}:{})};
+    const live=follows.get(threadId)?.timeline?.live(),came=cost(threadId);return {thread:{...record(threadId),historyMode:"paginated",...(came?{cost:came}:{})},...(live?{liveTurn:live}:{})};
   }
   async function item(threadId,turnId,itemId){
     const live=follows.get(threadId)?.timeline?.read(turnId,itemId);if(live)return live;

@@ -20,11 +20,13 @@ import { ReadState } from "../read";
 import { useReads } from "../reads";
 import { savers, settingsValues } from "../values";
 import { ModelsLine, openLists } from "./List";
+import { Prices } from "./Prices";
+import { refreshPrices } from "./price-list";
 import { pickedProvider } from "./table";
 import body from "../SettingsBody.module.css";
 import styles from "./Models.module.css";
 
-// Trebell Native's provider, the key of each provider and the models it opens (PROVIDER-CHOOSE-01, PROVIDER-KEY-01, PROVIDER-MODELS-01).
+// Trebell Native's provider, the key of each provider and the models it opens (PROVIDER-CHOOSE-01, PROVIDER-KEY-01, PROVIDER-MODELS-01). Prices is a file of its own.
 
 // A pick is made by the providers' own route, whose answer brings the key's state and the models along.
 savers["modelProvider"] = value => pickProvider(String(value));
@@ -187,7 +189,7 @@ function OtherKey({ row }: { readonly row: ProviderRow }) {
   );
 }
 
-/** The section's own read: the providers with the state of their keys, and with Refresh the lists that show. */
+/** The section's own read: the providers with the state of their keys, and with Refresh the lists that show and the prices. */
 export function ModelsHead() {
   const read = useReads(providersRead);
   const provider = useStore(setup, state => state.provider);
@@ -198,6 +200,7 @@ export function ModelsHead() {
   }, [provider]);
   const refresh = (): void => {
     void providersRead.read();
+    void refreshPrices();
     // What shows is read again: how many models the picked one's key opens, and the lists that are open.
     if (read.failed === null) for (const each of new Set([...(provider === null ? [] : [provider]), ...openLists])) void readProviderModels(each, true);
   };
@@ -207,4 +210,5 @@ export function ModelsHead() {
 export const MODELS_PARTS: Readonly<Record<string, Parts>> = {
   "models.provider": { Pick: ProviderPick },
   "models.key": { Line: PickedUsedBy, Own: PickedKey, Below: UnderKey },
+  "models.prices": { Own: Prices },
 };

@@ -12,14 +12,14 @@ import { HarnessAbout } from "../harness/HarnessAbout";
 import { notReady, useStatus } from "../harness/status";
 import { countComposer } from "../perf";
 import { pressOnce } from "../press/press-once";
-import type { SubmitDraft, TokenUsage } from "../protocol/wire";
+import type { SubmitDraft, ThreadCost, TokenUsage } from "../protocol/wire";
 import { refusable } from "../requests/inbox";
 import { useTrebellStore, type TrebellStore } from "../store/store";
 import { t } from "../strings/strings";
 import { desktopPicker, droppedSources, fileSource, holdsFiles } from "./browser-files";
 import type { NativeModel, NativeModels } from "./catalog";
 import { accessChoice, modelChoice, speedChoice, thinkingChoice, withOwnLevels, type AccessLevel, type AccessLimits, type EffortLimits } from "./choices";
-import { contextReading, contextShown, contextTip } from "./context-meter";
+import { contextCosts, contextReading, contextShown, contextTip } from "./context-meter";
 import { EMPTY_DRAFT, type Draft, type DraftFile, type NoteLine } from "./drafts";
 import type { FileKind } from "./files";
 import { MAX_DRAFT_CHARS, MAX_NOTE_CHARS } from "./limits";
@@ -255,6 +255,7 @@ export function Composer(props: ComposerProps) {
   const compacting = useTrebellStore(store, state => composerCompacting(state, threadId));
   const asked = useTrebellStore(store, state => refusable(state, threadId));
   const usage = useTrebellStore(store, state => (threadId === null ? null : (state.usage.byThread[threadId]?.usage ?? null)));
+  const cost = useTrebellStore(store, state => (threadId === null ? null : (state.usage.costs?.[threadId] ?? null)));
   // A Stop pressed is the Stop of the turn that runs, or before the turn exists of the send on its way, which carries on to the turn
   // that send starts: it reads Stopping until that turn ends or that send has gone, and the next turn or send has a Stop of its own.
   const compaction = useTrebellStore(store, state => (props.relay?.stopsCompaction ? composerCompaction(state, threadId) : null));
@@ -678,7 +679,7 @@ export function Composer(props: ComposerProps) {
               </span>
             )}
             <span className={styles.end}>
-              <ContextMeter threadId={props.onCompact ? threadId : null} usage={usage} compacting={compacting} onCompact={editor.compact} />
+              <ContextMeter threadId={props.onCompact ? threadId : null} usage={usage} cost={cost} compacting={compacting} onCompact={editor.compact} />
               {refusing && <button type="button" className={styles.retry} data-tb="composer.deny" onClick={pressOnce(refuse)}>{t("composer.deny")}</button>}
               <SendButton
                 target={button.kind === "stop" ? stopKeys.at(-1) : button.kind === "continue" ? stoppedTurn ?? undefined : button.kind === "carryOut" ? plannedTurn ?? undefined : turnId ?? draftKey}
@@ -755,10 +756,10 @@ function Chips({ files, onRemove }: { readonly files: readonly DraftFile[]; read
 }
 
 /**
- * The context meter (COMPOSER-CONTEXT-01): the thread's reading as a share of the window, its tooltip the tokens and the turn's total,
- * and a press that compacts the thread, once, while no compaction runs. A new draft has no thread to read or compact.
+ * The context meter (COMPOSER-CONTEXT-01): the thread's reading as a share of the window, its tooltip the tokens, the turn's total and what
+ * both cost, and a press that compacts the thread, once, while no compaction runs. A new draft has no thread to read or compact.
  */
-function ContextMeter({ threadId, usage, compacting, onCompact }: { readonly threadId: string | null; readonly usage: TokenUsage | null; readonly compacting: boolean; readonly onCompact: (threadId: string) => void }) {
+function ContextMeter({ threadId, usage, cost, compacting, onCompact }: { readonly threadId: string | null; readonly usage: TokenUsage | null; readonly cost: ThreadCost | null; readonly compacting: boolean; readonly onCompact: (threadId: string) => void }) {
   const reading = contextReading(usage);
   const state = compacting ? "compacting" : reading ? "reading" : "empty";
   const parts = (
@@ -787,8 +788,9 @@ function ContextMeter({ threadId, usage, compacting, onCompact }: { readonly thr
       data-tb="composer.context"
       data-tb-state={state}
       data-tb-share={reading?.share ?? undefined}
+      data-tb-cost={cost?.turn.amount ?? ""}
       aria-disabled={compacting ? true : undefined}
-      title={reading ? `${contextTip(reading)}\n${compact}` : compact}
+      title={[...(reading ? [contextTip(reading)] : []), ...contextCosts(cost), compact].join("\n")}
       onClick={pressOnce(() => {
         if (!compacting) onCompact(threadId);
       })}

@@ -8,6 +8,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 **Changelog.**
 
+- 2026-12-25 (S3-7): WIRE-USAGE-01: `cost` is built, on the frame and on the thread an answer opens, for windows with `phases` alone. A frame of its own says it where it changes with no word on the tokens, `trebell/thread/cost`: as a turn's record stands (Grok Build gives its tokens with its answer, and no usage frame), a price is saved, or records are cleared.
 - 2026-12-25 (S3-1): WIRE-COEXIST-02: `POST /api/shortcuts` is built (S3-14), and no window sends the whole list of shortcuts any more. The stored look (`trebell-next:appearance`) holds what each mode shows over the look's own colours.
 - 2026-12-25 (S3-4): WIRE-HARNESS-01: Trebell Native's status is told as its provider, that one's key or the provider's last word on it changes, and a window that asked for such a change itself goes by the answer.
 - 2026-12-25 (S3-3): WIRE-JOB-01: built, with its schemas (`src/ui-protocol/jobs.mjs`).
@@ -126,7 +127,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `timeline` | Reads in the timeline shape | WIRE-SHAPE-01 | S1-6, S1-5 |
   | `streamIdentity` | Item ids and offsets on Trebell Native's reply deltas (a relay harness's reply text from M2, S2-2) and on every relay harness's reasoning and command output deltas (Native's reasoning comes with `segments`, with its offsets) | WIRE-STREAM-01, WIRE-STREAM-02 | S1-8 |
   | `segments` | `textSegment` items, each with its `item/started` before its first delta, and superseded marks, in place of the classic's draft and reset frames; Trebell Native's reasoning as `reasoning` items of its turn; a harness's notices as `notice` items, and its turn's plan and retries (`trebell/turn/plan`, `trebell/turn/retry`) | WIRE-SEGMENT-01 to WIRE-SEGMENT-03, WIRE-STREAM-02, WIRE-SHAPE-02, WIRE-PLAN-01, WIRE-RETRY-01 | S1-7a, S1-7b, S1-9, S2-6 |
-  | `phases` | `trebell/turn/phase`, the waits as phases, usage after each model call | WIRE-PHASE-01, WIRE-PHASE-02, WIRE-USAGE-01 | S1-7b |
+  | `phases` | `trebell/turn/phase`, the waits as phases, usage after each model call, what a thread came to (`trebell/thread/cost`) | WIRE-PHASE-01, WIRE-PHASE-02, WIRE-USAGE-01 | S1-7b |
   | `submit` | `trebell/turn/submit` and the submission events | WIRE-SUBMIT-01 to WIRE-SUBMIT-05 | S1-10a |
   | `threadFeed` | `trebell/threads/list`, `trebell/threads/changed`, `trebell/thread/seen` | WIRE-FEED-01 to WIRE-FEED-04 | S1-11 |
   | `itemRead` | `trebell/item/read` | WIRE-READ-01 | S1-8 |
@@ -814,24 +815,29 @@ In the examples, `→` marks a message from the window to the server and `←` o
 ### WIRE-USAGE-01 Usage after each model call
 
 - **Milestone:** M1.
-- **What is sent, and when:** with `phases` on, a Native turn sends its token usage after each model call, not only at its end, so the composer's context meter moves while the turn runs. The frame is today's `thread/tokenUsage/updated`. From M3 the frame has `cost` beside `tokenUsage`, and so has the answer that opens a thread: `{"turn":{"amount":0.42,"about":true},"thread":{"amount":3.1,"about":true,"noPrice":0}}` (S3-79, USAGE-COUNT-01). `tokenUsage.cost` stays what the harness named.
+- **What is sent, and when:** with `phases` on, a Native turn sends its token usage after each model call, not only at its end, so the composer's context meter moves while the turn runs. The frame is today's `thread/tokenUsage/updated`. From M3 the frame has `cost` beside `tokenUsage`, and so has the answer that opens a thread: `{"turn":{"amount":0.42,"about":true},"thread":{"amount":3.1,"about":true,"noPrice":0}}` (S3-79, USAGE-COUNT-01). `tokenUsage.cost` stays what the harness named. Where the cost changes with no word on the tokens, as a turn's record stands, a price is saved or records are cleared, `trebell/thread/cost` says it, with null once nothing of the thread is counted any more.
 - **States:** during the turn / at its end.
 - **Data:** the usage of each call (`native.model.completed`, `src/native-agent-loop.mjs:2297`); today Native reports usage only as its turn ends or fails (`src/native-agent-session.mjs:911`, `:923`); the frame's shape (`src/agent-relay.mjs:2146-2168`); S1-7b.
 - **Rules:**
   - Classic windows get usage at the turn's end only, as today.
   - `total` is the turn's usage so far, and `last` the latest call's prompt, which the meter reads.
   - The answer that opens a thread (`thread/resume`, `trebell/thread/view`) carries its newest reading as the thread's `tokenUsage`: that of a turn still running, else the one its last turn left. A classic window's is the one the last ended turn left, as today.
+  - A cost goes to windows with `phases` alone. It is worked out by the server, the same for a frame and for the answer that opens the thread, and a thread nothing was counted of has none.
+  - `trebell/thread/cost` is sent for a thread whose cost a window was told, or whose turn just ended, and only when it is another than the one told last.
 - **Example:**
 
   ```
-  ← {"method":"thread/tokenUsage/updated","params":{"threadId":"th-41","turnId":"tu-8","tokenUsage":{"total":{"totalTokens":18240,"inputTokens":16100,"cachedInputTokens":12000,"cacheWriteInputTokens":0,"outputTokens":1840,"reasoningOutputTokens":300},"last":{"totalTokens":9800,"inputTokens":9200,"cachedInputTokens":8000,"cacheWriteInputTokens":0,"outputTokens":600,"reasoningOutputTokens":0},"modelContextWindow":400000,"cost":null}}}
+  ← {"method":"thread/tokenUsage/updated","params":{"threadId":"th-41","turnId":"tu-8","tokenUsage":{"total":{"totalTokens":18240,"inputTokens":16100,"cachedInputTokens":12000,"cacheWriteInputTokens":0,"outputTokens":1840,"reasoningOutputTokens":300},"last":{"totalTokens":9800,"inputTokens":9200,"cachedInputTokens":8000,"cacheWriteInputTokens":0,"outputTokens":600,"reasoningOutputTokens":0},"modelContextWindow":400000,"cost":null},"cost":{"turn":{"amount":0.42,"about":true},"thread":{"amount":3.1,"about":true,"noPrice":0}}}}
+  ← {"method":"trebell/thread/cost","params":{"threadId":"th-41","cost":{"turn":{"amount":0.42,"about":true},"thread":{"amount":3.1,"about":true,"noPrice":2}}}}
+  ← {"method":"trebell/thread/cost","params":{"threadId":"th-41","cost":null}}
   ```
 
 - **Checks:**
   - a. Given a scripted Native turn of three model calls, then a timeline window gets three usage frames during the turn, their totals growing.
   - b. Given a classic window, then it gets usage once, at the turn's end.
   - c. Given a Claude Code turn still running after its second request, when a timeline window opens the thread, then the thread's `tokenUsage` is that request's, while a classic window reads none until the turn has ended.
-- **Test hooks:** schemas `tokenUsageUpdated` and `tokenUsage`; to come with S3-79: `threadCost`.
+  - d. Given a thread at $3.10 and a price of the person's own saved for its model, then a window with `phases` gets one `trebell/thread/cost` with what its turns come to now, and none when the same price is saved again.
+- **Test hooks:** schemas `tokenUsageUpdated`, `tokenUsage`, `threadCost` and `threadCostChanged`.
 - **Sources:** `src/native-agent-loop.mjs:2297`; `src/native-agent-session.mjs:911`, `:923`; `src/agent-relay.mjs:2146-2168`.
 
 ### WIRE-ACP-01 A turn of Cursor, Grok Build or Antigravity

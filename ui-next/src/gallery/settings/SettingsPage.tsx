@@ -14,6 +14,7 @@ import { settingsValues } from "../../settings/values";
 import { t } from "../../strings/strings";
 import styles from "../Gallery.module.css";
 import { SAMPLE_LIST, SAMPLE_STATES } from "./harness-samples";
+import { drawSamplePrices } from "./price-samples";
 import { drawSampleStorage, SAMPLE_JOBS, SAMPLE_KIND } from "./storage-samples";
 
 // The gallery's page of Settings: a sample setting for each kind of control and each way a row can stand (SETTINGS-ROW-01), then every
@@ -71,6 +72,7 @@ function drawSampleHarnesses(): void {
 export function SettingsGalleryPage() {
   useState(drawSampleHarnesses);
   useState(drawSampleStorage);
+  useState(drawSamplePrices);
   useEffect(() => {
     const landed = settingsValues.reading();
     void fetch("/api/settings").then(async response => { if (response.ok) landed(await response.json()); }, nothing);

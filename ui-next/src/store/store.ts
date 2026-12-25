@@ -1,5 +1,6 @@
 import { useStore } from "zustand";
 import { createStore } from "zustand/vanilla";
+import type { ThreadCost } from "../protocol/wire";
 import type { RequestCard } from "../requests/inbox";
 import { localStore, readJson, sessionStore, writeNextJson, nextKey } from "../storage/next-storage";
 import { clampSize, normalizeSizes, type LayoutSizes } from "../shell/sizes";
@@ -127,6 +128,8 @@ export interface SyncState {
 
 export interface UsageState {
   readonly byThread: Readonly<Record<string, UsageRecord>>;
+  /** What each thread's turns came to, for those of which anything was counted. */
+  readonly costs?: Readonly<Record<string, ThreadCost>>;
 }
 
 export interface SubmissionsState {

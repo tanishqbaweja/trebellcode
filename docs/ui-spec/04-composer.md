@@ -8,6 +8,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
 
 **Changelog.**
 
+- 2026-12-25 (S3-7): COMPOSER-CONTEXT-01: the tooltip's two lines on what the turn and the thread cost are built, with when they say nothing.
 - 2026-12-25 (S3-4): COMPOSER-MODEL-01: the thread's own provider and the lines of the others are built. A picker whose own provider has no model to offer still opens where another one has a key, and says why under the name of its own. A provider's line that failed has Retry under it (`composer.model.retry`), and a model of another provider names that one for the tests.
 - 2026-12-25 (S2-claude): COMPOSER-FOLLOW-01: a message sent into an OpenCode 2 turn no longer waits for its command either (check g). COMPOSER-SLASH-01: OpenCode 2's commands run, and so do commands kept in folders (check h). COMPOSER-ATTACH-01: a picture goes as what it is, whatever its name ends with (check f).
 - 2026-12-24 (S2-claude): COMPOSER-EFFORT-01: Claude Code's levels over a limit are off with whose limit it is (check e), None turns its thinking off (check f), and Ultracode is a switch (check g). COMPOSER-ACCESS-01: Auto says when the model has none (check f).
@@ -547,7 +548,8 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A thread opened again, or after a reload, shows its newest reading at once, that of a turn still running included (WIRE-USAGE-01).
   - A reading belongs to its thread: another thread's frames never move this thread's meter, and readings that came while the page was hidden show when it is visible again.
   - Compact sends one request however it is pressed (COMPONENT-PRESS-01).
-  - A cost the harness named has no "about", one below a cent reads "under $0.01", and a thread with a turn that has no price "This thread cost at least $3.10 so far" (M3).
+  - A cost the harness named has no "about", one below a cent reads "under $0.01", and a thread with a turn that has no price "This thread cost at least $3.10 so far" (M3). A cost of nothing says nothing, and neither does a thread below a cent beside a turn that has no price.
+  - A price that is saved or taken back in Settings, and records that are cleared, change both lines at once, with no reload (P-314). They stand there without a reading too, as for a harness that gives its tokens with its answer alone.
 - **Checks:**
   - a. Given a Native turn of three model calls reading 40k, 45k and 49.1k tokens against 272k, then after each the meter reads 15%, 17% and 18%, and its tooltip ends with the turn's total.
   - b. Given a reading for thread A, when the person opens thread B, then B's meter shows B's reading or none.

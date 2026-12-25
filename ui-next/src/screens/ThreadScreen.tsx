@@ -135,7 +135,7 @@ function NativeThread({ threadId, native }: { readonly threadId: string; readonl
   });
   const session = appComposerSession();
   const draftKey = threadDraftKey(threadId);
-  const { models, native: side } = useNativeComposer(session, draftKey, threadId);
+  const { models, native: side } = useNativeComposer(session, draftKey, threadId, true, native);
 
   const { send, stop, compact, carryOn } = threadActions(threadId, session, "native", sent => canSendNative(sent.picks.provider));
   // Retry, once the thread's read failed, reads the thread the window shows again. A thread whose harness is not known yet is not shown,

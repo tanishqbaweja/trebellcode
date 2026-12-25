@@ -9,7 +9,7 @@ import { acpApplyValue, acpConfigSelect, acpReadOnlyMode, acpSetupWithConfigOpti
 import { antigravityLevels, cursorEffortChange, cursorFastChange, cursorPickedChange, GROK_INITIALIZE_META } from "./acp-model-catalog.mjs";
 import { acpToolFrame, mergeAcpToolUpdate } from "./acp-tool-state.mjs";
 import { AcpTaskList } from "./acp-task-list.mjs";
-import { acpTokens, acpTurnTokens } from "./acp-usage.mjs";
+import { acpSplit, acpTokens, acpTurnParts, acpTurnTokens } from "./acp-usage.mjs";
 import { CursorLostBackendReply } from "./cursor-transport-failure.mjs";
 import { fileUriPath } from "./file-uri.mjs";
 import { acpApiKeyMethod } from "./harness-auth.mjs";
@@ -848,7 +848,7 @@ export class AcpAgentSession{
         if(failure&&result?.stopReason!=="cancelled")throw Object.assign(new Error(failure),{code:"CURSOR_TRANSPORT_FAILURE",dump:active.message||""});
         // The tokens the turn took, where the harness counts them (acp-usage.mjs), as every session gives them to the relay.
         const usage=acpTurnTokens(active.tokens,result);
-        return usage?{...result,raw:{...result.raw,usage}}:result;
+        return usage?{...result,raw:{...result.raw,usage,...acpTurnParts(active.tokens,result)}}:result;
       }catch(error){
         if(active.cancelled&&(this.dead||!this.client||this.client.closed))return {stopReason:"cancelled"};
         // A prompt that went silent fails with why (#silenced), not with the stopped connection's words.
@@ -1200,7 +1200,7 @@ export class AcpAgentSession{
     if(params?._meta?.isReplay===true)return;
     if(type==="notice")return void this.#note(update);
     // What one model call of the turn took. The turn adds them up, and no row shows them.
-    if(type==="token_usage"){const counted=acpTokens(update.usage);if(counted&&this.activePrompt)(this.activePrompt.tokens??=[]).push(counted);return void this.#heard()}
+    if(type==="token_usage"){const counted=acpTokens(update.usage);if(counted&&this.activePrompt)(this.activePrompt.tokens??=[]).push(acpSplit(update.usage)?counted:{...counted,split:false});return void this.#heard()}
     // A load replays the conversation; only session metadata passes while starting or loading.
     if((this.starting||this.loading)&&!METADATA_UPDATES.has(type))return;
     if(type==="config_option_update"&&Array.isArray(update.configOptions))this.sessionSetup=acpSetupWithConfigOptions(this.sessionSetup,update.configOptions);

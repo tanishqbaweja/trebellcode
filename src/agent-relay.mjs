@@ -27,6 +27,9 @@ import { MUSE_COMPACTION_STOPPED, MuseAgentSession } from "./muse-agent-session.
 import { NOT_APPROVED_TEXT } from "./muse-rows.mjs";
 import { NativeAgentSession, nativeCompactionMessage, nativeContextReading, nativeMessagesFromThread } from "./native-agent-session.mjs";
 import { addNativeUsage, nativeLoopPhase } from "./native-turn-phases.mjs";
+import { harnessBilling } from "./harness-auth.mjs";
+import { createThreadCosts } from "./thread-costs.mjs";
+import { partsOf, withRequest } from "./turn-cost.mjs";
 import { createNativeBuiltins, safeWorkspacePath } from "./native-builtins.mjs";
 import { LIVE_TOOL_OUTPUT_LIMIT, nativeRun, withoutNativeCommandOutput } from "./native-command-output.mjs";
 import { nativeProjectReadNeedsNoApproval, nativeReadTool } from "./native-read-approval.mjs";
@@ -502,7 +505,8 @@ function usageFromPromptResult(result,fallback=null,now=()=>Date.now()){
   const native=result?.raw?.usage;
   if(native&&(Object.prototype.hasOwnProperty.call(native,"inputTokens")||Object.prototype.hasOwnProperty.call(native,"outputTokens")||Object.prototype.hasOwnProperty.call(native,"totalTokens"))){
     const input=Number(native.inputTokens||0),output=Number(native.outputTokens||0),cached=Number(native.cachedInputTokens||0),cacheWrite=Number(native.cacheWriteInputTokens||0),reasoning=Number(native.reasoningOutputTokens||0);
-    return {usage:{totalTokens:Number(native.totalTokens)||(input+output+reasoning),inputTokens:input,cachedInputTokens:cached,cacheWriteInputTokens:cacheWrite,outputTokens:output,reasoningOutputTokens:reasoning},cost:null,at:now()};
+    // A harness that speaks the protocol names a cost in an update of its own, never with its answer's tokens.
+    return {usage:{totalTokens:Number(native.totalTokens)||(input+output+reasoning),inputTokens:input,cachedInputTokens:cached,cacheWriteInputTokens:cacheWrite,outputTokens:output,reasoningOutputTokens:reasoning},cost:fallback?.cost??null,at:now(),parts:result.raw.parts??null,split:result.raw.split!==false};
   }
   const claude=result?.raw?.usage;
   if(claude){
@@ -1905,6 +1909,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
           else if(event?.name==="native.model.retrying"&&event.data?.waitingForProvider===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeProviderBusyWaitMessage(MODEL_PROVIDERS[providerId]?.name,event.data)}},notToPhaseWindows);
           // So does a wait for a provider that limits requests: up to 6 waits of up to a minute each were silent.
           else if(event?.name==="native.model.retrying"&&event.data?.rateLimited===true&&activeTurnId)emit("error",{threadId:thread.id,turnId:activeTurnId,willRetry:true,error:{message:nativeRateLimitWaitMessage(event.data,providerId)}},notToPhaseWindows);
+          if(event?.name==="native.model.completed"&&event.data?.compaction===true)runtime.__compactionSpeed=nativeSpeed(event.data);
           nativeTurnWork(thread.id,activeTurnId,event,{providerId,session:runtime});
           // Native's loop takes in all that was sent into its turn at once.
           if(event?.name==="native.steering.applied")messageRead(thread.id);
@@ -1938,7 +1943,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       ...params,threadId:thread.id,serverName,_meta:{trebell_source:"claude",...(sessionGrant?{persist:["session"]}:{})},
     },thread.id,signal);
     const claudeSession=()=>{
-      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,onSent:id=>outside.sent(thread.id,id),capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),onElicitation:claudeElicitation,mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
+      const session=new ClaudeAgentSession({...common,command:runtimeManager.executable(instance),spawnProcess,launchGate:runtimeManager.harnessStart?()=>runtimeManager.harnessStart(instance.kind):null,onSent:id=>outside.sent(thread.id,id),capabilityScope:environmentId||"",autoCompactWindow:instance.autoCompactWindow||null,forkFromSessionId:thread.providerMeta?.claudeFork?.sourceSessionId||null,resumeSessionAt:thread.providerMeta?.claudeFork?.resumeSessionAt||null,persistedTurns:claudePersistedTurns(threadStore.get(thread.id)||thread),totals:state?.claudeTotals?.(thread.id)??null,onWakeTurn:promise=>startWakeTurn(thread.id,promise,context),onElicitation:claudeElicitation,mcpServers:claudeMcpServers,...(claudeSdk?{sdk:claudeSdk}:{})});
       if(!remoteIo)session.addThread(threadStore.get(thread.id)||thread,{home:documentHome});
       return session;
     };
@@ -1991,6 +1996,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(ended()){await runtime.close().catch(()=>{});throw restartedWhileStarting()}
     // A stale cold start must not publish its session or overwrite this thread's saved model.
     try{checkSelection?.()}catch(error){await runtime.close().catch(()=>{});throw error}
+    runtime.__billed=harnessBilling(instance,status.account);
     sessionHarnesses.set(runtime,harness);if(segmentedHarnesses.has(instance.kind))segmentedSessions.add(runtime);
     reportModels();sessionModelReports.set(runtime,reportModels);
     const discoveredMeta=threadMetadata(thread.id)?.providerMeta||{};
@@ -2178,7 +2184,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     atRest:(thread,sending)=>Boolean(thread)&&thread.status?.type!=="active"&&(sending||!waitingSends.has(thread.id)),
     letGo:async threadId=>{const session=sessions.get(threadId);return !(session instanceof ClaudeAgentSession)||session.letGo()},
     renamed:(threadId,name)=>emit("thread/name/updated",{threadId,name}),
-    added(threadId,turns){for(const turn of turns)emitSegment("turn/completed",segmentsFrame("turn/completed",{threadId,turn}));emit("thread/reverted",{threadId},()=>null)},
+    // What the turns made there took is in Claude Code's totals of the conversation, and nobody knows how much of them (P-182).
+    added(threadId,turns){state?.keepClaudeTotals?.(threadId,null);for(const turn of turns)emitSegment("turn/completed",segmentsFrame("turn/completed",{threadId,turn}));emit("thread/reverted",{threadId},()=>null)},
   });
   // A thread opens, and its next message goes, once what was done to it outside is read. When that takes long it comes as it is read.
   const OUTSIDE_LOOK_MS=2_500,OUTSIDE_SEND_MS=10_000;
@@ -2220,6 +2227,18 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(turnPhases.get(id)?.turnId===turnId)turnPhases.delete(id);
     if(turnUsage.get(id)?.turnId===turnId)turnUsage.delete(id);
   }
+  // What each thread's turns came to, said beside their tokens to the windows that take phases (WIRE-USAGE-01), and by a frame of its own where
+  // it changes with no word on the tokens.
+  const threadCosts=typeof state?.threadParts==="function"?createThreadCosts({parts:id=>state.threadParts(id),version:()=>state.usageVersion,prices:()=>state.turnPrices(),
+    tell:(threadId,cost)=>emitFeature("phases","trebell/thread/cost",{threadId,cost})}):null;
+  // The cost once the turn that runs used so much, as its record will hold it (keepUse), or null while nothing was counted.
+  function costSoFar(threadId,turnId,use){
+    if(!threadCosts)return null;
+    const thread=threadMetadata(threadId);threadCosts.runs(threadId,turnId,{runtime:thread?.runtime,provider:agentProviderIdentity(thread),model:thread?.model||null,at:now(),cost:null,...use});
+    return threadCosts.of(threadId);
+  }
+  // The speed a model call of Native's ran at, as its provider reported it: fast, or null for any other.
+  const nativeSpeed=data=>[data.providerTelemetry?.serviceTier,data.usage?.speed].includes("fast")?"fast":null;
   // What a Native turn's loop reports, for the windows whose hello switched phases on: each model call and each wait before one is sent
   // again (nativeLoopPhase), the turn running its tools (working, as its first tool of the call starts) and its usage after each model
   // call. A compaction's call is no work of the turn's.
@@ -2229,18 +2248,21 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(name==="native.model.requested"||name==="native.model.retrying"){
       const phase=nativeLoopPhase(event,{now:now(),provider:providerId});if(phase)sendPhase(threadId,turnId,phase);
       if(name==="native.model.requested"&&data.compaction!==true){
-        const own=turnUsage.get(id)?.turnId===turnId?turnUsage.get(id):{turnId,total:null,reading:null};
+        const own=turnUsage.get(id)?.turnId===turnId?turnUsage.get(id):{turnId,total:null,reading:null,parts:null};
         turnUsage.set(id,{...own,gate:data.completionGate===true||data.abstractionRepairVerificationGate===true});
       }
     }else if(name==="native.tool.requested"){
       if(phaseOf(threadId,turnId)?.kind!=="working")sendPhase(threadId,turnId,{kind:"working",startedAtMs:now()});
     }else if(name==="native.model.completed"&&data.compaction!==true){
-      const own=turnUsage.get(id)?.turnId===turnId?turnUsage.get(id):{turnId,total:null,reading:null,gate:false},usage=data.usage;
+      const own=turnUsage.get(id)?.turnId===turnId?turnUsage.get(id):{turnId,total:null,reading:null,parts:null,gate:false},usage=data.usage;
       const counted=usage&&typeof usage==="object"&&Object.keys(usage).length>0;
-      const next={...own,total:addNativeUsage(own.total,usage),reading:counted&&!own.gate?nativeContextReading(usage).context:own.reading};turnUsage.set(id,next);
+      // What the turn used stays with its session too, for a record that is kept once the turn's phases have ended (a forced Stop).
+      const next={...own,total:addNativeUsage(own.total,usage),parts:counted?withRequest(own.parts,usage,nativeSpeed(data)):own.parts,reading:counted&&!own.gate?nativeContextReading(usage).context:own.reading};turnUsage.set(id,next);
+      if(session&&counted)session.__calls={turnId,total:next.total,parts:next.parts};
       // The update a turn's end sends (NativeAgentSession's usage_update), read the same way, so the last call's frame is the end's.
       const tokenUsage=tokenUsageOf({usage:{input_tokens:next.total.inputTokens,output_tokens:next.total.outputTokens,reasoning_tokens:next.total.reasoningOutputTokens,cache_read_input_tokens:next.total.cachedInputTokens,cache_write_input_tokens:next.total.cacheWriteInputTokens},used:next.total.totalTokens,size:session?.contextWindow||0,...(next.reading?{context:next.reading}:{})});
-      next.tokenUsage=tokenUsage;emitFeature("phases","thread/tokenUsage/updated",{threadId:id,turnId,tokenUsage});threadCompactions.read(id,tokenUsage);
+      const cost=counted?costSoFar(id,turnId,{usage:next.total,parts:next.parts}):threadCosts?.of(id)??null;
+      next.tokenUsage=tokenUsage;emitFeature("phases","thread/tokenUsage/updated",{threadId:id,turnId,tokenUsage,...(cost?{cost}:{})});threadCompactions.read(id,tokenUsage);
     }
   }
 
@@ -2435,20 +2457,34 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
   }
   // resend: what sends the turn once more when the harness turned out not to have the conversation (lostSessionResend);
   // that second send settles without one. generation: the relay's sessions the turn began in (a close or reset ends them).
+  // Keeps what a turn, or one model of it, used (USAGE-COUNT-01), under the harness, its profile and what that is billed by. part: what tells it
+  // from the other records of its thread, the turn's id for the turn's own.
+  function keepUse(thread,session,{part,...fields}){
+    const current=threadMetadata(thread.id)||thread,runtime=current.runtime||runtimeManager.activeRuntime(),identity=agentProviderIdentity(current),native=runtime==="native";
+    state?.recordUsage?.({...(part===fields.turnId?{}:{id:`${runtime}:${thread.id}:${part}`}),runtime,provider:identity,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,at:now(),billed:native?"use":session?.__billed??null,profile:native?null:identity,...fields});
+  }
+  // A compaction the person asked for between two turns, where the harness says what it took. It is no turn.
+  function keepCompactionUse(thread,session,rows){
+    const id=newId();for(const [index,row] of (rows??[]).entries())keepUse(thread,session,{kind:"compaction",turnId:`compaction:${id}`,part:`compaction:${id}${index?`:${row.model}`:""}`,model:row.model||(threadMetadata(thread.id)||thread).model||null,usage:row.usage,cost:row.cost});
+    if(rows?.length)threadCosts?.ended(thread.id);
+  }
   function settlePrompt({thread,turn,session,promptPromise,model=null,context=null,resend=null,generation=sessionGeneration}){
     // A turn is filed under the model that ran it where its result says (Claude Code's modelUsage: Plan mode with Haiku picked runs
     // Sonnet), else under the model the thread asked for. A Claude Code turn that says what it used of each model (usageByModel: its
     // subagents', its compaction's and its other calls' models beside the main loop's, which its result's own usage leaves out) gets a
     // record for each, the one it used most under the turn's own record, so each model's tokens and cost are on the Usage page. A turn
     // that failed is recorded from what its failure carries.
-    const persistUsage=(result,failure=null)=>{
-      const current=threadMetadata(thread.id)||thread,raw=result?.raw||failure?.raw||null;
-      const ran=turnModelFromUsage(session,raw?.modelUsage);
-      const record=fields=>state?.recordUsage?.({runtime:current.runtime||runtimeManager.activeRuntime(),provider:agentProviderIdentity(current),environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:turn.id,at:now(),...fields});
-      const rows=claudeTurnUsageRows(result?.usageByModel||failure?.usageByModel,raw?.total_cost_usd);
-      if(rows.length){const runtime=current.runtime||runtimeManager.activeRuntime();rows.forEach((row,index)=>record({...(index?{id:`${runtime}:${thread.id}:${turn.id}:${row.model}`}:{}),model:row.model,usage:row.usage,cost:row.cost}));return}
-      const usage=usageFromPromptResult(result,session.__usage,now);if(!usage)return;
-      record({model:ran||current.model||model||null,usage:usage.usage,cost:usage.cost,at:usage.at||now()});
+    // An OpenCode turn is its steps (takeTurnUse), its subagents' among them. What a forced Stop or the retry watch ended used counts as well.
+    // half: the turn goes on after a restart, whose record is another, so what it used until then is kept beside that.
+    const persistUsage=(...of)=>{keepTurnUse(...of);threadCosts?.ended(thread.id,turn.id)};
+    const keepTurnUse=(result,failure=null,{half=false}={})=>{
+      const current=threadMetadata(thread.id)||thread,raw=result?.raw||failure?.raw||null,own=turn.id+(half?`:until-${now()}`:"");
+      const ran=turnModelFromUsage(session,raw?.modelUsage),asked=current.model||model||null;
+      const rows=session.takeTurnUse?.()??result?.usageRows??failure?.usageRows??claudeTurnUsageRows(result?.usageByModel||failure?.usageByModel,raw?.total_cost_usd);
+      if(rows.length)return rows.forEach((row,index)=>keepUse(thread,session,{turnId:turn.id,part:own+(index?`:${row.model}`:""),model:row.model||asked,usage:row.usage,cost:row.cost}));
+      const calls=session.__calls?.turnId===turn.id?session.__calls:null,said=session.__usage?.turnId===turn.id?session.__usage:calls?{usage:calls.total,cost:null,at:now()}:null;
+      const usage=usageFromPromptResult(result,said,now);if(!usage)return;
+      keepUse(thread,session,{turnId:turn.id,part:own,model:ran||asked,usage:usage.usage,cost:usage.cost,at:usage.at||now(),parts:partsOf(calls?.parts??usage.parts,usage.usage),split:usage.split});
     };
     const persistModelTurns=value=>{
       if(thread.runtime!=="native")return;const count=Number(value);if(!Number.isFinite(count)||count<0)return;
@@ -2460,12 +2496,14 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // when restart continuation is on, as a crash leaves it, so the next start continues it (the thread store's reconcileRestart).
     // Ending it as its closed session ended it, stopped or failed, left continuation to follow a crash alone. A turn the person
     // stopped, and one that ended by itself as Trebell quit, end as they did.
-    const leftForRestart=cut=>{
+    const leftForRestart=(cut,result=null,failure=null)=>{
       if(!closing||!cut||stoppedTurns.get(session)===turn.id||!state?.settings?.().continueThreadsAfterRestart)return false;
       const stored=lastTurnOf(thread.id);if(stored?.id!==turn.id||stored.status!=="inProgress")return false;
       // Native closes each reasoning run in its provider call's finally, including on abort. A harness can still have
       // an open stretch here: close it before the restart record is written.
       endLiveReply(thread.id,turn.id);endSegments(session,thread.id,{turnId:turn.id});keepLiveTurn(thread.id,turn.id,session);
+      // What went on is counted anew by the next start. Only where each request was counted by itself is it sure that this part is not in that.
+      if(session instanceof NativeAgentSession||session.takeTurnUse)persistUsage(result,failure,{half:true});
       return true;
     };
     // A turn the retry watch stopped fails with why (stopStalledRetry), whatever its harness ended it with.
@@ -2483,8 +2521,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // ended before its prompt settled (Claude Code's own Stop can take longer than the wait before Force stop is offered) lost it
       // without a word, as did one the retry watch stopped.
       const notTaken=result?.stopReason==="cancelled"?result.notTaken:null;
-      if(forceEnded.delete(turn.id)){markNotTaken(thread,turn,notTaken);return}
-      if(leftForRestart(result?.stopReason==="cancelled")||endStalled(notTaken))return;
+      if(forceEnded.delete(turn.id)){persistUsage(result);markNotTaken(thread,turn,notTaken);return}
+      if(leftForRestart(result?.stopReason==="cancelled",result))return;
+      if(endStalled(notTaken)){persistUsage(result);return}
       endLiveReply(thread.id,turn.id);
       const early=result?.stopReason==="cancelled"?null:earlyStopFailure(result?.stopReason,runtimeHarnessLabel(thread.runtime));
       const status=result?.stopReason==="cancelled"?"cancelled":early?"failed":"completed";
@@ -2503,7 +2542,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       emit("turn/completed",{threadId:thread.id,turn:completed,...(result?.progressWake===true?{progressWake:true}:{})});emit("thread/status/changed",{threadId:thread.id,status:threadMetadata(thread.id)?.status||{type:"idle"}});
       if(status==="completed"&&(thread.runtime==="native"||relaySends(thread.runtime)))queueMicrotask(()=>void autoStartNextQueued(thread.id,context));
     }).catch(error=>{
-      if(forceEnded.delete(turn.id)||leftForRestart(true)||endStalled())return;
+      if(forceEnded.delete(turn.id)){persistUsage(null,error);return}
+      if(leftForRestart(true,null,error))return;
+      if(endStalled()){persistUsage(null,error);return}
       if(resend&&isHarnessSessionLost(error))return settlePrompt({thread,turn,session,promptPromise:resend(error),model,context,generation});
       endLiveReply(thread.id,turn.id);
       // Resolve Cursor's last diagnostic before closing a stretch. It can share a stretch with earlier commentary.
@@ -3159,15 +3200,21 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // usage: only a cost of its own that comes with them is. A Native session names itself (source): its last update can come as a
       // close takes it out of the list, and the turn it ends still records what its provider answered.
       const runtimeSession=source||sessions.get(threadId),own=update.carried?(update.cost?Object.fromEntries(Object.keys(snapshot).map(key=>[key,0])):null):snapshot;
-      if(runtimeSession&&own)runtimeSession.__usage={usage:own,cost:update.cost||null,at:now()};
+      // A harness that gives one number for what its context holds (used) does not say what of it was new, stored or written.
+      if(runtimeSession&&own)runtimeSession.__usage={turnId,usage:own,cost:update.cost||null,at:now(),split:Boolean(update.usage)};
       tokenReadings.set(threadId,tokenUsage);
-      emit("thread/tokenUsage/updated",{threadId,turnId,tokenUsage});threadCompactions.read(threadId,tokenUsage);
+      const use=own&&{usage:own,cost:update.cost||null,split:Boolean(update.usage),parts:partsOf(runtimeSession?.__calls?.turnId===turnId?runtimeSession.__calls.parts:update.parts,own)};
+      const cost=use&&turnId&&lastTurn.status==="inProgress"?costSoFar(threadId,turnId,use):threadCosts?.of(threadId)??null;
+      const said={threadId,turnId,tokenUsage},priced=cost?{method:"thread/tokenUsage/updated",params:{...said,cost}}:undefined;
+      emit("thread/tokenUsage/updated",said,hello=>hello.features.has("phases")?priced:undefined);threadCompactions.read(threadId,tokenUsage);
     }else if(type==="startup"){
       // What a harness that starts with the turn's message does meanwhile, and the MCP servers it says are still starting (WIRE-PHASE-01).
       const phase=phaseOf(threadId,turnId),same=phase?.kind==="working"&&(phase.startup??null)===(update.startup??null)&&String(phase.servers??"")===String(update.servers??"");
       if(turnId&&!same&&(phase||update.startup||update.servers?.length))sendPhase(threadId,turnId,{kind:"working",startedAtMs:now(),...(update.startup?{startup:update.startup}:{}),...(update.servers?.length?{servers:update.servers}:{})});
     }else if(type==="context_compaction"){
       compactionStep(threadId,turnId,update,source);
+    }else if(type==="compaction_usage"){
+      const compacted=threadMetadata(threadId);if(compacted)keepCompactionUse(compacted,source||sessions.get(threadId),update.rows);
     }else if(type==="turn_changes"){
       // The harness's own word on what the turn did to files, which can come after the turn's end. The turn keeps it.
       const changes=turnId?diffChanges(update.diff):null;
@@ -3178,6 +3225,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       // A new Claude Code conversation whose first start stalled opened again under an id of its own: the thread goes by that id, which
       // the next session of it resumes.
       if(update.sessionId)threadStore.update(threadId,{providerSessionId:String(update.sessionId)},{touch:false});
+    }else if(type==="claude_totals"){
+      state?.keepClaudeTotals?.(threadId,update.totals);
     }else if(type==="claude_fork_materialized"){
       const current=threadMetadata(threadId)?.providerMeta||{};const next={...current};delete next.claudeFork;delete next.claudeRewindBackup;
       threadStore.update(threadId,{providerMeta:next});
@@ -3315,6 +3364,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     // The thread keeps the reading of its last ended turn. One that runs has given a newer one (WIRE-USAGE-01).
     const reading=running&&timeline?turnUsage.get(String(thread.id))?.tokenUsage||tokenReadings.get(thread.id):null;
     if(reading)live.thread={...(live.thread||resumed.thread),tokenUsage:reading};
+    const cost=context?.hello?.features.has("phases")?threadCosts?.of(thread.id):null;if(cost)live.thread={...(live.thread||resumed.thread),cost};
     return {...resumed,...live,...(collaborationMode?.mode?{collaborationMode}:{}),...(liveText&&!readsSegments(context)?{trebellLiveReply:{turnId:turn.id,text:liveText}}:{}),...(liveTurn?{liveTurn}:{}),...(sending?{sending}:{})};
   }
   // internal: what only the server passes with a request it makes itself, never a window (the submit's, src/turn-submit.mjs): the
@@ -3436,7 +3486,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       let text=null;
       for(const context of socketContexts){if(!readsCodex(context))continue;const sent=windowFrame(context.hello,{method,params});if(sent)context.ws.send(text??=JSON.stringify(sent))}
     },
-    ask:askForCodex,touch:threadId=>threadFeed?.touch(threadId),
+    ask:askForCodex,touch:threadId=>threadFeed?.touch(threadId),cost:threadId=>threadCosts?.of(threadId)??null,
     turnEnded(threadId,turn){if(turn?.status==="completed")queueMicrotask(()=>void autoStartNextQueued(threadId,codexSenders.get(threadId)?.()??null))},
   });
   // A submitted message goes to its thread's own harness and profile, whichever harness the app has active. A classic start can fall back
@@ -3687,7 +3737,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(runtimeSession instanceof ClaudeAgentSession){closedSessions.add(runtimeSession);const deleted=runtimeSession.delete();cancelThreadRequests(params.threadId);await deleted.catch(()=>{})}else if(runtimeSession)await closeThreadSession(runtimeSession,params.threadId).catch(()=>{});
       for(const [id,entry] of queuedWindows)if(entry.threadId===params.threadId)queuedWindows.delete(id);
       for(const row of agentQueue(state,params.threadId))queueNotStarted.delete(row.id);
-      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);pictures.forget(params.threadId);outside.forget(params.threadId);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
+      sessions.delete(params.threadId);turnWindows.delete(String(params.threadId));settleToolWrites(params.threadId,{write:false});threadCompactions.forget(params.threadId);pictures.forget(params.threadId);outside.forget(params.threadId);threadCosts?.forget(params.threadId);state?.keepClaudeTotals?.(params.threadId,null);threadStore.delete(params.threadId);if(state?.removeThreadMeta)state.removeThreadMeta(params.threadId);else state?.updateThreadMeta?.(params.threadId,{deletedAt:now(),archived:true});emit("thread/deleted",{threadId:params.threadId});if(onThreadDeleted)try{await onThreadDeleted(deletedThread)}catch{}return {ok:true}
     }
     if(method==="thread/section/move")return {thread:moveToSection(params)};
     if(method==="thread/settings/update"){
@@ -4293,7 +4343,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
         }catch(error){threadCompactions.failed(thread.id);throw error}finally{signal?.removeEventListener("abort",abandon);release()}
         const compaction=threadCompactions.native(thread.id,{id:`native-compact-${newId()}`,summary:result.summary,throughTurnId:throughTurn.id,retainedTurnIds:retainedTurns.map(item=>item.id),createdAt:now(),model:result.model||thread.model||null,provider:result.provider||thread.providerMeta?.modelProvider||null,sourceMessageCount:result.sourceMessageCount||0,retainedRecentMessageCount:result.retainedRecentMessageCount||0,continuityChars:result.continuityChars||0});
         const current=threadMetadata(thread.id)||thread;threadStore.update(thread.id,{providerMeta:{...(current.providerMeta||{}),nativeCompaction:compaction},...(signal?{tokenUsage:null}:{})});
-        if(result.usage)state?.recordUsage?.({id:`native:${thread.id}:compaction:${compaction.id}`,runtime:"native",provider:compaction.provider,model:compaction.model,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:`compaction:${compaction.id}`,usage:result.usage,at:compaction.createdAt});
+        if(result.usage)state?.recordUsage?.({id:`native:${thread.id}:compaction:${compaction.id}`,kind:"compaction",runtime:"native",provider:compaction.provider,model:compaction.model,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,turnId:`compaction:${compaction.id}`,usage:result.usage,billed:"use",parts:withRequest(null,result.usage,session.__compactionSpeed??null),at:compaction.createdAt});
+        threadCosts?.ended(thread.id);
         journal?.record?.({runtime:"native",provider:compaction.provider,environmentId:current.providerMeta?.environmentId??null,threadId:thread.id,category:"context",name:"native.compaction.completed",status:"completed",data:{compactionId:compaction.id,throughTurnId:compaction.throughTurnId,retainedTurnIds:compaction.retainedTurnIds,sourceMessageCount:compaction.sourceMessageCount,retainedRecentMessageCount:compaction.retainedRecentMessageCount,continuityChars:compaction.continuityChars,summaryChars:compaction.summary.length}});
         threadCompactions.tellNative(thread.id,compaction);return {ok:true,compaction};
       }
@@ -4320,7 +4371,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       if(byHandover&&!session.compactCommand)return internal.automatic?{ok:true,skipped:true}:compactFresh(session);
       const between=async holder=>{
         threadCompactions.begin(thread.id);
-        try{threadCompactions.done(thread.id,(await holder.compact())?.context)}catch(error){threadCompactions.failed(thread.id);throw error}
+        try{const done=await holder.compact();threadCompactions.done(thread.id,done?.context);keepCompactionUse(thread,holder,claudeTurnUsageRows(done?.usageByModel,done?.raw?.total_cost_usd))}catch(error){threadCompactions.failed(thread.id);throw error}
         return {ok:true};
       };
       if(session instanceof OpenCodeAgentSession||session instanceof ClaudeAgentSession)return between(session);
@@ -4637,7 +4688,9 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     await Promise.all(running.map(threadId=>request(null,"turn/interrupt",{threadId}).catch(error=>log("Could not stop a turn whose key was removed: "+(error?.message||error)))));
     return running.length;
   }
-  return {reset:closeSessions,closeRuntimeSessions,workingOn,stopNativeTurns,
+  return {reset:closeSessions,closeRuntimeSessions,
+    /** A price was saved, or usage records went: the windows are told what their threads came to where that is another now. */
+    costsChanged:()=>threadCosts?.changed(),workingOn,stopNativeTurns,
   // A frame of the server's own for the windows whose hello switched feature on.
   tell:emitFeature,
   // What the server does with a thread by itself asks these (src/automations.mjs). windows: whether a classic window is open on this socket, and one

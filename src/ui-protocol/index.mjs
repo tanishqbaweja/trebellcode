@@ -2,7 +2,7 @@ import { helloError, helloParams, helloResult } from "./hello.mjs";
 import { KNOWN_KIND_MESSAGE } from "./items.mjs";
 import { approvalParams, approvalResult, elicitationParams, elicitationResult, serverRequestResolved, toolCallParams, toolCallResult, userInputParams, userInputResult } from "./requests.mjs";
 import { initializedParams, initializeParams, initializeResult, notFoundError, rpcAnswer, rpcErrorBody, rpcNotification, rpcRequest } from "./rpc.mjs";
-import { agentMessageDelta, commandOutputDelta, forceStopParams, forceStopResult, itemCompleted, itemNotSent, itemReadParams, itemReadResult, itemStarted, reasoningTextDelta, threadStatusChanged, tokenUsageUpdated, toolProgress, turnCompleted, turnInterruptParams, turnInterruptResult, turnPhase, turnStarted } from "./stream.mjs";
+import { agentMessageDelta, commandOutputDelta, forceStopParams, forceStopResult, itemCompleted, itemNotSent, itemReadParams, itemReadResult, itemStarted, reasoningTextDelta, threadCostChanged, threadStatusChanged, tokenUsageUpdated, toolProgress, turnCompleted, turnInterruptParams, turnInterruptResult, turnPhase, turnStarted } from "./stream.mjs";
 import { cancelParams, cancelResult, queueChanged, submissionFailed, submissionPhase, submissionReadParams, submissionReadResult, submitParams, submitResult } from "./submit.mjs";
 import { itemsListParams, itemsListResult, resumeParams, resumeResult, threadCompacted, threadFeedbackParams, threadFeedbackResult, threadReadParams, threadReadResult, threadSettingsParams, threadSettingsResult, threadSettingsUpdated, threadViewParams, turnChangesUpdated, turnContinueParams, turnContinueResult, turnPlanUpdated, turnRetryUpdated, turnsListParams, turnsListResult } from "./timeline.mjs";
 import { harnessChanged } from "./harnesses.mjs";
@@ -26,6 +26,7 @@ export * from "./rpc.mjs";
 export * from "./stream.mjs";
 export * from "./submit.mjs";
 export * from "./timeline.mjs";
+export * from "./usage.mjs";
 
 // The window's requests: their params, their answer's result and, where the spec gives one, the error a read answers with.
 export const WINDOW_REQUESTS=Object.freeze({
@@ -66,6 +67,7 @@ export const SERVER_NOTIFICATIONS=Object.freeze({
   "thread/settings/updated":threadSettingsUpdated,
   "thread/queue/changed":queueChanged,
   "trebell/turn/phase":turnPhase,
+  "trebell/thread/cost":threadCostChanged,
   "trebell/turn/plan":turnPlanUpdated,
   "trebell/turn/retry":turnRetryUpdated,
   "trebell/turn/changes":turnChangesUpdated,

@@ -14,7 +14,7 @@ import { endProcessTree } from "./end-process-tree.mjs";
 import { harnessProfile } from "./harness-profile.mjs";
 import { harnessRows, harnessState } from "./harness-state.mjs";
 import { buildRuntimeEnvironment, isHarnessCredentialName, normalizeApprovedEnvironmentKeys, runtimeEnvironmentKeys, withPlacedHomeFolders } from "./runtime-environment.mjs";
-import { HARNESS_API_KEY, HARNESS_KEY_VARIABLES, HARNESS_SIGN_IN, harnessApiKeyProfileRefusal, harnessAuthMethod, harnessKeyEnvironment, harnessKeyMissingMessage, harnessRemoteKeyMessage, harnessTakesApiKey, normalizeHarnessAuthMethod } from "./harness-auth.mjs";
+import { HARNESS_API_KEY, HARNESS_KEY_VARIABLES, HARNESS_SIGN_IN, harnessApiKeyProfileRefusal, harnessBilling, harnessAuthMethod, harnessKeyEnvironment, harnessKeyMissingMessage, harnessRemoteKeyMessage, harnessTakesApiKey, normalizeHarnessAuthMethod } from "./harness-auth.mjs";
 import { MODEL_PROVIDERS, ProviderManager } from "./provider-manager.mjs";
 import { antigravityArgs, installedAntigravity, isAntigravityServer } from "./antigravity-program.mjs";
 import { installAntigravityRuntime, readAntigravityInstall } from "./antigravity-runtime-installer.mjs";
@@ -534,6 +534,11 @@ export class AgentRuntimeManager{
   providerKey(providerId){
     if(!this.#providers)this.#providers=new ProviderManager({env:this.env,fetchFn:this.fetchImpl});
     return this.#providers.keyFor(providerId);
+  }
+  /** What a profile's turns in a place are billed by (harnessBilling), by what its last check here said of its account. */
+  billedBy(instanceId,environmentId=null){
+    const instance=this.instances().find(({id})=>id===instanceId);
+    return instance?harnessBilling(instance,this.#here(environmentId)?this.#known.get(instance.id)?.value?.account??null:null):null;
   }
   // How a profile signs in (harness-auth.mjs): "api-key" only where the person set it, else "sign-in".
   authMethod(instance){return harnessAuthMethod(instance)}

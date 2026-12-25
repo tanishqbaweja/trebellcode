@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TokenUsage } from "../protocol/wire";
-import { contextReading, contextShown, contextTip } from "./context-meter";
+import { contextCosts, contextReading, contextShown, contextTip } from "./context-meter";
 import { enterAction, type EnterKey } from "./keys";
 import { LONG_PASTE_CHARS, MAX_DRAFT_CHARS } from "./limits";
 import { pasteRoute } from "./paste";
@@ -193,4 +193,14 @@ test("COMPOSER-CONTEXT-01: with no window known the meter reads the tokens alone
   assert.equal(contextReading(null), null);
   assert.equal(contextReading(usage(0, 272_000, 0)), null, "a call that read nothing is no reading");
   assert.equal(contextReading(usage(300_000, 272_000, 300_000))?.share, 100, "the share never reads past full");
+});
+
+test("COMPOSER-CONTEXT-01 e, USAGE-COUNT-01: the tooltip says what the turn and the thread cost, each only while it is known, about where prices tell it and at least where a turn has none", () => {
+  const cost = (turn: number | null, thread: number | null, { about = true, noPrice = 0 } = {}) => contextCosts({ turn: { amount: turn, about }, thread: { amount: thread, about, noPrice } });
+  assert.deepEqual(cost(0.42, 3.1), ["This turn cost about $0.42", "This thread cost about $3.10 so far"]);
+  assert.deepEqual(cost(0.5, 1234.5, { about: false }), ["This turn cost $0.50", "This thread cost $1,234.50 so far"]);
+  assert.deepEqual(cost(0.00114, 0.0023), ["This turn cost under $0.01", "This thread cost under $0.01 so far"]);
+  assert.deepEqual(cost(null, 3.1, { noPrice: 2 }), ["This thread cost at least $3.10 so far"]);
+  assert.deepEqual(cost(null, 0.004, { noPrice: 1 }), [], "less than a cent beside a turn nobody can price says nothing");
+  assert.deepEqual([cost(null, null), cost(0, 0), contextCosts(null)], [[], [], []], "a cost nobody knows, and none, is never said as $0.00");
 });

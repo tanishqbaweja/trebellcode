@@ -93,6 +93,13 @@ export const tokenUsage=z.object({
   cost:z.object({amount:z.number(),currency:z.string().min(1)}).nullable(),
 });
 
+/**
+ * What a thread's turns came to, in dollars (USAGE-COUNT-01): the running or last one, and all of them. about: worked out from prices. An amount is
+ * null when nobody can know it, and noPrice is how many of the turns have none.
+ */
+const cost=z.object({amount:z.number().nonnegative().nullable(),about:z.boolean()});
+export const threadCost=z.object({turn:cost,thread:cost.extend({noPrice:z.number().int().nonnegative()})});
+
 // A thread as the relay stores it. Reads that answer without its turns, and answers the spec shortens, leave fields out, so only its
 // id, harness (runtime) and status are always there.
 export const timelineThread=z.object({
@@ -115,6 +122,8 @@ export const timelineThread=z.object({
   section:z.object({id:z.string(),name:nullableString.optional()}).nullable().optional(),
   // Its newest reading, that of a turn still running included (WIRE-USAGE-01).
   tokenUsage:tokenUsage.nullable().optional(),
+  // What its turns came to, for a window that takes phases (S3-79).
+  cost:threadCost.optional(),
 });
 
 // What a Codex thread goes on with (WIRE-CODEX-03): the level and speed picked in it, null for the model's own, and what its record then

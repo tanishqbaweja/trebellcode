@@ -70,7 +70,7 @@ export class StorageCleanupService{
   #ruled(){
     const all=this.state.settings?.()??{},managed=(this.state.projects?.()||[]).filter(project=>project?.managedWorktree&&!project.managedWorktree.cleanedAt);
     const own=managed.map(project=>this.state.projectSettings?.(project.path,project.environmentId||null)?.effective?.worktreeCleanup);
-    return Object.values(this.settings()).some(days=>days!==null)||[all.worktreeCleanup,...own].some(policy=>policy?.mode==="custom"&&Object.values(policy.rules||{}).some(rule=>rule!==null&&rule!==false));
+    return Object.values(this.settings()).some(days=>days!==null)||(all.usageKeepDays??null)!==null||[all.worktreeCleanup,...own].some(policy=>policy?.mode==="custom"&&Object.values(policy.rules||{}).some(rule=>rule!==null&&rule!==false));
   }
   /** What of the thread database the figures say. stepsWait: the rule for old steps waits, because the database is still small. */
   async #kept(){const database=await this.database.held();return {database,usage:this.database.usage(),ruled:this.#ruled(),stepsWait:database.bytes<=STEPS_FROM_BYTES}}
@@ -128,6 +128,13 @@ export class StorageCleanupService{
     return {...result,enabled:true};
   }
 
+  // What each turn used and cost, once it is older than the time it is kept for (USAGE-HISTORY-01).
+  async #cleanUsage(now,signal){
+    const removed=await this.state.cleanUsage?.({now,signal})??0;
+    if(removed)this.log(`deleted ${removed} old usage record${removed===1?"":"s"}`);
+    return {removed};
+  }
+
   async sweep({now=Date.now(),reason=null,signal=null}={}){
     const settings=this.settings();
     const [worktrees,attachments]=await Promise.all([
@@ -136,13 +143,14 @@ export class StorageCleanupService{
     ]);
     const terminalHistory=this.#cleanTerminalHistory(settings.terminalHistoryAfterDays,now);
     const steps=await this.#cleanSteps(settings.stepsAfterDays??null,now,signal).catch(error=>({removed:0,threads:0,error:reasonOf(error)}));
-    return {at:now,settings,worktrees,attachments,terminalHistory,...(steps.removed||steps.error?{steps}:{})};
+    const usage=await this.#cleanUsage(now,signal).catch(error=>({removed:0,error:reasonOf(error)}));
+    return {at:now,settings,worktrees,attachments,terminalHistory,...(steps.removed||steps.error?{steps}:{}),...(usage.removed||usage.error?{usage}:{})};
   }
   /** The same as a job (storage.clean): what went of each kind, and what of it could not be cleaned, with why. */
   async clean({signal=null}={}){
-    const {worktrees,attachments,terminalHistory,steps={removed:0}}=await this.sweep({reason:"manual",signal});
-    const failed=[["worktrees",worktrees.error??worktrees.results?.find(result=>result?.error)?.error],["files",attachments.error],["steps",steps.error]].filter(([,reason])=>reason).map(([what,reason])=>({what,reason}));
-    return {files:attachments.removed,bytes:attachments.bytes,terminals:terminalHistory.removed,worktrees:worktrees.removed??0,steps:steps.removed,failed};
+    const {worktrees,attachments,terminalHistory,steps={removed:0},usage={removed:0}}=await this.sweep({reason:"manual",signal});
+    const failed=[["worktrees",worktrees.error??worktrees.results?.find(result=>result?.error)?.error],["files",attachments.error],["steps",steps.error],["usage",usage.error]].filter(([,reason])=>reason).map(([what,reason])=>({what,reason}));
+    return {files:attachments.removed,bytes:attachments.bytes,terminals:terminalHistory.removed,worktrees:worktrees.removed??0,steps:steps.removed,usage:usage.removed,failed};
   }
 }
 

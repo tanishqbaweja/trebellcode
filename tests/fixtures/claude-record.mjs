@@ -11,8 +11,11 @@ const linesOf=entries=>entries.map(entry=>JSON.stringify(entry)+"\n").join("");
 /** A command as Claude Code keeps it when it is typed. */
 export const typedCommand=(name,given="")=>`<command-name>/${name}</command-name>\n<command-message>${name}</command-message>\n<command-args>${given}</command-args>`;
 
-/** options: what a harness world is made with (harness-world.mjs); keep(world) starts the record. answer({message,at}): what a turn waits for. */
-export function claudeRecord({answer=async()=>{}}={}){
+/**
+ * options: what a harness world is made with (harness-world.mjs); keep(world) starts the record. answer({message,at}): what a turn waits for.
+ * result({at}): more of what a turn's result says, its totals for one.
+ */
+export function claudeRecord({answer=async()=>{},result=()=>({})}={}){
   const env={},heads=new Map(),reads=[];let world=null,answers=0;
   const fileOf=id=>join(env.CLAUDE_CONFIG_DIR,"projects",world.cwd.replace(/[^a-zA-Z0-9]/g,"-"),id+".jsonl");
   /** Adds messages to a conversation, each [type, content, more], from the time at on and a millisecond apart. Gives their ids. */
@@ -26,7 +29,7 @@ export function claudeRecord({answer=async()=>{}}={}){
   const turn=async({message,options,emit})=>{
     const at=++answers,uuid=randomUUID(),text=`Done ${at}.`;await answer({message,at});
     await write(options.sessionId??options.resume,[["user",message.message.content,{uuid:message.uuid}],["assistant",text,{uuid}]]);
-    emit({type:"assistant",uuid,parent_tool_use_id:null,message:{id:`msg-${at}`,model:"claude-test",content:[{type:"text",text}]}});emit(claudeResult(message));
+    emit({type:"assistant",uuid,parent_tool_use_id:null,message:{id:`msg-${at}`,model:"claude-test",content:[{type:"text",text}]}});emit(claudeResult(message,result({at})));
   };
   return {
     options:{env,turn},

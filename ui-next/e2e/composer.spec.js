@@ -754,6 +754,16 @@ test("COMPOSER-CONTEXT-01 b: a reading for one thread never moves another's mete
   await expect(hook(page,"composer.context")).toHaveAttribute("title","49.1k tokens in the last request, 60.0k in this turn so far\nCompact the thread's context");
 });
 
+test("COMPOSER-CONTEXT-01 e, USAGE-COUNT-01: the tooltip ends with what the turn and the thread cost while that is known, follows a price that changes, and has the tokens alone without one",async({page})=>{
+  await openPage(page);
+  const meter=hook(page,"composer.context"),tip=lines=>expect(meter).toHaveAttribute("title",["49.1k of 272k tokens in the last request, 60.0k in this turn so far",...lines,"Compact the thread's context"].join("\n"));
+  const reading={input:49_100,window:272_000,total:60_000},cost=(turn,thread,noPrice=0)=>({turn:{amount:turn,about:turn!==null},thread:{amount:thread,about:true,noPrice}});
+  await driver(page,"usage","th-forty",reading);await tip([]);await expect(meter).toHaveAttribute("data-tb-cost","");
+  await driver(page,"usage","th-forty",{...reading,cost:cost(.42,3.1)});await tip(["This turn cost about $0.42","This thread cost about $3.10 so far"]);await expect(meter).toHaveAttribute("data-tb-cost","0.42");
+  await driver(page,"cost","th-forty",cost(null,2.5,1));await tip(["This thread cost at least $2.50 so far"]);
+  await driver(page,"cost","th-forty",null);await tip([]);
+});
+
 test("COMPOSER-CONTEXT-01 c: a double click on the meter sends one thread/compact/start, and the compaction's divider shows",async({page})=>{
   await openPage(page);
   await driver(page,"usage","th-forty",{input:49_100,window:272_000,total:60_000});

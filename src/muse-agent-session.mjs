@@ -15,6 +15,7 @@ import { normalizePermissionMode } from "./permission-policy.mjs";
 import { answerOf } from "./refusal-note.mjs";
 import { runtimeInstructions } from "./runtime-instructions.mjs";
 import { SessionRefusalError } from "./session-refusal.mjs";
+import { withRequest } from "./turn-cost.mjs";
 
 // Muse Code sessions and turns over the Muse Session Protocol: a session is started or resumed on Trebell's
 // own host (muse-host.mjs), each prompt is a turn/start the turn's id is minted for, and Muse's item events come back as the
@@ -577,7 +578,7 @@ export class MuseAgentSession{
     let settle,fail,admit;
     const done=new Promise((resolve,reject)=>{settle=resolve;fail=reject});
     const admitted=new Promise(resolve=>{admit=resolve});
-    const turn={turnId,wake,successor:false,prompted:false,joined:new Set(),endedJoined:new Set(),usage:{steps:0,reported:false,input:0,output:0,cacheRead:0,cacheWrite:0,reasoning:0},joinedUsage:null,recorded:new Map(),rows:new Map(),labels:new Map(),followed:new Set(),
+    const turn={turnId,wake,successor:false,prompted:false,joined:new Set(),endedJoined:new Set(),usage:{steps:0,reported:false,input:0,output:0,cacheRead:0,cacheWrite:0,reasoning:0,parts:null},joinedUsage:null,recorded:new Map(),rows:new Map(),labels:new Map(),followed:new Set(),
       stopRequested:false,settled:false,items:new Map(),sent:new Map(),tools:new Set(),lastMessage:null,done,admitted,admit};
     turn.settle=value=>{if(turn.settled)return;turn.settled=true;this.#endTurn(turn,value?.stopReason==="cancelled"?"cancelled":"completed");settle(value)};
     turn.fail=error=>{if(turn.settled)return;turn.settled=true;this.#endTurn(turn,"failed");fail(error)};
@@ -604,7 +605,7 @@ export class MuseAgentSession{
   #rememberEnded(turnId){if(!turnId)return;this.endedTurns.add(turnId);if(this.endedTurns.size>MUSE_ENDED_TURNS_LIMIT)this.endedTurns.delete(this.endedTurns.values().next().value)}
   // What a turn's end gives the relay (raw): Muse's own params, with the turn's tokens in Trebell's shape (museTurnUsage) when Muse
   // reported any, never Muse's raw counters, which the relay would read as Trebell's.
-  #result(turn,params={}){const raw={...params};delete raw.usage;if(turn.usage.steps||turn.usage.reported)raw.usage=museTurnUsage(turn.usage);return raw}
+  #result(turn,params={}){const raw={...params};delete raw.usage;if(turn.usage.steps||turn.usage.reported)Object.assign(raw,{usage:museTurnUsage(turn.usage),parts:turn.usage.parts});return raw}
   // The work still running that ended turns left ends with the host, each row in the turn that started it.
   #settleObserved(reason){
     for(const [itemId,owner] of [...this.observed]){
@@ -973,6 +974,7 @@ export class MuseAgentSession{
     if(!counts||!Number.isInteger(params.promptTokens)||params.promptTokens<0)return this.#skipped("session/tokenUsage","it names no readable token counts");
     const usage=turn.usage;usage.steps++;usage.input+=params.promptTokens;
     for(const key of ["output","cacheRead","cacheWrite","reasoning"])usage[key]+=counts[key];
+    usage.parts=withRequest(usage.parts,museTurnUsage({...counts,input:params.promptTokens}));
     this.#emitUsage(turn);
   }
   // What Muse's context holds of the model's window (session/contextUsage), shown with the tokens of the turn running or last run.

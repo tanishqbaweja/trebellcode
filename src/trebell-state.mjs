@@ -8,13 +8,13 @@ import { normalizeMcpServers } from "./mcp-registry.mjs";
 import { redactSecretValue, withoutSecretEnvironment } from "./secret-redactor.mjs";
 import { normalizeRecipes } from "./recipes.mjs";
 import { normalizeProjectHooks } from "./project-hooks.mjs";
-import { CHECKPOINTS_KEPT,SqliteStateCollections,threadMetaCatalogProjection } from "./sqlite-state-collections.mjs";
+import { CHECKPOINTS_KEPT,SqliteStateCollections,threadMetaCatalogProjection,usagePartRows } from "./sqlite-state-collections.mjs";
 import { normalizeRuntimeReasoningEffort } from "./model-reasoning-effort.mjs";
 import { normalizeRuntimeModelServiceTier } from "./model-service-tier.mjs";
 import { editableModelOption, MODEL_OPTION_LIMIT, MODEL_OPTION_VALUE_LIMIT, normalizeModelOptionSettings } from "./model-options.mjs";
 import { harnessTurnOptions } from "./turn-start-params.mjs";
 import { DEFAULT_MODEL_PROVIDER, normalizeProviderId } from "./provider-manager.mjs";
-import { harnessList, keptSettings, keptThemes, NEW_SETTINGS, SettingNotSaved } from "./new-settings.mjs";
+import { harnessList, keptSettings, keptThemes, NEW_SETTINGS, SettingNotSaved, USAGE_KEPT_DAYS } from "./new-settings.mjs";
 import { toolsOff } from "./tool-switches.mjs";
 import { isRetiredProviderSelection, migrateLegacyProjectSettings, migrateLegacyProviderSettings, migrateLegacyQueueItems } from "./legacy-provider-migration.mjs";
 
@@ -74,6 +74,9 @@ const DEFAULT_STATE = Object.freeze({
 });
 
 function clone(value){ return JSON.parse(JSON.stringify(value)); }
+// How many usage records go at once as old ones are deleted.
+const USAGE_LOT=500;
+const NOTHING=Object.freeze([]);
 // How much stored thread-meta text the store keeps in memory: the most recently used 64 threads, at most 2 M characters in all.
 const THREAD_META_CACHE=Object.freeze({entries:64,chars:2*1024*1024});
 function parseThreadMeta(text){try{return JSON.parse(text||"null")}catch{return null}}
@@ -196,7 +199,7 @@ export class TrebellStateStore {
     this.env=env;
     this.path=join(trebellHome(env),"ui-state.json");
     mkdirSync(dirname(this.path),{recursive:true});
-    this.needsRewrite=false;
+    this.needsRewrite=false;this.usageVersion=0;
     this.state=this.#load();
     this.collections=null;
     try{
@@ -664,8 +667,13 @@ export class TrebellStateStore {
     const items=threadId?this.state.checkpoints.filter(c=>c.threadId===threadId):this.state.checkpoints;
     return clone(items);
   }
+  /**
+   * Keeps what a turn used, or one model of it (USAGE-COUNT-01). parts: its requests apart by the price they count at (withRequest), where the
+   * harness tells them. billed: use or plan, or null while that is not known. profile: the harness's profile it ran in. split: false where the
+   * harness gave one number for all its tokens. kind: compaction or text for what is no turn.
+   */
   recordUsage(entry={}){
-    const usage=entry.usage||{};const now=Number(entry.at)||Date.now();
+    this.usageVersion++;const usage=entry.usage||{};const now=Number(entry.at)||Date.now();
     const record={
       id:String(entry.id||`${entry.runtime||"unknown"}:${entry.threadId||"unknown"}:${entry.turnId||"unknown"}`),
       runtime:String(entry.runtime||"unknown"),provider:entry.provider?String(entry.provider):null,model:entry.model?String(entry.model):null,
@@ -676,13 +684,13 @@ export class TrebellStateStore {
         cacheWriteInputTokens:Number(usage.cacheWriteInputTokens||0)||0,outputTokens:Number(usage.outputTokens||0)||0,reasoningOutputTokens:Number(usage.reasoningOutputTokens||0)||0,
       },
       cost:entry.cost&&Number.isFinite(Number(entry.cost.amount))?{amount:Number(entry.cost.amount),currency:String(entry.cost.currency||"USD")}:null,
+      parts:Array.isArray(entry.parts)&&entry.parts.length?clone(entry.parts):null,billed:["use","plan"].includes(entry.billed)?entry.billed:null,
+      profile:entry.profile?String(entry.profile):null,split:entry.split!==false,...(entry.kind?{kind:String(entry.kind)}:{}),
     };
-    if(this.collections){
-      const previous=this.collections.usageRecord(record.id),stored=previous?{...previous,...record,model:record.model||previous.model,provider:record.provider||previous.provider,environmentId:record.environmentId??previous.environmentId??null}:record;
-      this.collections.putUsage(stored);return clone(record);
-    }
+    const over=previous=>previous?{...previous,...record,model:record.model||previous.model,provider:record.provider||previous.provider,environmentId:record.environmentId??previous.environmentId??null,billed:record.billed??previous.billed??null,profile:record.profile??previous.profile??null}:record;
+    if(this.collections){this.collections.putUsage(over(this.collections.usageRecord(record.id)));return clone(record)}
     const index=this.state.usageRecords.findIndex(item=>item.id===record.id);
-    if(index>=0)this.state.usageRecords[index]={...this.state.usageRecords[index],...record,model:record.model||this.state.usageRecords[index].model,provider:record.provider||this.state.usageRecords[index].provider,environmentId:record.environmentId??this.state.usageRecords[index].environmentId??null};
+    if(index>=0)this.state.usageRecords[index]=over(this.state.usageRecords[index]);
     else this.state.usageRecords.push(record);
     this.state.usageRecords=this.state.usageRecords.sort((a,b)=>(b.at||0)-(a.at||0)).slice(0,5000);this.#save();return clone(record);
   }
@@ -705,15 +713,65 @@ export class TrebellStateStore {
     // storedTurns: every turn Trebell holds, whatever the period and environments asked for; what Clear local history clears.
     return {days:horizon,total,models,runtimes,daily,environments,environmentIds:selected?[...selected]:null,records:clone(records),storedTurns:this.collections?this.collections.usageCount():this.state.usageRecords.length};
   }
+  /** The parts of a thread's records, a row for each (usagePartRows). usageVersion is another number once any record changed. */
+  threadParts(threadId){const id=String(threadId||"");return this.collections?this.collections.threadParts(id):this.state.usageRecords.filter(item=>item.threadId===id).flatMap(usagePartRows)}
+  /** What each model used since a moment (SqliteStateCollections.usedModels). */
+  usedModels(since){
+    if(this.collections)return this.collections.usedModels(since);
+    return this.state.usageRecords.filter(({at})=>at>=since).flatMap(usagePartRows).filter(({model})=>model!==null)
+      .map(row=>({...row,day:Math.floor(row.at/86_400_000),named:row.cost_usd===null?null:Number(row.cost_usd>0),cost:row.cost_usd,last:row.at,turns:Number(row.part===0&&row.kind==="turn")}));
+  }
+  /** What a cost hangs on beside the public prices: the person's models with their prices, and which count as another. The same objects until one changes. */
+  turnPrices(){const {customModels,modelsCountAs}=this.state.settings;return {own:Array.isArray(customModels)?customModels:NOTHING,countAs:Array.isArray(modelsCountAs)?modelsCountAs:NOTHING}}
   threadUsage(threadId,{since=0}={}){
-    const id=String(threadId||""),start=Math.max(0,Number(since)||0),records=this.collections?this.collections.usage({since:start,limit:5000,threadId:id}):this.state.usageRecords.filter(item=>item.threadId===id&&Number(item.at||0)>=start);
+    const id=String(threadId||""),start=Math.max(0,Number(since)||0),records=this.collections?this.collections.threadRecords(id,start):this.state.usageRecords.filter(item=>item.threadId===id&&Number(item.at||0)>=start);
     const total={totalTokens:0,inputTokens:0,cachedInputTokens:0,cacheWriteInputTokens:0,outputTokens:0,reasoningOutputTokens:0,costUsd:0,costKnown:0};
     const tokenKeys=["totalTokens","inputTokens","cachedInputTokens","cacheWriteInputTokens","outputTokens","reasoningOutputTokens"];
     for(const record of records)for(const key of tokenKeys)total[key]+=Number(record.usage?.[key]||0);
     for(const record of records)if(record.cost?.currency==="USD"&&Number.isFinite(Number(record.cost.amount))){total.costUsd+=Number(record.cost.amount);total.costKnown++}
     return {...total,turns:records.length,records:records.length};
   }
-  clearUsage(){if(this.collections)return this.collections.clearUsage();const count=this.state.usageRecords.length;this.state.usageRecords=[];this.#save();return count}
+  // Whether a thread has a goal that is not reached yet, whose count is made from the thread's records.
+  #goalCounts(threadId){const goal=this.threadMeta(threadId)?.goal;return Boolean(goal)&&goal.status!=="complete"}
+  /**
+   * Clears every usage record, of every time and place, and gives how many there were. Those of a thread whose goal is not reached yet leave every
+   * sum and list too, and go once the goal has ended, so that no goal gets its budget anew. Without SQLite they go with the others.
+   */
+  clearUsage(){
+    this.usageVersion++;
+    if(this.collections)return this.collections.clearUsage({spared:id=>this.#goalCounts(id)});
+    const count=this.state.usageRecords.length;this.state.usageRecords=[];this.state.usageClearedAtMs=Date.now();this.#save();return count;
+  }
+  /** When the records were last cleared, or null: chats from outside that are read again leave out what was written before. */
+  usageClearedAtMs(){return this.collections?this.collections.usageClearedAtMs():this.state.usageClearedAtMs??null}
+  /**
+   * The running totals Claude Code gave last for a thread's conversation (USAGE-COUNT-01), {sessionId, costUSD, models}, or null. A note of the
+   * server's own, which no window reads. Without SQLite there is none, and the next process counts as one of a chat that was brought in.
+   */
+  claudeTotals(threadId){try{return JSON.parse(this.collections?.note(`claudeTotals:${threadId}`)??"null")}catch{return null}}
+  keepClaudeTotals(threadId,totals){this.collections?.keepNote(`claudeTotals:${threadId}`,totals===null?null:JSON.stringify(totals))}
+  /** The moment before which records are too old for a number of days they are kept, or null for always. */
+  #usageFrom(days,now){return USAGE_KEPT_DAYS.includes(days)?now-days*86_400_000:null}
+  /** How many records are older than so many days. */
+  usageOlderThan(days,now=Date.now()){const from=this.#usageFrom(Number(days),now);return from===null?0:this.collections?this.collections.usageBefore(from):this.state.usageRecords.filter(item=>(item.at||0)<from).length}
+  /**
+   * Deletes what is older than the days the records are kept (usageKeepDays), some at a time, with a rest between for what a turn writes meanwhile,
+   * and lets go what was kept for goals that have ended. Gives how many records went. signal ends it early.
+   */
+  async cleanUsage({now=Date.now(),signal=null}={}){
+    const from=this.#usageFrom(this.state.settings.usageKeepDays,now);let removed=0;
+    if(this.collections){
+      if(from!==null)for(;;){
+        const took=this.collections.removeUsageBefore(from,{limit:USAGE_LOT,spared:id=>this.#goalCounts(id)});removed+=took;if(took)this.usageVersion++;
+        if(took<USAGE_LOT||signal?.aborted)break;await new Promise(resolve=>setTimeout(resolve,5));
+      }
+      this.collections.forgetEndedGoals(id=>this.#goalCounts(id));return removed;
+    }
+    if(from===null)return 0;
+    const kept=this.state.usageRecords.filter(item=>(item.at||0)>=from);removed=this.state.usageRecords.length-kept.length;
+    if(removed){this.usageVersion++;this.state.usageRecords=kept;this.#save()}
+    return removed;
+  }
   recordVerification(entry={}){
     const now=Number(entry.updatedAt)||Date.now(),environmentId=normalizeEnvironmentId(entry.environmentId),projectPath=entry.projectPath?String(entry.projectPath):null,threadId=entry.threadId?String(entry.threadId):null,turnId=entry.turnId?String(entry.turnId):null;
     const fallbackId=threadId&&turnId?`verification:${environmentId||"local"}:${threadId}:${turnId}`:randomUUID(),id=String(entry.id||fallbackId).slice(0,300),index=this.collections?-1:this.state.verificationRecords.findIndex(item=>item.id===id),previous=this.collections?this.collections.verificationRecord(id):(index>=0?this.state.verificationRecords[index]:null);

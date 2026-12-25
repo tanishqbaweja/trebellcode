@@ -13,8 +13,8 @@ import { asking, harnessWorld } from "./fixtures/harness-world.mjs";
 const slow={timeout:60_000},wait=(ms=0)=>new Promise(resolve=>setTimeout(resolve,ms));
 async function until(check,what){for(let tries=0;tries<400;tries++){const found=await check();if(found)return found;await wait(10)}assert.fail(`${what} did not come`)}
 const said=turn=>turn.items.filter(item=>["userMessage","agentMessage","textSegment"].includes(item.type)).map(item=>item.text??item.content[0].text);
-async function world(t,{answer,...options}={}){
-  const record=claudeRecord({answer}),world=await harnessWorld(t,"claude",{...record.options,...options});await record.keep(world);const window=await world.open(asking(["claude"]));
+async function world(t,{answer,result,...options}={}){
+  const record=claudeRecord({answer,result}),world=await harnessWorld(t,"claude",{...record.options,...options});await record.keep(world);const window=await world.open(asking(["claude"]));
   return Object.assign(world,{
     ...record,window,session:threadId=>world.store.get(threadId).providerSessionId,seen:threadId=>new ClaudeRecordMarks(world.store.path).of(threadId),
     say:async(id,target,patch)=>{const {threadId,turnId}=await world.send(window,world.draft(id,target,patch));await world.ended(window,turnId);return {threadId,turnId}},
@@ -48,6 +48,14 @@ test("WIRE-CLAUDE-02: messages sent in a terminal while a thread is open are in 
   assert.deepEqual([w.stand.calls.length,w.stand.calls[1].options.resume],[2,id]);
   const order=classic.frames.filter(frame=>["thread/reverted","turn/started"].includes(frame.method)).map(frame=>frame.params.turn?.id??frame.method);assert.deepEqual(order.slice(-2),["thread/reverted",turnId]);
   assert.equal(classic.frames.some(frame=>String(frame.params?.turn?.id).startsWith("outside-")),false);assert.deepEqual((await classic.request("thread/resume",{threadId})).thread.turns.map(said).length,3);
+});
+
+test("WIRE-CLAUDE-02, USAGE-COUNT-01 f, P-182: what a conversation used in a terminal counts for no turn here, also where Claude Code goes on with it at totals that hold it",slow,async t=>{
+  const totals=[[100,10,.02],[900_200,90_020,5.04],[900_300,90_030,5.06]],model="claude-opus-5-5";
+  const w=await world(t,{result:({at})=>{const [inputTokens,outputTokens,costUSD]=totals[at-1];return {total_cost_usd:costUSD,usage:{input_tokens:100,output_tokens:10},modelUsage:{[model]:{inputTokens,outputTokens,cacheReadInputTokens:0,cacheCreationInputTokens:0,costUSD}}}}});
+  const {threadId}=await w.say("m-1",w.project);assert.equal(w.state.claudeTotals(threadId).costUSD,.02);
+  await w.write(w.session(threadId),[["user","Said in a terminal"],["assistant","Heard there."]]);await w.say("m-2",{threadId});await w.say("m-3",{threadId});
+  assert.deepEqual(w.state.usage({days:1}).records.map(({usage,cost})=>[usage.totalTokens,cost&&Math.round(cost.amount*1000)]).reverse(),[[110,20],[110,null],[110,20]]);assert.equal(w.state.claudeTotals(threadId).costUSD,5.06);
 });
 
 test("WIRE-CLAUDE-02: a Claude Code that works in the background goes on, and what was said in a terminal comes once it is done",slow,async t=>{

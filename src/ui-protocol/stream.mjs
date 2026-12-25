@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { timelineItem } from "./items.mjs";
-import { threadStatus, timelineTurn, tokenUsage, turnPhaseValue, turnStatus } from "./timeline.mjs";
+import { threadCost, threadStatus, timelineTurn, tokenUsage, turnPhaseValue, turnStatus } from "./timeline.mjs";
 
 // The frames a turn streams to a timeline window and the read that catches an item up: item/started and item/completed, the deltas
 // that carry their item's id and offset (WIRE-STREAM-01, WIRE-STREAM-02), item/tool/progress, trebell/item/read (WIRE-READ-01), the
@@ -42,4 +42,6 @@ export const turnInterruptResult=z.object({ok:z.boolean(),unanswered:z.boolean()
 export const forceStopParams=z.object(turnFrame);
 export const forceStopResult=z.object({ok:z.boolean(),ended:z.boolean().optional()});
 
-export const tokenUsageUpdated=z.object({threadId:id,turnId:id.nullable().optional(),tokenUsage});
+export const tokenUsageUpdated=z.object({threadId:id,turnId:id.nullable().optional(),tokenUsage,cost:threadCost.optional()});
+/** What a thread's turns came to where that changed with no word on their tokens: a turn's record stands, a price was saved, records were cleared. */
+export const threadCostChanged=z.object({threadId:id,cost:threadCost.nullable()});

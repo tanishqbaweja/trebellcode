@@ -11,7 +11,7 @@ import { pageComposerSession, type ComposerSession } from "../../composer/sessio
 import { Conversation } from "../../conversation/Conversation";
 import { followShownThread } from "../../conversation/follow-shown-thread";
 import type { VirtualListHandle } from "../../list/VirtualList";
-import type { SubmitParams } from "../../protocol/wire";
+import type { SubmitParams, ThreadCost } from "../../protocol/wire";
 import { createTrebellStore, type TrebellStore } from "../../store/store";
 import { t } from "../../strings/strings";
 import { ThreadsServer, type Sent } from "../threads/threads-server";
@@ -170,7 +170,9 @@ export interface ComposerDriver {
   /** The Stops pressed, by the thread they stop (or the draft's key before its thread exists). */
   stops(): readonly string[];
   /** The usage of the thread's turn after a model call: the call's input, the model's window (null for none known) and the turn's total. */
-  usage(threadId: string, reading: { readonly input: number; readonly window: number | null; readonly total: number }): void;
+  usage(threadId: string, reading: { readonly input: number; readonly window: number | null; readonly total: number; readonly cost?: ThreadCost }): void;
+  /** What the thread came to, with no word on its tokens. */
+  cost(threadId: string, cost: ThreadCost | null): void;
   resetDraws(): void;
   draws(): ComposerDraws;
 }
@@ -293,7 +295,8 @@ export function ComposerGalleryPage() {
       finishTurn: threadId => server.finishTurn(threadId),
       stopping: threadId => server.stopping(threadId),
       stops: () => [...session.stops],
-      usage: (threadId, { input, window, total }) => server.usage(threadId, { total: counts(total), last: counts(input), modelContextWindow: window, cost: null }),
+      usage: (threadId, { input, window, total, cost }) => server.usage(threadId, { total: counts(total), last: counts(input), modelContextWindow: window, cost: null }, cost),
+      cost: (threadId, cost) => server.cost(threadId, cost),
       resetDraws: () => {
         session.draws.composer = 0;
         session.draws.rows = 0;

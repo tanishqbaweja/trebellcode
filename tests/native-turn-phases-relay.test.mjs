@@ -190,8 +190,8 @@ test("a window with phases gets the turn's usage after each of its three model c
   assert.ok(at(relay.next,frames[0])>calledAt[0]&&at(relay.next,frames[0])<calledAt[1]);
   assert.ok(at(relay.next,frames[1])>calledAt[1]&&at(relay.next,frames[1])<calledAt[2]);
   assert.ok(at(relay.next,frames[2])>calledAt[2]&&at(relay.next,frames[2])<at(relay.next,frames[3]));
-  // The turn's end is today's frame, the same for every window, and the last call's frame already said it.
-  assert.deepEqual(frames[3].params,ending.params);
+  // The turn's end is today's frame, the same for every window but for what the turn came to beside it, and the last call's frame already said it.
+  const {cost,...end}=frames[3].params;assert.deepEqual(end,ending.params);assert.deepEqual(cost,frames[2].params.cost);
   assert.deepEqual(during[2],ending.params.tokenUsage);
 });
 

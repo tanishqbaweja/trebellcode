@@ -281,6 +281,14 @@ function modelUsageGrowth(base,modelUsage){
   }
   return {totals,growth};
 }
+const tokensIn=totals=>Object.values(totals).reduce((sum,model)=>sum+MODEL_TOKENS.reduce((of,key)=>of+model[key],0),0);
+// What a turn's own requests took as the stream measured them, a row for each model that answered, with no cost: nobody named one.
+function measuredRows(requests,models){
+  const byModel=new Map();
+  for(const [key,usage] of requests){const model=models.get(key)??null;byModel.set(model,[...(byModel.get(model)??[]),usage])}
+  const rows=[...byModel].map(([model,all])=>{const sum=summedUsage(new Map(all.entries()));return {model,cost:null,usage:{totalTokens:usageTotal(sum),inputTokens:sum.input_tokens,cachedInputTokens:sum.cache_read_input_tokens,cacheWriteInputTokens:sum.cache_creation_input_tokens,outputTokens:sum.output_tokens,reasoningOutputTokens:0}}});
+  return rows.sort((a,b)=>b.usage.totalTokens-a.usage.totalTokens);
+}
 // A Claude Code turn's records for the Usage page from its use of each model (usageByModel): one a model, with its tokens and cost,
 // the model it used most (by cost, then tokens) first. turnCost: the turn's share of the process's total cost, which counts the same
 // calls; what the models' own costs leave of it (a model Claude Code has no price for) goes on the first record, so the turn's cost
@@ -755,7 +763,7 @@ const INVENTORY_MACHINE=1,INVENTORY_WORKSPACE=2,INVENTORY_LIVE=3;
 export class ClaudeAgentSession{
   // Each rewind's pending fork, mapped to the conversation it left (restored when Claude Code rejects the fork).
   #rewindOrigins;
-  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onElicitation=null,onWakeTurn=null,onSent=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses,endProcess=pid=>process.kill(pid),treeDelayMs=CLAUDE_TREE_DELAY_MS,launchGate=null}={}){
+  constructor({command="claude",cwd=process.cwd(),env=process.env,permissionMode:mode="supervised",onUpdate,onPermission,onQuestion,onElicitation=null,onWakeTurn=null,onSent=null,version="0.0.0",spawnProcess=null,capabilityScope="",autoCompactWindow=null,forkFromSessionId=null,resumeSessionAt=null,persistedTurns=null,totals=null,mcpServers={},sdk=null,capabilities=undefined,idleReleaseMs=CLAUDE_IDLE_RELEASE_MS,spawnChild=spawn,platform=process.platform,listProcesses=listWindowsProcesses,endProcess=pid=>process.kill(pid),treeDelayMs=CLAUDE_TREE_DELAY_MS,launchGate=null}={}){
     this.command=command;this.cwd=cwd;this.env=env;this.permissionMode=normalizePermissionMode(mode);this.onUpdate=onUpdate;this.onPermission=onPermission;this.onQuestion=onQuestion;this.onWakeTurn=onWakeTurn;this.onSent=onSent;this.version=version;this.spawnProcess=spawnProcess;
     // Who shows an MCP server's question to the person (#elicitation); without one, Claude Code declines every such question itself.
     // elicitationGrants: the questions the person allowed for the rest of this session, by server and words, for every process of it.
@@ -805,6 +813,8 @@ export class ClaudeAgentSession{
     // contextWindows: Claude Code's window for each model it ran (getContextUsage), asked once. meter: what the context meter last
     // showed (the total, its cost and the context, with the turns the total and the cost are of), and request the latest root
     // request's usage as its stream reports it.
+    // The running totals Claude Code gave last for the thread's conversation, {sessionId, costUSD, models}, kept with the thread (#startCount).
+    this.totals=totals;
     this.contextWindows=new Map();this.meter={usage:null,modelUsage:null,cost:null,context:null,turn:null,costTurn:null};this.request=null;
     this.sessionAllowRules=new Set();this.additionalDirectories=new Set();this.inventory={};this.inventoryRank=0;this.#rewindOrigins=new WeakMap();
     this.initializeResult={agentCapabilities:{loadSession:true,sessionCapabilities:{fork:{},resume:{},close:{}}},agentInfo:{name:"Claude Code"}};
@@ -1132,7 +1142,8 @@ export class ClaudeAgentSession{
    */
   async letGo(){
     if(this.opening||(this.turn&&!this.turn.settled)||this.live?.backgroundTasks.size)return false;
-    clearTimeout(this.idleTimer);await this.#closeLive();return true;
+    // What it took there is in its totals now, and nobody knows how much of them.
+    this.totals=null;clearTimeout(this.idleTimer);await this.#closeLive();return true;
   }
   async close(){
     if(this.closed)return;this.closed=true;clearTimeout(this.idleTimer);
@@ -1259,9 +1270,10 @@ export class ClaudeAgentSession{
     // failure: what ended the process's messages; stopped: Stop or close ended it. foregroundSubagents: the root turn's subagent calls
     // that wait on their subagent (no result yet); subagentMoves: the moves to the background steers asked for, by call. id: what the
     // turn keys of its background tasks' rows start with (#taskRow). costBase and modelBase: the process's running cost and per-model
-    // totals as its last result gave them (#usage).
+    // totals as its last result gave them (#usage). conversation: the one it goes on with, or null for one that begins with it (begins) or
+    // with a fork; counted: its first result came, which told where its totals begin (#startCount).
     // telling: the end of what it is being told (#tell).
-    const live={id:randomUUID(),query:runtime,input,key,telling:Promise.resolve(),fork,proc,resumed:!fork&&this.startedOnce?this.sessionId:null,closed:false,sawInit:false,toldModel:null,echoes:false,costBase:0,modelBase:{},backgroundTasks:new Map(),subagents:new Map(),foregroundCalls:new Set(),callMoves:new Map(),permissionMode:policy.permissionMode,openedPermissionMode:policy.permissionMode,failure:null,stopped:false,pump:null,workTree:new Map(),treeTimer:null,treeListing:null,treeListedAt:0};
+    const live={id:randomUUID(),query:runtime,input,key,telling:Promise.resolve(),fork,proc,resumed:!fork&&this.startedOnce?this.sessionId:null,closed:false,sawInit:false,toldModel:null,echoes:false,costBase:0,modelBase:{},begins:!fork&&!this.startedOnce,conversation:!fork&&this.startedOnce?this.sessionId:null,counted:false,backgroundTasks:new Map(),subagents:new Map(),foregroundCalls:new Set(),callMoves:new Map(),permissionMode:policy.permissionMode,openedPermissionMode:policy.permissionMode,failure:null,stopped:false,pump:null,workTree:new Map(),treeTimer:null,treeListing:null,treeListedAt:0};
     holder.live=live;this.live=live;
     live.pump=this.#pump(live);
     Promise.resolve(runtime.initializationResult?.()).then(init=>{
@@ -1413,8 +1425,8 @@ export class ClaudeAgentSession{
       id:randomUUID(),promptUuid,uuids:new Set(promptUuid?[promptUuid]:[]),live,wake,echoed:!promptUuid,cursor:null,steered:false,steers:[],cancelRequested:false,
       result:null,queryError:null,cost:0,emittedText:false,separator:false,stream:null,textBlocks:new Map(),thoughtMessages:new Set(),
       authFailure:false,rateLimited:false,apiErrorText:null,rejectedLimits:new Map(),blockedLimit:null,announcedLimits:new Set(),settled:false,promise,resolve,reject,
-      // requests: the usage of the turn's root requests, by message id.
-      requests:new Map(),
+      // requests: the usage of the turn's root requests, by message id, and the model that answered each.
+      requests:new Map(),requestModels:new Map(),
       // notices: the texts of Claude Code's notices the turn showed; compact: compact() asked for it; compactFailure: its compaction's
       // latest status, once one failed ({message}).
       notices:new Set(),compact:false,compactFailure:null,
@@ -1448,7 +1460,7 @@ export class ClaudeAgentSession{
     const ids={providerMessageId:turn.cursor||turn.promptUuid||null,userMessageId:turn.promptUuid||null};
     const raw=result?{...result,total_cost_usd:turn.cost}:null;
     // The turn's use of each model (#usage), which the relay records it by.
-    const used=turn.usageByModel?{usageByModel:turn.usageByModel}:{};
+    const used={...(turn.usageByModel?{usageByModel:turn.usageByModel}:{}),...(turn.usageRows?{usageRows:turn.usageRows}:{})};
     this.#scheduleIdle();
     // A fork or rewind whose process never started (its cursor or source was not found) is undone: a rewind returns to the
     // conversation it left, a fork of another thread starts its own conversation, and the error carries the fork so the relay
@@ -1777,7 +1789,7 @@ export class ClaudeAgentSession{
       this.#answeredBy(live,turn,event.message?.model);
       // The request's usage, which its message_delta then completes; one that comes without it is not measured.
       const usage=event.message?.usage;
-      this.request=usage&&typeof usage==="object"?{id:event.message?.id||null,usage:{...usage}}:null;
+      this.request=usage&&typeof usage==="object"?{id:event.message?.id||null,model:event.message?.model||null,usage:{...usage}}:null;
       if(this.request)this.#requestUsage(live,turn);
       return;
     }
@@ -1820,7 +1832,7 @@ export class ClaudeAgentSession{
     if(!usage||typeof usage!=="object"||body.model==="<synthetic>")return;
     const request=requestFromSnapshot(this.request,body.id||null,usage);
     if(!request)return;
-    this.request=request;this.#requestUsage(live,turn);
+    request.model??=body.model||null;this.request=request;this.#requestUsage(live,turn);
   }
   // One root request's usage as the context meter reads it: its prompt is the context, which usage without input never is (some proxies
   // send zeros), and its tokens join the turn's so far, the total until the turn's result gives it. A turn's first request ends the
@@ -1828,7 +1840,7 @@ export class ClaudeAgentSession{
   #requestUsage(live,turn){
     const request=this.request,usage=request?.usage;if(!usage||promptSize(usage)<=0)return;
     if(!turn.requests.size){this.meter.cost=null;this.meter.modelUsage=null}
-    request.key??=request.id||randomUUID();turn.requests.set(request.key,usage);
+    request.key??=request.id||randomUUID();turn.requests.set(request.key,usage);turn.requestModels.set(request.key,request.model||null);
     this.meter.usage=summedUsage(turn.requests);this.meter.context=contextReading(usage);this.meter.turn=turn;
     this.#emitMeter(live);
   }
@@ -1855,18 +1867,34 @@ export class ClaudeAgentSession{
   // use of that model (usageByModel), the parts of a steered turn, its subagents, its compaction and Claude Code's other calls among
   // it, which the main loop's usage leaves out.
   #usage(live,turn,result){
-    const total=Number(result?.total_cost_usd);
-    const cost=Number.isFinite(total)?Math.max(0,total-live.costBase):0;
+    const total=Number(result?.total_cost_usd),known=live.counted||this.#startCount(live,turn,result);
+    const cost=!known?null:Number.isFinite(total)?Math.max(0,total-live.costBase):0;
     if(Number.isFinite(total))live.costBase=total;
     if(turn)turn.cost=cost;
     const grown=modelUsageGrowth(live.modelBase,result?.modelUsage);
-    if(grown){live.modelBase=grown.totals;if(turn)turn.usageByModel=grown.growth}
+    if(grown){live.modelBase=grown.totals;if(turn&&known)turn.usageByModel=grown.growth}
+    if(turn&&!known)turn.usageRows=measuredRows(turn.requests,turn.requestModels);
+    if(Number.isFinite(total)||grown)this.#keepTotals({sessionId:this.sessionId,costUSD:live.costBase,models:live.modelBase});
     const used=usageTotal(result?.usage||{});
     if(!used&&!cost)return;
     if(used){this.meter.usage=result.usage;this.meter.modelUsage=result.modelUsage||null;this.meter.turn=turn}
     this.meter.cost=cost;this.meter.costTurn=turn;
     this.#emitMeter(live);
   }
+  // Where the running totals of a new process begin (USAGE-COUNT-01, P-182). Claude Code can open a conversation again at the totals it had, or
+  // at nothing, and says neither. The totals kept of it tell: with none of them lower, and grown by at least what the stream measured of this
+  // turn's own requests, they go on from there. Otherwise the process began at nothing. With none kept (a chat that was brought in, a fork, one
+  // that went on in a terminal) nobody knows what is behind this turn: false, and the turn counts its own requests alone.
+  #startCount(live,turn,result){
+    live.counted=true;if(live.begins)return true;
+    const kept=this.totals;if(!kept||kept.sessionId!==live.conversation)return false;
+    const totals=modelUsageGrowth({},result?.modelUsage)?.totals??null,total=Number(result?.total_cost_usd);
+    const lower=total<kept.costUSD-1e-9||Boolean(totals)&&Object.entries(kept.models).some(([model,before])=>MODEL_TOTALS.some(key=>(totals[model]?.[key]??0)<before[key]-1e-9));
+    if(!lower&&(!totals||tokensIn(totals)-tokensIn(kept.models)>=usageTotal(summedUsage(turn?.requests??new Map())))){live.costBase=kept.costUSD;live.modelBase=kept.models}
+    return true;
+  }
+  // The thread keeps them, for the process that goes on with the conversation one day.
+  #keepTotals(totals){this.totals=totals;this.#emit({sessionUpdate:"claude_totals",totals})}
   // The context meter: the latest turn's tokens and its result's cost as the total, and the latest root request's prompt (or what a
   // compaction kept) as the context, against the window Claude Code measures this model's context by. Until the live turn's first
   // request (or its own result with tokens) the tokens are an earlier turn's: they still show, but carried tells the relay they are not

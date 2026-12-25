@@ -41,6 +41,23 @@ export function normalizeHarnessAuthMethod(kind,value){
 export const OPENCODE_SERVER_KEY_MESSAGE="OpenCode at a server URL runs on that server's own sign-in: Trebell Code cannot hand it a key. Clear the profile's server URL to run OpenCode on an API key, or set it to Sign in.";
 export function harnessApiKeyProfileRefusal(instance){return instance?.kind==="opencode"&&String(instance?.serverUrl||"").trim()?OPENCODE_SERVER_KEY_MESSAGE:null}
 
+/**
+ * What the turns of a profile are billed by (docs/ui-spec/19-providers.md S3-65): use, on an API key or a cloud's service; plan, on the harness's own
+ * sign-in; or null while that is not known, and for one that can hold both at once (OpenCode's providers, a gateway of the person's own).
+ * account: what the harness said of its sign-in when it was checked last, or null.
+ */
+export function harnessBilling(instance,account=null){
+  if(harnessAuthMethod(instance)===HARNESS_API_KEY)return "use";
+  switch(instance?.kind){
+    case "codex":return {chatgpt:"plan",apiKey:"use",amazonBedrock:"use"}[account?.type]??null;
+    case "claude":
+      if((account?.apiProvider??"firstParty")!=="firstParty"||(account?.apiKeySource&&account.apiKeySource!=="none"))return "use";
+      return account?.subscriptionType||account?.authMethod==="claude.ai"?"plan":null;
+    case "cursor":case "grok":case "muse":case "antigravity":return "plan";
+    default:return null;
+  }
+}
+
 // The key method a harness on its API key signs in with as an ACP session of it starts, a chat's or Git text's: Grok's xai.api_key,
 // when its initialize lists it and its launch has XAI_API_KEY, so a login Grok cached itself (`grok login`) never stands in for the
 // key the person chose. Antigravity's key method is named in its home's settings (prepareAntigravityHome).
