@@ -34,9 +34,9 @@ test("PROVIDER-OWN-01 f: Remove takes a model the person added away with its pri
   assert.deepEqual(change([entry(whole),other],{action:"remove"}),[entry({inputPrice:1}),other]);assert.deepEqual(change([entry({name:"Luna"})],{action:"remove"},true),[]);assert.deepEqual(change([other],{action:"remove"}),[other]);
 });
 
-test("PROVIDER-OWN-01 g: one the classic UI saved counts as added while it has no price or while its harness is known not to list it",()=>{
-  const {added,...old}=entry();for(const [saved,listed,adds] of [[old,null,true],[old,false,true],[old,true,false],[{...old,inputPrice:1},null,false],[{...old,inputPrice:1},false,true],[{...old,added:true},null,true],[{...old,added:false},false,false]])assert.equal(addsModel(saved,listed),adds,JSON.stringify([saved,listed]));
-  assert.deepEqual(change([{...old,name:"Mine",inputPrice:1}],{action:"remove"},false),[]);assert.deepEqual(change([{...old,name:"Mine",inputPrice:1}],{action:"remove"},null),[entry({inputPrice:1})]);
+test("PROVIDER-OWN-01 g: one the classic UI saved counts as added while its harness is not known to list it",()=>{
+  const {added,...old}=entry();for(const [saved,listed,adds] of [[old,null,true],[old,false,true],[old,true,false],[{...old,inputPrice:1},null,true],[{...old,inputPrice:1},true,false],[{...old,inputPrice:1},false,true],[{...old,added:true},null,true],[{...old,added:false},false,false]])assert.equal(addsModel(saved,listed),adds,JSON.stringify([saved,listed]));
+  for(const listed of [false,null])assert.deepEqual(change([{...old,name:"Mine",inputPrice:1}],{action:"remove"},listed),[]);assert.deepEqual(change([{...old,name:"Mine",inputPrice:1}],{action:"remove"},true),[entry({inputPrice:1})]);
 });
 
 test("PROVIDER-OWN-01 c, LEDGER-NATIVE-8: an ID that is empty, or an OpenCode model without its provider, is refused at its field with nothing changed, also as a new ID, and one that is saved already is left alone",()=>{
