@@ -65,6 +65,7 @@ export const PROVIDERS_STRINGS = {
   "models.look.share": "{tokens} of all tokens, {cost} of all cost",
   "models.look.shareTokens": "{tokens} of all tokens",
   "models.look.shareSmall": "Under 1%",
+  "models.look.shareCostSmall": "{tokens} of all tokens, under 1% of all cost",
   "models.look.shareKnown": "Of the models whose cost is known.",
   "models.look.tokens": "Tokens",
   "models.look.cost": "Cost",

@@ -6,7 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
-- 2026-12-25 (S3-10): The strings of what was used, of the chart, the latest turns, the records and the closer look are used. `usage.left.classic` says of the first part of Usage that it is still the classic UI's, until it is built. `dialog.classicSettings` no longer names Usage. `composer.slash.usage` is the command that opens it. `models.countAs.done`, `.left`, `.failed` and `.noOther` say what came of counting a model as another.
+- 2026-12-25 (S3-10): The strings of what was used, of the chart, the latest turns, the records and the closer look are used. `usage.left.classic` says of the first part of Usage that it is still the classic UI's, until it is built. `dialog.classicSettings` no longer names Usage. `composer.slash.usage` is the command that opens it. `models.countAs.done`, `.left`, `.failed` and `.noOther` say what came of counting a model as another. `models.look.shareCostSmall` is for a small share within the sentence.
 - 2026-12-25 (S3-7): Prices: `models.prices.more`, under a search that finds more than it shows; `models.price.removed`, the toast with Undo; `models.price.oneNumber`, for a model no price can turn into a cost. Storage says how many usage records went (`settings.storage.now.usage`). The strings of Usage that are used so far are in a module of their own, `ui-next/src/strings/usage.ts`, which the string module takes in.
 - 2026-12-25 (S3-1): `settings.look.contrast.softerBy` and `settings.look.contrast.strongerBy`: the slider says at every step how far it stands from the middle, where its two ends alone had a word.
 - 2026-12-25 (S3-4): `settings.key.cannotTell`, for a saved key whose test could not be made, and two of the gallery's page of Settings. The strings of a harness's key are in `ui-next/src/strings/harnesses.ts` and those of Models in `ui-next/src/strings/providers.ts`.
@@ -2988,6 +2988,7 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `models.look.share` | {tokens} of all tokens, {cost} of all cost | The model's share of the whole; both are percentages |
 | `models.look.shareTokens` | {tokens} of all tokens | The same, when no cost is known |
 | `models.look.shareSmall` | Under 1% | A share that is smaller |
+| `models.look.shareCostSmall` | {tokens} of all tokens, under 1% of all cost | The model's share of the whole, where that of the cost is smaller |
 | `models.look.shareKnown` | Of the models whose cost is known. | After it, when some have none |
 | `models.look.tokens` | Tokens | The heading of the table's second column |
 | `models.look.cost` | Cost | The heading of its third |

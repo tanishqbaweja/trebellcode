@@ -561,6 +561,7 @@
   justify-items: start;
 }
 
+.look > div > small,
 .facts small {
   color: var(--text-3);
   font-size: var(--fs-small);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { UsageSums } from "../protocol/wire";
-import { costWords, figuresOf, joined, shareWords } from "./words";
+import { costWords, figuresOf, joined, sharesWords, shareWords } from "./words";
 
 const NONE = { newInput: 0, storing: 0, stored: 0, output: 0, whole: 0, thinking: 0 };
 const model = (name: string | null) => ({ harness: "native", provider: "hcnsec", id: name, name });
@@ -44,4 +44,6 @@ test("USAGE-SAVED-01, P-263: the line under stored input says what it saved, tha
 
 test("PROVIDER-LOOK-01: a share is a whole percentage, and a small one is not 0%", () => {
   assert.deepEqual([[38, 100], [1, 1000], [0, 10], [5, 0], [999, 1000]].map(([part, all]) => shareWords(part!, all!)), ["38%", "Under 1%", "0%", "0%", "100%"]);
+  const all = sums({ tokens: { ...NONE, newInput: 1000 }, cost: { amount: 100, about: true, onPlans: 0, onPlansAbout: false } }), of = (newInput: number, amount: number | null): string => sharesWords({ tokens: { ...NONE, newInput }, cost: { amount, about: true, tokens: newInput, kinds: null } }, all);
+  assert.deepEqual([of(380, 61), of(300, 0.4), of(4, 61), of(380, null)], ["38% of all tokens, 61% of all cost", "30% of all tokens, under 1% of all cost", "Under 1% of all tokens, 61% of all cost", "38% of all tokens"]);
 });

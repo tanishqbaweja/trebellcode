@@ -8,7 +8,7 @@ import { harnessWords } from "../sidebar/rows";
 import { t } from "../strings/strings";
 import { CountAs } from "./CountAs";
 import { modelKey, oneNumber, toPrice, type UsedModel } from "./used-model";
-import { allTokens, costWords, joined, modelWords, shareWords } from "./words";
+import { allTokens, costWords, joined, modelWords, sharesWords } from "./words";
 import controls from "../settings/SettingsBody.module.css";
 import styles from "./Usage.module.css";
 
@@ -28,14 +28,15 @@ export function Look({ row, sums, id }: { readonly row: UsedModel; readonly sums
   const { harness, tokens, cost, turns, noCost, onPlan, price } = row, all = allTokens(tokens), named = harnessWords(harness);
   // The four kinds stand apart only where the cost does too, or there is none. What came as one number is in the sum alone.
   const kinds = KIND.filter(kind => tokens[kind] > 0), state = cost.amount === null ? "no-price" : cost.kinds === null ? "sum" : "split";
-  const share = shareWords(all, allTokens(sums.tokens)), million = cost.amount !== null && cost.tokens > 0 ? (cost.amount / cost.tokens) * 1e6 : null;
-  const says = price === null || price.by === "harness" ? null : priceWords(price);
+  const million = cost.amount !== null && cost.tokens > 0 ? (cost.amount / cost.tokens) * 1e6 : null;
+  // Where the harness names the cost, or gave one number for all tokens, a price of the person's own would change nothing here.
+  const matters = !oneNumber(row) && !(price?.by === "harness" && cost.amount !== null), its = price === null || price.by === "harness" ? null : price, says = its && priceWords(its);
   return (
     <div id={id} className={styles.look} data-tb="models.look" data-tb-model={modelKey(row)} data-tb-state={state}>
-      <p>
-        {cost.amount === null ? t("models.look.shareTokens", { tokens: share }) : t("models.look.share", { tokens: share, cost: shareWords(cost.amount, sums.cost.amount ?? 0) })}
-        {cost.amount !== null && sums.models.some(each => each.cost.amount === null) && <>{" "}<span>{t("models.look.shareKnown")}</span></>}
-      </p>
+      <div>
+        <p data-tb="models.lookLine" data-tb-says="share">{sharesWords(row, sums)}</p>
+        {cost.amount !== null && sums.models.some(each => each.cost.amount === null) && <small>{t("models.look.shareKnown")}</small>}
+      </div>
       <table>
         <thead><tr><td /><th scope="col">{t("models.look.tokens")}</th><th scope="col">{t("models.look.cost")}</th></tr></thead>
         <tbody>
@@ -60,15 +61,17 @@ export function Look({ row, sums, id }: { readonly row: UsedModel; readonly sums
         {onPlan > 0 && <p data-tb="models.lookLine" data-tb-says="plan">{onPlan >= turns ? t("models.look.plan") : t("models.look.planSome", { count: onPlan })}</p>}
         {million !== null && <p data-tb="models.lookLine" data-tb-says="million">{t(cost.about ? "models.look.millionAbout" : "models.look.million", { amount: million > 0 && underCent(million) ? formatPrice(Number(million.toPrecision(2))) : formatCost(million) })}</p>}
         {turns > 0 && <p data-tb="models.lookLine" data-tb-says="turns">{t("models.look.turns", { count: turns, time: times.past(row.lastAtMs, sums.toMs) })}</p>}
-        <p data-tb="models.lookPrice" data-tb-by={price?.by ?? "none"}>
-          {price === null ? !oneNumber(row) && t("models.price.none") : price.by === "harness" ? t("models.price.byHarness", { harness: named }) : (
-            <>
-              {says !== null && <span>{says}</span>}{" "}
-              <small>{price.by === "yours" ? t("models.price.yours") : t("models.price.public", { provider: providerWords(price.maker ?? ""), date: times.date(Date.parse(`${sums.pricesAsOf}T00:00:00`), sums.toMs) })}</small>
-            </>
-          )}{" "}
-          {row.id !== null && !oneNumber(row) && price?.by !== "harness" && <button type="button" className={controls.link} data-tb="models.setPrice" onClick={pressOnce(() => toPrice(row, row.lastAtMs, sums.toMs))}>{t(price === null ? "models.price.set" : "models.price.change")}</button>}
-        </p>
+        {matters && (
+          <p data-tb="models.lookPrice" data-tb-by={its?.by ?? "none"}>
+            {its === null ? t("models.price.none") : (
+              <>
+                {says !== null && <span>{says}</span>}{" "}
+                <small>{its.by === "yours" ? t("models.price.yours") : t("models.price.public", { provider: providerWords(its.maker ?? ""), date: times.date(Date.parse(`${sums.pricesAsOf}T00:00:00`), sums.toMs) })}</small>
+              </>
+            )}{" "}
+            {row.id !== null && <button type="button" className={controls.link} data-tb="models.setPrice" onClick={pressOnce(() => toPrice(row, row.lastAtMs, sums.toMs))}>{t(its === null ? "models.price.set" : "models.price.change")}</button>}
+          </p>
+        )}
         {row.countedIn.length > 0 && <p data-tb="models.lookLine" data-tb-says="counted">{t(row.countedIn.length === 1 ? "models.look.counted" : "models.look.countedMany", { names: joined(row.countedIn.map(modelWords)) })}</p>}
         {row.id !== null && row.countedIn.length === 0 && <CountAs of={{ harness, provider: row.provider, id: row.id }} />}
       </div>

@@ -69,8 +69,17 @@ export function figuresOf(sums: UsageSums): readonly Figure[] {
   ];
 }
 
+const shareOf = (part: number, all: number): number => (all > 0 ? (part / all) * 100 : 0);
+const isSmall = (share: number): boolean => share > 0 && share < 1;
 /** A model's share of all, in whole percent. */
 export function shareWords(part: number, all: number): string {
-  const share = all > 0 ? (part / all) * 100 : 0;
-  return share > 0 && share < 1 ? t("models.look.shareSmall") : `${String(Math.round(share))}%`;
+  const share = shareOf(part, all);
+  return isSmall(share) ? t("models.look.shareSmall") : `${String(Math.round(share))}%`;
+}
+/** A model's share of all tokens and, where its cost is known, of all cost. */
+export function sharesWords({ tokens, cost }: Pick<UsageSums["models"][number], "tokens" | "cost">, all: Pick<UsageSums, "tokens" | "cost">): string {
+  const share = shareWords(allTokens(tokens), allTokens(all.tokens));
+  if (cost.amount === null) return t("models.look.shareTokens", { tokens: share });
+  const its = shareOf(cost.amount, all.cost.amount ?? 0);
+  return isSmall(its) ? t("models.look.shareCostSmall", { tokens: share }) : t("models.look.share", { tokens: share, cost: `${String(Math.round(its))}%` });
 }
