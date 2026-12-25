@@ -14,7 +14,7 @@ import { notFinished, SIGN_IN_MS, signInWithProgram } from "./sign-in-program.mj
 
 /** What stopped Antigravity's sign-in (antigravity-auth.mjs), as the codes a window has words for. */
 const TROUBLES={"no-subscription":"no-plan","no-answer":"not-finished","no-session":"no-start","no-ipv6":"no-ipv6"};
-/** A press the server does not take: working, which the window asks the person about (count), or busy. */
+/** A press the server does not take now: ask, what the person has to agree to first (count, everywhere), or busy. */
 export class SignInRefused extends Error{constructor(code,message,facts={}){super(message);Object.assign(this,{code,facts,status:409})}}
 
 /**
@@ -97,18 +97,22 @@ export function createHarnessSignIn({jobs,runtimes,use,version="0.0.0",serverEnv
     if(state==="signed-out")throw new JobFailure(said??"",{code:"refused"});
     if(state==="not-answering"||state==="wrong-version")throw new JobFailure(printed??"",{code:"no-start"});
   }
-  const askFirst=(instance,profiles)=>{
+  // What a press would take away that the person may not have in mind: threads that work, and the sign-in of the terminal.
+  const askFirst=(instance,profiles,everywhere=false)=>{
     const count=use.working(profiles);
-    if(count)throw new SignInRefused("working",`${count} thread${count===1?" is":"s are"} working in ${nameOf(instance)}.`,{count});
+    if(count||everywhere)throw new SignInRefused("ask",count?`${count} thread${count===1?" is":"s are"} working in ${nameOf(instance)}.`:`This signs ${nameOf(instance)} out in the terminal too.`,{count,everywhere});
   };
   const onItsOwn=instance=>{if(runtimes.authMethod(instance)===HARNESS_API_KEY)throw new Error(`${instance.displayName||nameOf(instance)} runs on an API key. Set it to its own sign-in first.`)};
 
-  /** Starts the sign-in of a profile, or gives the one that runs. byCode: with a code to type, also in place of a page that is waited for. */
-  async function signIn(instance,{provider=null,way=null,key=null,fields={},byCode=false,stops=false}={}){
+  /**
+   * Starts the sign-in of a profile, or gives the one that runs. byCode: with a code to type, also in place of a page that is waited for. agreed: the
+   * person knows that it stops the threads that work on the account before.
+   */
+  async function signIn(instance,{provider=null,way=null,key=null,fields={},byCode=false,agreed=false}={}){
     const {kind,id}=instance,profiles=runtimes.onSameSignIn(instance),ofProvider=kind==="opencode";let ended;
     onItsOwn(instance);if(ofProvider!==(provider!==null))throw new Error(ofProvider?"OpenCode is signed in to one of its providers at a time.":`${nameOf(instance)} has no providers of its own.`);
     if(byCode)await otherWays.get(id)?.();
-    if(!ofProvider&&!stops&&runtimes.workOf(instance)!=="signIn")askFirst(instance,profiles);
+    if(!ofProvider&&!agreed&&runtimes.workOf(instance)!=="signIn")askFirst(instance,profiles);
     return jobs.start({kind:"harness.signIn",target:{harness:kind,profile:id,...(ofProvider?{provider}:{})},step:`Starting ${nameOf(instance)}`,canCancel:true,together:[`harness:${kind}`],waiting:({target})=>`Waiting for ${runtimes.nameOf(target.harness)}`,
       begun:()=>{ended=runtimes.beginWork([instance],"signIn")},over:()=>ended(),run:async act=>{
         const folder=runtimes.folderTrouble(instance);if(folder)throw new JobFailure(folder,{code:"no-folder"});
@@ -116,7 +120,7 @@ export function createHarnessSignIn({jobs,runtimes,use,version="0.0.0",serverEnv
           const came=await wayOf(instance,WAYS)(act,instance,{provider,way,key,fields,byCode});
           act.stoppable(false);act.step("Checking the account");
           // The account before is no longer that of a thread: one that works on it now, where the person agreed, is stopped, and another goes to the new one next.
-          await (stops?use.stop:use.close)(profiles);await use.changed(profiles);await runtimes.askAfresh(profiles,id);
+          await (agreed?use.stop:use.close)(profiles);await use.changed(profiles);await runtimes.askAfresh(profiles,id);
           if(!ofProvider)judge(instance,came?.said);
           return ofProvider?came:{};
         }catch(error){
@@ -125,13 +129,13 @@ export function createHarnessSignIn({jobs,runtimes,use,version="0.0.0",serverEnv
         }
       }});
   }
-  /** Signs a profile out, or takes away what its OpenCode keeps of one provider. stops: also while threads work in it, which it ends. */
-  async function signOut(instance,{provider=null,stops=false}={}){
+  /** Signs a profile out, and ends what runs in it once the person agreed, or takes away what its OpenCode keeps of one provider, which ends no turn. */
+  async function signOut(instance,{provider=null,agreed=false}={}){
     const {kind,id}=instance,profiles=runtimes.onSameSignIn(instance),ofProvider=kind==="opencode";let providers=null;
     onItsOwn(instance);if(ofProvider!==(provider!==null))throw new Error(ofProvider?"OpenCode is signed out of one of its providers at a time.":`${nameOf(instance)} has no providers of its own.`);
     if(runtimes.workOf(instance))throw new SignInRefused("busy",`Something else goes on with ${nameOf(instance)}. Try again once it has ended.`);
-    if(!stops)askFirst(instance,profiles);
-    const stopped=await use.stop(profiles);
+    if(!ofProvider&&!agreed)askFirst(instance,profiles,runtimes.knownStatus(instance).account?.everywhere===true);
+    const stopped=ofProvider?0:await use.stop(profiles);
     try{
       if(ofProvider){
         const server=await openCode(instance);
@@ -139,6 +143,7 @@ export function createHarnessSignIn({jobs,runtimes,use,version="0.0.0",serverEnv
           await server.list();await server.remove(provider);providers=await server.list();
           const left=server.named(provider);if(left?.connected)throw new Error(`OpenCode still has ${left.name} from its own settings.`);
         }finally{server.close()}
+        await use.close(profiles);
       }else await wayOf(instance,leave)(instance);
     }finally{await use.changed(profiles);await runtimes.askAfresh(profiles,id)}
     if(!ofProvider&&signedIn(instance))throw new Error(`${nameOf(instance)} still has an account.`);
@@ -151,8 +156,8 @@ export function createHarnessSignIn({jobs,runtimes,use,version="0.0.0",serverEnv
 
 const wordOr=(value,without=null)=>typeof value==="string"&&value.trim()?value.trim():without;
 /** What POST /api/agent-runtime-auth answers the new UI: the job of a sign-in, the providers of an OpenCode, or how many threads a sign-out stopped. */
-export async function answerSignIn({signIn,signOut,ways},runtimes,{action="login",instanceId,environmentId=null,provider,way,key,fields,code,stops}){
-  const options={provider:wordOr(provider),stops:stops===true};
+export async function answerSignIn({signIn,signOut,ways},runtimes,{action="login",instanceId,environmentId=null,provider,way,key,fields,code,agreed}){
+  const options={provider:wordOr(provider),agreed:agreed===true};
   try{
     const instance=runtimes.instances().find(({id,kind})=>id===instanceId&&kind!=="native");if(!instance)throw new Error("There is no such harness here.");
     if(environmentId!==null)throw new Error("Trebell Code signs in inside the app on this computer alone.");

@@ -115,19 +115,23 @@ test("HARNESS-SIGNIN-01 and P-188: signing out runs the harness's own command, e
   const w=await world(t,{accounts:{claude:{email:"ada@example.com",plan:"team",organization:"Lovelace Ltd"},grok:{email:"ada@example.com"}},instances:[{id:"claude-default",kind:"claude",displayName:"Claude Code",enabled:true,environment:{}},{id:"claude-work",kind:"claude",displayName:"Work",enabled:true,homePath:"~/.claude-work",environment:{}},{id:"claude-too",kind:"claude",displayName:"Too",enabled:true,environment:{}}]});
   for(const id of ["claude-default","claude-work","grok-default","codex-default"])await w.manager.checkAgain(id);
   assert.deepEqual(w.status("claude").account,{by:"sign-in",label:"Claude Team",address:"ada@example.com",organization:"Lovelace Ltd",everywhere:true});assert.equal(w.manager.knownStatus(w.manager.instances().find(({id})=>id==="claude-work")).account.everywhere,undefined,"a folder of its own is not the terminal's");
-  assert.deepEqual(await w.account.signOut(w.profile("claude")),{ok:true,stopped:0});assert.deepEqual([w.status("claude").state,w.status("claude").account],["signed-out",null]);assert.deepEqual(w.used[0],["stop","claude-default","claude-too"]);
-  assert.deepEqual(await w.account.signOut(w.profile("codex")),{ok:true,stopped:0});assert.deepEqual([w.status("codex").state,(await w.codexAsked()).map(({method})=>method)],["signed-out",["logout"]]);
-  w.programs.keeps.add("grok");await assert.rejects(w.account.signOut(w.profile("grok")),error=>{assert.match(error.message,/^Error: could not reach/);assert.doesNotMatch(error.message,/page-secret/);return true});assert.equal(w.status("grok").state,"ready");
+  await assert.rejects(w.account.signOut(w.profile("claude")),error=>error.code==="ask"&&error.status===409&&error.facts.count===0&&error.facts.everywhere===true);assert.deepEqual([w.used,w.ran.some(line=>/logout$/.test(line))],[[],false],"the terminal's sign-in goes only once the person agreed");
+  const out=kind=>w.account.signOut(w.profile(kind),{agreed:true});assert.deepEqual(await out("claude"),{ok:true,stopped:0});assert.deepEqual([w.status("claude").state,w.status("claude").account],["signed-out",null]);assert.deepEqual(w.used[0],["stop","claude-default","claude-too"]);
+  assert.deepEqual(await out("codex"),{ok:true,stopped:0});assert.deepEqual([w.status("codex").state,(await w.codexAsked()).map(({method})=>method)],["signed-out",["logout"]]);
+  w.programs.keeps.add("grok");await assert.rejects(out("grok"),error=>{assert.match(error.message,/^Error: could not reach/);assert.doesNotMatch(error.message,/page-secret/);return true});assert.equal(w.status("grok").state,"ready");
   assert.deepEqual(w.ran.filter(line=>/logout/.test(line)),["claude auth logout","grok logout"]);
+  // Nothing of the terminal's hangs on a folder of its own, so nothing is asked, and no other profile's sessions end.
+  await writeFile(join(w.root,"account-claude.json"),JSON.stringify({email:"ada@work.example",plan:"max"}));await w.manager.checkAgain("claude-work");w.used.length=0;
+  assert.deepEqual(await w.account.signOut(w.manager.instances().find(({id})=>id==="claude-work")),{ok:true,stopped:0});assert.deepEqual(w.used,[["stop","claude-work"],["changed","claude-work"]]);
 });
 
 test("HARNESS-SIGNIN-01 e: signing out and another account ask first while threads work, with how many, and stop them only once the person agreed",slow,async t=>{
   const w=await world(t,{accounts:{claude:{email:"ada@example.com",plan:"max"}}}),ask=body=>answerSignIn(w.account,w.manager,{instanceId:"claude-default",...body});await w.manager.checkAgain("claude-default");w.working=1;
-  for(const body of [{action:"logout"},{action:"login",job:true}])assert.deepEqual(await ask(body),{status:409,value:{error:"1 thread is working in Claude Code.",code:"working",count:1}});
+  for(const body of [{action:"logout"},{action:"login",job:true}])assert.deepEqual(await ask(body),{status:409,value:{error:"1 thread is working in Claude Code.",code:"ask",count:1,everywhere:body.action==="logout"}});
   assert.deepEqual([w.used,w.told,(await w.programs.account("claude")).email],[[],[],"ada@example.com"]);
-  const {status,value:{job}}=await ask({action:"login",job:true,stops:true});assert.equal(status,202);await until(()=>w.job(job.id).needs?.paste,"the question for a code");assert.equal(w.working,1,"they go on until the other account is there");
-  assert.deepEqual((await ask({action:"logout",stops:true})).value.code,"busy");w.jobs.answer(job.id,"good-code#page-secret-1");assert.equal((await w.end(job)).state,"done");assert.equal(w.working,0);
-  assert.equal(w.status("claude").account.address,"new-claude@example.com");w.working=3;assert.deepEqual(await ask({action:"logout",stops:true}),{status:200,value:{ok:true,stopped:3}});
+  const {status,value:{job}}=await ask({action:"login",job:true,agreed:true});assert.equal(status,202);await until(()=>w.job(job.id).needs?.paste,"the question for a code");assert.equal(w.working,1,"they go on until the other account is there");
+  assert.deepEqual((await ask({action:"logout",agreed:true})).value.code,"busy");w.jobs.answer(job.id,"good-code#page-secret-1");assert.equal((await w.end(job)).state,"done");assert.equal(w.working,0);
+  assert.equal(w.status("claude").account.address,"new-claude@example.com");w.working=3;assert.deepEqual(await ask({action:"logout",agreed:true}),{status:200,value:{ok:true,stopped:3}});
 });
 
 test("HARNESS-SIGNIN-01: a program whose own help names no way to sign out has none here, which is read once for each version, and one whose help says nothing of signing in keeps it",slow,async t=>{
@@ -138,7 +142,7 @@ test("HARNESS-SIGNIN-01: a program whose own help names no way to sign out has n
 
 test("HARNESS-SIGNIN-01 d: Disconnect takes away one provider of OpenCode's, and one that its settings connect stays with that reason",slow,async t=>{
   const server=await openCode1Accounts({connected:["opencode","openrouter"]});t.after(()=>server.close());
-  const w=await world(t,{here:{opencode:"1.18.4"},settings:{harnessesOff:["antigravity","muse","cursor"]},instances:[{id:"opencode-default",kind:"opencode",displayName:"OpenCode",enabled:true,serverUrl:server.url,environment:{}}]});await w.manager.checkAgain("opencode-default");const ask=body=>answerSignIn(w.account,w.manager,{action:"logout",instanceId:"opencode-default",...body});
-  const {status,value}=await ask({provider:"openrouter"});assert.deepEqual([status,value.stopped,value.providers.find(({id})=>id==="openrouter").connected],[200,0,false]);
+  const w=await world(t,{here:{opencode:"1.18.4"},settings:{harnessesOff:["antigravity","muse","cursor"]},instances:[{id:"opencode-default",kind:"opencode",displayName:"OpenCode",enabled:true,serverUrl:server.url,environment:{}}]});await w.manager.checkAgain("opencode-default");const ask=body=>answerSignIn(w.account,w.manager,{action:"logout",instanceId:"opencode-default",...body});w.working=2;
+  const {status,value}=await ask({provider:"openrouter"});assert.deepEqual([w.working,w.used[0]],[2,["close","opencode-default"]],"its threads go on");assert.deepEqual([status,value.stopped,value.providers.find(({id})=>id==="openrouter").connected],[200,0,false]);
   assert.deepEqual(await ask({provider:"opencode"}),{status:400,value:{error:"OpenCode still has OpenCode Zen from its own settings."}});assert.equal((await ask({})).status,400);
 });

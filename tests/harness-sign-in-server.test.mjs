@@ -47,8 +47,8 @@ test("HARNESS-SIGNIN-01 c, e, HARNESS-KEPT-01 c: over the route Codex takes the 
   const refused=await w.post("/api/jobs",{action:"answer",id:job.id,value:elsewhere.href});assert.deepEqual([refused.status,refused.code],[400,"wrong-address"]);assert.equal((await w.job(job.id)).state,"needs-you");
   await w.post("/api/jobs",{action:"answer",id:job.id,value:back.href});assert.equal((await w.ended(job.id)).state,"done");assert.equal((await w.status("codex")).account.address,"new@example.com");
   const sent=await w.send(window,w.draft("one",w.project));assert.equal(sent.error,undefined,JSON.stringify(sent.error));const out=more=>w.post(AUTH,{action:"logout",instanceId:"codex-default",environmentId:null,...more});
-  assert.deepEqual(await out(),{status:409,error:"1 thread is working in Codex.",code:"working",count:1});assert.equal((await w.status("codex")).state,"ready");
-  assert.deepEqual(await out({stops:true}),{status:200,ok:true,stopped:1});const turn=await w.turnEnds(window,sent.turnId);assert.notEqual(turn.status,"completed");assert.equal((await w.status("codex")).state,"signed-out");
+  assert.deepEqual(await out(),{status:409,error:"1 thread is working in Codex.",code:"ask",count:1,everywhere:true});assert.equal((await w.status("codex")).state,"ready");
+  assert.deepEqual(await out({agreed:true}),{status:200,ok:true,stopped:1});const turn=await w.turnEnds(window,sent.turnId);assert.notEqual(turn.status,"completed");assert.equal((await w.status("codex")).state,"signed-out");
   const next=await w.send(window,w.draft("two",{threadId:sent.threadId},{text:"And now?"}));assert.match(JSON.stringify(next.error),/sign/i);
   for(const text of [lines.join("\n"),await filesUnder(w.home)])assert.doesNotMatch(text,/one-time-secret/);clean(window,frameIssues);
 });
