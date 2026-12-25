@@ -272,6 +272,9 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 | Id | Text | Where it shows |
 |---|---|---|
 | `part.failed` | This part of Trebell could not load. Reload Trebell to get it back. | In the part's place, over Reload (`action.reload`) |
+| `private.failed` | Private details could not be covered | The question that shows alone when "Cover private details" is on and its code cannot load (SETTINGS-PRIVATE-01), with `action.reload` (M3) |
+| `private.failed.about` | Everything is hidden until you choose, so that nothing shows that you wanted covered. | Under it (M3) |
+| `private.failed.show` | Show everything | Its other button, which turns the switch off (M3) |
 
 ## Startup failure (LAYOUT-ERROR-02)
 

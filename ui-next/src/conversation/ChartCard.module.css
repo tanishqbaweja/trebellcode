@@ -38,8 +38,14 @@
   border: 0;
 }
 
-.unseen {
+.unseen,
+:global(:root[data-tb-private]) .frame {
   visibility: hidden;
+}
+
+/* No bar can lie on a piece of what a frame draws, so the whole chart is one while private details are covered (SETTINGS-PRIVATE-01). */
+:global(:root[data-tb-private]) .body {
+  background: var(--border-strong);
 }
 
 .wait,

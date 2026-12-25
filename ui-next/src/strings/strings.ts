@@ -868,6 +868,9 @@ const STRINGS = {
   "notice.update.out.action": "What is new",
   "palette.cmd.coverPrivate": "Cover private details",
   "palette.cmd.showPrivate": "Show private details",
+  "private.failed": "Private details could not be covered",
+  "private.failed.about": "Everything is hidden until you choose, so that nothing shows that you wanted covered.",
+  "private.failed.show": "Show everything",
 } as const satisfies Record<string, StringEntry>;
 
 export type StringId = keyof typeof STRINGS;

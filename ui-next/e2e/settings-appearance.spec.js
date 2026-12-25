@@ -148,7 +148,7 @@ test("SETTINGS-LIBRARY-01 a to d: the library is asked once its search is open, 
 
 // A thread of many turns, each with prose, code and a table wider than a reading column. One of them is longer than the view is high.
 const START=Date.now()-3_600_000;
-const reply=at=>`Turn ${at}. ${"The offsets now count from the start of the line, so a quote inside a quote closes where it should. ".repeat(4)}${"\n\nEvery offset after a line break was one too high, and each place that reads one was looked at. ".repeat(at===8?40:0)}\n\n\`\`\`js\nreturn index - start${at};\n\`\`\`\n\n| One | Two | Three | Four | Five |\n|---|---|---|---|---|\n| ${"offsets_from_the_line_start | ".repeat(5)}`;
+const reply=at=>`Turn ${at}. ${"The offsets now count from the start of the line, so a quote inside a quote closes where it should. ".repeat(4)}${"\n\nEvery offset after a line break was one too high, and each place that reads one was looked at. ".repeat(at===8?90:0)}\n\n\`\`\`js\nreturn index - start${at};\n\`\`\`\n\n| One | Two | Three | Four | Five |\n|---|---|---|---|---|\n| ${"offsets_from_the_line_start | ".repeat(5)}`;
 const turns=Array.from({length:24},(_,at)=>({id:`tu-${at}`,status:"completed",startedAt:START/1000+at*60,startedAtMs:START+at*60_000,completedAt:START/1000+at*60+10,durationMs:10_000,error:null,model:"gpt-5.6",itemsView:"full",items:[
   {type:"userMessage",id:`user-${at}`,clientId:null,content:[{type:"text",text:`Question ${at}`}]},{type:"textSegment",id:`text-${at}`,text:reply(at),phase:"final",superseded:null,reply:{itemId:`text-${at}`,offset:0}}]}));
 const withThread=async page=>{

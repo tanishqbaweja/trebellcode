@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect } from "react";
 import { startWindowKeys } from "../keys/window-keys";
 import { Palette } from "../palette/Palette";
+import { Uncovered } from "../private/Uncovered";
 import { togglePanel } from "../shell/panel";
 import { Feedback } from "../sidebar/Feedback";
 import { useRoute } from "../router/router";
@@ -38,7 +39,7 @@ export function App() {
       </Suspense>
     );
   }
-  return <Startup><AppShell route={route.name === "gallery" ? { name: "home" } : route} /></Startup>;
+  return <><Startup><AppShell route={route.name === "gallery" ? { name: "home" } : route} /></Startup><Uncovered /></>;
 }
 
 /**

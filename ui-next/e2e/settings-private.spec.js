@@ -53,24 +53,34 @@ test("SETTINGS-PRIVATE-01 b: a reply that streams a letter at a time shows no pa
       const text=lines.join("");if(window.seen.at(-1)!==text)window.seen.push(text);requestAnimationFrame(look);
     };look();
   });
-  const words="Write to ada@example.com now, it costs 40 USD today and 12 files changed. Done.";frame("turn/started",{turn:turn([])});frame("item/started",{item:segment("answer",""),startedAtMs:at});
+  const words="Write to ada@example.com now, it costs 40 USD today and 12 files changed. Done.";frame("turn/started",{turn:turn([])});frame("item/started",{item:segment("answer","",null),startedAtMs:at});
   for(let offset=0;offset<words.length;offset++){frame("item/agentMessage/delta",{itemId:"answer",offset,delta:words[offset]});if(offset%3===0)await page.waitForTimeout(12)}
   await expect.poll(()=>page.evaluate(()=>window.seen.at(-1))).toMatch(/12 files changed\. ·*$/);const seen=await page.evaluate(()=>window.seen);expect(seen.length).toBeGreaterThan(8);
   for(const text of seen)expect(text,text).not.toMatch(/ada|@|exam|\.com|40|USD?\b/);expect(seen.some(text=>text.startsWith("Write to ··············· now")),"what follows shows while the address is covered").toBe(true);
   frame("turn/completed",{turn:ended([segment("answer",words)])});await expect.poll(()=>page.evaluate(()=>window.seen.at(-1))).toBe("Write to ··············· now, it costs ······ today and 12 files changed. Done.");
 });
 
-test("SETTINGS-PRIVATE-01: nothing of the text shows through its bar, selected or not",async({page,context})=>{
-  const looks=[];
-  for(const address of ["ada@example.com","eve@example.org"]){
-    const tab=await context.newPage();await open(tab,{history:[ended([segment("answer",`Ask \`${address}\` first.`)])],settings:{nextUi:{coverPrivate:true}},title:"Mail"});await expect.poll(()=>covered(tab)).toContain(address);
-    const code=hook(tab,"md.block").locator("code"),bar=await code.screenshot();await tab.evaluate(()=>getSelection().selectAllChildren(document.querySelector('[data-tb="md.block"] code')));looks.push([bar,await code.screenshot()]);await tab.close();
-  }
-  const [[bar,selected],[other,otherSelected]]=looks;expect(bar.equals(other)).toBe(true);expect(selected.equals(otherSelected)).toBe(true);expect(selected.equals(bar),"a selection shows on the bar").toBe(false);
+test("SETTINGS-PRIVATE-01: nothing of the text shows through its bar, selected or not",async({page})=>{
+  await open(page,{history:[ended([segment("answer","Ask `ada@example.com` first.")])],settings:{nextUi:{coverPrivate:true}},title:"Mail"});await expect.poll(()=>covered(page)).toContain("ada@example.com");
+  // The colours of a picture of the bar, but for its edge.
+  const code=hook(page,"md.block").locator("code"),{x,y,width,height}=await code.boundingBox(),colours=async()=>{
+    const picture=await page.screenshot({clip:{x:Math.ceil(x)+8,y:Math.ceil(y)+2,width:Math.floor(width)-16,height:Math.floor(height)-4}});
+    return page.evaluate(async bytes=>{const image=await createImageBitmap(new Blob([Uint8Array.from(atob(bytes),letter=>letter.charCodeAt(0))])),pen=new OffscreenCanvas(image.width,image.height).getContext("2d");pen.drawImage(image,0,0);const {data}=pen.getImageData(0,0,image.width,image.height),seen=new Set();for(let at=0;at<data.length;at+=4)seen.add(data.subarray(at,at+3).join());return [...seen]},picture.toString("base64"));
+  };
+  const bar=await colours();expect(bar).toHaveLength(1);const select=()=>page.evaluate(()=>getSelection().selectAllChildren(document.querySelector('[data-tb="md.block"] code')));
+  await select();const selected=await colours();expect(selected).toHaveLength(1);expect(selected,"a selection shows on the bar").not.toEqual(bar);expect(await page.evaluate(()=>getSelection().toString())).toBe("ada@example.com");
+  await pick(page,"Show private");await expect(root(page)).not.toHaveAttribute("data-tb-private",/.*/);await select();expect((await colours()).length,"the same picture of the letters has more").toBeGreaterThan(5);
 });
 
 test("SETTINGS-PRIVATE-01: a window that opens again with the switch on covers what it draws before the settings are read, and a code block and a list are covered too",async({page})=>{
   const {reading}=await open(page,{history:[ended([segment("answer",`- Call +1 or write to ada@example.com\n- Pay EUR 30\n\n\`\`\`sh\ncurl -H "Authorization: Bearer abc123def456" http://10.1.2.3/ | awk '{print $1}'\n\`\`\``)])],settings:{nextUi:{coverPrivate:true}}});
   const all=["10.1.2.3","EUR 30","abc123def456","ada@example.com","bob@example.org","eve@example.net"],found=async()=>[...new Set(await covered(page))].sort();await expect.poll(found).toEqual(all);
   const settings=Promise.withResolvers();reading.wait=settings.promise;await page.reload();await expect(page.locator('[data-tb="sidebar.row"]').first()).toContainText("bob@example.org");expect(await found()).toContain("bob@example.org");await expect(root(page)).toHaveAttribute("data-tb-private","true");settings.resolve();await expect.poll(found).toEqual(all);
+});
+
+test("SETTINGS-PRIVATE-01: when the cover cannot be had nothing shows but the question what to do: Reload tries again, and Show everything turns the switch off",async({page})=>{
+  let gone=true;await page.route(/\/assets\/cover-[^/]*\.js$/,route=>gone?route.abort():route.fallback());const {posts}=await open(page,{history:[ended([segment("answer",said)])],title:"Mail"});await expect(hook(page,"md.block")).toBeVisible();
+  await pick(page,"Cover private");const question=hook(page,"dialog.uncovered");await expect(question).toBeVisible();await expect(question).toContainText("Private details could not be covered");await expect(hook(page,"md.block")).toBeHidden();await expect(hook(page,"sidebar.row").first()).toBeHidden();
+  await Promise.all([page.waitForEvent("load"),page.keyboard.press("Escape")]);await expect(question).toBeVisible();await expect(hook(page,"md.block")).toBeHidden();await question.getByRole("button",{name:"Show everything"}).click();await expect(question).toHaveCount(0);await expect(hook(page,"md.block")).toBeVisible();await expect.poll(()=>posts).toEqual([{nextUi:{coverPrivate:true}},{nextUi:{coverPrivate:null}}]);
+  await pick(page,"Cover private");await expect(question).toBeVisible();gone=false;await question.getByRole("button",{name:"Reload"}).click();await expect(root(page)).toHaveAttribute("data-tb-private","true");await expect(hook(page,"md.block")).toBeVisible();expect(await covered(page)).toContain("ada@example.com");await expect(question).toHaveCount(0);
 });
