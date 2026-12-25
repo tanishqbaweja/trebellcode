@@ -13,6 +13,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): What waited for M4 names its items: PROJECT-ADD-01 and PROJECT-ENV-01. Reason: 24-projects.
 - First written for `spec-M3` (M3-spec).
 
 ```
@@ -280,7 +281,7 @@ The rest is the work of other chapters: the harness list, installs and sign-ins 
 
 ## Later
 
-- **M4:** folders and harnesses inside a WSL system or on a linked computer, with the Environments page.
+- **M4:** folders and harnesses inside a WSL system or on a linked computer: PROJECT-ADD-01 and PROJECT-ENV-01 (24-projects). Welcome goes on setting up this computer alone.
 - **M5:** the page's look at every size, zoom and theme (LEDGER-WELCOME-8), the start screen above an open terminal drawer (LEDGER-WELCOME-9, LAYOUT-START-01), and the switch that makes Welcome the first thing a new person sees.
 
 ## Carried

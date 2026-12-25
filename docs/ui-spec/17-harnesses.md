@@ -4,7 +4,7 @@ Every harness in one place: its state, installing it, updating it, signing in an
 
 What holds for every item here:
 
-- The section sets up this computer, whichever environment the classic UI has active, so each request names it (`environmentId:null`) or is made for it. A harness in a WSL system or on a linked computer is set up on the Environments page (M4), and until then in the classic UI.
+- The section sets up this computer, whichever environment the classic UI has active, so each request names it (`environmentId:null`) or is made for it. A harness in a WSL system or on a linked computer is set up on the page Environments (M4, PROJECT-ENV-01), by the same requests with that place's `environmentId`, and until then in the classic UI.
 - How a row looks, saves, says when it takes effect and goes back to how it came, a list and its entries, a key's field, a covered address, a slow action and a failure are SETTINGS-ROW-01, SETTINGS-SAVE-01, SETTINGS-CHANGED-01, SETTINGS-LIST-01, SETTINGS-KEY-01, SETTINGS-ADDRESS-01, SETTINGS-JOB-01 and SETTINGS-ERROR-01. The items here say only what they add.
 - Each harness is its maker's own program and signs in by itself. Trebell Code starts that sign-in, passes on what it asks for, and never reads or keeps what it stores.
 - No change here ends or alters a turn that runs, but for the few that say so before (HARNESS-KEPT-01).
@@ -13,6 +13,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): HARNESS-LIST-01: the harnesses of a WSL system or a linked computer, for the page Environments. Reason: 24-projects (PROJECT-ENV-01).
 - 2026-12-25 (S3-9): HARNESS-INSTALL-01, HARNESS-UPDATE-01 and HARNESS-KEPT-01: installing, updating and removing run as jobs on the server. The status names the slow action (`work`), and a job of Update all its place among the others (`batch`). An update that has to wait for turns waits for background work too, and for a turn that begins at the last moment.
 - 2026-12-25 (S3-9): HARNESS-STATE-01: while a harness's program is installed, updated or removed its button says so and takes no press, and Cancel stands in the line of the job, as in every slow action (SETTINGS-JOB-01). HARNESS-INSTALL-01: an end is said once.
 - 2026-12-25 (S3-9): HARNESS-AUTO-01: harnesses keep themselves up to date on the server, and a status says when a newer version comes by itself, what it waits for or why it did not go through.
@@ -146,6 +147,7 @@ Of one profile, kept in the profile (S3-28). With one profile, "Runs on", the ac
   - A count names one thing in the singular and any other number in the plural, and shows only for rows on screen or for a list that was read and is empty (LEDGER-HARN-71).
   - An identifier a harness reports (`mcp_server_config`, `highRiskCyberActivity`) reads as words ("MCP server config"), a harness by its name, one Trebell Code does not know by its own identifier in words, and prose stays as it came (LEDGER-HARN-72; `humanizeIdentifier` and `agentName`, `ui/src/display-labels.js:26-36`).
   - A command inside a sentence is set as code, breaks only between its words, and has Copy where the person is to run it.
+  - From M4 `GET /api/agent-runtimes?as=known&environmentId=` answers for that place in the same shape, and `trebell/harness/changed` has `environmentId` for a harness there (S4-102). Install, update, sign in and out, and the program to start take it too, as `install` and `authCommand` do today (`src/agent-runtime-manager.mjs:898-934`); Antigravity is installed on this computer alone.
 - **Checks:**
   - a. Given nothing checked yet and Claude Code answering after 8 s, when Settings opens, then all 8 rows show at once in the order above, each reading Checking, Codex's changes as its check ends, and Claude Code's 8 s later, with no row ever reading "Not answering" meanwhile.
   - b. Given the section left and opened again within 10 s, then its rows show as they were and no harness is started; given an hour between, then OpenCode is asked again once.

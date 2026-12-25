@@ -4,7 +4,7 @@ What agents can reach outside Trebell Code, and how Trebell Code works with Git.
 
 What holds for every item here:
 
-- Both sections set up this computer, whichever environment the classic UI has active. A server saved for a WSL system or a linked computer stays, goes to the threads there, and is changed in the classic UI until the Environments page (M4). Code hosts are those of this computer too.
+- Both sections set up this computer, whichever environment the classic UI has active. A server saved for a WSL system or a linked computer stays, goes to the threads there, and is changed on the page Environments (M4, PROJECT-ENV-01), until then in the classic UI. Code hosts are those of this computer too; those of another place stand on that page.
 - How a row looks, saves, says when it takes effect and goes back to how it came, a list and its entries, a key's field, a covered address, a slow action and a failure are SETTINGS-ROW-01, SETTINGS-SAVE-01, SETTINGS-CHANGED-01, SETTINGS-LIST-01, SETTINGS-KEY-01, SETTINGS-ADDRESS-01, SETTINGS-JOB-01 and SETTINGS-ERROR-01. The items here say only what they add.
 - Opening Connections starts no server and no harness. It shows what is known, with the time it is from; what has to be started for an answer starts with a press.
 - A sign-in made with a harness's or a code host's own program stays with that program. Trebell Code starts it, passes on what it asks for, and never reads or keeps what it stores.
@@ -15,6 +15,8 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 **Changelog.**
 
 - 2026-12-25 (S3-18): CONNECT-SERVERS-01, CONNECT-SERVER-01 and CONNECT-KEYS-01 are built, with S3-40, S3-44 and what S3-42 knows of each server. What was settled on the way: the first list joins two entries of the classic UI only where their name and their variables are the same too, so that every harness is given what it was given. Turned off under the last harness it is on for, a server is off altogether, and turned on under one harness in the classic UI it comes back for that one alone. An answer names a variable of this computer with `set` and a secret with `saved`, and `keysUnreadable` says why no secret can be kept. `GET /api/connections/offers?refresh=1` asks one server and answers with it; what it offers comes with CONNECT-TOOLS-01. To come with their own items: "Counts in" (CONNECT-SCOPE-01), signing in (CONNECT-SIGNIN-01), `own` (CONNECT-OWN-01), and web services and every harness's sessions (CONNECT-REACH-01): until then a session gets what the classic UI's entries gave it.
+- 2026-12-25 (M4-spec): CONNECT-REACH-01: every thread of a harness that takes servers gets Trebell Code's own too, and a server's program starts with its first use, or with every thread where the person says so (CONNECT-SERVER-01). CONNECT-SKILLS-01: a skill can be read whole. CONNECT-SERVER-01: the sites a server's small apps may load from. CONNECT-SERVERS-01 and CONNECT-HOSTS-01: the servers and the code hosts of a WSL system or a linked computer, for the page Environments. CONNECT-REVIEW-01: a thread that is read stays on screen as it settles. A list more in Connections, the programs from outside that may use Trebell Code. Reason: 22-work (AGENTS-TOOLS-01), 16-performance (PERF-REST-01), 04-composer (COMPOSER-SKILL-01), 03-conversation (CONV-APP-01), 24-projects (PROJECT-ENV-01), 02-sidebar (SIDEBAR-AWAY-01), 12-desktop (DESKTOP-OUTSIDE-01).
+- 2026-12-25 (M4-spec): The table of Git's settings gains `git.news`, `git.afterMerge`, `git.credits`, `git.worktreeFolder`, `git.worktreeParts` and `git.branchNames`. CONNECT-HOSTS-01: Gitea's own program, a server named by hand, and which pull requests a fork shows. CONNECT-GIT-01: templates of every host, and only the ways to merge that a repository allows. CONNECT-WORKTREE-01: a rule by settled days, ignored files that keep a worktree, and a reason for each one that stays. Reason: 20-git (GIT-SYNC-01, GIT-MERGE-01, GIT-HOST-01, GIT-TEXT-01, WORKTREE-MAKE-01, WORKTREE-CLEAR-01).
 - 2026-12-25 (S3-1): CONNECT-GIT-01 and the setting of CONNECT-REVIEW-01 are built. "Written by {writer}" comes with PROVIDER-TEXTS-01, whose setting it leads to.
 - 2026-12-24 (S3-1): CONNECT-REVIEW-01: the server settles such threads by itself (WIRE-COEXIST-04), so the line for a server that does not, and its check, are gone.
 - First written for `spec-M3` (M3-spec).
@@ -56,6 +58,7 @@ Connections:
 | `connections.harnessServers` | Servers your harnesses bring along | list of switches, all on | `connectionSwitches` (S3-47) | First | yes | disable, hide, Codex servers, Claude Code servers, connectors | CONNECT-OWN-01 |
 | `connections.skills` | Skills | list of switches, as the harness has them | for Codex its own setting, else `connectionSwitches` (S3-47) | First | yes | SKILL.md, slash commands, abilities, disable | CONNECT-SKILLS-01 |
 | `connections.skillFolders` | More skill folders | list, none | `skillFolders` (S3-48) | More | | extra roots, shared skills, directory | CONNECT-SKILLS-01 |
+| `connections.outside` | Programs that may use Trebell Code (M4) | list, none | `outsidePrograms` (S4-140), their keys in files of their own | More | | outside, external, agent, access, script, MCP | DESKTOP-OUTSIDE-01 |
 
 Git:
 
@@ -67,11 +70,17 @@ Git:
 | `git.style` | Commit and pull request texts | choice, Like the repository | `sourceControlTextStyle`, `sourceControlCustomInstructions` | First | yes | commit message, description, Conventional Commits, instructions | CONNECT-GIT-01 |
 | `git.templates` | Follow pull request templates | switch, on | `sourceControlFollowTemplates` | First | yes | PR template, description | CONNECT-GIT-01 |
 | `git.merge` | Merge pull requests by | choice, Squash | `sourceControlMergeMethod` | First | yes | merge method, rebase, merge commit | CONNECT-GIT-01 |
+| `git.afterMerge` | The branch after its merge (M4) | choice, Ask | `branchAfterMerge` | First | yes | delete branch, clean up | GIT-MERGE-01 |
 | `git.settle` | Settle a thread when its pull requests are done | switch, off | `autoSettleMergedThreads` | First | | merged, closed, finished, tidy | CONNECT-REVIEW-01 |
 | `git.pull` | Pull projects by themselves | switch, off | `autoPull` | First | yes | auto pull, fetch, sync, up to date | CONNECT-GIT-01 |
-| `git.worktree` | New threads work in | choice, The project's folder | `defaultWorkspaceMode` | More, from M4 | yes | branch, isolate, checkout, copy | CONNECT-WORKTREE-01 |
+| `git.news` | Ask the code host for news by itself (M4) | switch, on | `autoFetch` | First | yes | fetch, behind, ahead, up to date | GIT-SYNC-01 |
+| `git.credits` | Leave agents out of a merge's message (M4) | switch, off | `mergeWithoutCredits` | More | yes | co-authored-by, generated with, attribution | GIT-MERGE-01 |
+| `git.worktree` | New threads work in | choice, The project's folder | `defaultWorkspaceMode` | More, from M4 | yes | branch, isolate, checkout, copy | CONNECT-WORKTREE-01, WORKTREE-MAKE-01 |
+| `git.worktreeFolder` | Worktrees are kept (M4) | choice, Beside the project | `worktreeFolder` | More | yes | drive, location, path too long | WORKTREE-MAKE-01 |
+| `git.worktreeParts` | Folders a worktree holds (M4) | list of folders, All | `worktreeParts` | More, for a project alone | a project alone | sparse, monorepo, partly | WORKTREE-MAKE-01 |
+| `git.branchNames` | Names of new branches (M4) | choice with two fields, From the thread's title | `branchNames` | More | yes | branch prefix, naming | WORKTREE-MAKE-01 |
 | `git.submodules` | Submodules in a new worktree | choice, All levels | `worktreeSubmodules` | More | yes | recursive, nested repositories | CONNECT-WORKTREE-01 |
-| `git.clear` | Remove worktrees | list of rules, none | `worktreeCleanup` | More | yes | clean up, delete, after days, merged, disk space | CONNECT-WORKTREE-01 |
+| `git.clear` | Remove worktrees | list of rules, none | `worktreeCleanup` | More | yes | clean up, delete, after days, merged, settled, ignored, .env, disk space | CONNECT-WORKTREE-01, WORKTREE-CLEAR-01 |
 | `git.clearNow` | Remove unused worktrees now | action | nothing of its own | More | | clean up, free space | CONNECT-WORKTREE-01 |
 
 "What you changed" (SETTINGS-CHANGED-01) counts `connectionSwitches` as one setting and each of the choices, switches and rules of Git. Servers, their secrets and sign-ins, accounts, the token, skill folders and Codex's own switches are never put back.
@@ -141,7 +150,7 @@ Git:
   - The order is the one the servers were added in, and never changes with a state.
   - A change of one server never carries another's: a switch turned while a question about another server is open holds, and so does a server added in another window meanwhile (LEDGER-SET-7).
   - The list holds 100 servers. An empty one reads "No servers yet. Add one, or bring in those your harnesses already use."
-  - A server saved for a WSL system or a linked computer is not in this list, and `GET /api/connections` leaves it out.
+  - A server saved for a WSL system or a linked computer is not in this list, and `GET /api/connections` leaves it out. From M4 the same request with `environmentId` answers with that place's servers alone, and `add` takes the `environmentId` in its `server` (PROJECT-ENV-01, S4-102).
 - **Checks:**
   - a. Given an empty list, when the person adds docs with its web address, then one server is saved, and the next thread of each of the eight harnesses has docs among its servers.
   - b. Given docs switched off for Cursor, then a Cursor thread's next message goes without it and a Claude Code thread still has it; switched off altogether, no thread has it; switched on again, Cursor's switch is still off.
@@ -175,6 +184,7 @@ Git:
   | Variables | both | CONNECT-KEYS-01 | none |
   | Counts in | both | All projects, or one of them | All projects; in Projects, the project shown there |
   | Folder, under More | a program | the folder it starts in | the thread's own |
+  | Starts, under More (M4) | a program | With its first use, or With every thread; under it "One that keeps something in memory between calls should start with every thread." (PERF-REST-01) | With its first use |
   | Sent with each request, under More | a web service | headers, each a name and a value | none |
   | An app of your own, under More | a web service | CONNECT-SIGNIN-01 | none |
 
@@ -217,6 +227,8 @@ Git:
   - A web address that speaks the protocol's older form (SSE) is taken as well: Trebell Code finds out which one it is as it asks.
   - Edit never shows a secret: its field reads "A value is saved", and Save without a new one keeps it.
   - Remove takes this server alone. Cancel and Escape change nothing (LEDGER-SET-7).
+  - From M4 `starts` in `fields` is `use` or `thread` (PERF-REST-01).
+  - From M4 an opened server lists the sites its small apps may load from, each with Take back, once a person allowed one (CONV-APP-01, S4-119).
 - **Checks:**
   - a. Given the JSON of a server with `FILES_TOKEN` and `FILES_ROOT` under `env`, when it is put in, then the form has the program, its options and both variables, `FILES_TOKEN` as a Secret that shows nothing, and no request has gone; given JSON with the header `Authorization` `Bearer abc123`, then the form has that header with a variable in the secret's place, and `abc123` stands nowhere.
   - b. Given `"C:\Program Files\tool\tool.exe" --root "H:\my notes"`, then Program holds the path and Options two lines, `--root` and `H:\my notes`.
@@ -224,7 +236,7 @@ Git:
   - d. Given a program that is not on this computer, then the server is saved and its row reads Not working with "There is no program files-mcp on this computer."
   - e. Given two servers and Remove pressed on the first, then the keyboard is on Cancel; Escape keeps both; Remove takes the first, its secrets are gone from the key store, and the second is as it was, a switch of it turned meanwhile included.
   - f. Given files renamed to Files, then its secret, its switches and the names of its tools in Trebell Native are the same.
-- **Test hooks:** `settings.add`, `settings.form`, `settings.formSave`, `settings.formCancel`, `settings.fieldError`, `settings.remove` (SETTINGS-LIST-01); `data-tb="connection.putIn"` with `data-tb-kind="web|program|json|none"`; `data-tb="connection.field"` with `data-tb-field`; `data-tb="connection.variable"` with `data-tb-name` and `data-tb-state="value|computer|secret"`; `data-tb="dialog.removeServer"`.
+- **Test hooks:** `settings.add`, `settings.form`, `settings.formSave`, `settings.formCancel`, `settings.fieldError`, `settings.remove` (SETTINGS-LIST-01); `data-tb="connection.putIn"` with `data-tb-kind="web|program|json|none"`; `data-tb="connection.field"` with `data-tb-field`, from M4 also `starts`; `data-tb="connection.variable"` with `data-tb-name` and `data-tb-state="value|computer|secret"`; `data-tb="dialog.removeServer"`.
 - **Sources:** `src/mcp-registry.mjs:8-55`; `src/secret-redactor.mjs:4-19`; `ui/src/components/SettingsPage.jsx:723-757`, `:1316-1328`; HARNESS-ENV-01; SETTINGS-LIST-01; LEDGER-SET-7, LEDGER-SET-30.
 
 ### CONNECT-REACH-01 What a thread gets, and what it goes without
@@ -265,9 +277,11 @@ Git:
 - **Rules:**
   - A thread gets a server when its harness is not switched off for it and the nearest of these says on: the thread's own switch, its project's, its system's, the server's (CONNECT-SCOPE-01).
   - A server whose variable is not set, that wants a key, or that is signed out is left out and named. It is never started with an empty value. The message is never held up by it.
+  - From M4 a program is not started with the session but by the first call of one of its tools (PERF-REST-01, S4-149). A session is handed the address or the small program of S3-43 in its place, which says what the server offers as it said it last, and passes the calls on. A program that is set to start with every thread, one Trebell Code has never asked, and web services go as before. One that cannot be started then has the line of `failed` in the turn of that call, and the call fails with what it said.
   - A harness gets a server's name as it is. Codex, which takes letters, digits, `_` and `-` alone (`src/harness-text-generation.mjs:96-97`), gets `_` in place of the rest, and a number after a name its own settings have already.
   - Nothing of a server is written into a harness's own files, and no secret, ticket or sign-in is in a log, the settings file or a thread's record. What a server prints has its own secrets covered (`redactSecretText`, `src/secret-redactor.mjs:584`).
   - Short texts, checks of a harness and the reading of its models start without servers, as today.
+  - From M4 every thread of a harness that takes servers also gets Trebell Code's own, `trebell`, at an address of the same kind (AGENTS-TOOLS-01). A harness in a WSL system or on a linked computer gets it too, by the way back of AGENTS-TOOLS-01, though it is no server saved for that place. It is in no list of servers and has no switch here; `access.helpers` and `access.browser` say what is in it. No notice says that a harness went without it.
   - A thread that Trebell Code starts for an agent goes by its own project and harness.
   - A thread in a WSL system or on a linked computer gets the servers saved for that place alone, and a server of this computer is not named there as missing.
   - A request to the local address from another computer, with an `Origin`, or with a ticket that is not good any more, is refused with 403.
@@ -279,6 +293,7 @@ Git:
   - e. Given docs switched off between two messages of a Codex thread, then the second turn goes without it in the same conversation, and the turn before it ended with it.
   - f. Given every file and log written in a and d, then none holds the secret of files, the sign-in of docs or a ticket, also with a scripted harness that writes down the servers it was given.
   - g. Given a Trebell Native thread with the servers of a, then the tools and the texts its model gets equal those of today for the same servers.
+  - h. (M4) Given files that starts with its first use and a Codex thread, then no program of files runs after the first message; once its agent calls a tool of it, one does, and the call is answered.
 - **Test hooks:** `data-tb="turn.notice"` with `data-tb-kind="server"`, `data-tb-server` and `data-tb-why`; schema `noticeItem` with `without`.
 - **Sources:** `src/agent-relay.mjs:1562-1568`, `:1615-1646`, `:1786-1819`; `src/repository-mcp-process.mjs:15-34`; `src/native-mcp-broker.mjs:175-240`; `src/codex-stop-reason.mjs:38-44`; `src/gui-server.mjs:4178-4180`; CONV-NOTICE-01; WIRE-SHAPE-02; LEDGER-SET-5, LEDGER-SET-30, LEDGER-CONV-62.
 
@@ -522,7 +537,7 @@ Git:
 ### CONNECT-SKILLS-01 The skills each harness has
 
 - **Milestone:** M3.
-- **What the person sees:** "Skills" lists, harness by harness, the skills its agents can use, for the project of "Shown for" (CONNECT-OWN-01): each with its name, one line on what it does, where it is from ("Yours", "This project's", "From a plugin", "Comes with Codex", "From your organisation") and a switch. The ones that are off stay in the list. Opened, a skill shows its whole description, its folder with Open, and where it counts otherwise (CONNECT-SCOPE-01). "Find a skill" over the list narrows it by name and by what a skill does.
+- **What the person sees:** "Skills" lists, harness by harness, the skills its agents can use, for the project of "Shown for" (CONNECT-OWN-01): each with its name, one line on what it does, where it is from ("Yours", "This project's", "From a plugin", "Comes with Codex", "From your organisation") and a switch. The ones that are off stay in the list. Opened, a skill shows its whole description, its folder with Open, and where it counts otherwise (CONNECT-SCOPE-01); from M4 also "Read it", which shows what it tells the agent, whole (COMPOSER-SKILL-01). "Find a skill" over the list narrows it by name and by what a skill does.
 
   | Harness | Its skills come from | Off for all projects | Off for a project or a thread |
   |---|---|---|---|
@@ -646,7 +661,7 @@ More
   |---|---|---|---|
   | GitHub | GitHub CLI, `gh` | `winget install --id GitHub.cli`, `brew install gh`, else its page | `gh auth login` |
   | GitLab | GitLab CLI, `glab` | `winget install --id GLab.GLab`, `brew install glab`, else its page | `glab auth login` |
-  | Forgejo or Gitea | `tea` | `brew install tea`, else its page | `tea login add` |
+  | Forgejo or Gitea | `tea`; from M4 for a Gitea server Gitea's own program where it is installed (GIT-HOST-01) | `brew install tea`, else its page | `tea login add` |
   | Bitbucket | none: a token | | CONNECT-BITBUCKET-01 |
   | Azure DevOps | Azure CLI, `az`, with its part `azure-devops` | `winget install --id Microsoft.AzureCLI`, `brew install azure-cli`, else its page; then `az extension add --name azure-devops` | `az login` |
 
@@ -663,7 +678,7 @@ More
 
   Sign in works inside the app for GitHub, GitLab and Azure DevOps, as a harness's sign-in does (HARNESS-SIGNIN-01): the host's page opens in the browser, and the row shows the code to type there, with Copy, where the host asks for one. For Forgejo and Gitea, whose sign-in asks for the server first, the row shows the command. "In a terminal instead" shows it for the others.
 - **States:** those of the second table; asking; signing in.
-- **Data:** S3-50. `GET /api/source-control/hosts` answers at once with what is known and asks each host that has not been asked for a minute; `&refresh=1` asks all of them and reads PATH again (`src/path-refresh.mjs:60-73`). Each answer comes as `trebell/connection/changed` with a `host`. What it asks is what the classic's one read asks (`sourceControlDiagnostics`, `src/source-control-service.mjs:946-971`; `cliProbe`, `:938-945`): the program's version and its sign-in, 20 seconds each; then who is signed in: `gh api user --jq .login`, `glab api user`, the logins of `tea login list`, `az account show`. The Azure part is told from what `az --version` lists. When a program says that nobody is signed in, the server asks the host's own address once (for Forgejo and Gitea that of the login), without a sign-in and for 10 seconds; with no answer at all the state is `away`. `git.problem` is null, `missing` or `failed`. An account's `from` is `program`, `trebell` for one added here, `saved` for a token, or `variable`, with the variable's `name` in place of a `login`. That route stays as it is for the classic UI.
+- **Data:** S3-50. `GET /api/source-control/hosts` answers at once with what is known and asks each host that has not been asked for a minute; `&refresh=1` asks all of them and reads PATH again (`src/path-refresh.mjs:60-73`). Each answer comes as `trebell/connection/changed` with a `host`. What it asks is what the classic's one read asks (`sourceControlDiagnostics`, `src/source-control-service.mjs:946-971`; `cliProbe`, `:938-945`): the program's version and its sign-in, 20 seconds each; then who is signed in: `gh api user --jq .login`, `glab api user`, the logins of `tea login list`, `az account show`. The Azure part is told from what `az --version` lists. When a program says that nobody is signed in, the server asks the host's own address once (for Forgejo and Gitea that of the login), without a sign-in and for 10 seconds; with no answer at all the state is `away`. `git.problem` is null, `missing` or `failed`. An account's `from` is `program`, `trebell` for one added here, `saved` for a token, or `variable`, with the variable's `name` in place of a `login`. That route stays as it is for the classic UI. From M4 `POST` on this one takes two actions more, `name`, what a server is that Trebell Code does not know, and `project`, whose pull requests a project shows and through which remote (GIT-HOST-01, S4-35).
 
   `POST` with `"action":"signIn"` and `"job":true` starts a job of the kind `host.signIn`, its target `{"host":"github"}` and for an added account its `account` too, which runs, in a terminal of the server's own that no window lists, `gh auth login --hostname github.com --git-protocol https --web`, `glab auth login --hostname gitlab.com --web` or `az login --use-device-code` (with `AZURE_CORE_LOGIN_EXPERIENCE_V2` `off`, so that it asks nothing afterwards), and takes the page and the code from what it prints (S3-26). It answers what a program asks on the way: to go on, and yes to `gh` when it asks whether git should use the sign-in too. When it does not work the row says "Could not sign in to {host}." and why, by the codes `not-finished`, `no-page` and `refused` of HARNESS-SIGNIN-01, which also says what of the program's words is left out.
 
@@ -682,12 +697,13 @@ More
   - Each host's own program does the work and holds the sign-in, which counts in the terminal too, and the row says so before Sign in. Trebell Code never reads or keeps it (LEDGER-PANEL-35). What a program prints about its sign-in is not shown whole, as it can hold part of a token.
   - A sign-in that could not be checked for want of a connection reads Not reached, never Signed out.
   - A sign-in from a variable of this computer (`GH_TOKEN`, `GITLAB_TOKEN`, `AZURE_DEVOPS_EXT_PAT`) reads "From the variable GH_TOKEN" in place of an account.
-  - Forgejo and Gitea are reached through `tea` alone. One that is signed in with `fj`, their other program, reads Signed out with "Trebell Code does not use the sign-in of fj. Add this server with tea." and the command under it (`src/source-control-service.mjs:602`).
+  - Forgejo is reached through `tea` alone, and Gitea through `tea` or, from M4, through its own new program for each server that one is signed in to (GIT-HOST-01). One that is signed in with `fj`, their other program, reads Signed out with "Trebell Code does not use the sign-in of fj. Add this server with tea." and the command under it (`src/source-control-service.mjs:602`).
   - An account shows by its user name. One that is a mail address, as Azure's is, stays covered (SETTINGS-ADDRESS-01).
   - A server of the person's own is signed in to with the same program: "For a server of your own, name it: gh auth login --hostname {server}".
   - There is no Sign out here, since other programs on this computer use the same sign-in: the host's own program does it. An account added in CONNECT-GITHUB-01 and a saved token are Trebell Code's to take away.
   - Refresh finds a program that was installed since Trebell Code started. Each host answers and fails for itself, and none reads as missing before it was asked.
   - Whether a program has the way in that the job uses is read once for each version from its own help; one without it shows the command alone.
+  - From M4 `GET /api/source-control/hosts?environmentId=` answers for a WSL system or a linked computer, by the programs there (S4-102). A sign-in there runs the host's own program in a terminal of that place, which the person sees (`run` `hostSignIn`, TERMINAL-DRAWER-01), since its page opens on this computer and its code is typed there; `signIn` as a job is for this computer alone (PROJECT-ENV-01).
 - **Checks:**
   - a. Given `gh` signed in as ada, `glab` signed out, no `tea` and no `az`, then the rows read Signed in with "ada", Signed out with Sign in, and Not installed twice, each with the command for this system.
   - b. Given GitLab signed in from the row, then the page opens once, the row waits, and it reads Signed in with the account with no press of Refresh.
@@ -787,18 +803,18 @@ More
   | Setting | Name | Its sentence | Values |
   |---|---|---|---|
   | `git.style` | Commit and pull request texts | How the texts Trebell Code writes for you should read. | Like the repository, Conventional Commits, Your own words |
-  | `git.templates` | Follow pull request templates | A description fills in the repository's own template, where it has one on GitHub. | on, off |
+  | `git.templates` | Follow pull request templates | A description fills in the repository's own template, where it has one on GitHub. (From M4 without "on GitHub", as every host's templates are read then, GIT-TEXT-01.) | on, off |
   | `git.merge` | Merge pull requests by | What Merge does unless you pick another way there. | Squash, Merge commit, Rebase |
   | `git.pull` | Pull projects by themselves | Brings a project up to date while it is on its main branch and has nothing of yours in it. | on, off |
 
   Under the picked style stands what it does: "Follows the last commits and the guidance files of the project." for the first, "Commits read like “feat: add a search”. Pull request titles stay free." for the second. The third opens a text box, "Your instructions", for up to 12,000 characters; while it is empty, "Until you write some, the texts describe the change in plain words." A line under the setting says who writes them, "Written by {writer}", and leads to `models.shortTexts` (PROVIDER-TEXTS-01).
 - **States:** per setting, SETTINGS-ROW-01's; and where a value comes from, SETTINGS-SOURCE-01's.
-- **Data:** the settings (`src/trebell-state.mjs:30-35`, `:157-162`) and their places, `POST /api/settings` for all projects and `POST /api/scoped-settings` for one (`src/gui-server.mjs:3033-3045`). What a style tells the writer: `gitTextStyleNote` (`src/git-text-style.mjs:27-34`), with the last 10 commits' subjects and `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` for the first style (`src/gui-server.mjs:2433-2449`); the template, read from GitHub repositories alone (`src/source-control-service.mjs:284-294`). A pull: `auto-pull` (`:346-374`), run by the server for each project that has it on (`src/gui-server.mjs:4397-4406`), at the pace of SETTINGS-BACKGROUND-01.
+- **Data:** the settings (`src/trebell-state.mjs:30-35`, `:157-162`) and their places, `POST /api/settings` for all projects and `POST /api/scoped-settings` for one (`src/gui-server.mjs:3033-3045`). What a style tells the writer: `gitTextStyleNote` (`src/git-text-style.mjs:27-34`), with the last 10 commits' subjects and `AGENTS.md`, `CLAUDE.md` and `CONTRIBUTING.md` for the first style (`src/gui-server.mjs:2433-2449`); the template, read from GitHub repositories (`src/source-control-service.mjs:284-294`), and from M4 from those of every host that has them (GIT-TEXT-01). A pull: `auto-pull` (`:346-374`), run by the server for each project that has it on (`src/gui-server.mjs:4397-4406`), at the pace of SETTINGS-BACKGROUND-01.
 - **Rules:**
   - The style and the instructions are one setting in two keys: a project with its own style has its own instructions, and "As for all projects" takes both away. The instructions are saved when the box is left, and stay kept while another style is picked.
   - `sourceControlTextModel` stays the classic UI's. Which model writes is `shortTexts` in the new UI.
   - A project pulls by itself only on its main branch, with an upstream, with nothing changed and no commit that is not on the host. Anything else leaves it alone, and it says nothing. A pull never merges and never changes a branch the person is on for other work.
-  - A host or repository that does not allow the way to merge says so when the merge is asked for (M4), with the ways it allows.
+  - Only the ways a repository allows are offered when a merge is asked for (GIT-MERGE-01, M4). This setting names the one that stands first there; where the repository does not allow it, the first it allows does.
   - Switched on, a project is pulled within one pace, not at once.
 - **Checks:**
   - a. Given Your own words picked and "Short titles." written, when the box is left, then one request saves the text, and the next commit text asked for has it in its prompt as it was written.
@@ -815,16 +831,18 @@ More
 - **What the person sees:** under More:
   - **New threads work in** (M4): The project's folder, or A worktree of their own.
   - **Submodules in a new worktree:** All levels, First level, None.
-  - **Remove worktrees:** four rules, each with a tick, and none ticked as it comes, which means never:
+  - **Remove worktrees:** four rules, and from M4 a fifth, each with a tick, and none ticked as it comes, which means never:
 
     | Rule | Ticked, a worktree goes |
     |---|---|
     | After {count} days without use | once no thread worked in it and nobody opened it for that many days, 30 as it comes |
-    | Once its branch is merged | once its commits are in the branch it was made from |
+    | Once its branch is merged | once its commits are in the branch it was made from; from M4 also once its work is, by a squash or a rebase (WORKTREE-CLEAR-01) |
     | Once its last thread is deleted | with the last thread that worked in it |
     | When nothing was changed in it | when it has no commit of its own |
+    | After {count} days since its thread was settled (M4) | once its thread has been settled for that many days, with several threads the last of them; 0 is at once (WORKTREE-CLEAR-01) |
 
     Under them: "Only worktrees Trebell Code made, and none with changes that are not committed. The branch stays."
+    From M4 one tick more stands under the rules, "Files Git ignores keep it" (WORKTREE-CLEAR-01).
   - **Remove unused worktrees now** goes by these rules, as a slow action with its share and Cancel (SETTINGS-JOB-01), and says "Removed 2 worktrees." or "No worktree fits a rule." Under that stands each one that a rule fits and that stays all the same, by its folder, with why. With no rule ticked, here or in a project, it is off: "Set a rule first."
 
     | `reason` | Words |
@@ -833,8 +851,14 @@ More
     | `nested_repository` | Another repository is in it. |
     | `not_checked` | Git gave no answer, so it stays. |
     | `error` | Git could not remove it. (with Git's words) |
+    | `no_branch` (M4) | It holds commits that are on no branch. |
+    | `half_done` (M4) | A merge or rebase in it is half done. |
+    | `submodule` (M4) | A submodule in it holds work that is nowhere else. |
+    | `ignored` (M4) | It holds files Git ignores, such as {file}. |
+    | `threads` (M4) | “{thread}” still uses it. |
+    | `locked` (M4) | Git has it locked. |
 - **States:** never / one or more rules; removing now: idle / waiting for Clean up now / running / done / cancelled / failed.
-- **Data:** `defaultWorkspaceMode`, `worktreeSubmodules` and `worktreeCleanup` (`src/trebell-state.mjs:29`, `:36-37`, `:87-97`), for all projects or one. `worktreeCleanup` is `{"mode":"off"}` with no tick, and `{"mode":"custom","rules":{"worktreeAfterDays":30,"worktreeOnMerge":true,"worktreeOnDelete":false,"worktreeUnchanged":false}}` with one or more; `worktreeAfterDays` is null while its rule is not ticked. The rules are run every hour, when a thread is deleted, and by the button (`src/gui-server.mjs:4408-4409`, `:4322`, `:3047`; `inspectManagedWorktreeWithOps`, `src/worktree-cleanup.mjs:97-122`), and `POST /api/worktree/cleanup` answers `removed`, how many went, and in `results` for each worktree `path`, `removed`, `reason` and, when Git failed, `error`; the other reasons there (`dirty`, `active`, `no_rule_matched` and their like) say nothing on screen.
+- **Data:** `defaultWorkspaceMode`, `worktreeSubmodules` and `worktreeCleanup` (`src/trebell-state.mjs:29`, `:36-37`, `:87-97`), for all projects or one. `worktreeCleanup` is `{"mode":"off"}` with no tick, and `{"mode":"custom","rules":{"worktreeAfterDays":30,"worktreeOnMerge":true,"worktreeOnDelete":false,"worktreeUnchanged":false}}` with one or more; `worktreeAfterDays` is null while its rule is not ticked. The rules are run every hour, when a thread is deleted, and by the button (`src/gui-server.mjs:4408-4409`, `:4322`, `:3047`; `inspectManagedWorktreeWithOps`, `src/worktree-cleanup.mjs:97-122`), and `POST /api/worktree/cleanup` answers `removed`, how many went, and in `results` for each worktree `path`, `removed`, `reason` and, when Git failed, `error`; the other reasons there (`dirty`, `active`, `no_rule_matched` and their like) say nothing on screen; from M4 the first two do, for a worktree that a rule fits (WORKTREE-CLEAR-01).
 
   S3-53:
   - The button starts a job of the kind `worktrees.clean`, by the same route with `"job":true`. `step` names the worktree it looks at, `percent` is the share of them it has seen, and `result` is today's answer. Cancel ends it before the next one. It, `storage.clean` and the hourly run wait for each other.
@@ -850,8 +874,8 @@ More
   ```
 - **Rules:**
   - The number of days is a whole number from 1 to 3650, saved as SETTINGS-SAVE-01 says, on Enter or when the field is left, so every digit typed stays and the whole number is saved (LEDGER-SET-13). 0, less, and an empty field take the tick away. A tick turned while the number is still being saved keeps that number.
-  - The rules are saved as one value: a project with its own has all four of its own.
-  - Never removed, whatever the rules: a worktree in which a turn or a terminal runs, one with changes Git shows or does not show, one that holds another repository, and one where Git gives no answer (`hiddenWork`, `src/worktree-cleanup.mjs:19-73`). What Git ignores, such as `.env`, goes with the folder, and the setting says so.
+  - The rules are saved as one value: a project with its own has all of them of its own. From M4 the value has `worktreeSettledDays` and `worktreeKeepIgnored` too; a save that names neither, as the classic's, leaves them as they are.
+  - Never removed, whatever the rules: a worktree in which a turn or a terminal runs, one with changes Git shows or does not show, one that holds another repository, and one where Git gives no answer (`hiddenWork`, `src/worktree-cleanup.mjs:19-73`). What Git ignores, such as `.env`, goes with the folder, and the setting says so, unless "Files Git ignores keep it" is ticked (WORKTREE-CLEAR-01, M4).
   - A removed worktree's thread stays. Its next message brings the worktree back; when it cannot, the submission fails with `worktree-failed` and Git's reason, and the draft comes back (WIRE-SUBMIT-04).
   - "Clean up now" in Storage goes by the same rules (SETTINGS-STORAGE-01).
   - A project whose `trebell.json` names its submodules goes by that, unless it has a value of its own here (`src/gui-server.mjs:3216`).
@@ -865,7 +889,7 @@ More
   - g. Given 30 days as the rule, and a worktree opened as a project 40 days ago whose thread had a turn yesterday, sent from here, then it stays.
   - h. Given Settings closed while the button's job runs, when Git is opened again, then the row shows how far it is, and at the end what went and what stayed; given Cancel, then what was not looked at yet stays.
   - i. Given the third rule alone and a terminal that ran in a worktree as its last thread was deleted, when the terminal has ended and the button is pressed, then the worktree goes, and one that never had a thread stays.
-- **Test hooks:** `settings.row` with the ids above; `data-tb="git.rule"` with `data-tb-rule="days|merged|deleted|unchanged"` and `aria-checked`; `data-tb="git.days"`; `data-tb="git.cleared"` with `data-tb-count`; `data-tb="git.kept"` with `data-tb-why`; `data-tb="job"` with `data-tb-job="worktrees.clean"`.
+- **Test hooks:** `settings.row` with the ids above; `data-tb="git.rule"` with `data-tb-rule="days|merged|deleted|unchanged|settled|ignored"` and `aria-checked`; `data-tb="git.days"`, `data-tb="git.settledDays"`; `data-tb="git.cleared"` with `data-tb-count`; `data-tb="git.kept"` with `data-tb-why`; `data-tb="job"` with `data-tb-job="worktrees.clean"`.
 - **Sources:** `ui/src/components/ScopedSettingsCard.jsx:18-19`, `:92-124`, `:153-154`; `src/worktree-cleanup.mjs:1-238`; `src/trebell-state.mjs:87-97`; `src/gui-server.mjs:1230-1245`, `:3047-3065`; SETTINGS-STORAGE-01; WIRE-SUBMIT-02; LEDGER-SET-13, LEDGER-PROJ-62.
 
 ### CONNECT-REVIEW-01 A thread whose pull requests are done
@@ -879,6 +903,7 @@ More
   - A thread whose turn runs, that waits for the person or is archived is not moved; one whose turn ends later is moved then.
   - A pull request linked afterwards, or one opened again, makes a new set, and the rule counts anew.
   - The move makes no sound, no alert and no unseen mark.
+  - From M4 a thread that settles so while it is read stays on screen and says so at its end. "Settle quiet threads" is a rule of its own beside this one (SIDEBAR-AWAY-01). Which pull requests are a thread's is SIDEBAR-LINKS-01's.
 - **Checks:**
   - a. Given the switch on and a thread with two pull requests, one merged and one open, then it stays; once the second is closed, it moves to Settled without a press.
   - b. Given that thread taken out of Settled, then it stays out while its pull requests are the same, and goes again after a third one is linked and merged.
@@ -906,7 +931,7 @@ More
 
 ## Later
 
-- **M4:** `git.worktree`; the pull requests of a thread, and merging; "Connect" in the Git tab, which leads to a host's row here; the servers of a WSL system or a linked computer, on the Environments page; a skill's whole text, and putting it into a message; servers of the person's own for GitHub, GitLab and Forgejo, and hosts named by SSH alone; and for worktrees where they are kept, a rule by settled days, squash merges counted as merged, ignored files that keep one, asking with the last thread, and the list of what went and why.
+- **M4**, in other chapters: `git.worktree`, the pull requests of a thread and merging, "Connect" in the Git tab, servers of the person's own, hosts named by SSH alone, and for worktrees where they are kept, the rule by settled days, squash merges, ignored files, the last thread and the list of what went and why (20-git); the servers and the code hosts of a WSL system or a linked computer, on the page Environments (PROJECT-ENV-01); a skill's whole text, and putting it into a message (04-composer).
 - **M5:** the look of both sections at every size, zoom and theme; where the keyboard goes after every action.
 
 ## Carried
