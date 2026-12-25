@@ -110,7 +110,7 @@ export function HealthList() {
   const looked = (atMs: number | null): string | null => (atMs === null ? null : t("settings.readAt", { time: times.clock(atMs) }));
   return (
     <div className={own.stands} data-tb="about.health">
-      {failed !== null && <ReadFailed words={t("settings.about.health.failed")} reason={failed} reading={reading} onRetry={refresh} />}
+      {failed !== null && <ReadFailed words={t("settings.about.health.failed")} reason={failed} reading={reading} onRetry={answer === null ? () => void health.read() : refresh} />}
       {answer === null && failed === null && <p className={styles.quiet} role="status" data-tb="settings.reading">{t("settings.about.health.reading")}</p>}
       {answer && (
         <ul className={styles.plain}>
