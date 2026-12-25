@@ -9,6 +9,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 **Changelog.**
 
 - 2026-12-25 (S3-7): WIRE-USAGE-01: `cost` is built, on the frame and on the thread an answer opens, for windows with `phases` alone. A frame of its own says it where it changes with no word on the tokens, `trebell/thread/cost`: as a turn's record stands (Grok Build gives its tokens with its answer, and no usage frame), a price is saved, or records are cleared.
+- 2026-12-25 (S3-9): WIRE-HARNESS-01: a status names the slow action of its program (`work`) and Trebell Code's own copy of it (`copy`). WIRE-JOB-01: a job that one press started with others names its place among them (`batch`).
 - 2026-12-25 (S3-1): WIRE-COEXIST-02: `POST /api/shortcuts` is built (S3-14), and no window sends the whole list of shortcuts any more. The stored look (`trebell-next:appearance`) holds what each mode shows over the look's own colours.
 - 2026-12-25 (S3-4): WIRE-HARNESS-01: Trebell Native's status is told as its provider, that one's key or the provider's last word on it changes, and a window that asked for such a change itself goes by the answer.
 - 2026-12-25 (S3-3): WIRE-JOB-01: built, with its schemas (`src/ui-protocol/jobs.mjs`).
@@ -924,6 +925,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   ```
   ← {"method":"trebell/job/changed","params":{"job":{"id":"job-81","kind":"storage.shrink","target":null,"state":"running","step":"Giving back empty space","percent":42,"startedAtMs":1766550000000,"endedAtMs":null,"canCancel":true,"needs":null,"result":null,"error":null}}}
   ← {"method":"trebell/job/changed","params":{"job":{"id":"job-81","kind":"storage.shrink","target":null,"state":"done","step":null,"percent":100,"startedAtMs":1766550000000,"endedAtMs":1766550042000,"canCancel":false,"needs":null,"result":{"bytes":712376320},"error":null}}}
+  ← {"method":"trebell/job/changed","params":{"job":{"id":"job-83","kind":"harness.update","target":{"harness":"claude","profile":"claude-default"},"state":"waiting","step":"Waiting for Codex","percent":null,"startedAtMs":1766550050000,"endedAtMs":null,"canCancel":true,"batch":{"id":"4e1c","number":2,"all":2},"needs":null,"result":null,"error":null}}}
   ```
 
 - **Checks:**
@@ -939,7 +941,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 - **Milestone:** M3.
 - **What is sent, and when:** with `harnesses` on, `trebell/harness/changed` with a `status` each time a check of a harness or profile of this computer ends, and each time what the server knows of one changes: its slow action, its account, its newest version, its key. With `{"list":true}` when the list itself changed: a harness or profile added, changed or removed, or one switched off or on, whoever did it. And `trebell/codex/said` with what Codex says by itself of its own features, each with the profile it comes from.
 - **States:** none of its own.
-- **Data:** a status as `GET /api/agent-runtimes?as=known` gives it (S3-20, S3-30), with `usedUp` beside it (S3-62, PROVIDER-FALLBACK-01); of Codex's own messages the ones HARNESS-CODEX-01 and HARNESS-SANDBOX-01 name, as Codex sends them (S3-34).
+- **Data:** a status as `GET /api/agent-runtimes?as=known` gives it (S3-20, S3-30; `work` and `copy`: HARNESS-INSTALL-01), with `usedUp` beside it (S3-62, PROVIDER-FALLBACK-01); of Codex's own messages the ones HARNESS-CODEX-01 and HARNESS-SANDBOX-01 name, as Codex sends them (S3-34).
 - **Rules:**
   - The window keeps, for each profile, the status with the later `checkedAtMs`: an answer to a read that was sent before never undoes a newer one.
   - After `{"list":true}` the window reads the list again when it shows it, and at the latest when it needs it next. After a reconnect it reads it once.
@@ -950,6 +952,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
   ```
   ← {"method":"trebell/harness/changed","params":{"status":{"id":"claude-default","kind":"claude","state":"signed-out","why":null,"note":null,"checking":false,"checkedAtMs":1766550004000,"available":false}}}
+  ← {"method":"trebell/harness/changed","params":{"status":{"id":"codex-default","kind":"codex","state":"installing","work":"update","why":null,"note":null,"checking":false,"checkedAtMs":1766550004000,"available":true,"version":"0.181.0"}}}
   ← {"method":"trebell/harness/changed","params":{"list":true}}
   ```
 
@@ -1734,7 +1737,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - Outside Native, a Thinking pick is for Claude Code, Cursor, Grok Build, OpenCode or Muse Code, and a Speed pick for Claude Code or Cursor. Validate against the harness that the key names. A saved OpenCode variant keeps its case. These edits cannot change the active profile or select a harness.
   - A Cursor model's other settings use one `modelOptionValues` map. In the same header, name the exact edits as `{model,option}` pairs, where `model` is the full model key. Reset a named option missing from that model's map. Keep every option not named, even one under the same model in an older copy of the map. Check the final result against the existing limit of 16 options per model and 500 models, then apply the whole change or none.
   - `GET /api/harnesses` answers where a new thread can run: each harness the server takes sends for with its profiles that are turned on (`id`, `name`), the one it runs in by itself first. A Claude Code profile also names the others that can go on with its threads (`continues`), which `thread/runtimeInstance/set` then checks before it switches. `native` has no profiles and is always there; a harness with none turned on is left out. It reads the settings alone, so it never starts or checks a harness. From M3 it takes the project, `path` and `environmentId`, and leaves out the harnesses switched off there (`harnessesOff`, S3-21). Each profile has its `colour`, and a Codex profile names `continues` too. `known` names every profile there is or was, for the threads that run in one. A profile whose plan is used up has `usedUp`, the limit, when it resets, and the model it counts for; `first` names the profile a draft would start in, whose limits the server reads again when it has to (S3-62).
-  - `GET /api/models?harness=<harness>` lists one harness's models whichever harness is active, with `profile` for its profile and, for `native`, `provider`. The answer names the profile it read (`agentRuntimeInstanceId`), and says beside the list, or beside why there is none, what is known of that profile (`status`, HARNESS-STATE-01). A profile that is turned off or gone gives no models, `ready:false` and a reason, never another profile's list. A harness the server takes no sends for is an error. A request without `harness` keeps the original contract: the active harness's list. From M3 with `path` and `environmentId` it lists what that project adds (S3-32), and `needsUpdate` names the models that need a newer version of the harness (S3-33).
+  - `GET /api/models?harness=<harness>` lists one harness's models whichever harness is active, with `profile` for its profile and, for `native`, `provider`. The answer names the profile it read (`agentRuntimeInstanceId`), and says beside the list, or beside why there is none, what is known of that profile (`status`, HARNESS-STATE-01) and the models that need a newer version of the harness (`needsUpdate`, HARNESS-VERSION-01). A profile that is turned off or gone gives no models, `ready:false` and a reason, never another profile's list. A harness the server takes no sends for is an error. A request without `harness` keeps the original contract: the active harness's list. From M3 with `path` and `environmentId` it lists what that project adds (S3-32), and `needsUpdate` names the models that need a newer version of the harness (S3-33).
   - An interrupted save is not automatically repeated with a later unrelated edit. A save response acknowledges that edit alone; it can update notification preferences but cannot replace the default access level or a later pick.
 - **Example:**
 

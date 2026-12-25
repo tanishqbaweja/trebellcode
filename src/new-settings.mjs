@@ -49,6 +49,11 @@ export const NEW_SETTINGS=Object.freeze({
       return next;
     },
   },
+  // Whether a harness gets a newer version by itself, once that has been out for three days and no agent is at work (HARNESS-AUTO-01).
+  harnessAutoUpdate:{
+    came:false,
+    keep(posted){if(typeof posted!=="boolean")throw new SettingRefused("harnessAutoUpdate","true or false");return posted},
+  },
   // How many times as long as usual a check of a harness may take (HARNESS-TIME-01).
   harnessCheckTime:{
     came:1,

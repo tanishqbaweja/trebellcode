@@ -21,6 +21,7 @@ import { Projects } from "./projects/Projects";
 import { usePicked } from "./projects/place";
 import type { PlaceKey } from "./places";
 import { Harnesses } from "./harnesses/Harnesses";
+import { UpdateAll } from "./harnesses/install";
 import { Held, Untouched } from "./storage/Storage";
 import { findSettings } from "./search";
 import { CHANGED, sectionOf, SECTIONS } from "./sections";
@@ -107,7 +108,7 @@ interface OwnOfSection {
   readonly Last?: ComponentType;
 }
 const LabsTop = () => <p className={styles.quiet}>{t("settings.labs.top")}</p>;
-const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { List: Harnesses }, appearance: { Above: FolderRead }, models: { Above: ModelsHead }, projects: { List: Projects }, shortcuts: { List: Shortcuts }, desktop: { Above: DesktopRead }, storage: { Above: Held, Last: Untouched }, labs: { Above: LabsTop } };
+const OWN: Readonly<Record<string, OwnOfSection>> = { harnesses: { Above: UpdateAll, List: Harnesses }, appearance: { Above: FolderRead }, models: { Above: ModelsHead }, projects: { List: Projects }, shortcuts: { List: Shortcuts }, desktop: { Above: DesktopRead }, storage: { Above: Held, Last: Untouched }, labs: { Above: LabsTop } };
 
 /** A section's settings in their order, the fold last. */
 export function SettingsList({ section, settings: all, go, Above, List, Last }: OwnOfSection & {

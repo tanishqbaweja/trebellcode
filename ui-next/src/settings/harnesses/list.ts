@@ -11,6 +11,11 @@ export interface HarnessDefinition {
   readonly off: boolean;
   /** The settings it has, by their names in its row. */
   readonly settings: readonly string[];
+  /** How one that is not here is installed: with what, the command that runs, the host a download comes from, and its maker's page where that says how. */
+  readonly installWith?: "npm" | "installer" | "download" | "page" | null;
+  readonly installCommand?: string | null;
+  readonly installHost?: string | null;
+  readonly installPage?: string | null;
 }
 export interface HarnessProfile {
   readonly id: string;
@@ -26,7 +31,7 @@ interface HarnessList {
 }
 export const harnessList = createStore<HarnessList>(() => ({ state: "unread", reason: "", definitions: [], profiles: [] }));
 
-const ROUTE = "/api/agent-runtimes";
+export const ROUTE = "/api/agent-runtimes";
 const listOf = <Item extends { readonly id: string }>(value: unknown): readonly Item[] => (Array.isArray(value) ? value.filter((item): item is Item => typeof item?.id === "string") : []);
 // The newest read decides what shows, whichever answer comes last.
 let reads = 0;

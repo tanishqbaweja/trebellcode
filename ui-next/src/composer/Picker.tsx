@@ -210,7 +210,7 @@ export function Picker(props: PickerProps) {
       data-tb={option.hook}
       {...option.data}
       onClick={pressOnce(event => {
-        if (option.off) return;
+        if (option.off && !option.onPress) return;
         if (!option.onPress) return pick(option.value);
         // What it stood under keeps the keyboard when a press takes the option itself away.
         if (option.expanded === undefined) optionsIn(list.current)[all.findIndex(each => each.value === option.under)]?.focus();

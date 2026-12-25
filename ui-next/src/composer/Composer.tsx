@@ -27,6 +27,7 @@ import { sameProject, type ComposerProject } from "./mentions";
 import { onModelPickerCommand } from "./model-picker-command";
 import { pasteRoute } from "./paste";
 import type { DraftPicks, NativeUse, TurnMode } from "./picks";
+import { openSettings } from "../settings/open";
 import { AccessPicker, ModelPicker, SpeedPicker, ThinkingPicker, type OtherProvider } from "./Pickers";
 import { HarnessOptions, harnessOptionsOf } from "./HarnessOptions";
 import type { ComposerRuntime, SavedPicks, SavedPicksSource } from "./saved-picks";
@@ -656,7 +657,7 @@ export function Composer(props: ComposerProps) {
               </span>
             </>
           ) : <>
-            <ModelPicker models={models} others={native?.others} onLook={native?.onOpen} onRead={native?.onRead} keyless={native?.keyless} choice={model} harness={harness} asking={asking} open={openPicker === "model"} onOpen={openPickerOf("model")} onPick={pickModel} />
+            <ModelPicker models={models} others={native?.others} onLook={native?.onOpen} onRead={native?.onRead} keyless={native?.keyless} choice={model} harness={harness} asking={asking} open={openPicker === "model"} onOpen={openPickerOf("model")} onPick={pickModel} onNeeds={() => openSettings(`harnesses.${runtime}`)} />
             {thinking !== null && shownModel !== null && (
               <ThinkingPicker choice={thinking} open={openPicker === "thinking"} onOpen={openPickerOf("thinking")} onPick={level => {
                 savedSource.saveThinking(provider, shownModel.id, level || null, runtime);

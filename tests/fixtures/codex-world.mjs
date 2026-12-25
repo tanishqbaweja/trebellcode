@@ -5,11 +5,13 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocket } from "ws";
+import { commandOnPath } from "../../src/command-on-path.mjs";
 import { createGuiServer, offlineE2eFetch } from "../../src/gui-server.mjs";
 import { TrebellStateStore } from "../../src/trebell-state.mjs";
+import { npmBin, npmPackage } from "./harness-computer.mjs";
 import { harnessPrograms } from "./harness-programs.mjs";
 import { nextHello, openWindow, submissionEnd, submitOf } from "./next-window.mjs";
 
@@ -25,17 +27,22 @@ const lines=async path=>(existsSync(path)?await readFile(path,"utf8"):"").split(
  * pieces of text), configWarning (what it warns of in its settings) and the ways the stand-in can misbehave. A step is one of {say, phase}, {think: [parts]}, {run: command, output, ask},
  * {edit: path, ask}, {plan: [[words, status]]}, {propose: a plan in words}, {refuse: a command its own reviewer refuses, why}, {mcp: server, tool, progress: [words], output, hold}, {request, params, then}, {retry}, {fail}, {usage}, {tell, params}, {wait: name}, {stopped: true: the turn ends as one a hook stopped does}, {die}.
  * settings: Trebell's. programs: what the other harnesses' programs answer (harness-programs.mjs); none of them is there. options: more of createGuiServer's. cleanup: runs a function once the test ends.
+ * npm: the stand-in lies where npm puts Codex; its version is scenario.version (0.179.0 without one). A list names the other harnesses that npm put beside
+ * it, whose programs answer for them, and nothing else of this computer is on PATH then but Git and what the system has.
  */
-export async function codexWorld(cleanup,scenario={},{settings={},programs={},options={}}={}){
+export async function codexWorld(cleanup,scenario={},{settings={},programs={},options={},npm=false}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-codex-world-")),cwd=join(root,"parser"),home=join(root,"home");
   for(const folder of [cwd,join(root,"codex-home")])await mkdir(folder,{recursive:true});
   await writeFile(join(cwd,"parser.js"),"export const offset=1;\n");
   const script=next=>writeFile(join(root,"scenario.json"),JSON.stringify(next));await script(scenario);
-  const bin=join(root,process.platform==="win32"?"fake-codex.cmd":"fake-codex");
+  const windows=process.platform==="win32",bin=npm?join(root,"npm",...(windows?["codex.cmd"]:["lib","node_modules","@openai","codex","bin","codex"])):join(root,windows?"fake-codex.cmd":"fake-codex");
+  if(npm){const folder=join(root,"npm",...(windows?[]:["lib"]),"node_modules","@openai","codex");await mkdir(join(folder,"bin"),{recursive:true});await writeFile(join(folder,"package.json"),JSON.stringify({name:"@openai/codex",version:"0.179.0"}))}
   await writeFile(bin,process.platform==="win32"?`@"${process.execPath}" "${SERVER}" "${root}" %*\r\n`:`#!/bin/sh\nexec "${process.execPath}" "${SERVER}" "${root}" "$@"\n`,{mode:0o755});
+  for(const kind of Array.isArray(npm)?npm:[])if(kind!=="codex")await npmPackage(join(root,"npm"),kind,"0.0.1");
+  const git=commandOnPath("git",{env:process.env}),PATH=[npmBin(join(root,"npm")),...(windows?[join(process.env.SystemRoot,"System32")]:["/usr/bin","/bin"]),...(git?[dirname(git)]:[])].join(delimiter);
   const others=harnessPrograms(programs,[bin]);
   const env={...process.env,TREBELL_HOME:home,CODEX_HOME:join(root,"codex-home"),TREBELL_CODEX_BIN:bin,TREBELL_GUI_MOCK:"",TREBELL_E2E_OFFLINE:"",TREBELL_HISTORY_DISABLE_CLAUDE:"1"};
-  delete env.CLAUDE_CONFIG_DIR;
+  delete env.CLAUDE_CONFIG_DIR;if(Array.isArray(npm)){for(const name of Object.keys(env))if(name.toUpperCase()==="PATH")delete env[name];env.PATH=PATH}
   const state=new TrebellStateStore(env);
   // Trebell Native is the app's harness throughout: a Codex thread runs in Codex all the same.
   state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",activeEnvironmentId:null,onboardingComplete:true,...settings});state.touchProject(cwd,{environmentId:null});state.close();

@@ -38,6 +38,17 @@ test("SETTINGS-JOB-01: jobs that touch the same thing run one after the other, t
   assert.deepEqual([order,w.jobs.list().map(job=>[job.kind,job.state])],[["shrink","worktrees"],[["storage.shrink","failed"],["storage.clean","cancelled"],["worktrees.clean","done"]]]);
 });
 
+test("SETTINGS-JOB-01, HARNESS-INSTALL-01: a job that uses several things waits for every job on one of them, one cancelled while it waits ends at once, and one that comes too far says that it can no longer be stopped",async t=>{
+  const w=world(t),npm=held(),muse=held(),order=[],over=[],started={};
+  const add=(harness,together,run,more)=>started[harness]=w.jobs.start({kind:"harness.update",target:{harness,profile:harness},together,step:"Updating",waiting:job=>`Waiting for ${job.target.harness}`,canCancel:true,over:()=>over.push(harness),run:act=>{order.push(harness);return run(act)},...more});
+  add("codex",["harness:codex","npm"],npm.run);add("opencode",["harness:opencode"],()=>null);add("claude",["harness:claude","npm"],()=>null);add("muse",["harness:muse"],muse.run);add("grok",["harness:grok","npm","harness:muse"],()=>null,{batch:{id:"b",number:2,all:3}});await settle();
+  assert.deepEqual(Object.values(started).map(job=>[job.target.harness,job.state,job.step]),[["codex","running","Updating"],["opencode","running","Updating"],["claude","waiting","Waiting for codex"],["muse","running","Updating"],["grok","waiting","Waiting for muse"]]);
+  assert.deepEqual([order,over],[["codex","opencode","muse"],["opencode"]]);w.jobs.cancel(started.claude.id);await settle();assert.deepEqual([w.jobs.list().find(job=>job.id===started.claude.id).state,over],["cancelled",["opencode","claude"]]);
+  npm.resolve(null);await settle();assert.equal(order.includes("grok"),false,"muse still runs");muse.resolve(null);await settle();assert.deepEqual([order,over],[["codex","opencode","muse","grok"],["opencode","claude","codex","muse","grok"]]);
+  assert.deepEqual(w.jobs.list().find(job=>job.id===started.grok.id).batch,{id:"b",number:2,all:3});for(const job of w.told)assert.equal(schema.safeParse(job).success,true,JSON.stringify(job));
+  const far=held();let act;const last=w.jobs.start({kind:"harness.install",canCancel:true,run:given=>{act=given;return far.promise}});await settle();act.stoppable(false);assert.equal(w.jobs.list().find(job=>job.id===last.id).canCancel,false);assert.throws(()=>w.jobs.cancel(last.id),error=>error.code==="cannot-cancel");far.resolve(null);await settle();
+});
+
 test("WIRE-JOB-01 d: a job that waits for the person says for what, takes one code, and shows neither the code nor the page once it goes on",async t=>{
   const w=world(t),codes=[];
   const {id}=w.jobs.start({kind:"harness.signIn",target:{harness:"claude",profile:"claude-work"},step:"Starting Claude Code",canCancel:true,run:async act=>{codes.push(await act.ask({open:"https://example.com/sign-in?state=page-secret",paste:true}));codes.push(await act.ask({open:"file:///C:/x",show:"AB-12"}));return {signedIn:true}}});await settle();

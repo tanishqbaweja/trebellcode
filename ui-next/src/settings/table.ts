@@ -79,8 +79,8 @@ interface Described {
   readonly project?: readonly string[];
   /** Whether it is there at all: one that another setting calls for, or that only the desktop app or one system has. The search asks it too. */
   readonly shows?: (settings: Settings) => boolean;
-  /** Why it is off, by what rules it out and what would change that, or null while it works. It stays in its place, dimmed. */
-  readonly off?: (settings: Settings) => Words | null;
+  /** Why it is off, by what rules it out and what would change that, or null while it works. It stays in its place, dimmed. go: the setting that would, by its id. */
+  readonly off?: (settings: Settings) => (Words & { readonly go?: string }) | null;
   /** Other words people type for it. */
   readonly words: string;
 }

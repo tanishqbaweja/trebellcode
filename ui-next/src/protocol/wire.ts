@@ -4,6 +4,7 @@
 
 import type { z } from "zod";
 import type * as feed from "../../../src/ui-protocol/feed.mjs";
+import type * as harnesses from "../../../src/ui-protocol/harnesses.mjs";
 import type * as items from "../../../src/ui-protocol/items.mjs";
 import type * as jobs from "../../../src/ui-protocol/jobs.mjs";
 import type * as requests from "../../../src/ui-protocol/requests.mjs";
@@ -70,6 +71,7 @@ export type ModelPrices = z.infer<typeof usage.modelPricesResult>;
 
 /** A slow action the server runs (SETTINGS-JOB-01). */
 export type Job = z.infer<typeof jobs.job>;
+export type HarnessUpdate = z.infer<typeof harnesses.harnessUpdate>;
 
 export type SubmissionPhaseParams = z.infer<typeof submit.submissionPhase>;
 export type SubmissionFailedParams = z.infer<typeof submit.submissionFailed>;

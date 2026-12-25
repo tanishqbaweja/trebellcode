@@ -755,6 +755,8 @@ export function createTurnSubmissions({request,notify,isOpen=()=>true,activeRunt
     submit,cancel,read,startQueued,
     /** Whether a submission of the thread is under way (the feed's starting, WIRE-FEED-03). */
     underWay:threadId=>[...submissions.values()].some(record=>record.state==="running"&&record.threadId===String(threadId||"")),
+    /** What is on its way to these harness profiles, or with null to any harness: the thread of each message, or its own id before it has one. */
+    onWayTo:profiles=>[...submissions.values()].filter(record=>record.state==="running"&&(!profiles||record.profile&&profiles.has(String(record.profile)))).map(record=>String(record.threadId??record.id)),
     // A message on its way to a thread, for a window that reads the thread meanwhile (WIRE-SUBMIT-06): what it says, what it goes with and
     // its steps so far. That window hears of the rest as the sender does.
     onItsWay(context,threadId){

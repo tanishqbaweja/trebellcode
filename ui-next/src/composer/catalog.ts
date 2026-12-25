@@ -16,6 +16,13 @@ export interface NativeModel {
   readonly row: Readonly<Record<string, unknown>>;
 }
 
+/** A model that its harness's maker offers and the installed version does not know: from that version on it does (HARNESS-VERSION-01). */
+export interface ModelToCome {
+  readonly id: string;
+  readonly name: string;
+  readonly from: string;
+}
+
 /** An agent or a command a harness lists: its name, and what it says it does, on one line. */
 export interface HarnessEntry {
   readonly name: string;
@@ -36,6 +43,8 @@ export interface NativeModels {
   readonly provider: string | null;
   readonly models: readonly NativeModel[];
   readonly defaultModel: string | null;
+  /** The models that need a newer version of the harness. None of them can be picked. */
+  readonly toCome?: readonly ModelToCome[];
 }
 
 export const LOADING_MODELS: NativeModels = Object.freeze({
@@ -98,6 +107,7 @@ export function nativeModelsOf(answer: unknown, ok: boolean, relay?: { runtime: 
   });
   const defaultModel = text(body["defaultModel"]);
   const inventory = isRecord(body["inventory"]) ? body["inventory"] : {};
+  const toCome = (Array.isArray(body["needsUpdate"]) ? body["needsUpdate"].filter(isRecord) : []).flatMap(({ id, name, from }): readonly ModelToCome[] => (text(id) && text(name) && text(from) ? [{ id: text(id)!, name: text(name)!, from: text(from)! }] : []));
   return { state: { state: "ready", reason: null }, provider, models,
-    ...(relay ? { relay: true, agents: entriesOf(inventory["agents"]), commands: entriesOf(inventory["commands"]) } : {}), defaultModel: defaultModel !== null && listed.includes(defaultModel) ? defaultModel : null };
+    ...(relay ? { relay: true, agents: entriesOf(inventory["agents"]), commands: entriesOf(inventory["commands"]), ...(toCome.length > 0 ? { toCome } : {}) } : {}), defaultModel: defaultModel !== null && listed.includes(defaultModel) ? defaultModel : null };
 }

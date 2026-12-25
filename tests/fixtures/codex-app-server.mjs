@@ -11,7 +11,7 @@ import { createInterface } from "node:readline";
 import { WebSocketServer } from "ws";
 
 const [root,...args]=process.argv.slice(2);
-if(args[0]==="--version"){console.log("codex-cli 0.179.0");process.exit(0)}
+if(args[0]==="--version"){console.log("codex-cli "+(JSON.parse(readFileSync(join(root,"scenario.json"),"utf8")).version??"0.179.0"));process.exit(0)}
 // A sign-in with a key, which comes on its input, and a sign-out: logins.log says that they were asked for, never the key.
 if(args[0]==="login"||args[0]==="logout"){for await(const _ of process.stdin);appendFileSync(join(root,"logins.log"),args[0]+"\n");process.exit(0)}
 // Without an address it answers one connection on its own input and output, as Trebell reads an account.

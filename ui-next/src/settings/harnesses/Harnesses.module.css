@@ -85,13 +85,16 @@ button.facts:hover .name {
 }
 
 .main {
+  display: inline-flex;
   flex: none;
+  align-items: center;
   min-height: 28px;
   padding: 0 var(--space-3);
   border: var(--border-w) solid var(--border-strong);
   border-radius: var(--radius-ctl);
   background: none;
   color: var(--text);
+  text-decoration: none;
   cursor: pointer;
 }
 
@@ -100,8 +103,39 @@ button.facts:hover .name {
 }
 
 .main[aria-disabled] {
+  background: none;
   color: var(--text-3);
   cursor: default;
+}
+
+/* How a slow action of its program goes stands under the harness's name, whether the row is open or not. */
+.went {
+  padding: 0 var(--space-3) var(--space-3) calc(var(--sidebar-mark) + 2 * var(--space-3));
+  overflow-wrap: anywhere;
+}
+
+/* A command in a sentence breaks between its words, and in one only where a line has no room for it. */
+.withCommand {
+  overflow-wrap: break-word;
+}
+
+.withCommand code {
+  font: var(--fs-small) / var(--lh-ui) var(--font-mono);
+}
+
+.withCommand > button {
+  margin-inline-start: var(--space-2);
+}
+
+/* How many have a newer version, and one press for all of them. */
+.above {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-4);
+  min-height: 44px;
+  color: var(--text-2);
 }
 
 /* What an opened row holds stands under the harness's name. */
@@ -123,6 +157,18 @@ button.facts:hover .name {
   margin-inline: calc(-1 * var(--space-3)) 0;
   padding-block: var(--space-2);
   padding-inline-end: 0;
+}
+
+.program {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
 }
 
 .said {

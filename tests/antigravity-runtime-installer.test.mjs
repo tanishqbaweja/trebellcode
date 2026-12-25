@@ -16,7 +16,7 @@ import { basename, dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { crc32, deflateRawSync } from "node:zlib";
 import extractZip from "extract-zip";
-import { ACP_REGISTRY_URL, antigravityRegistryTarget, installAntigravityRuntime, readAntigravityInstall, zipUnpackedBytes } from "../src/antigravity-runtime-installer.mjs";
+import { ACP_REGISTRY_URL, antigravityCopy, antigravityRegistryTarget, installAntigravityRuntime, readAntigravityInstall, removeAntigravityCopy, zipUnpackedBytes } from "../src/antigravity-runtime-installer.mjs";
 
 const AGY=fileURLToPath(new URL("./fixtures/antigravity-acp-agent.mjs",import.meta.url)),SCRIPTED=fileURLToPath(new URL("./fixtures/scripted-acp-agent.mjs",import.meta.url));
 const ARCHIVE="https://dl.google.com/agy-extensions/releases/windows/agy-acp-server-fixture-windows-x86_64.zip",MB=1048576;
@@ -64,13 +64,13 @@ async function stopProcess(child){
 
 // One install into the home: the registry lists entry fields (version, sha256, ...) over a windows-x86_64 entry for the zip of files,
 // whose download says its size; the new runtime's start runs agent (with scenario or initialize) in place of agy_acp_server.exe.
-async function install(fx,{files=RUNTIME,deflate=false,version=VERSION,entry={},scenario={},agent=AGY,initialize=null,freeBytes=()=>64*1024*MB,extractImpl=extractZip}={}){
+async function install(fx,{files=RUNTIME,deflate=false,version=VERSION,entry={},scenario={},agent=AGY,initialize=null,freeBytes=()=>64*1024*MB,extractImpl=extractZip,answer=null,...more}={}){
   const bytes=zipOf(files,{deflate}),requests=[],download={read:false,cancelled:false},launches=[],stamp=Date.now()+"-"+Math.random().toString(36).slice(2);
   const scenarioPath=join(fx.root,`scenario-${stamp}.json`),logPath=join(fx.root,`agent-${stamp}.jsonl`);
   await writeFile(scenarioPath,JSON.stringify(agent===SCRIPTED?{initialize}:scenario));
   const registry={agents:[{id:"antigravity-acp",version,distribution:{binary:{"windows-x86_64":{archive:ARCHIVE,cmd:"./agy_acp_server.exe",sha256:sha256(bytes),...entry}}}}]};
-  const fetchImpl=async url=>{
-    requests.push(String(url));
+  const fetchImpl=async(url,options)=>{
+    requests.push(String(url));if(answer)return await answer({url:String(url),bytes,registry,signal:options?.signal});
     if(url===ACP_REGISTRY_URL)return {ok:true,json:async()=>registry};
     return {ok:true,status:200,headers:new Headers({"content-length":String(bytes.length)}),body:new ReadableStream({pull(controller){download.read=true;controller.enqueue(new Uint8Array(bytes));controller.close()},cancel(){download.cancelled=true}},{highWaterMark:0})};
   };
@@ -81,7 +81,7 @@ async function install(fx,{files=RUNTIME,deflate=false,version=VERSION,entry={},
   // The profile's launch environment, as the runtime manager gives it: Antigravity's home in Trebell and a saved key among it.
   const launchEnv={...process.env,TEMP:fx.temp,TMP:fx.temp,GEMINI_HOME:join(fx.root,"antigravity-home"),GEMINI_API_KEY:"AIzaSyTrebellFixtureKey0123456789abcdef"};
   let result=null,error=null;
-  try{result=await installAntigravityRuntime({env:fx.env,fetchImpl,platform:"win32",arch:"x64",extractImpl,launchEnv,spawnProcess,freeBytes})}catch(caught){error=caught}
+  try{result=await installAntigravityRuntime({env:fx.env,fetchImpl,platform:"win32",arch:"x64",extractImpl,launchEnv,spawnProcess,freeBytes,...more})}catch(caught){error=caught}
   let logged=[];try{logged=(await readFile(logPath,"utf8")).trim().split("\n").filter(Boolean).map(line=>JSON.parse(line))}catch{}
   return {result,error,bytes,requests,download,launches,logged};
 }
@@ -283,3 +283,24 @@ test("on Windows, a runtime a running Antigravity chat holds is not replaced, an
 });
 
 // Antigravity's sign-in settings (auth.type, kept beside the agent's own) are antigravity-auth.mjs's: tests/antigravity-api-key.test.mjs.
+
+test("HARNESS-INSTALL-01 b, LEDGER-HARN-1: each reason an Antigravity is refused has its code, a drive without room its sizes too, and nothing is left behind",async t=>{
+  const fx=await home(t),small=()=>100*MB;let reads=0;
+  const refused=async(options,code,facts=null)=>{const {error}=await install(fx,options);assert.deepEqual([error?.code,error?.facts],[code,facts],String(error?.message));assert.deepEqual(await leftovers(fx),[]);assert.ok(await gone(fx.current))};
+  await refused({entry:{sha256:"0".repeat(64)}},"bad-download");await refused({entry:{sha256:undefined}},"bad-download");await refused({entry:{archive:"https://example.com/agy.zip"}},"bad-download");await refused({files:{"readme.txt":"x"}},"bad-download");
+  await refused({freeBytes:small},"no-room",{neededMb:514,freeMb:100,folder:fx.runtimes});
+  await refused({files:{...RUNTIME,"data.bin":Buffer.alloc(5*MB-30)},deflate:true,freeBytes:()=>reads++===0?64*1024*MB:200*MB+4321},"no-room",{neededMb:518,freeMb:200,folder:fx.runtimes});
+  await refused({agent:SCRIPTED,initialize:{protocolVersion:1,agentInfo:{name:"another",version:"1"}}},"bad-download");await refused({scenario:{exitAt:"initialize",exitCode:3,stderr:"ValueError: no\n"}},"did-not-start");
+  await refused({answer:()=>{throw new TypeError("fetch failed")}},"offline");await refused({answer:({url,registry})=>url===ACP_REGISTRY_URL?{ok:true,json:async()=>registry}:{ok:false,status:503}},"offline");await refused({arch:"ia32"},"not-for-here");
+});
+
+test("HARNESS-INSTALL-01: a job hears each step of the download with its share, can stop it until all of it is in, and changes the copy in use only once that is free",async t=>{
+  const fx=await home(t),told=[],stop=new AbortController(),act={signal:stop.signal,step:words=>told.push(words),percent:share=>told.push(Math.round(share)),stoppable:can=>told.push(can)};let free=false;
+  const swapped=await install(fx,{act,swap:async run=>{told.push("asked");assert.ok(await gone(fx.current));free=true;await run()}});assert.equal(swapped.error,null,String(swapped.error?.message));assert.equal(free,true);
+  assert.deepEqual(told,["Downloading",100,false,"Unpacking","Checking that it starts","asked"]);assert.deepEqual(await antigravityCopy({env:fx.env}),{version:VERSION,bytes:(await stat(join(fx.current,"install.json"))).size+RUNTIME["agy_acp_server.exe"].length+RUNTIME["localharness_external.exe"].length});
+  // Stopped half way, it leaves the copy in use as it is.
+  const half=await install(fx,{act,version:"1.4.4-fixture",answer:({url,registry,signal})=>url===ACP_REGISTRY_URL?{ok:true,json:async()=>registry}:{ok:true,status:200,headers:new Headers({"content-length":"1000"}),
+    body:new ReadableStream({pull(controller){controller.enqueue(new Uint8Array(500));signal.addEventListener("abort",()=>controller.error(signal.reason));setTimeout(()=>stop.abort(),20)}},{highWaterMark:0})}});
+  assert.equal(half.error?.name,"AbortError",String(half.error));assert.deepEqual(await leftovers(fx),[]);assert.equal((await readAntigravityInstall({env:fx.env})).version,VERSION);
+  await removeAntigravityCopy({env:fx.env,platform:"win32"});assert.ok(await gone(fx.current));assert.deepEqual(await leftovers(fx),[]);assert.equal(await antigravityCopy({env:fx.env}),null);await removeAntigravityCopy({env:fx.env});
+});

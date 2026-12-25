@@ -56,6 +56,8 @@ export interface ModelPickerProps extends PickerState {
   readonly asking: boolean;
   /** A model picked, of the provider in use or of the one named; it returns true when it put the keyboard somewhere itself. */
   readonly onPick: (model: string, provider?: string) => boolean;
+  /** Shows where the harness gets a newer version, which some models need. */
+  readonly onNeeds?: () => void;
 }
 
 /** Why there is no model to pick, as Send's reasons say it; null once the list is read and offers models. */
@@ -96,7 +98,7 @@ function ProviderLine({ name, models }: { readonly name: string; readonly models
   );
 }
 
-export function ModelPicker({ models, others = [], onLook, onRead, keyless = null, choice, harness, asking, open, onOpen, onPick }: ModelPickerProps) {
+export function ModelPicker({ models, others = [], onLook, onRead, keyless = null, choice, harness, asking, open, onOpen, onPick, onNeeds }: ModelPickerProps) {
   const none = modelsOff(models, harness, keyless);
   // The models of another provider can be picked although the one in use has none.
   const off = others.length > 0 && models.state.state !== "loading" ? null : none;
@@ -132,7 +134,16 @@ export function ModelPicker({ models, others = [], onLook, onRead, keyless = nul
       </>
     ),
   });
-  const options = models.models.map(model => option(model));
+  // A model that the installed version of the harness does not know stands last. A press on it leads to where the harness is updated.
+  const toCome = (models.toCome ?? []).map(({ id, name, from }): PickerOption => ({
+    value: `needs\n${id}`, checked: false, off: true, hook: "composer.model.needs", data: { "data-tb-model": id },
+    onPress: () => {
+      onOpen(false);
+      onNeeds?.();
+    },
+    children: <><span data-tb-data="">{name}</span><span className={styles.note}>{t("composer.model.needs", { harness, version: from })}</span></>,
+  }));
+  const options = [...models.models.map(model => option(model)), ...toCome];
   const lines = others.flatMap(({ id, models: theirs }): readonly PickerOption[] => {
     const shows = opened.includes(id), name = providerWords(id);
     const state = !shows ? "closed" : { loading: "reading", ready: "open", failed: "failed", empty: "failed" }[theirs.state.state];

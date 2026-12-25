@@ -370,6 +370,8 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | `startedAtMs`, `endedAtMs` | The server's times |
   | `canCancel` | Whether Cancel shows |
   | `needs` | While `needs-you`: `{"open","paste","show"}`: the page to open, or null; whether the program takes a pasted code; a code the person types on that page, or null. Null in every other state, so a sign-in's page is gone from the job with its end, and it is never logged |
+  | `batch` | For one of several that one press started: `{"id","number","all"}`, which of how many it is (HARNESS-UPDATE-01). Left out for any other |
+  | `self` | `true` for one that Trebell Code started by itself (HARNESS-AUTO-01). Its failure stands in its row alone, with no notice |
   | `result`, `error` | At the end: what the action's chapter says of it; or `{"code","message","facts"}`, `code` null when Trebell Code has no words of its own for it, `facts` what its words name (the sizes of "not enough room", for example), left out when they name nothing |
 
   A route that starts several at once (Update all, HARNESS-UPDATE-01) answers with `{"jobs":[…]}`, in the order they run.

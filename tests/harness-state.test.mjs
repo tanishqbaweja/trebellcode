@@ -17,6 +17,7 @@ test("HARNESS-STATE-01: each thing a check can find is one state with its reason
     ["not there",{installed:false,available:false,authenticated:false},{},["not-installed",null,null]],
     ["an install that never finished",{found:{version:"spawn",unfinished:true}},{},["not-installed","unfinished",null]],
     ["Antigravity's own app alone",{kind:"antigravity",installed:false,companionInstalled:true},{},["not-installed","companion",null]],
+    ["a release with a known fault",{compatibility:{status:"broken",why:"fault",install:"0.176.1"}},{},["wrong-version","fault",null]],
     ["a release known not to work, signed in or not",{authenticated:false,compatibility:{status:"unsupported"}},{},["wrong-version",null,null]],
     ["set to a key that is not saved",{authenticated:false,keyMissing:true},{},["no-key",null,null]],
     ["a key its provider refused",{},{keyRefused:"Incorrect API key provided."},["key-refused",null,null,"Incorrect API key provided."]],
@@ -51,7 +52,7 @@ test("HARNESS-STATE-01 h: what a program printed is told by its first line, with
 });
 
 test("HARNESS-LIST-01: the wire names every state, reason and note there is, and each harness its rows, Trebell Native none",()=>{
-  assert.deepEqual([HARNESS_STATES.length,HARNESS_REASONS.length,HARNESS_NOTES.length],[13,13,4]);
+  assert.deepEqual([HARNESS_STATES.length,HARNESS_REASONS.length,HARNESS_NOTES.length],[13,16,4]);
   assert.deepEqual(harnessRows("native"),[]);
   assert.deepEqual([...harnessRows("cursor")].sort(),["colour","name","profiles","program","signIn","use","variables"]);
   for(const [kind,own] of [["codex",["runsOn","own","folder","signInFolder","options"]],["claude",["runsOn","chrome","folder","compactAt","options"]],["opencode",["runsOn","server"]],["antigravity",["runsOn","wayIn"]],["muse",["runsOn"]],["grok",["runsOn"]]])

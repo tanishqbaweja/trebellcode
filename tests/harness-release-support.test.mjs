@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { HARNESS_RELEASES, harnessReleaseSupport, supportedLineRange } from "../src/harness-releases.mjs";
+import { entry, HARNESS_MODELS, HARNESS_RELEASES, harnessReleaseSupport, modelsToCome, releaseLine, supportedLineRange } from "../src/harness-releases.mjs";
 import { CLAUDE_OWN_ENDPOINT, museNotFound, openCodeReadiness, openCodeServerPassword, signInNeeded } from "../src/harness-status-words.mjs";
 import { readCodexAccount } from "../src/codex-account-probe.mjs";
 
@@ -24,7 +24,7 @@ test("OpenCode before 1.14.19 has a known fault, 1.x and 2.x from there work, an
       message:`OpenCode ${version} is newer than any release Trebell Code can run. Install OpenCode ${OPENCODE_WORKS}.`},said);
   }
   // No X.Y.Z of its own: a build name, a prerelease, a four-part number, nothing at all.
-  for(const said of ["dev-build","1.14.19-beta.1","1.2.3.4","1.14","",null,undefined]){
+  for(const said of ["dev-build","1.14.19-beta.1","1.2.3.4","1.14","0.0.0","",null,undefined]){
     assert.deepEqual(judged("opencode",said),{status:"unknown",version:null,message:null,tested:OPENCODE_WORKS},String(said));
   }
 });
@@ -41,12 +41,12 @@ test("Muse Code 1.4.8 and later work, an older one is only not known to work, an
 });
 
 test("a harness Trebell Code does not judge by release gets no judgement, and the table cannot be changed",()=>{
-  for(const kind of ["claude","codex","grok","cursor","antigravity","native","","toString","__proto__",null,undefined]){
+  for(const kind of ["grok","cursor","antigravity","native","","toString","__proto__",null,undefined]){
     assert.equal(harnessReleaseSupport(kind,"1.14.19"),null,String(kind));
   }
   assert.equal(harnessReleaseSupport(" OpenCode ","1.14.19").status,"supported","the kind is read as the profile names it");
   assert.equal(Object.isFrozen(HARNESS_RELEASES),true);assert.equal(Object.isFrozen(HARNESS_RELEASES.opencode.from),true);
-  assert.deepEqual(Object.keys(HARNESS_RELEASES).sort(),["muse","opencode"]);
+  assert.deepEqual(Object.keys(HARNESS_RELEASES).sort(),["claude","codex","muse","opencode"]);
   assert.throws(()=>signInNeeded("cursor"),/No sign-in sentence for cursor/);
 });
 
@@ -55,7 +55,27 @@ test("the npm range of a line of releases that work: OpenCode's 2.x up to 3.0.0,
   assert.equal(supportedLineRange("opencode",1),">=1.14.19 <2.0.0");
   for(const major of [0,3,4,-1,1.5,"2"])assert.equal(supportedLineRange("opencode",major),null,String(major));
   assert.equal(supportedLineRange("muse",1),">=1.4.8 <2.0.0");
-  assert.equal(supportedLineRange("claude",2),null);
+  assert.equal(supportedLineRange("grok",1),null);
+});
+
+test("HARNESS-VERSION-01 b and P-204: a Codex from before --ws-auth is too old, a Claude Code from before Trebell Code's own part for it is not judged, and a release with a fault names the one to install",()=>{
+  const why=(kind,said,releases)=>{const {status,why,install,message}=harnessReleaseSupport(kind,said,releases);return [status,why,install,message]};
+  assert.deepEqual(why("codex","codex-cli 0.116.0"),["broken","too-old",null,"Codex 0.116.0 has a known fault that keeps it from working with Trebell Code. Install Codex 0.117.0 or later."]);
+  assert.deepEqual(why("codex","codex-cli 0.0.0"),["unknown",undefined,undefined,null],"one built from its source");
+  assert.deepEqual(why("codex","codex-cli 0.117.0"),["supported",undefined,undefined,null]);assert.deepEqual(why("claude","2.1.100 (Claude Code)"),["unknown",undefined,undefined,null]);assert.deepEqual(why("claude","2.1.354 (Claude Code)"),["supported",undefined,undefined,null]);
+  assert.deepEqual(why("opencode","1.14.18").slice(0,3),["broken","too-old",null]);assert.deepEqual(why("opencode","3.0.0").slice(0,3),["unsupported","too-new",null]);
+  const releases={codex:entry("Codex",[0,117,0],{older:"broken",faults:{"0.176.0":"0.176.1"}})};
+  assert.deepEqual(why("codex","codex-cli 0.176.0",releases),["broken","fault","0.176.1","Codex 0.176.0 has a known fault that keeps it from working with Trebell Code. Install Codex 0.176.1."]);assert.equal(why("codex","codex-cli 0.176.1",releases)[0],"supported");
+  assert.deepEqual(["0.9.0","1.14.19","2.2.5","3.1.0","none"].map(version=>releaseLine("opencode",version)),[1,1,2,2,null]);assert.equal(releaseLine("codex","0.180.0"),null);
+});
+
+test("HARNESS-VERSION-01 c and P-205: the models a harness's maker offers from a later release on are named with it, never one its own list has, and none for a version that cannot be read",()=>{
+  const models={codex:[{id:"gpt-6-astra",name:"GPT-6 Astra",from:"0.183.0"},{id:"gpt-6-luna",name:"GPT-6 Luna",from:"0.170.0"}]};
+  assert.deepEqual(modelsToCome("codex","codex-cli 0.181.0",["gpt-6"],models),[models.codex[0]]);assert.deepEqual(modelsToCome("codex","codex-cli 0.183.0",["gpt-6"],models),[]);
+  assert.deepEqual(modelsToCome("codex","codex-cli 0.181.0",["gpt-6-astra-20261112[1m]"],models),[]);
+  assert.deepEqual(modelsToCome("codex","codex-cli 0.150.0",["GPT-6-Luna"],models),[models.codex[0]]);for(const said of ["","dev",null])assert.deepEqual(modelsToCome("codex",said,[],models),[]);assert.deepEqual(modelsToCome("grok","1.0.41",[],models),[]);
+  // Every entry of the table names a release, and a model by the name its harness has for it.
+  for(const [kind,list] of Object.entries(HARNESS_MODELS))for(const model of list){assert.match(model.from,/^\d+\.\d+\.\d+$/);assert.ok(model.id&&model.name&&HARNESS_RELEASES[kind],model.id)}
 });
 
 test("the sentences for a harness that is not ready say what to do",()=>{

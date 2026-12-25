@@ -266,6 +266,39 @@ export function harnessInstallOwner(kind,{paths,packageName,command=kind,platfor
   for(const judge of JUDGES){const owner=judge(seen);if(owner)return owner}
   return {...PERSONS};
 }
+/**
+ * What the new UI needs of the tool in an owner (harnessInstallOwner; HARNESS-UPDATE-01, S3-23): by, its name on the wire, or null for one that nothing
+ * explains; name, what the tool itself calls the program where that is not npm's package, or null when the paths do not say; and cask, Homebrew's own kind.
+ */
+export function installTool(owner,{paths,read=launcherText}={}){
+  if(owner.method!=="manual")return {by:owner.method==="npm"?"npm":"own",name:null};
+  const by=TOOL_NAMES[owner.by]??null,given=[paths?.real,paths?.binary,paths?.found].filter(Boolean);
+  if(by==="winget")return {by,name:given.map(wingetId).find(Boolean)??null};
+  if(by==="homebrew"){const keg=brewKeg(given[0]);return {by,name:keg?.name??null,cask:keg?.kind==="cask"}}
+  if(by==="mise")return {by,name:given.map(path=>miseTool(path,read)).find(Boolean)??null};
+  return {by,name:null};
+}
+const TOOL_NAMES=Object.freeze({bun:"bun",pnpm:"pnpm","Vite+":"vite-plus",Yarn:"yarn",Volta:"volta",WinGet:"winget",Homebrew:"homebrew",mise:"mise"});
+// The name mise has for the tool in one of its installs folders: the one it wrote down there (`short` in .mise.backend.toml, the first
+// line of an older .mise.backend; jdx/mise, src/toolset/install_state.rs), as a folder's own name leaves out what comes before a colon,
+// or else the folder's.
+function miseTool(path,read){
+  const {as,low}=segments(path),at=low.findLastIndex((name,index)=>index>=1&&name==="mise"&&low[index+1]==="installs"&&as[index+2]&&as[index+3]);
+  if(at<0)return null;
+  const folder=as.slice(0,at+3).join("/"),written=/^\s*short\s*=\s*"([^"\n]+)"/m.exec(String(read(folder+"/.mise.backend.toml")||""))?.[1]??String(read(folder+"/.mise.backend")||"").split(/\r?\n/)[0].trim(),name=written||as[at+2];
+  return /^\w[\w.:@/+-]*$/.test(name)?name:null;
+}
+/**
+ * The OpenCode that its own install script put into the home folder, where the small script at path starts that one and nothing else (P-252), or null.
+ */
+export function startedOpenCode(path,{home,platform=process.platform,read=launcherText}={}){
+  const lines=String(read(path)||"").split(/\r?\n/).map(line=>line.trim()).filter(line=>line&&!/^(?:#|::|rem\b|@?echo off$|set -\w+$)/i.test(line));
+  if(lines.length!==1||!home)return null;
+  const named=/^@?(?:exec\s+|call\s+)?(?:"([^"]+)"|([^\s"]+))\s+(?:"\$@"|%\*)$/i.exec(lines[0]);if(!named)return null;
+  const program=(named[1]??named[2]).replace(/^(?:~|\$HOME|\$\{HOME\}|%USERPROFILE%)(?=[\\/])/i,()=>home),own=`${trimSlashes(home)}/.opencode/bin/opencode`;
+  const found=program.replaceAll("\\","/"),same=platform==="win32"?[own,own+".exe"].map(item=>item.toLowerCase()).includes(found.toLowerCase()):found===own;
+  return same?program:null;
+}
 // The version npm recorded for packageName in its global prefix, from the package's manifest there (<prefix>\node_modules\<package>
 // on Windows, <prefix>/lib/node_modules/<package> elsewhere), or null: none, or a prerelease Trebell's version checks cannot compare.
 export function npmRecordedVersion(prefix,packageName,{platform=process.platform,read=path=>readFileSync(path,"utf8")}={}){
@@ -374,6 +407,13 @@ export async function registryRelease(fetchImpl,packageName,{timeoutMs=3000,line
     if(!latest||line==null||Number(SEMVER.exec(latest)[1])===line)return latest;
     const document=await read("","application/vnd.npm.install-v1+json",Math.max(timeoutMs,15_000));
     return newestListed(JSON.stringify(Object.keys(document?.versions||{}).filter(item=>Number(SEMVER.exec(item)?.[1])===line)));
+  }catch{return null}
+}
+/** Every release that npm's registry has of a package, or null when it could not be read. */
+export async function registryReleases(fetchImpl,packageName,{timeoutMs=15_000}={}){
+  try{
+    const response=await fetchImpl(`https://registry.npmjs.org/${encodeURIComponent(packageName)}`,{headers:{accept:"application/vnd.npm.install-v1+json"},signal:AbortSignal.timeout(timeoutMs)});
+    return response?.ok?Object.keys((await response.json())?.versions||{}):null;
   }catch{return null}
 }
 // The newest of the versions `npm view <package>@<range> version --json` prints: one string, or a list when several match.
