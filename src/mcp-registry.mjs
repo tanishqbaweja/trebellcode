@@ -19,7 +19,7 @@ function environmentName(value){const name=text(value,160);return /^[A-Za-z_][A-
 export function normalizeMcpServers(value){
   if(!Array.isArray(value))return [];
   const out=[];const ids=new Set();
-  for(const raw of value.slice(0,50)){
+  for(const raw of value){
     if(!raw||typeof raw!=="object")continue;
     const runtime=text(raw.runtime,40).toLowerCase();
     const type=String(raw.type||"stdio").toLowerCase()==="http"?"http":"stdio";
@@ -54,25 +54,27 @@ export function normalizeMcpServers(value){
   return out;
 }
 
-export function acpMcpServersForSession(value,{runtime,environmentId:targetEnvironmentId=null}={}){
+// whole: the entries come from the person's list with their variables in place (src/connections.mjs sessionEntries), so nothing in them is dropped.
+const entriesIn=(value,whole)=>whole?value:normalizeMcpServers(value);
+export function acpMcpServersForSession(value,{runtime,environmentId:targetEnvironmentId=null,whole=false}={}){
   const targetRuntime=text(runtime,40).toLowerCase(),targetEnvironment=environmentId(targetEnvironmentId);
-  return normalizeMcpServers(value)
+  return entriesIn(value,whole)
     .filter(item=>item.enabled&&item.runtime===targetRuntime&&item.environmentId===targetEnvironment)
     .map(item=>({name:item.name,command:item.command,args:[...item.args],env:item.env.map(entry=>({...entry}))}));
 }
 
-export function claudeMcpServersForSession(value,{environmentId:targetEnvironmentId=null}={}){
+export function claudeMcpServersForSession(value,{environmentId:targetEnvironmentId=null,whole=false}={}){
   const targetEnvironment=environmentId(targetEnvironmentId),servers={};
-  for(const item of normalizeMcpServers(value)){
+  for(const item of entriesIn(value,whole)){
     if(!item.enabled||item.runtime!=="claude"||item.environmentId!==targetEnvironment)continue;
     servers[item.name]={type:"stdio",command:item.command,args:[...item.args],env:Object.fromEntries(item.env.map(entry=>[entry.name,entry.value]))};
   }
   return servers;
 }
 
-export function nativeMcpServersForSession(value,{environmentId:targetEnvironmentId=null}={}){
+export function nativeMcpServersForSession(value,{environmentId:targetEnvironmentId=null,whole=false}={}){
   const targetEnvironment=environmentId(targetEnvironmentId);
-  return normalizeMcpServers(value)
+  return entriesIn(value,whole)
     .filter(item=>item.enabled&&item.runtime==="native"&&item.environmentId===targetEnvironment)
     .map(item=>item.type==="http"?{...item}:{...item,args:[...item.args],env:item.env.map(entry=>({...entry}))});
 }

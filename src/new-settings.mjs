@@ -115,6 +115,8 @@ export function keptThemes(posted,saved){
 /** The patch with each of those settings as it is stored. Throws before anything of it is used. */
 export function keptSettings(patch,held){
   const next={...patch};
+  // Two windows that send the whole list would undo each other, so it changes by one server at a time (CONNECT-SERVERS-01).
+  if(Object.hasOwn(patch,"agentServers"))throw new SettingRefused("agentServers","one change of one server, at POST /api/connections");
   for(const [name,{keep,came}] of Object.entries(NEW_SETTINGS))if(Object.hasOwn(patch,name))next[name]=keep(patch[name],held[name]??came);
   return next;
 }

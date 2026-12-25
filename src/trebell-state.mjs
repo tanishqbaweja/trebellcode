@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { trebellHome } from "./paths.mjs";
 import { readJsonObjectFile, writeJsonFile } from "./json-file.mjs";
+import { entriesOf, listFrom, normalizeServers, withView } from "./connections.mjs";
 import { normalizeMcpServers } from "./mcp-registry.mjs";
 import { redactSecretValue, withoutSecretEnvironment } from "./secret-redactor.mjs";
 import { normalizeRecipes } from "./recipes.mjs";
@@ -61,6 +62,8 @@ const DEFAULT_STATE = Object.freeze({
     modelServiceTiers: {},
     modelOptionValues: {},
     modelPrices: {},
+    // The person's MCP servers, one list for every harness, and the classic UI's entries, which are a view of it (src/connections.mjs).
+    agentServers: [],
     mcpServers: [],
     modelProvider: DEFAULT_MODEL_PROVIDER,
     onboardingComplete: false,
@@ -258,9 +261,12 @@ export class TrebellStateStore {
       settings.sourceControlTextModel=normalizeScopedSetting("sourceControlTextModel",settings.sourceControlTextModel);
       settings.sourceControlCustomInstructions=normalizeScopedSetting("sourceControlCustomInstructions",settings.sourceControlCustomInstructions);
       settings.sourceControlFollowTemplates=normalizeScopedSetting("sourceControlFollowTemplates",settings.sourceControlFollowTemplates);
-      const normalizedMcpServers=normalizeMcpServers(settings.mcpServers);
-      if(JSON.stringify(rawSettings.mcpServers||[])!==JSON.stringify(normalizedMcpServers))this.needsRewrite=true;
-      settings.mcpServers=normalizedMcpServers;
+      // The first start with this list makes it from the classic's entries. Later on they are its view, and what an older Trebell Code changed in
+      // them meanwhile is taken into it.
+      const keptServers=normalizeServers(rawSettings.agentServers);
+      settings.agentServers=keptServers===null?listFrom(rawSettings.mcpServers):Array.isArray(rawSettings.mcpServers)?withView(keptServers,rawSettings.mcpServers):keptServers;
+      settings.mcpServers=entriesOf(settings.agentServers);
+      if(["agentServers","mcpServers"].some(name=>JSON.stringify(rawSettings[name]||[])!==JSON.stringify(settings[name])))this.needsRewrite=true;
       const normalizedRuntimeInstances=normalizeRuntimeInstances(settings.agentRuntimeInstances);
       if(JSON.stringify(rawSettings.agentRuntimeInstances||[])!==JSON.stringify(normalizedRuntimeInstances))this.needsRewrite=true;
       settings.agentRuntimeInstances=normalizedRuntimeInstances;
@@ -437,7 +443,7 @@ export class TrebellStateStore {
     if("sourceControlTextModel" in patch)patch={...patch,sourceControlTextModel:normalizeScopedSetting("sourceControlTextModel",patch.sourceControlTextModel)};
     if("sourceControlCustomInstructions" in patch)patch={...patch,sourceControlCustomInstructions:normalizeScopedSetting("sourceControlCustomInstructions",patch.sourceControlCustomInstructions)};
     if("sourceControlFollowTemplates" in patch)patch={...patch,sourceControlFollowTemplates:normalizeScopedSetting("sourceControlFollowTemplates",patch.sourceControlFollowTemplates)};
-    if("mcpServers" in patch)patch={...patch,mcpServers:normalizeMcpServers(patch.mcpServers)};
+    if("mcpServers" in patch)patch={...patch,...this.#asServers(withView(this.state.settings.agentServers,normalizeMcpServers(patch.mcpServers)))};
     if("agentRuntimeInstances" in patch)patch={...patch,agentRuntimeInstances:normalizeRuntimeInstances(patch.agentRuntimeInstances)};
     if("modelReasoningEfforts" in patch){
       const source=patch.modelReasoningEfforts&&typeof patch.modelReasoningEfforts==="object"&&!Array.isArray(patch.modelReasoningEfforts)?patch.modelReasoningEfforts:{},normalized={};
@@ -454,6 +460,13 @@ export class TrebellStateStore {
     if("panelAnimationMs" in patch){const value=Math.round(Number(patch.panelAnimationMs)||0);patch={...patch,panelAnimationMs:Math.max(0,Math.min(400,value))}}
     // What cannot be written is not kept either, or the server would work with values that are gone at its next start.
     const held=this.state.settings;this.state.settings={...held,...patch};
+    try{this.#save()}catch(error){this.state.settings=held;throw new SettingNotSaved(error)}
+    return this.settings();
+  }
+  #asServers(agentServers){return {agentServers,mcpServers:entriesOf(agentServers)}}
+  /** Saves the list of MCP servers after one change of it (src/connections.mjs), with the classic UI's view of it. */
+  setServers(agentServers){
+    const held=this.state.settings;this.state.settings={...held,...this.#asServers(agentServers)};
     try{this.#save()}catch(error){this.state.settings=held;throw new SettingNotSaved(error)}
     return this.settings();
   }
