@@ -4,7 +4,7 @@ import { dirname,join } from "node:path";
 import { trebellHome } from "./paths.mjs";
 import { writeSubmitReceipt } from "./sqlite-agent-thread-store.mjs";
 import { boundedText, compactThreadSnapshot } from "./thread-snapshot.mjs";
-import { isSplit, tokensByKind } from "./turn-cost.mjs";
+import { createUsageParts, fillUsageParts, firstUsageAt, newestUsageEntries, pruneUsageKeys, threadUsageParts, usageEntriesCount, usageGroups, usageKeys, usagePartsBehind, usagePartsWriter } from "./usage-parts.mjs";
 
 const require=createRequire(import.meta.url);
 // usage: how many of its records one answer holds at most. Every record itself is kept (USAGE-HISTORY-01). A Trebell Code from before that keeps
@@ -50,21 +50,6 @@ export function threadMetaCatalogProjection(item={}){
   return {__catalogOnly:true,runtime:boundedText(item.runtime,80),runtimeInstanceId:boundedText(item.runtimeInstanceId,500),provider:boundedText(item.provider,200),model:boundedText(item.model,500),cwd:boundedText(item.cwd,4000),environmentId:boundedText(item.environmentId,500),branch:boundedText(item.branch,500),parentThreadId:boundedText(item.parentThreadId,500),projectless:Boolean(item.projectless),ephemeral:Boolean(item.ephemeral),catalogHidden:Boolean(item.catalogHidden),snoozedUntil:Number(item.snoozedUntil)||null,archived:Boolean(item.archived),deletedAt:Number(item.deletedAt)||null,pinned:Boolean(item.pinned),sectionName:boundedText(item.sectionName,300),updatedAt:Number(item.updatedAt)||0,lastOpenedAt:Number(item.lastOpenedAt)||0,createdAt:Number(item.createdAt)||0,...(snapshot?{threadSnapshot:snapshot}:{}),...(delegation?{delegation}:{}),...(linked.length?{linkedPullRequests:linked}:{}),...(attachments.length?{attachments}:{}),...(branchPullRequest?{branchPullRequest}:{}),};
 }
 
-const PART_COLUMNS=Object.freeze(["record_id","part","at","kind","runtime","profile","provider","model","environment_id","thread_id","turn_id","speed","over_tokens","billed","split","outside","new_input","storing","stored","output","thinking","whole","cost_usd"]);
-// A record as the sums read it: a row for each of its parts, with its tokens by kind whichever way its harness counts them. A turn that came with
-// one number has it in whole, and nothing by kind. The cost its harness named stands at the first part.
-export function usagePartRows(record){
-  const native=record.runtime==="native",split=isSplit(record),named=record.cost?.currency==="USD"&&Number.isFinite(Number(record.cost.amount))?Number(record.cost.amount):null;
-  const parts=split&&record.parts?.length?record.parts:[{speed:null,over:0,usage:record.usage}];
-  return parts.map(({speed,over,usage},part)=>{
-    const tokens=split?tokensByKind(usage,record.runtime):tokensByKind(null),whole=split?0:Math.max(0,Number(record.usage?.totalTokens)||0);
-    return {record_id:String(record.id),part,at:Number(record.at)||Date.now(),kind:record.kind||(String(record.turnId??"").startsWith("compaction:")?"compaction":"turn"),
-      runtime:String(record.runtime||"unknown"),profile:record.profile||(native?null:record.provider)||null,provider:native?record.provider||null:null,model:record.model||null,
-      environment_id:normalizedEnvironment(record.environmentId),thread_id:record.threadId||null,turn_id:record.turnId||null,speed:speed||null,over_tokens:Number(over)||0,billed:record.billed||null,split:split?1:0,outside:0,
-      new_input:tokens.newInput,storing:tokens.storing,stored:tokens.stored,output:tokens.output,thinking:tokens.thinking,whole,cost_usd:named===null?null:part===0?named:0};
-  });
-}
-
 export class SqliteStateCollections{
   constructor(env=process.env,{keepConnection=false}={}){
     const DatabaseSync=databaseSync();if(!DatabaseSync)throw new Error("node:sqlite is unavailable");
@@ -90,15 +75,6 @@ export class SqliteStateCollections{
         CREATE INDEX IF NOT EXISTS state_usage_at_idx ON state_usage(at DESC);
         CREATE INDEX IF NOT EXISTS state_usage_thread_idx ON state_usage(thread_id,at DESC);
         CREATE INDEX IF NOT EXISTS state_usage_environment_idx ON state_usage(environment_id,at DESC);
-        CREATE TABLE IF NOT EXISTS state_usage_parts (
-          record_id TEXT NOT NULL, part INTEGER NOT NULL, at INTEGER NOT NULL, kind TEXT NOT NULL, runtime TEXT NOT NULL, profile TEXT, provider TEXT, model TEXT,
-          environment_id TEXT, thread_id TEXT, turn_id TEXT, speed TEXT, over_tokens INTEGER NOT NULL, billed TEXT, split INTEGER NOT NULL, outside INTEGER NOT NULL DEFAULT 0,
-          new_input INTEGER NOT NULL, storing INTEGER NOT NULL, stored INTEGER NOT NULL, output INTEGER NOT NULL, thinking INTEGER NOT NULL, whole INTEGER NOT NULL, cost_usd REAL,
-          PRIMARY KEY(record_id,part)
-        ) WITHOUT ROWID;
-        CREATE INDEX IF NOT EXISTS state_usage_parts_at_idx ON state_usage_parts(at);
-        CREATE INDEX IF NOT EXISTS state_usage_parts_thread_idx ON state_usage_parts(thread_id);
-        CREATE INDEX IF NOT EXISTS state_usage_parts_record_idx ON state_usage_parts(at) WHERE part=0 AND outside=0;
         CREATE TABLE IF NOT EXISTS state_usage_goals (id TEXT PRIMARY KEY, thread_id TEXT NOT NULL, at INTEGER NOT NULL, payload_json TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS state_usage_goals_thread_idx ON state_usage_goals(thread_id);
         CREATE TABLE IF NOT EXISTS state_notes (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -122,7 +98,8 @@ export class SqliteStateCollections{
         for(const row of stale){let item={};try{item=JSON.parse(row.payload_json||"{}")}catch{}update.run(JSON.stringify(threadMetaCatalogProjection(item)),String(row.thread_id))}
       }
     });
-    if(this.#withDb(db=>this.#partsBehind(db)))this.#withDb(db=>this.#fillParts(db),{write:true});
+    this.#withDb(createUsageParts);
+    if(this.#withDb(usagePartsBehind))this.#withDb(db=>fillUsageParts(db,LIMITS.usage),{write:true});
     // Set once the schema's connection has closed, so a kept connection does not inherit its synchronous=NORMAL and every write stays
     // as durable as it is on a connection of its own.
     this.keepConnection=Boolean(keepConnection);
@@ -161,7 +138,7 @@ export class SqliteStateCollections{
       for(const item of verificationRecords||[])if(item?.id)verification.run(String(item.id),normalizedEnvironment(item.environmentId),item.projectPath||null,item.threadId||null,item.turnId||null,item.status||null,item.risk||null,Number(item.createdAt)||Date.now(),Number(item.updatedAt)||Number(item.createdAt)||Date.now(),JSON.stringify(item));
       const knowledge=db.prepare("INSERT OR IGNORE INTO state_knowledge(id,project_path,environment_id,status,category,updated_at,payload_json) VALUES(?,?,?,?,?,?,?)");
       for(const item of repositoryKnowledge||[])if(item?.id&&item?.projectPath)knowledge.run(String(item.id),String(item.projectPath),normalizedEnvironment(item.environmentId),item.status||null,item.category||null,Number(item.updatedAt)||Date.now(),JSON.stringify(item));
-      this.#fillParts(db);
+      fillUsageParts(db,LIMITS.usage);
       this.#prune(db,"state_checkpoints","created_at",LIMITS.checkpoints);this.#prune(db,"state_verification","updated_at",LIMITS.verification);this.#prune(db,"state_knowledge","updated_at",LIMITS.knowledge);
     },{write:true});return true;
   }
@@ -196,7 +173,7 @@ export class SqliteStateCollections{
   removeThreadCheckpoints(threadId){return this.#withDb(db=>{const rows=db.prepare("SELECT payload_json FROM state_checkpoints WHERE thread_id=?").all(String(threadId));if(rows.length)db.prepare("DELETE FROM state_checkpoints WHERE thread_id=?").run(String(threadId));return rows.map(payload).filter(Boolean)},{write:true})}
   checkpoints(threadId=null){return this.#withDb(db=>{const rows=threadId?db.prepare("SELECT payload_json FROM state_checkpoints WHERE thread_id=? ORDER BY created_at DESC LIMIT ?").all(String(threadId),LIMITS.checkpoints):db.prepare("SELECT payload_json FROM state_checkpoints ORDER BY created_at DESC LIMIT ?").all(LIMITS.checkpoints);return rows.map(payload).filter(Boolean)})}
   usageRecord(id){return this.#withDb(db=>payload(db.prepare("SELECT payload_json FROM state_usage WHERE id=?").get(String(id))))}
-  putUsage(item){return this.#withDb(db=>{db.prepare("INSERT INTO state_usage(id,runtime,provider,model,environment_id,thread_id,turn_id,at,payload_json) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET runtime=excluded.runtime,provider=excluded.provider,model=excluded.model,environment_id=excluded.environment_id,thread_id=excluded.thread_id,turn_id=excluded.turn_id,at=excluded.at,payload_json=excluded.payload_json").run(String(item.id),item.runtime||null,item.provider||null,item.model||null,normalizedEnvironment(item.environmentId),item.threadId||null,item.turnId||null,Number(item.at)||Date.now(),JSON.stringify(item));this.#partsWriter(db)(item);return item},{write:true})}
+  putUsage(item){return this.#withDb(db=>{db.prepare("INSERT INTO state_usage(id,runtime,provider,model,environment_id,thread_id,turn_id,at,payload_json) VALUES(?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET runtime=excluded.runtime,provider=excluded.provider,model=excluded.model,environment_id=excluded.environment_id,thread_id=excluded.thread_id,turn_id=excluded.turn_id,at=excluded.at,payload_json=excluded.payload_json").run(String(item.id),item.runtime||null,item.provider||null,item.model||null,normalizedEnvironment(item.environmentId),item.threadId||null,item.turnId||null,Number(item.at)||Date.now(),JSON.stringify(item));usagePartsWriter(db)(item);return item},{write:true})}
   usage({since=0,limit=1000,environmentIds=undefined,threadId=null}={}){
     return this.#withDb(db=>{
       const where=["at >= ?"],args=[Math.max(0,Number(since)||0)];if(threadId){where.push("thread_id = ?");args.push(String(threadId))}
@@ -208,35 +185,14 @@ export class SqliteStateCollections{
   /** Every record of a thread since a moment, those kept for its goal alone among them. */
   threadRecords(threadId,since=0){return this.#withDb(db=>db.prepare("SELECT payload_json FROM state_usage WHERE thread_id=?1 AND at>=?2 UNION ALL SELECT payload_json FROM state_usage_goals WHERE thread_id=?1 AND at>=?2").all(String(threadId),since).map(payload).filter(Boolean))}
 
-  // ---- The usage records' parts, which every sum is made from (USAGE-HISTORY-01)
-  #partsWriter(db){
-    const drop=db.prepare("DELETE FROM state_usage_parts WHERE record_id=?"),put=db.prepare(`INSERT INTO state_usage_parts(${PART_COLUMNS.join(",")}) VALUES(${PART_COLUMNS.map(()=>"?").join(",")})`);
-    return record=>{drop.run(String(record.id));for(const row of usagePartRows(record))put.run(...PART_COLUMNS.map(name=>row[name]))};
-  }
-  // Whether the parts are not those of the records that are there, told by how many there are and the time of the newest.
-  #partsBehind(db){
-    const tally=sql=>{const {n,last}=db.prepare(sql).get();return `${n} ${last}`};
-    return tally("SELECT COUNT(*) AS n,MAX(at) AS last FROM state_usage")!==tally("SELECT COUNT(*) AS n,MAX(at) AS last FROM state_usage_parts WHERE part=0 AND outside=0");
-  }
-  // Gives a record that has none its parts: every record as this table comes to a database, and what a Trebell Code that knows no parts wrote
-  // meanwhile, a record with another time. Such a one keeps its newest 5,000 records and takes the others out, whose parts stay here, so no sum
-  // loses them. With fewer than that there, it cleared them, and their parts go too.
-  #fillParts(db){
-    const write=this.#partsWriter(db);
-    for(const row of db.prepare("SELECT u.payload_json FROM state_usage u LEFT JOIN state_usage_parts p ON p.record_id=u.id AND p.part=0 WHERE p.record_id IS NULL OR p.at<>u.at").all()){const record=payload(row);if(record?.id)write(record)}
-    if(Number(db.prepare("SELECT COUNT(*) AS n FROM state_usage").get().n)<LIMITS.usage)db.exec("DELETE FROM state_usage_parts WHERE outside=0 AND record_id NOT IN (SELECT id FROM state_usage)");
-  }
+  // ---- The usage records' parts, which every sum is made from (src/usage-parts.mjs)
   /** What the turns of a thread used and what their harness said it cost, a row for each part. */
-  threadParts(threadId){return this.#withDb(db=>db.prepare("SELECT * FROM state_usage_parts WHERE thread_id=? AND outside=0 ORDER BY at,record_id,part").all(String(threadId)))}
-  /**
-   * What each model used since a moment, a row for each day, speed and length: its turns, its tokens by kind and, by named, the cost its harness
-   * said, 1 for a sum of them, 0 for one of nothing and null where it said none.
-   */
-  usedModels(since){
-    return this.#withDb(db=>db.prepare(`SELECT runtime,provider,model,speed,over_tokens,split,at/86400000 AS day,cost_usd>0 AS named,SUM(cost_usd) AS cost,MAX(at) AS last,
-      COUNT(DISTINCT CASE WHEN part=0 AND kind='turn' THEN COALESCE(turn_id,record_id) END) AS turns,SUM(new_input) AS new_input,SUM(storing) AS storing,SUM(stored) AS stored,SUM(output) AS output
-      FROM state_usage_parts WHERE at>=? AND outside=0 AND model IS NOT NULL GROUP BY 1,2,3,4,5,6,7,8`).all(since));
-  }
+  threadParts(threadId){return this.#withDb(db=>threadUsageParts(db,String(threadId)))}
+  usageGroups(span){return this.#withDb(db=>usageGroups(db,span))}
+  usageKeys(){return this.#withDb(usageKeys)}
+  usageEntriesCount(span){return this.#withDb(db=>usageEntriesCount(db,span))}
+  newestUsageEntries(span){return this.#withDb(db=>newestUsageEntries(db,span))}
+  firstUsageAt(){return this.#withDb(firstUsageAt)}
 
   // ---- How long the records are kept
   /** How many records are from before a moment. */
@@ -250,7 +206,7 @@ export class SqliteStateCollections{
       const rows=db.prepare("SELECT id,thread_id,at,payload_json FROM state_usage WHERE at<? ORDER BY at LIMIT ?").all(at,limit);this.#keepForGoals(db,rows,spared);
       const record=db.prepare("DELETE FROM state_usage WHERE id=?"),parts=db.prepare("DELETE FROM state_usage_parts WHERE record_id=?");
       for(const {id} of rows){record.run(id);parts.run(id)}
-      if(rows.length<limit)db.prepare("DELETE FROM state_usage_parts WHERE at<?").run(at);
+      if(rows.length<limit){db.prepare("DELETE FROM state_usage_parts WHERE at<?").run(at);pruneUsageKeys(db)}
       return rows.length;
     },{write:true});
   }
@@ -259,7 +215,7 @@ export class SqliteStateCollections{
     return this.#withDb(db=>{
       const count=Number(db.prepare("SELECT COUNT(*) AS count FROM state_usage").get()?.count)||0;
       for(const {thread_id:id} of db.prepare("SELECT DISTINCT thread_id FROM state_usage WHERE thread_id IS NOT NULL").all())if(spared(id))this.#keepForGoals(db,db.prepare("SELECT id,thread_id,at,payload_json FROM state_usage WHERE thread_id=?").all(id),()=>true);
-      db.exec("DELETE FROM state_usage;DELETE FROM state_usage_parts");
+      db.exec("DELETE FROM state_usage;DELETE FROM state_usage_parts;DELETE FROM state_usage_keys");
       db.prepare("INSERT INTO state_notes(key,value) VALUES('usageClearedAtMs',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value").run(String(at));return count;
     },{write:true});
   }

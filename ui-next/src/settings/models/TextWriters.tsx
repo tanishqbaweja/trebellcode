@@ -17,7 +17,7 @@ import { useSlow } from "../read";
 import { useScope, useShown } from "../scope";
 import type { Option, SettingValue } from "../table";
 import { halfFilled } from "../window";
-import { shortWords } from "./Prices";
+import { shortWords } from "./price-list";
 import { askProgram, kindOfWriter, programs, tryWriter, typedWriters, typeWriter, writerOf, type TextWriter, type Tried, type TypedWriter, type WriterCode, type WriterKind } from "./text-writer";
 import body from "../SettingsBody.module.css";
 import styles from "./Models.module.css";

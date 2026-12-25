@@ -8,9 +8,10 @@ import { prepareNewDraft } from "./draft-send";
 import { currentDraftRequest, watchNewDraft } from "./new-draft";
 import { togglePalette } from "../palette/Palette";
 import { appSidebarSource } from "../sidebar/app-source";
+import { openUsage } from "../usage/open";
 
 /** Both composers offer page commands independently of whether the model list has answered. */
-export const appComposerCommands = { newChat: () => appSidebarSource().newThread(), commandPalette: togglePalette };
+export const appComposerCommands = { newChat: () => appSidebarSource().newThread(), commandPalette: togglePalette, usage: () => openUsage() };
 
 // The app's composers' session (COMPOSER-DRAFT-01): one for the page, made the first time it is asked for, so each thread's composer, and
 // the start screen's, finds there its draft, its files on their way and the Stop it sent, as it left them (DECISIONS, U1-10 build

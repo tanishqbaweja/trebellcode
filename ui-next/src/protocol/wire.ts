@@ -69,6 +69,10 @@ export type ThreadNameUpdatedParams = z.infer<typeof feed.threadNameUpdated>;
 
 /** What models cost (PROVIDER-PRICE-01). */
 export type ModelPrices = z.infer<typeof usage.modelPricesResult>;
+/** What the turns of a time and a place used and cost (USAGE-USED-01), the latest of them (USAGE-TURNS-01), and which models count as another (PROVIDER-SAME-01). */
+export type UsageSums = z.infer<typeof usage.usageSummaryResult>;
+export type LatestTurns = z.infer<typeof usage.usageTurnsResult>;
+export type CountableModels = z.infer<typeof usage.countableModelsResult>;
 
 /** An MCP server of the person's with what is known of it, and the list of them (CONNECT-SERVERS-01). */
 export type ConnectionServer = z.infer<typeof connections.connectionServer>;

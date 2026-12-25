@@ -11,6 +11,8 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 **Changelog.**
 
 - 2026-12-25 (S3-18): SETTINGS-KEY-01: what is typed into a field for a secret stands in that field alone.
+- 2026-12-25 (M4-spec): SETTINGS-WINDOW-01: a section Dictation after Shortcuts. SETTINGS-GENERAL-01: what happens after a turn that changed files, which key sends, which shell terminals open with, what happens when a usage limit ends a turn, long threads that were quiet, a summary prepared ahead, a suggestion, large photos, skills apart, names of threads, quiet threads that settle, ready-made times to snooze. SETTINGS-ACCESS-01: agents that hand work to other agents. Appearance: long lines of code. SETTINGS-ROW-01: one more line for when a change takes effect. SETTINGS-ASK-01: the Delete key and Delete all always ask. SETTINGS-KEYS-01: the commands of step 4, several keys, keys that programs in a terminal use. SETTINGS-ALERTS-01: alerts inside the window, that stay, a number on the icon, alerts from a browser tab, and a computer that runs low. SETTINGS-DESKTOP-01: a computer that stays awake, and the command. SETTINGS-ABOUT-01: updates that load by themselves, let go and say when they did not go in, early versions, and the log files. SETTINGS-REPORT-01: where the word lists come from, and what Codex printed. SETTINGS-STORAGE-01: copies of the threads' file and damaged ones, what is spared and what goes, what the days of closed terminals count from. SETTINGS-PROJECTS-01: what else a project has its own way, which projects stand first, archived ones. SETTINGS-PRIVATE-01: terminals, pages and private threads. SETTINGS-SEARCH-01: what is set in the list of threads and on the pages Projects and Environments. SETTINGS-JOB-01: six kinds more. SETTINGS-BACKGROUND-01: how often the programs of agents, the memory and the disks are looked at. SETTINGS-SAVE-01: a settings file that is a link. What waited for M4 stands in its items. Reason: 02-sidebar, 03-conversation, 04-composer, 07-terminal, 12-desktop, 13-keyboard-and-focus, 22-work, 23-recovery, 24-projects.
+- 2026-12-25 (M4-spec): SETTINGS-WINDOW-01: a section Browser after Desktop, in the desktop app alone. SETTINGS-GENERAL-01 gains what comes up by itself when a turn ends and where a file from the conversation opens; Appearance gains the colours of added and removed lines. SETTINGS-ASK-01: the main branch and quitting while agents work are asked about too, and all but unpinning and archiving ask as they come. SETTINGS-BACKGROUND-01: the shown folder is looked at only where the system does not tell of changes, and news from the code host and an open pull request have paces of their own. SETTINGS-JOB-01: a job has the last line its program wrote, `facts` all of it, and the kinds of 20-git and 21-browser. SETTINGS-PROJECTS-01: what else a project can have of its own for Git and the browser. SETTINGS-DESKTOP-01: `desktop.signIns` became `browser.signIns` in 21-browser. SETTINGS-ACCESS-01: Trebell's browser is for the agents of every harness. SETTINGS-STORAGE-01: pictures and recordings of pages count with the attached files. SETTINGS-PRIVATE-01 covers the right panel too. SETTINGS-SEARCH-01 finds what is set where it is used. Reason: 06-right-panel, 20-git, 21-browser.
 - 2026-12-25 (S3-1): SETTINGS-ACCESS-01: "Pictures from the web", new, since a site whose pictures show by themselves could not be taken back. SETTINGS-WINDOW-01: a section opens at its top.
 - 2026-12-25 (S3-1): SETTINGS-PRIVATE-01 is built. The browser itself lays the bars over the text that is there, so no part of the window draws one and nothing in the page changes: the hook `cover` is gone, a screen reader reads the text as it is, and a selection shows on the bar. New are the tooltip, a chart in its frame, what shows while the cover loads and when it cannot (check e). SETTINGS-REPORT-01: the answer with the facts holds no `app`, since the window knows whether it is the desktop app or a browser tab, and a list of harnesses that could not be read says so (`settings.about.health.failed`). SETTINGS-LICENCES-01 is built on the two reads the classic UI has.
 - 2026-12-25 (S3-1): SETTINGS-ACCESS-01's switches, SETTINGS-DESKTOP-01, SETTINGS-ALERTS-01, SETTINGS-BACKGROUND-01, SETTINGS-ABOUT-01 and the region of SETTINGS-TIME-01 are built. A worktree Trebell made goes by its project's switches, not by the copy it holds. Windows keeps the region's name beside its short time, and both are read from there, since what Electron reads does not follow a change. The state of an update says which step failed. What the desktop app cannot read stands in the place of the section's rows.
@@ -65,7 +67,9 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | Appearance | `appearance` | The app | Colours, fonts and sizes | this one |
   | Notifications | `notifications` | The app | Alerts and sounds | this one |
   | Shortcuts | `shortcuts` | The app | Every command and its keys | this one |
+  | Dictation (M4) | `dictation` | The app | Speech that becomes text | 04-composer |
   | Desktop | `desktop` | The app | The closed window, and pictures of other windows | this one |
+  | Browser (M4) | `browser` | The app | Pages beside the thread, and what they may use | 21-browser |
   | Projects | `projects` | Your work | What one project does its own way, and projects to bring in | this one |
   | Storage | `storage` | Your work | What Trebell Code keeps on this computer | this one |
   | Labs | `labs` | none | Things that are still being tested | this one |
@@ -92,7 +96,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - A section opens at its top, however far down the one before was read, unless a way led to one setting in it (SETTINGS-SEARCH-01).
   - Until step 3 has built every section, the rail holds those that are there, the first of them opens the first time, and the rail's foot says that the other settings are still in the classic UI, with the button that opens it. A way into a setting whose section is not there yet opens the small dialog that leads to the classic UI, as Usage does until its window is there.
   - The arrows, Home and End move among the sections in the rail and open the one they rest on for 120 ms, so a section only passed reads nothing. ArrowDown in the empty search field goes to the first of them. The rail's sections are one stop for Tab, and the next Tab goes to the first control of the section.
-  - In a browser tab Notifications and Desktop are not there, and the search finds nothing of them (LEDGER-SET-52). Labs is there only while it holds something.
+  - In a browser tab Notifications, Desktop and Browser are not there, and the search finds nothing of them (LEDGER-SET-52). Labs is there only while it holds something.
   - The modal shows at once, also while its code loads: the rail and the section's name, with the search field already taking keys. When that code cannot be had, because Trebell Code was updated or stopped meanwhile, the window says so in its place, with Reload, and everything behind it goes on. The page's address does not change, and a reload closes the modal.
   - Escape takes one thing away at a time (KEYS-LAYER-01), the first of these that is there: an open picker or question; a shortcut being recorded; a half-typed value, which goes back to the saved one; the words in the search field; Settings itself. The close button and a press outside close Settings with every open picker in it.
   - Leaving a field saves what is in it when that can be used, and drops it when it cannot (SETTINGS-SAVE-01), so closing Settings loses no finished value.
@@ -101,10 +105,11 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - A section reads only what it shows, when it opens: the harnesses' and the providers' lists are read in Harnesses and Models alone (LEDGER-PERF-27).
   - Settings is about this computer, whichever environment the classic UI has active. A request that would follow the active environment names this computer: `GET /api/scoped-settings?environmentId=` (`src/gui-server.mjs:3022`) and `GET /api/environment/themes?id=` (`:2903-2904`), each with the value left empty.
   - The window's commands wait while Settings is open, the palette's key among them (`modalOpen`, KEYS-MATCH-01), and turns behind it go on.
+  - From M4 the rows of Dictation are those of the table "The settings of M4 in this chapter" in 04-composer (COMPOSER-DICTATE-01). The section's code is a part of its own (PERF-BUDGET-02).
 - **Checks:**
   - a. Given Settings opened for the first time in a window with `Ctrl+,`, then the rail lists the sections in the order above, Harnesses shows, and the search field has the keyboard.
   - b. Given General opened and Settings closed, when the person presses `Ctrl+,` again, also after a reload of the page, then General shows.
-  - c. Given a browser tab, then the rail holds no Notifications and no Desktop, and "sound" finds no setting of theirs.
+  - c. Given a browser tab, then the rail holds no Notifications, no Desktop and no Browser, and "sound" finds no setting of theirs.
   - d. Given Storage's days field holding "3x" and the search field empty, when the person presses Escape twice, then the first press brings the saved value back, the second closes Settings, and the keyboard is in the composer where it was.
   - e. Given a key typed and not saved, when the person presses outside, then the question shows; "Keep editing" brings the key field back with what was typed, and "Leave" closes Settings.
   - f. Given General open, then no request goes to `/api/agent-runtimes`, `/api/providers` or `/api/models`.
@@ -119,7 +124,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 - **Milestone:** M3.
 - **What the person sees:** from two letters on, the settings that match take the place of the sections in the rail, the best match first: each with its name and, under it, its section, its harness when it stands in a harness's row, and a command's keys. The first is highlighted. ArrowDown and ArrowUp move the highlight; once it rests for 120 ms, that setting shows on the right, in view and marked for 1.6 s, while the keyboard and the words stay in the field, so the next result is one key away. Enter, or a click on a result, goes into the setting: its control has the keyboard. Ctrl+F, from anywhere in Settings, comes back to the field with its words selected and the results as they were. Escape empties the field and brings the sections back. With no match the rail reads "No setting matches “…”." with the words typed.
 
-  It finds each setting by its name, its sentence, its section and by other words people type for it, which each chapter lists beside its settings under "Found by". It also finds the settings in a fold; each command of Shortcuts by name, by its keys and by the word shortcut, and from M4, where they run here, each project action; each harness and each of its profiles by name; each provider by its name and its id; and the settings that stand in the Usage window, which it opens with Enter or a click (10-usage); while the highlight only rests on one, the section on the right stays as it is.
+  It finds each setting by its name, its sentence, its section and by other words people type for it, which each chapter lists beside its settings under "Found by". It also finds the settings in a fold; each command of Shortcuts by name, by its keys and by the word shortcut, and from M4, where they run here, each project action; each harness and each of its profiles by name; each provider by its name and its id; and the settings that stand in the Usage window, which it opens with Enter or a click (10-usage); while the highlight only rests on one, the section on the right stays as it is. From M4 it also finds what is set where it is used and has no row here, such as the lines of Overview and how changes are shown, and opens the panel at it ("What the search of Settings finds here", 02-sidebar, 06-right-panel, 20-git, 21-browser, 24-projects).
 - **States:** empty (the sections show) / results / no match.
 - **Data:** the table of settings (SETTINGS-ROW-01); the classic's ranking: a name equal to the words, one that starts with them, one that holds them, other words that hold them, the sentence, the section, then every word found somewhere, ties in the table's order (`ui/src/settings-search.js:31-42`), and nothing under two letters (`:64`). The commands of Shortcuts come after the other settings, unless a command's name is the words or starts with them.
 - **Rules:**
@@ -148,7 +153,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
   Under the sentence stand, each only when there is something to say and in this order: where the value comes from (SETTINGS-SOURCE-01); when a change takes effect; why the setting is off; how its save stands (SETTINGS-SAVE-01). Put back stands at the row's end while the value is not as it came (SETTINGS-CHANGED-01).
 
-  When a change takes effect is said only where that is not at once, in one of four lines: "From the next message", "From the next thread", "After Trebell Code restarts", "After {harness} starts again".
+  When a change takes effect is said only where that is not at once, in one of these lines: "From the next message", "From the next thread", "From the next terminal" (M4), "After Trebell Code restarts", "After {harness} starts again".
 
   A setting that something else rules out stays in its place, dimmed, with the reason under it: which harness, program, setting or system rules it out, and what would change that. The keyboard reaches it, and a press on it changes nothing.
 - **States:** as it came / changed / saving / not saved / off, with the reason / not read yet (its control shows still and dimmed until the first read).
@@ -201,6 +206,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - A read that was sent before a change, the app's start-up among them, never puts an older value over it (LEDGER-SET-19).
   - The window reads the settings again when it gets the focus with its last read over a minute old, so a change made in another window shows. Of two windows changing one setting the later save counts.
   - A failure is said once, in the row, and never as an unhandled error (LEDGER-SET-16).
+  - From M4 a settings file that is a link stays one, a save survives a power cut, and what another program changed in the file meanwhile is kept (RECOVERY-FILES-01).
   - A settings file or a key file that cannot be read is never written over: the app then does not open a workspace on made-up settings (LAYOUT-ERROR-02), a key says the file cannot be read (SETTINGS-KEY-01), and a desktop setting says its file cannot be saved (SETTINGS-DESKTOP-01).
 - **Example:**
 
@@ -354,7 +360,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 ### SETTINGS-JOB-01 A slow action
 
 - **Milestone:** M3.
-- **What the person sees:** an action that takes a while (an install, an update, a sign-in, bringing in chats, giving back space) runs as a job. Its button reads as the setting's name, says what it does now ("Installing") while it runs, keeps the keyboard and takes no second press. Under it one line gives the step in words, where they are not the button's own, the share when it is known, and from 10 s on a clock. A job goes on when Settings or the window is closed, and any window opened later shows it in the same place with its true start.
+- **What the person sees:** an action that takes a while (an install, an update, a sign-in, bringing in chats, giving back space) runs as a job. Its button reads as the setting's name, says what it does now ("Installing") while it runs, keeps the keyboard and takes no second press. Under it one line gives the step in words, where they are not the button's own, the share when it is known, from M4 the last line its program wrote, and from 10 s on a clock. When a program wrote nothing for a minute the line says so: "Nothing heard for 1m 10s" (GIT-RUN-01). A job goes on when Settings or the window is closed, and any window opened later shows it in the same place with its true start.
 
   A job that waits for the person says for what ("Finish signing in in your browser"), with the page to open again and, where the program takes one, a field for the code. Cancel shows where the program can be stopped. A job that has to wait for another one, because both touch the same program, says for which.
 
@@ -365,23 +371,24 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | Field | What it says |
   |---|---|
   | `id`, `kind` | The job, and which action it is |
-  | `target` | What it is about: `{"harness","profile"}`, for an action of Codex's with its `call` and `item` (HARNESS-CODEX-01); a server or a host by its id; or null |
+  | `target` | What it is about: `{"harness","profile"}`, for an action of Codex's with its `call` and `item` (HARNESS-CODEX-01); a server or a host by its id; from M4 also a folder, a pull request, a thread or a page, as the chapter of its kind says (GIT-RUN-01, 21-browser), `{"thread"}` for a conversation that is saved, `{"path","environmentId"}` for a project that is cloned or made, `{"environmentId"}` for a place that is tested; or null |
   | `state` | `waiting`, `running`, `needs-you`, `done`, `failed` or `cancelled` |
   | `step` | The step in the server's words, shown as it comes |
   | `percent` | The share from 0 to 100, or null when it is not known |
+  | `said` | From M4: the last line the program wrote, for every kind that runs one; at most 200 characters, colours and secrets taken out; null without one (GIT-RUN-01) |
   | `startedAtMs`, `endedAtMs` | The server's times |
   | `canCancel` | Whether Cancel shows |
   | `needs` | While `needs-you`: `{"open","paste","show"}`: the page to open, or null; whether the program takes a pasted code; a code the person types on that page, or null. Null in every other state, so a sign-in's page is gone from the job with its end, and it is never logged |
   | `batch` | For one of several that one press started: `{"id","number","all"}`, which of how many it is (HARNESS-UPDATE-01). Left out for any other |
   | `self` | `true` for one that Trebell Code started by itself (HARNESS-AUTO-01). Its failure stands in its row alone, with no notice |
-  | `result`, `error` | At the end: what the action's chapter says of it; or `{"code","message","facts"}`, `code` null when Trebell Code has no words of its own for it, `facts` what its words name (the sizes of "not enough room", for example), left out when they name nothing |
+  | `result`, `error` | At the end: what the action's chapter says of it; or `{"code","message","facts"}`, `code` null when Trebell Code has no words of its own for it, `facts` what its words name (the sizes of "not enough room", for example), left out when they name nothing; from M4 also `lines`, the last 40 a program wrote, and `output`, an id under which `GET /api/jobs?output=<id>` gives all of it for a day (GIT-RUN-01) |
 
   A route that starts several at once (Update all, HARNESS-UPDATE-01) answers with `{"jobs":[…]}`, in the order they run.
 
-  Kinds: `harness.install`, `harness.update`, `harness.remove`, `harness.signIn`, and Codex's own `codex.action`, `codex.sandbox` and `codex.bringIn` (17-harnesses; using an earned reset, USAGE-RESET-01, is a `codex.action`); `mcp.signIn`, `host.signIn`, `worktrees.clean` (18-connections); `chats.scan`, `chats.bringIn`, `storage.clean`, `storage.shrink` (this chapter); `usage.outside` (10-usage). The update of Trebell Code itself is the desktop's (SETTINGS-ABOUT-01) and is drawn by the same part.
+  Kinds: `harness.install`, `harness.update`, `harness.remove`, `harness.signIn`, and Codex's own `codex.action`, `codex.sandbox` and `codex.bringIn` (17-harnesses; using an earned reset, USAGE-RESET-01, is a `codex.action`); `mcp.signIn`, `host.signIn`, `worktrees.clean` (18-connections); `chats.scan`, `chats.bringIn`, `storage.clean`, `storage.shrink` (this chapter); `usage.outside` (10-usage); from M4 `git.commit`, `git.fetch`, `git.pull`, `git.push`, `git.switch`, `git.stash`, `git.goOn`, `git.publish`, `pull.make`, `pull.merge`, `pull.update`, `pull.many`, `pull.tour`, `worktree.make`, `worktree.setUp`, `worktree.move` and `worktree.remove` (20-git), `browser.signIns` and `browser.recording` (21-browser), `thread.save` (CONV-EXPORT-01), `dictation.get` (COMPOSER-DICTATE-01), `project.clone` and `project.make` (PROJECT-CLONE-01, PROJECT-NEW-01), `environment.test` (PROJECT-ENV-01) and `log.gather` (RECOVERY-LOG-01). The update of Trebell Code itself is the desktop's (SETTINGS-ABOUT-01) and is drawn by the same part.
 - **Rules:**
   - The server runs a job to its end whatever windows do. It keeps ended jobs until it stops; a job cut off by a restart is gone, and its row says nothing of it.
-  - Starting a kind that already runs for that target answers with the running job.
+  - Starting a kind that already runs for that target answers with the running job. Of the kinds of 20-git only the very same request does; any other waits for its turn (GIT-RUN-01).
   - A code the person pastes goes to the program and nowhere else: it is not kept, logged or in any answer.
   - Cancel, and the field for a code, hand the keyboard to the job's button as they go.
   - A pasted code is sent on Enter or by its button, never by leaving its field.
@@ -405,7 +412,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - c. Given a job that fails while a thread shows, then one notice names it and opens its row, which says why.
   - d. Given two installs of the same harness asked for in two windows, then one job runs and both windows show it.
   - e. Given a window that did not take `jobs`, then it gets no `trebell/job/changed`.
-- **Test hooks:** `data-tb="job"` with `data-tb-job` (the kind) and `data-tb-state="waiting|running|needs-you|done|failed|cancelled"`; `data-tb="job.clock"` with `data-tb-clock`; `data-tb="job.percent"`; `data-tb="job.cancel"`, `data-tb="job.open"`, `data-tb="job.code"`, `data-tb="job.show"` with `data-tb="job.copy"`; `data-tb="notice"` with `data-tb-kind="job-failed"`; schemas `job`, `jobChangedParams`, `jobsResult`.
+- **Test hooks:** `data-tb="job"` with `data-tb-job` (the kind) and `data-tb-state="waiting|running|needs-you|done|failed|cancelled"`; `data-tb="job.clock"` with `data-tb-clock`; `data-tb="job.percent"`; `data-tb="job.cancel"`, `data-tb="job.open"`, `data-tb="job.code"`, `data-tb="job.show"` with `data-tb="job.copy"`, `data-tb="job.said"`, `data-tb="job.quiet"`, `data-tb="job.kept"`; `data-tb="notice"` with `data-tb-kind="job-failed"`; schemas `job`, `jobChangedParams`, `jobsResult`.
 - **Sources:** `src/gui-server.mjs:2622-2657` (today's install and its wait); `ui/src/components/SettingsPage.jsx:36-72`, `:584-629`; `src/window-hello.mjs:21`; WIRE-HELLO-01; LEDGER-HARN-38.
 
 ### SETTINGS-ERROR-01 An error stands beside its cause, and a list says when it was not read
@@ -440,6 +447,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | `access.level` | New threads start at | choice | Supervised | `defaultPermissionMode` | First | yes | permissions, approval, ask, allow, trust, safe, sandbox, and the five levels' names |
   | `access.browser` | Agents may use Trebell's browser | switch | On | `agentBrowser` (S3-13) | First; desktop app | yes | web, website, page, internet, click, screenshot |
   | `access.computer` | Agents may use this computer's screen, mouse and keyboard | switch | On | `agentComputer` (S3-13) | First; desktop app on Windows | yes | computer use, desktop, control, screenshot, click, type |
+  | `access.helpers` | Agents may hand work to other agents (M4) | switch | On | `agentHelpers` (S4-68) | First | yes | delegate, subagent, thread, tools |
   | `access.pictures` | Pictures from the web | list | No sites | `trebell-next:pictures` | More | no | images, web, sites, trust, load, block, tracking |
 
   The access level's picker says under each name what it allows:
@@ -452,7 +460,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | Full access | Does everything without asking, also outside the project. |
   | Read only | Reads and answers. Changes nothing and runs no command. |
 
-  Under it stands "From the next thread": a thread that exists keeps its own level (COMPOSER-ACCESS-01). The two switches work "From the next message". Their sentences name the harnesses whose agents can use these tools (Trebell Native and Codex today), and the second says that agents can look at the screen in any access level and use the mouse and keyboard only at Full access.
+  Under it stands "From the next thread": a thread that exists keeps its own level (COMPOSER-ACCESS-01). The two switches work "From the next message". Their sentences name the harnesses whose agents can use these tools (Trebell Native and Codex today; from M4 the browser is for the agents of every harness, so the first names none), and the second says that agents can look at the screen in any access level and use the mouse and keyboard only at Full access.
   "Pictures from the web" lists the sites whose pictures the person let show by themselves (CONV-TEXT-04), each with Remove, which takes one away at once and offers Undo. The list is this browser's, or this app's.
 - **States:** per setting, SETTINGS-ROW-01's.
 - **Data:** the level and its five values (`src/trebell-state.mjs:28`, `:153`); what each level lets through (`evaluatePolicy`, `src/policy-engine.mjs:138-168`; reads inside the project that ask nothing, `src/native-read-approval.mjs:7-14`); which harnesses take the app's own tools, `dynamicTools` (`src/runtime-capabilities.mjs:37`, `:40`); where the computer's tools exist (`ui/src/desktop-tool-availability.js:1-6`); what a submit says the window can answer, `desktopTools` (`src/ui-protocol/submit.mjs:39`), read where the server chooses a turn's tools (`src/turn-submit.mjs:189`).
@@ -464,6 +472,8 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - The value a turn started with holds to its end, also when the switch changes meanwhile. It holds whichever window sent the message, a classic one too, and for a queued message as it starts.
   - The switches are for the tools of Trebell Code. A browser that a harness or an MCP server brings along has its own switch (CONNECT-OWN-01, HARNESS-CLAUDE-01), and the row says so.
   - A draft whose access level nobody picked takes a changed default at once, and "As for all projects" gives it the general one back (LEDGER-SET-6).
+  - From M4 a browser that is off is also taken out of Trebell Code's own MCP server, by which the other harnesses get its tools, for that thread (AGENTS-TOOLS-01, BROWSER-TOOLS-01).
+  - `agentHelpers` (M4) takes the tools that start helpers and reach other threads out of the same server. Trebell Native's own `delegate` is left out of a session as `agentBrowser` leaves out its browser, so with it on nothing changes in what is sent (AGENTS-TOOLS-01).
 - **Checks:**
   - a. Given Trebell Native in the desktop app with `agentBrowser` false, when a message asks to open a website, then the turn's parameters equal those of the same message from a browser tab (the goldens of `tests/goldens/turn-start/`), and with it true they equal today's. Given a Native thread that has used the browser and the switch turned off, then its next request has no `trebell_browser` tool and no sentence on it; switched on again, it has both.
   - b. Given a Codex thread started with the browser's tools and the switch turned off, when its agent calls `trebell_browser` `open`, then the call is answered `success:false` with "Agent browser is only available in the desktop app." and no window gets it.
@@ -486,15 +496,29 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | `general.followUps` | A message sent while a turn runs | choice: Waits for the turn to end, Goes into the turn | Waits for the turn to end | `followUpMode`, `queue` or `steer` | First | queue, steer, interrupt, follow up |
   | `general.steps` | Steps shown | choice: All steps, Hide finished steps, Replies only | All steps | `nextUi.stepVisibility`, `all`, `hideFinished` or `repliesOnly` | First | tools, details, quiet, verbose, activity |
   | `general.openAt` | A thread opens | choice: Where you left it, At your last message | Where you left it | `nextUi.openAt`, `left` or `lastMessage` | First | scroll, position, start, end |
-  | `general.askFirst` | Ask before | list of switches (SETTINGS-ASK-01) | deleting on, the others off | `nextUi.askFirst` | First | confirm, warning, delete, archive, unpin |
+  | `general.askFirst` | Ask before | list of switches (SETTINGS-ASK-01) | unpinning and archiving off, the others on | `nextUi.askFirst` | First | confirm, warning, delete, archive, unpin |
+  | `general.sendKey` | Enter (M4) | choice: Sends, Starts a new line (COMPOSER-KEYS-01) | Sends | `nextUi.sendKey`, `send` or `line` | First | return, send, new line, ctrl+enter |
+  | `general.shell` | Terminals open with (M4) | choice: This computer's usual shell, each shell that was found, Another one (TERMINAL-SHELL-01) | This computer's usual shell | `terminalShell`: null, `{"id":"git-bash"}` or `{"id":"own","program":"…","args":["…"]}` | First | shell, PowerShell, bash, zsh, fish, cmd, command prompt, WSL |
   | `general.clock` | Times | choice (SETTINGS-TIME-01) | As this computer | `nextUi.clock`, `computer`, `12h` or `24h` | First | clock, 12 hours, 24 hours, AM, PM, date, region |
   | `general.private` | Cover private details | switch (SETTINGS-PRIVATE-01) | Off | `nextUi.coverPrivate` | First | privacy, stream, record, share screen, hide, mail |
   | `general.continue` | Continue threads after a restart | switch | Off | `continueThreadsAfterRestart` | First | resume, recover, crash, reboot |
+  | `general.checks` | After a turn that changed files (M4) | choice: Check it, Check and mend it, Do nothing (GOAL-CHECKS-01) | Check it | `turnChecks`, `check`, `mend` or `none` | First | verify, tests, repair, lint |
   | `general.compact` | Compact long threads | choice: Off, At 80%, At 85%, At 90%, At 95% | At 85% | `autoCompactContext` with `autoCompactThresholdPercent` | More | context, window, shorten, summarise, tokens |
   | `general.background` | Checks in the background | choice (SETTINGS-BACKGROUND-01) | Normal | `backgroundChecks.pace` | More | battery, polling, refresh, power |
   | `general.rest` | Rest | list of switches (SETTINGS-BACKGROUND-01) | both off | `backgroundChecks.rest` | More | battery, lock, sleep, laptop |
   | `general.versions` | Look for new versions of harnesses | switch (SETTINGS-BACKGROUND-01) | On | `backgroundChecks.harnessVersions` | More | update, upgrade, new version |
+  | `general.names` | Name threads by what they are about (M4) | switch; while it is on, a field, "How names should read" (SIDEBAR-NAME-01) | Off | `threadNames`, null or `{"on":true,"rules":""}` | More | title, rename, auto name, summary, language |
+  | `general.settleQuiet` | Settle quiet threads (M4) | choice: Never, After a number of days; with it the tick "Not while a pull request is open" (SIDEBAR-AWAY-01) | Never | `settleQuietThreads`, null or `{"days":7,"sparePulls":true}` | More | idle, old, clean up, inactive, days |
+  | `general.snoozeTimes` | Ready-made times to snooze (M4) | list, eight at most, each a time from now or a day with a clock time (SIDEBAR-SNOOZE-01) | an hour, 18:00, tomorrow 9:00, Monday 9:00 | `nextUi.snoozeTimes` | More | snooze, remind, later, tomorrow, evening |
   | `general.welcome` | Open Welcome again | action (WELCOME-AGAIN-01) | | none | More | first run, start, set up, onboarding |
+  | `general.openResult` | Show what a turn changed when it ends (M4) | switch (PANEL-WAYS-01) | Off | `nextUi.openResult` | More | diff, changes, result, open, automatically |
+  | `general.openFiles` | A file from the conversation opens (M4) | choice: Beside the thread, Over the thread (FILES-OPEN-01) | Beside the thread | `nextUi.openFiles`, `beside` or `over` | More | link, file, panel, window, popup |
+  | `general.afterLimit` | When a usage limit ends a turn (M4) | choice: Ask, Go on when it resets, Put the thread away until then (CONV-LIMIT-01) | Ask | `afterLimit`, `ask`, `goOn` or `putAway` | More | limit, reset, resume, wait, quota |
+  | `general.quietLong` | A long thread that was quiet for a while (M4) | choice: Say what the next message costs, Compact first, Say nothing (CONV-LONG-01) | Say what the next message costs | `longQuietThreads`, `say`, `compact` or `nothing` | More | cache, cost, idle, expensive, resume |
+  | `general.compactAhead` | Prepare the summary while the work goes on (M4) | switch (CONV-LONG-01) | Off | `compactAhead` | More | summary, background, pause, compact |
+  | `general.suggest` | Suggest the next message (M4) | switch (COMPOSER-SUGGEST-01) | Off | `suggestNext` | More | suggestion, next, prompt |
+  | `general.photos` | Make large photos fit (M4) | switch (COMPOSER-ATTACH-01) | On | `nextUi.photos` | More | picture, size, HEIC, iPhone, scale |
+  | `general.skillsApart` | Keep skills out of the / menu (M4) | switch (COMPOSER-SKILL-01) | Off | `nextUi.skillsApart` | More | skill, slash, commands |
 
   - **A message sent while a turn runs:** it waits in the queue and starts as a turn of its own, or it goes into the running turn (COMPOSER-FOLLOW-01). A line under the sentence names the harnesses that cannot take one in and always make it wait: "Always waits in Cursor, Grok Build, Antigravity".
   - **Steps shown:** CONV-VIS-01's three values. The conversation behind Settings changes at once.
@@ -518,25 +542,27 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 ### SETTINGS-ASK-01 What asks before it happens
 
-- **Milestone:** M3 (unpinning, archiving, deleting), M4 (closing a busy terminal).
-- **What the person sees:** "Ask before" holds a switch for each: Unpinning a thread, Archiving a thread, Deleting a thread, and from M4 Closing a terminal that is still busy. With one on, that action asks in a dialog of the app's own first (COMPONENT-DIALOG-01), wherever it is started: the row's menu, a key, the palette. As it comes, deleting asks and the others do not.
+- **Milestone:** M3 (unpinning, archiving, deleting), M4 (closing a busy terminal, the main branch, quitting).
+- **What the person sees:** "Ask before" holds a switch for each: Unpinning a thread, Archiving a thread, Deleting a thread, and from M4 Closing a terminal that is still busy (TERMINAL-CLOSE-01), Committing or pushing on the main branch (GIT-COMMIT-01, GIT-SYNC-01) and Quitting while agents work (DESKTOP-START-01). With one on, that action asks in a dialog of the app's own first (COMPONENT-DIALOG-01), wherever it is started: the row's menu, a key, the palette. As it comes, unpinning and archiving do not ask and the others do.
 - **States:** per switch, on / off.
-- **Data:** `nextUi.askFirst`, for example `{"unpin":false,"archive":false,"delete":true,"closeTerminal":false}`; a name that is missing counts as it came; today's fixed question (`ui/src/thread-actions.js:119-124`).
+- **Data:** `nextUi.askFirst`, for example `{"unpin":false,"archive":false,"delete":true,"closeTerminal":true,"commitMain":true,"quit":true}`; a name that is missing counts as it came; today's fixed question (`ui/src/thread-actions.js:119-124`).
 - **Rules:**
   - Unpin and Archive keep their Undo also when they asked (SIDEBAR-UNDO-01).
   - With "Deleting a thread" off, Delete deletes at once, and a toast says "Thread deleted" with no Undo. Under that switch stands "A deleted thread cannot be brought back."
   - An Undo never asks.
+  - From M4 the Delete key on a row of the list, and "Delete all" on All threads, ask whatever stands here, since a key is soon pressed by a slip (SIDEBAR-KEYS-01, SIDEBAR-ALL-01).
+  - The question before the main branch is for the person alone. An agent's commit goes by its access level.
 - **Checks:**
   - a. Given Archiving on, when the person archives a thread from its menu, then a dialog asks "Archive “Fix the parser”?" with the keyboard on Cancel, nothing is sent until Archive is pressed, and Undo is offered after.
   - b. Given Deleting off, when the person picks Delete, then one `thread/delete` goes out with no dialog.
   - c. Given Unpinning on and a key bound to `threadPin`, then the key pins without a question and asks before it unpins.
-- **Test hooks:** `data-tb="settings.option"` with `data-tb-value="unpin|archive|delete|closeTerminal"`; `data-tb="dialog.unpin"`, `data-tb="dialog.archive"`, `data-tb="dialog.delete"`.
+- **Test hooks:** `data-tb="settings.option"` with `data-tb-value="unpin|archive|delete|closeTerminal|commitMain|quit"`; `data-tb="dialog.unpin"`, `data-tb="dialog.archive"`, `data-tb="dialog.delete"`; the other three are in their items.
 - **Sources:** `ui/src/thread-actions.js:56-91`, `:119-124`; SIDEBAR-MOVE-01, SIDEBAR-ARCHIVE-01, SIDEBAR-DELETE-01, SIDEBAR-UNDO-01.
 
 ### SETTINGS-PRIVATE-01 Private details covered while the screen is shared
 
 - **Milestone:** M3.
-- **What the person sees:** while "Cover private details" is on, a solid bar lies over what others should not read, wherever Trebell Code draws text: addresses of mail and network, keys, and sums of money. It covers replies, the person's own messages, steps with their commands and output, thread titles, Settings, Usage and the alerts. The palette has the same switch as "Cover private details" and "Show private details". It is a cover and nothing more: what is copied, sent, saved or given to an agent is unchanged, and what the person is typing stays as typed.
+- **What the person sees:** while "Cover private details" is on, a solid bar lies over what others should not read, wherever Trebell Code draws text: addresses of mail and network, keys, and sums of money. It covers replies, the person's own messages, steps with their commands and output, thread titles, Settings, Usage and the alerts, and from M4 what the right panel, the terminals and the pages of the main column draw as text (PANEL-TABS-01, TERMINAL-SCREEN-01). What stands in a picture, a video or a page of Trebell's browser it cannot cover (BROWSER-TAB-01). The palette has the same switch as "Cover private details" and "Show private details". It is a cover and nothing more: what is copied, sent, saved or given to an agent is unchanged, and what the person is typing stays as typed.
 - **States:** off / starting, while the search for these pieces loads / on / failed, when it cannot be had.
 - **Data:** `nextUi.coverPrivate`, `true` while it is on. The browser keeps a copy of it (`trebell-next:private`), so that a window that opens again knows before the settings are read. What is found in a text, by the window alone:
 
@@ -557,6 +583,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - The search for these pieces runs only while the switch is on, over each block of text as it comes or changes, before that is painted. Its code loads with the switch.
   - A window that opens with the switch on shows no words until that code is there. When it cannot be had, everything is hidden but a question: Reload, its safe answer, tries again, and "Show everything" turns the switch off.
   - An account's address stays covered with the switch off too (SETTINGS-ADDRESS-01), and with the switch on it has no Show.
+  - From M4 a thread the person marked as private is not covered but gone while the switch is on: from the list, the search, the palette, every page and the alerts (SIDEBAR-PRIVATE-01). The addresses of linked computers count as private details too (PROJECT-ENV-01).
 - **Checks:**
   - a. Given a reply "Write to ada@example.com or 10.0.0.5, it costs $12.40 (v1.2.3.4 runs)" with the switch on, then the address, the network address and the sum are covered and the version is not; the reply's Copy gives the whole text.
   - b. Given that reply streaming a character at a time, then no frame shows a part of the address.
@@ -604,7 +631,11 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   | Projects that pull by themselves (`git.pull`) | every 30 minutes | every 5 minutes | every 2 minutes |
   | New versions of harnesses | once a week | once a day | every 6 hours |
   | New versions of Trebell Code | once a day | every 4 hours | every 4 hours |
-  | Git of the shown project, once a surface shows it (M4): window in front, behind | 30 s, never | 3.5 s, 30 s | 2 s, 10 s |
+  | The shown folder and its Git, only where the system does not tell of changes by itself: a WSL system, a linked computer, a network drive (M4, FILES-LIVE-01): window in front, behind | 30 s, never | 3.5 s, 30 s | 2 s, 10 s |
+  | News from the code host for the shown projects and those used in the last three days (`git.news`, GIT-SYNC-01, M4), and a list of pull requests or issues that shows (GIT-PULLS-01): window in front, behind or closed | every 30 minutes, never | every 5 minutes, every 30 minutes | every 2 minutes, every 10 minutes |
+  | A pull request or an issue that is open in front of the person or that an agent keeps an eye on (GIT-PULL-01, GIT-AGENT-01, M4): as a rule, while its checks run | every 2 minutes, every minute | every 30 seconds, every 15 seconds | every 15 seconds, every 10 seconds |
+  | What the programs of agents take, for the last hours on the page Running, only while one of them runs (AGENTS-RUNNING-01, M4) | every 15 minutes | every 5 minutes | every minute |
+  | Whether memory, a disk or the processor is nearly used up, only while an agent works (RECOVERY-ROOM-01, M4) | every 2 minutes | every 30 seconds | every 10 seconds |
 
 - **States:** one of three paces; resting, on battery or locked; not resting.
 - **Data:** today's paces (`src/gui-server.mjs:4391`, `:4409-4413`; `ui/src/App.jsx:2920`); new versions of harnesses, read today only when the harnesses' list is asked for (`src/agent-runtime-manager.mjs:1860-1883`).
@@ -616,6 +647,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
   - With "Look for new versions of harnesses" off, only Refresh in Harnesses looks for them. Trebell Code's own new versions are not part of this switch.
   - Rest needs the desktop app: in a browser tab both switches are off with "Only the desktop app knows when this computer is on battery or locked."
   - Another chapter that adds a check gives its three paces there, and it rests with these.
+  - From M4 the look at the memory, the disks and the processor goes on while Trebell Code rests, on battery or locked, as long as an agent works: it takes under a millisecond and stands for that agent's work (RECOVERY-ROOM-01).
 - **Checks:**
   - a. Given Sparing and a thread with an open pull request, then the server asks its code host once in 10 minutes; given Full speed, every 30 seconds.
   - b. Given "On battery" on, when the desktop says the computer went on battery, then no pull request is read for 15 minutes; once it is on mains again, one read starts.
@@ -640,6 +672,8 @@ The settings of this section, in this order:
 | `look.spacing` | Spacing | choice: Comfortable, Tight | Comfortable | `nextUi.density`, `comfortable` or `compact` | First | density, compact, dense, rows |
 | `look.contrast` | Contrast | slider, softer to stronger | the middle | `nextUi.contrast`, 0 to 100 in steps of 10, 50 unless set | First | lines, borders, focus, readable |
 | `look.embeds` | Pages and charts in a reply | choice: As wide as the text, Wide, Full | As wide as the text | `nextUi.embedWidth`, `text`, `wide` or `full` | More | chart, graph, page, picture |
+| `look.changes` | Added and removed lines (M4) | choice: Green and red, Blue and orange (DIFF-VIEW-01) | Green and red | `nextUi.changeColours`, `green` or `blue` | More | diff, colour blind, colour vision, red, green |
+| `look.wrapCode` | Long lines of code in replies (M4) | choice: Scroll, Wrap (CONV-CODE-01) | Scroll | `nextUi.wrapCode`, `false` or `true` | More | wrap, long lines, code, scroll |
 | `look.panels` | Time panels take to open | slider, 0 to 400 ms | At once | `panelAnimationMs` | More | animation, motion, slide, speed |
 | `look.folder` | Themes folder | action (SETTINGS-THEMES-01) | this computer's folder | none | More | theme files, JSON, published themes |
 
@@ -818,7 +852,7 @@ The settings of this section, in this order:
 
 ### SETTINGS-ALERTS-01 Alerts and sounds
 
-- **Milestone:** M3 (the desktop app).
+- **Milestone:** M3 (the desktop app), M4 (`alerts.inside`, `alerts.stay`, `alerts.badge`, `alerts.room`, and a browser tab).
 - **What the person sees:**
 
   | Setting | Name | Control | As it comes | Kept in | Place | Found by |
@@ -828,8 +862,15 @@ The settings of this section, in this order:
   | `alerts.sounds` | Sounds | switch | Off | `notificationSound` | First | sound, noise, mute, silent |
   | `alerts.soundDone` | When a turn is done | choice, with Play | Chime | `nextUi.sounds.done` | More | sound, finished |
   | `alerts.soundWaits` | When a thread waits for you | choice, with Play | Two notes | `nextUi.sounds.waits` | More | sound, approval, question |
+  | `alerts.inside` | Tell me inside the window too (M4) | switch | On | `nextUi.alertInside` | First | notice, banner, another thread, pop up |
+  | `alerts.stay` | An alert stays until I have seen it (M4) | switch | On | `nextUi.alertStays` | First | stay, timeout, disappear, close |
+  | `alerts.badge` | Count on the taskbar icon; on macOS "Count on the Dock icon" (M4) | switch | On | `nextUi.alertBadge` | First | number, count, taskbar, Dock, icon |
+  | `alerts.room` | Say when this computer runs low (M4) | switch | On | `lowRoom` | First | memory, disk, space, processor, slow, full |
+  | `alerts.tab` | Alerts from this tab (M4, in a browser tab alone, on top) | action: Allow | not asked | `trebell-next:alerts` of that browser | First | browser, permission, allow, tab |
 
   With Alerts on, the desktop shows one for each event that calls the person while the window is not in front (DESKTOP-NOTIFY-01). With "Also when a turn finishes well" off, a turn that ended well calls nobody; a failure, an approval, a question and a form still do. Sounds work with alerts or without them, for the same events. Each of the two is one of Trebell Code's own, Chime, Two notes, Knock, Bell and Pop, or None, and Play beside the picker plays it.
+
+  From M4 what the five new ones do, and when an alert, a notice inside or neither comes, is DESKTOP-NOTIFY-01's and RECOVERY-ROOM-01's. "Tell me inside the window too" and "An alert stays until I have seen it" are off while Alerts is, with "Switch on Alerts first."
 - **States:** alerts on or off; sounds on or off; the two pickers off while Sounds is off ("Switch on Sounds first."); "Also when a turn finishes well" off while both are ("Switch on Alerts or Sounds first.").
 - **Data:** the shared settings (`src/trebell-state.mjs:44-45`), so the classic UI follows the first and the third; `nextUi.sounds` `{"done":"chime","waits":"two-notes"}`, each `chime`, `two-notes`, `knock`, `bell`, `pop` or `none`; the events and their ids (WIRE-FEED-02); the five sounds are files of the new UI, each under a second long and under 30 KB.
 - **Rules:**
@@ -843,7 +884,7 @@ The settings of this section, in this order:
   - b. Given Alerts off and Sounds on, when a thread asks for an approval while the window is behind another, then `notify` is not called and the second sound plays once.
   - c. Given both on, then `notify` is called with `silent` true.
   - d. Given the window in front, then nothing plays.
-  - e. Given a browser tab, then there is no Notifications section, and nothing plays.
+  - e. Given a browser tab, then there is no Notifications section, and nothing plays; from M4 it is there while the server is not the desktop app's own, with "Alerts from this tab" on top and without the row for the icon, and its sounds play as in the desktop app.
 - **Test hooks:** `data-tb="settings.play"` with `data-tb-value`; the e2e bridge stub records `notify`, and the tests count each sound file's `play()`.
 - **Sources:** `ui/src/components/SettingsPage.jsx:1378`; `desktop/main.mjs:1008-1024`; `ui-next/src/shell/attention.ts:21-49`; PRIN-ATTENTION-01; DESKTOP-NOTIFY-01; LEDGER-SET-47.
 
@@ -875,6 +916,9 @@ The settings of this section, in this order:
   - A command whose surface the new UI does not have yet says "In the classic UI for now." In a browser tab, a key that the browser keeps for itself (Ctrl+N, T and W, with and without Shift) says "Your browser keeps this key. It works in the desktop app."
   - When rules are saved for commands this version does not know, or for an action that is gone, a line at the end says how many, and that they are kept.
   - A change counts at once in this window, and where a key shows (tooltips, menus, the palette) it is the command's first one that works.
+  - From M4 the list has the commands of KEYS-TABLE-02 too, in the same groups. A command that comes with several keys shows each of them that holds on this system, and Put back brings all of them back.
+  - From M4 a key shows as this keyboard has it, "Ctrl+Ü" (KEYS-MATCH-01), and the names a condition can use are those of KEYS-MATCH-01, step 4's among them. A rule with one of these says in the classic UI that it does not run there.
+  - From M4 a key of the person's own that programs in a terminal use, Ctrl with a letter for one, says "In a terminal this key no longer reaches the program." (TERMINAL-KEYS-01).
 - **Checks:**
   - a. Given `keybindingRules` holding `{"command":"fromLater","key":"F7","when":""}`, when the person gives Pin or unpin the thread the keys Ctrl+Alt+P, then that rule is still there byte for byte, and so is every other.
   - b. Given "Add a key" on New thread and F2 pressed, then Ctrl+N and F2 both open a new draft, and Put back leaves Ctrl+N alone.
@@ -892,7 +936,7 @@ The settings of this section, in this order:
 
 ### SETTINGS-DESKTOP-01 The closed window, and pictures of other windows
 
-- **Milestone:** M3 (the desktop app), M4 (`desktop.signIns`; a picture that goes into the draft).
+- **Milestone:** M3 (the desktop app), M4 (a picture that goes into the draft, `desktop.awake`, `desktop.command`).
 - **What the person sees:**
 
   | Setting | Name | Control | As it comes | Kept in | Place | Found by |
@@ -903,7 +947,8 @@ The settings of this section, in this order:
   | `desktop.pictureText` | Also take the window's text | switch | Off | `snapshotConfig.includeText` | More, with Window pictures | text, accessibility |
   | `desktop.pictureSound` | Sound | choice: None, Soft pop, Camera shutter | Soft pop | `snapshotConfig.playSound` with `sound` | More, with Window pictures | sound, shutter, click |
   | `desktop.pictureFlash` | Flash the window | switch | On | `snapshotConfig.flash` with `animations` | More, with Window pictures | flash, animation |
-  | `desktop.signIns` | Bring sign-ins into Trebell's browser | action (M4) | | none | More | cookies, browser profile, Firefox, Helium |
+  | `desktop.awake` | Keep this computer awake while agents work (M4) | switch | On | `keepAwake` | First | sleep, awake, standby, power, laptop, lid |
+  | `desktop.command` | The trebell command in every terminal (M4) | switch, with where it stands | Off | the person's `PATH` | More | command line, terminal, path, cli, script, trebell |
 
   - **Keep Trebell Code running:** closing the window leaves it working behind a small icon beside the clock, and it starts by itself, without a window, when the person signs in to the computer. While it is off, the row says that closing the window ends what runs.
   - **Window pictures:** in any program, the shortcut takes a picture of the window in front and brings Trebell Code up with it. The row says how many pictures wait on this computer to go into a draft. Take one now takes one of this window, to try the sound and the flash.
@@ -949,13 +994,19 @@ The settings of this section, in this order:
   |---|---|---|
   | `access.level` | `defaultPermissionMode` | SETTINGS-ACCESS-01 |
   | `access.browser`, `access.computer` | `agentBrowser`, `agentComputer` | SETTINGS-ACCESS-01 |
+  | `access.helpers`, `general.checks` (M4) | `agentHelpers`, `turnChecks` | AGENTS-TOOLS-01, GOAL-CHECKS-01 |
+  | `browser.profiles` (M4), as "Pages of this project use" | `browserProfiles`, of which a project holds `use` alone | BROWSER-SIGNINS-01 |
   | `models.start`, `models.shortTexts` | `newThread`, `shortTexts` | PROVIDER-START-01, PROVIDER-TEXTS-01 |
+  | `general.names` (M4) | `threadNames` | SIDEBAR-NAME-01 |
   | `harness.use` | `harnessesOff` | HARNESS-USE-01 |
   | `connections.servers`, `connections.harnessServers`, `connections.skills` | `connectionSwitches`, one map for the three | CONNECT-SCOPE-01 |
   | `git.accounts` | `githubAccount` | CONNECT-GITHUB-01 |
   | `git.style` | `sourceControlTextStyle`, `sourceControlCustomInstructions` | CONNECT-GIT-01 |
   | `git.templates`, `git.merge`, `git.pull` | `sourceControlFollowTemplates`, `sourceControlMergeMethod`, `autoPull` | CONNECT-GIT-01 |
+  | `git.news`, `git.afterMerge`, `git.credits` (M4) | `autoFetch`, `branchAfterMerge`, `mergeWithoutCredits` | GIT-SYNC-01, GIT-MERGE-01 |
   | `git.worktree` (M4), `git.submodules`, `git.clear` | `defaultWorkspaceMode`, `worktreeSubmodules`, `worktreeCleanup` | CONNECT-WORKTREE-01 |
+  | `git.worktreeFolder`, `git.worktreeParts`, `git.branchNames` (M4) | `worktreeFolder`, `worktreeParts`, `branchNames` | WORKTREE-MAKE-01 |
+  | `dictation.words` (M4), the project's own beside the common ones | `dictation`, of which a project holds `words` alone | COMPOSER-DICTATE-01 |
 
   Below it stand `projects.find` (SETTINGS-CHATS-01) and `projects.mayRead` (WELCOME-ASK-01). Found by: project, folder, repository, per project, override, defaults, workspace.
 - **States:** projects loading / not loaded, with the reason and Retry / none yet / one picked / a system picked; per setting, its own or the general value.
@@ -967,7 +1018,9 @@ The settings of this section, in this order:
   - The classic UI's `defaultModel` and `sourceControlTextModel` of a project stay as they are and count in the classic UI alone.
   - A worktree Trebell Code made follows its project: a value that is changed here for the project changes in its worktrees too, for each setting that was the same there (S3-53, CONNECT-WORKTREE-01).
   - With no projects the section says so and offers "Open a folder", as the start screen does, and Find projects and chats.
-  - A project's name, icon, actions and hooks are the Projects page's (M4).
+  - A project's name, icon, note, actions and hooks, and which of its repositories count, are the Projects page's (M4, PROJECT-PAGE-01), which leads here with "Settings of this project".
+  - From M4 the favourites stand first in `projects.pick`, and an archived project is there only when its page led here (PROJECT-PAGE-01).
+  - From M4 a project's own recipes are reached from here too, by the list of COMPOSER-RECIPE-01, as from its page (PROJECT-PAGE-01).
 - **Checks:**
   - a. Given two projects, parser opened last, then parser is picked; given a thread of docs shown, docs is.
   - b. Given parser with its own access level, then that row stands first with "Set for parser", and "As for all projects" moves it under the rest with the general value.
@@ -1031,7 +1084,7 @@ The settings of this section, in this order:
 ### SETTINGS-STORAGE-01 What is kept, and what may go
 
 - **Milestone:** M3.
-- **What the person sees:** first what Trebell Code holds on this computer, one line each: the thread database with its size, its number of threads and how much of it is empty; attached files, their number and size; the text of closed terminals, how many; worktrees, how many, with a way to Git; usage records, how many and since when, with a way to Usage. "Reading what is kept" stands there until the answer comes. Then:
+- **What the person sees:** first what Trebell Code holds on this computer, one line each: the thread database with its size, its number of threads and how much of it is empty; attached files, from M4 with the pictures and recordings of pages, their number and size; from M4 the copies of the thread database that were kept before an update, and damaged ones that were kept, each with their number, their size, Open the folder and a way to delete them; the text of closed terminals, how many; worktrees, how many, with a way to Git; usage records, how many and since when, with a way to Usage. "Reading what is kept" stands there until the answer comes. Then:
 
   | Setting | Name | Control | As it comes | Kept in | Place | Found by |
   |---|---|---|---|---|---|---|
@@ -1057,10 +1110,16 @@ The settings of this section, in this order:
 - **Rules:**
   - A number of days under 1 and an empty field mean never; one over 3650 is 3650; the field shows what was saved (LEDGER-SET-12). One field's save never carries the other's value.
   - Files a saved draft or a queued message still needs stay, however old. A running terminal is never touched.
+  - From M4 the text of terminals is one file for each (TERMINAL-KEEP-01). The days of `storage.terminals` count from the day one was closed or its shell ended, and one that is at rest goes by the day its shell ended.
   - Old steps are never taken from a pinned thread, from one whose turn runs, or from Codex's threads, which Codex keeps itself. From a Trebell Native thread go only the steps up to its last compaction (`providerMeta.nativeCompaction`, `src/agent-relay.mjs:1733-1751`): its model reads the later ones when the thread goes on, so what a message sends stays the same.
   - Where a thread later starts again from its stored record (going back to a message from before that compaction, M4; a harness that lost its conversation), it starts from the messages and answers that are left.
   - A turn whose steps are gone keeps its fold line with its count, and opened it reads "Its 9 steps were deleted on 24 Dec to save space." (CONV-FOLD-01).
   - A read or a job that failed says what failed, and the figures from before stay (LEDGER-SET-28).
+  - From M4 the rule `storage.files` counts and takes the folder `captures` as it does the attached files, but for what went with a message of a thread that is still there (BROWSER-PICTURES-01).
+  - From M4 Trebell Code keeps the newest three copies of the thread database by itself, and "Delete all but the newest" takes the others at once. Damaged ones go with "Delete", which asks: "Delete the damaged files?", "What could not be brought over from them is lost with them." Neither is part of Clean up now (RECOVERY-START-01, S4-141). A line with nothing to count is not there.
+  - From M4 "Delete attached files after" spares the files of a draft that is put aside, as it spares those of a draft (COMPOSER-ASIDE-01).
+  - From M4 old steps that are deleted take their kept outputs with them (CONV-OUTPUT-01), and the space of these is in the number for steps. A thread that is deleted takes its kept outputs, its pages (CONV-EMBED-01) and its keys (COMPOSER-SECRET-01) too.
+  - From M4 the model of dictation stands among what takes room, with Remove (COMPOSER-DICTATE-01).
   - The figures keep the room of their five lines from the start, so the settings under them do not move as they come.
 - **Checks:**
   - a. Given the read held for 2 s, then no figure reads 0 and nothing says that nothing is kept.
@@ -1070,7 +1129,7 @@ The settings of this section, in this order:
   - e. Given the same with a database of 400 MB, then nothing goes and the row says that the rule waits, with the size.
   - f. Given a second read that fails, then the figures stay and the line says that it still could not be read.
   - g. Given a database of 1.2 GB with 31 threads that old, when After 4 weeks is picked, then the question names 31; Cancel leaves Never, and nothing was saved or deleted; given one of 400 MB, then it is saved with no question.
-- **Test hooks:** `data-tb="storage.held"` with `data-tb-what="database|files|terminals|worktrees|usage"` and `data-tb-state="reading|read|failed"`; `data-tb="job"` with `data-tb-job="storage.shrink|storage.clean"`; `data-tb="storage.stepsWait"`; `data-tb="dialog.deleteSteps"` with `data-tb="dialog.confirm"` and `data-tb="dialog.cancel"`; `data-tb="turn.stepsRemoved"`.
+- **Test hooks:** `data-tb="storage.held"` with `data-tb-what="database|files|terminals|worktrees|usage"`, from M4 also `copies|damaged`, and `data-tb-state="reading|read|failed"`; from M4 `data-tb="storage.deleteHeld"`; `data-tb="job"` with `data-tb-job="storage.shrink|storage.clean"`; `data-tb="storage.stepsWait"`; `data-tb="dialog.deleteSteps"` with `data-tb="dialog.confirm"` and `data-tb="dialog.cancel"`; `data-tb="turn.stepsRemoved"`.
 - **Sources:** `src/storage-cleanup-service.mjs:28-105`; `src/sqlite-event-store.mjs:98-116`; `src/native-agent-session.mjs:136-159`; `ui/src/components/SettingsPage.jsx:955-993`, `:1345-1362`; LEDGER-SET-12, LEDGER-SET-28.
 
 ## Labs
@@ -1106,7 +1165,7 @@ The section's order: `about.version`, `about.update`, what leaves this computer,
 
 ### SETTINGS-ABOUT-01 The version, and updates
 
-- **Milestone:** M3 (M4: an update that loads by itself and goes in when the app quits; one that stands still letting go).
+- **Milestone:** M3, M4 (DESKTOP-UPDATE-01: an update that loads by itself and goes in as the app quits, one that stands still or did not go in, early versions; RECOVERY-LOG-01: the log files; RECOVERY-WINDOW-01: "Drawn without the graphics card.").
 - **What the person sees:** the version with Copy, and under it "What is new in 2.1.6", which opens a short list. Then Updates, which always says where things stand:
 
   | State | The row says | What it offers |
@@ -1125,6 +1184,14 @@ The section's order: `about.version`, `about.update`, what leaves this computer,
   Restart to update asks first: which version goes in, that turns and commands that run may be cut off, and whether threads go on afterwards, which `general.continue` decides, with a way to it.
 
   Trebell Code looks by itself every 4 hours, once a day at Sparing (SETTINGS-BACKGROUND-01), and when the computer wakes after that time has passed. A new version shows as a notice while the person works (LAYOUT-NOTICES-01): "Trebell Code 2.2.0 is out." with "What is new", which opens this row, and Dismiss, which holds for that version. Once it is loaded, the notice reads "An update of Trebell Code is ready." with "Restart to update", which asks as here.
+
+  From M4 the row has four states more, and Restart to update lists what would end with it, as the question before quitting does, and asks nothing when nothing would (DESKTOP-UPDATE-01). Under More stand:
+
+  | Setting | Name | Control | As it comes | Kept in | Place | Found by |
+  |---|---|---|---|---|---|---|
+  | `about.loadUpdates` | Load new versions by themselves | switch | Off | `updates.loadByItself` of the desktop's file | More; the desktop app | automatic, download, update, background |
+  | `about.channel` | Versions you get | choice: Finished ones, Early ones too | Finished ones | `updates.channel` of the desktop's file | More; the desktop app | beta, preview, early, stable, channel |
+  | `about.log` | Log files | action: Open the folder, Gather a report, Let an agent look for the fault | | none | More | log, logs, folder, support, debug, crash |
 - **States:** the table's.
 - **Data:** the version (`version` in `/api/bootstrap`, `src/gui-server.mjs:1605`); the desktop's updates, through the bridge (`updates`, `desktop/preload.cjs:53-63`; states `idle`, `checking`, `available`, `downloading`, `downloaded`, `installing`, `current`, `error`, `development`, `desktop/updater-controller.mjs:1-75`), checked today once, 4 s after the start (`desktop/main.mjs:1087`); the newest version for a browser tab and what is new, `GET /api/update/check` (`src/gui-server.mjs:3931-3942`); the dismissed version, `trebell-next:update` `{"dismissed":"2.2.0"}`.
 
@@ -1153,7 +1220,7 @@ The section's order: `about.version`, `about.update`, what leaves this computer,
   - e. Given the computer waking after 6 hours at Normal, then one check goes out; given 30 minutes, none.
   - f. Given the check answering 502 with a reason, then the row says it with Check now, and Health and log show nothing of it.
   - g. Given a loading that breaks off, then the row says why, and Download again loads it; given a version that is ready and the computer waking a day later, then no check goes out and it is ready still.
-- **Test hooks:** `data-tb="about.version"`, `data-tb="about.copyVersion"`; `data-tb="about.update"` with `data-tb-state="idle|checking|current|available|downloading|downloaded|installing|error|development"` and `data-tb-percent`; `data-tb="about.checkNow"`, `data-tb="about.download"`, `data-tb="about.install"`; `data-tb="about.new"`; `data-tb="notice"` with `data-tb-kind="update"`; `data-tb="dialog.update"`.
+- **Test hooks:** `data-tb="about.version"`, `data-tb="about.copyVersion"`; `data-tb="about.update"` with `data-tb-state="idle|checking|current|available|downloading|downloaded|installing|error|development"`, from M4 also `stalled|metered|not-taken`, and `data-tb-percent`; from M4 `data-tb="about.goBack"`, `data-tb="about.graphics"`; `data-tb="about.checkNow"`, `data-tb="about.download"`, `data-tb="about.install"`; `data-tb="about.new"`; `data-tb="notice"` with `data-tb-kind="update"`; `data-tb="dialog.update"`.
 - **Sources:** `desktop/updater-controller.mjs:1-75`; `desktop/main.mjs:73-92`, `:998-1001`, `:1087`; `ui/src/components/SettingsPage.jsx:944-954`, `:1068-1085`, `:1385`; `docs/releases/v2.1.6.md`; LEDGER-SET-22, LEDGER-SET-23.
 
 ### SETTINGS-REPORT-01 Health, the facts for a report, and what leaves this computer
@@ -1194,8 +1261,9 @@ The section's order: `about.version`, `about.update`, what leaves this computer,
   - The report is English and the same wherever it is pasted: one line for each fact, written by the window from the facts.
   - Until the first answer comes, nothing reads ready or broken: the row says it is being read. A harness that is not there is never shown as ready (LEDGER-SET-11).
   - A failed Refresh keeps the last lines with their time, and says which of them could not be asked (LEDGER-SET-11).
-  - The sentence on a log: for Trebell Native, that it runs inside Trebell Code, so its provider's errors and its failed turns show here; for another harness, that its failed turns and Trebell Code's messages about it do, and for Claude Code where its own records are; for Codex, that what its program printed goes when Trebell Code ends (LEDGER-SET-29).
+  - The sentence on a log: for Trebell Native, that it runs inside Trebell Code, so its provider's errors and its failed turns show here; for another harness, that its failed turns and Trebell Code's messages about it do, and for Claude Code where its own records are; for Codex, that what its program printed goes when Trebell Code ends (LEDGER-SET-29), and from M4 that it is in the log files (RECOVERY-LOG-01).
   - With no lines an entry says "Nothing went wrong here."
+  - From M4 the fourth of the lines on what leaves this computer ends with one sentence more, on Windows and Linux: "The first time you write in a language, its word list comes from Google." (DESKTOP-MENU-01; macOS has lists of its own). It waits for the owner with the others.
 - **Checks:**
   - a. Given an error in the log that names `C:\Users\ada\clients\acme\db.ts`, ada@example.com and a key, then the copied facts hold "(path)" and "(address)", and neither "ada" nor "acme" nor the key.
   - b. Given a clipboard that refuses, then the button reads "Copy failed" and the text stands under it to select.
@@ -1243,7 +1311,7 @@ The section's order: `about.version`, `about.update`, what leaves this computer,
 
 ## Later
 
-- **M4:** `git.worktree` in Projects; asking before a busy terminal closes; the fonts of the terminal; code in a theme's colours, with the colouring itself; pictures of windows into the draft, and sign-ins into Trebell's browser; settings in the palette; the commands of the M4 surfaces; an update that loads by itself; a log kept in files; the Projects page.
+- **M4:** what the rows marked M4 say here is built with the items they name. Code in a theme's colours comes with the colouring of code in replies (CONV-CODE-01), and pages and charts in a reply have a width of their own once the new UI draws them (CONV-EMBED-01).
 - **M5:** the look of every section at every size, zoom and theme (LEDGER-SET-32 to LEDGER-SET-41); where the keyboard goes after every action.
 
 ## Carried

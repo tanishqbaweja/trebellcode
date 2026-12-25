@@ -235,8 +235,7 @@ test("SIDEBAR-FOOTER-01: the active provider and connection follow bootstrap and
   const controls = page.locator("footer button");
   await expect(controls).toHaveCount(3);
   for (const hookName of ["sidebar.settings", "sidebar.usage", "sidebar.harness"]) {
-    // Usage leads to the classic UI until its window is built.
-    const opened = hook(page, hookName === "sidebar.usage" ? "dialog.classicSettings" : "modal.settings");
+    const opened = hook(page, hookName === "sidebar.usage" ? "modal.usage" : "modal.settings");
     await hook(page, hookName).click();
     await expect(opened).toBeVisible();
     await page.keyboard.press("Escape");

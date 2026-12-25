@@ -10,7 +10,7 @@ import { useRegionDraw } from "../perf";
 import { pressOnce } from "../press/press-once";
 import { HarnessTip } from "../harness/about";
 import { useStatus } from "../harness/status";
-import { openClassic, openProvider, openSettings } from "../settings/open";
+import { openProvider, openSettings } from "../settings/open";
 import { clearFailure } from "../sidebar/actions";
 import { FailureLine } from "../sidebar/Feedback";
 import { appSidebarSource } from "../sidebar/app-source";
@@ -23,6 +23,7 @@ import { SidebarList, ThreadsHeading } from "../sidebar/SidebarList";
 import { useSidebarSource } from "../sidebar/source";
 import { TipKey, TipLine, useTooltip } from "../sidebar/Tooltip";
 import { t, type StringId } from "../strings/strings";
+import { openUsage } from "../usage/open";
 import { WidthResizer } from "./Resizer";
 import styles from "./Sidebar.module.css";
 
@@ -158,7 +159,7 @@ export function Sidebar() {
       <SidebarList source={source} shown={shown.state !== "hidden"} query={query} />
       <footer className={styles.footer}>
         <button type="button" data-tb="sidebar.settings" data-tb-shortcut="settings" onClick={pressOnce(() => openSettings())}>{t("sidebar.settings")}{settingsKey && <TipKey>{settingsKey}</TipKey>}</button>
-        <button type="button" data-tb="sidebar.usage" onClick={pressOnce(openClassic)}>{t("sidebar.usage")}</button>
+        <button type="button" data-tb="sidebar.usage" onClick={pressOnce(() => openUsage())}>{t("sidebar.usage")}</button>
         <HarnessButton />
       </footer>
       {shown.handle && shown.state === "docked" ? (

@@ -2,6 +2,7 @@ import { EventEmitter } from "node:events";
 import spawn from "cross-spawn";
 import { agentLogExcerpt, extendAgentLog } from "./agent-log.mjs";
 import { createRunTemp } from "./acp-runtime-temp.mjs";
+import { placedCommand } from "./command-on-path.mjs";
 import { readNdjsonLines } from "./ndjson-lines.mjs";
 
 const DEFAULT_TIMEOUT_MS=180_000;
@@ -95,7 +96,7 @@ export class AcpClient extends EventEmitter{
     try{
       child=this.spawnProcess
         ?this.spawnProcess({command:this.command,args:this.args,cwd:this.cwd,env:this.env,stdio:["pipe","pipe","pipe"]})
-        :spawn(this.command,this.args,{cwd:this.cwd,env:this.env,windowsHide:true,stdio:["pipe","pipe","pipe"]});
+        :spawn(placedCommand(this.command,this.env),this.args,{cwd:this.cwd,env:this.env,windowsHide:true,stdio:["pipe","pipe","pipe"]});
     }catch(error){await this.#removeRunTemp();throw processError(this.command,error)}
     this.child=child;
     this.stdoutReader=readNdjsonLines(child.stdout,line=>{this.#handleLine(line).catch(error=>this.#dropped(null,error))},{onEnd:()=>this.#outputEnded(child)});
@@ -176,7 +177,7 @@ export class AcpClient extends EventEmitter{
         // alive. Killing only the launcher first can orphan helper processes.
         await new Promise(resolve=>{
           let settled=false;const done=()=>{if(settled)return;settled=true;resolve()};
-          try{const killer=spawn("taskkill",["/PID",String(child.pid),"/T","/F"],{windowsHide:true,stdio:"ignore"});killer.once("exit",done);killer.once("error",done);setTimeout(done,3000).unref?.()}catch{done()}
+          try{const killer=spawn(placedCommand("taskkill"),["/PID",String(child.pid),"/T","/F"],{windowsHide:true,stdio:"ignore"});killer.once("exit",done);killer.once("error",done);setTimeout(done,3000).unref?.()}catch{done()}
         });
       }else{
         try{child.kill("SIGTERM")}catch{}

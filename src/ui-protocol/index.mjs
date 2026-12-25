@@ -8,6 +8,7 @@ import { itemsListParams, itemsListResult, resumeParams, resumeResult, threadCom
 import { harnessChanged } from "./harnesses.mjs";
 import { connectionChanged } from "./connections.mjs";
 import { jobChangedParams } from "./jobs.mjs";
+import { usageChanged } from "./usage.mjs";
 import { threadNameSetParams, threadNameSetResult, threadNameUpdated, threadSeenParams, threadSeenResult, threadsChanged, threadsListParams, threadsListResult } from "./feed.mjs";
 
 // The new UI's wire contract, version 1 (docs/ui-spec/15-wire.md): every schema, and each method with the schemas of the messages it
@@ -80,6 +81,7 @@ export const SERVER_NOTIFICATIONS=Object.freeze({
   "trebell/harness/changed":harnessChanged,
   "trebell/job/changed":jobChangedParams,
   "trebell/connection/changed":connectionChanged,
+  "trebell/usage/changed":usageChanged,
   "serverRequest/resolved":serverRequestResolved,
 });
 // The server's requests to a window and the window's answers.

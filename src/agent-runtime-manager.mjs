@@ -22,7 +22,7 @@ import { InstallFailure, toolFailure } from "./harness-install-failure.mjs";
 import { afterAntigravitySignIn, ANTIGRAVITY_API_KEY_METHOD, ANTIGRAVITY_KEY_READY, ANTIGRAVITY_SIGN_IN_NEEDED, ANTIGRAVITY_SIGNED_IN, antigravityEnvironment, antigravityHome, antigravityIpv6Failure, antigravitySignInState, forgetAntigravitySignIn } from "./antigravity-auth.mjs";
 import { discoverOpenCode2ModelCatalog, discoverOpenCodeModelCatalog } from "./opencode-agent-session.mjs";
 import { resolveWindowsCommandShim, windowsCommandShimTarget } from "./windows-command-shim.mjs";
-import { commandOnPath } from "./command-on-path.mjs";
+import { commandOnPath, forgetPathFolders, nowhereOnPath, placedCommand, readPathFolders } from "./command-on-path.mjs";
 import { CLAUDE_RELEASE_CHANNELS, claudeSettingsBaseUrl, claudeUpdateChannel, CODEX_RELEASE_CHANNEL, harnessInstallOwner, manualUpdateRefusal, manualUpdateText, newestListed, npmInstallArgs, npmRecordedVersion, registryRelease, registryReleases, shownCommand, updaterChannelRelease } from "./harness-install-plan.mjs";
 import { CODEX_ACCOUNT_PROBE_TIMEOUT_MS, codexAccountStatus, readCodexAccount } from "./codex-account-probe.mjs";
 import { remoteCodexHomeSetup } from "./environment-app-server.mjs";
@@ -438,11 +438,13 @@ export function normalizeAgentRuntime(value){
 export {run as runHarnessProgram};
 // keep: how much of what it prints is kept, the last of it.
 async function run(command,args=[],{env=process.env,cwd=process.cwd(),timeoutMs=5000,keep=512_000}={}){
+  // A harness that is not on this computer is not asked for its version: Windows would start cmd.exe for it, which only says so.
+  if(nowhereOnPath(command,{env}))return {ok:false,code:null,error:`spawn ${command} ENOENT`,stdout:"",stderr:""};
   return await new Promise(resolve=>{
     let stdout="",stderr="",settled=false,timedOut=false;
     let child;
     try{
-      child=spawn(command,args,{cwd,env,windowsHide:true,stdio:["ignore","pipe","pipe"],detached:process.platform!=="win32"});
+      child=spawn(placedCommand(command,env),args,{cwd,env,windowsHide:true,stdio:["ignore","pipe","pipe"],detached:process.platform!=="win32"});
     }catch(error){return resolve({ok:false,code:null,error:error.message,stdout:"",stderr:""})}
     // signal: what stopped a process that ended without an exit code (code is null then).
     const finish=(code,error=null,signal=null)=>{if(settled)return;settled=true;clearTimeout(timer);resolve({ok:code===0,code,signal,error:error?.message||null,stdout,stderr})};
@@ -476,7 +478,7 @@ async function runWithInput(command,args=[],{env=process.env,cwd=process.cwd(),i
   return await new Promise(resolve=>{
     let stdout="",stderr="",settled=false,child;
     const finish=(code,error=null)=>{if(settled)return;settled=true;clearTimeout(timer);resolve({ok:code===0,code,error:error?.message||null,stdout,stderr})};
-    try{child=spawn(command,args,{cwd,env,windowsHide:true,stdio:["pipe","pipe","pipe"],detached:process.platform!=="win32"})}catch(error){return resolve({ok:false,code:null,error:error.message,stdout:"",stderr:""})}
+    try{child=spawn(placedCommand(command,env),args,{cwd,env,windowsHide:true,stdio:["pipe","pipe","pipe"],detached:process.platform!=="win32"})}catch(error){return resolve({ok:false,code:null,error:error.message,stdout:"",stderr:""})}
     child.stdout?.on("data",chunk=>{stdout=(stdout+chunk).slice(-64_000)});child.stderr?.on("data",chunk=>{stderr=(stderr+chunk).slice(-64_000)});
     child.once("error",error=>finish(null,error));child.once("exit",code=>finish(code));
     const timer=setTimeout(()=>{void endProcessTree(child).finally(()=>finish(null,new Error("command timed out")))},timeoutMs);
@@ -893,7 +895,7 @@ export class AgentRuntimeManager{
     const key=[profile?.id||"local",instance.id,command,spawner?remoteRuntimeSetup(instance):env?.CODEX_HOME||""].join("|"),cached=this.#codexAccounts.get(key);
     if(cached?.pending)return await cached.pending;
     if(cached&&Date.now()-cached.at<CODEX_ACCOUNT_REUSE_MS)return cached.value;
-    const spawnAppServer=spawner?args=>spawner({args}):args=>spawn(command,args,{env,cwd:process.cwd(),windowsHide:true,stdio:["pipe","pipe","pipe"],detached:this.platform!=="win32"});
+    const spawnAppServer=spawner?args=>spawner({args}):args=>spawn(placedCommand(command,env),args,{env,cwd:process.cwd(),windowsHide:true,stdio:["pipe","pipe","pipe"],detached:this.platform!=="win32"});
     // A local probe runs in the home the profile's app-server runs in (gui-server startAppServer): a shadow home is linked to
     // its shared home first, so Codex reads the profile's config there and never fills the shadow home with folders of its own
     // (its skills) where the shared home's links belong.
@@ -1015,7 +1017,9 @@ export class AgentRuntimeManager{
   // (installFor) gives null when it changed nothing yet, as a turn began before it could.
   waitForInstall(kind){
     const runtime=this.#installTarget(kind)?.runtime,done=runtime?this.#installing.get(runtime)?.done:null;
-    return done?done.then(value=>value&&"value" in value?value.value:value):null;
+    if(!done)return null;
+    // Some only ask whether one runs. Its failure is nobody's to catch then, and would end the server.
+    const answer=done.then(value=>value&&"value" in value?value.value:value);answer.catch(()=>{});return answer;
   }
   // A harness's binary is never started while an install or update of that harness replaces it, nor replaced while a start of it is
   // on its way: on Windows an update cannot replace a binary a starting process holds open (the update fails), and a start in the
@@ -1539,6 +1543,12 @@ export class AgentRuntimeManager{
     return {...status,...read,said:read.said??null,detail:detail&&redactSecretText(detail),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:{...entry.update,...this.#byItself(instance,entry.update)}}:{}),...(entry?.copy?{copy:entry.copy}:{}),...(read.state==="installing"?{work}:{}),
       ...(read.state==="wrong-version"?{install:entry?.update?.latest??status.compatibility?.install??null}:{})};
   }
+  #begun=Promise.resolve();
+  // Checks begin one after the other, each once the folders of its PATH are read and whoever waits for the server has had their turn. Begun together they
+  // held the answer that asked for them, and everybody else, for as long as all their looks and starts took.
+  #turnToCheck(instance){
+    return this.#begun=this.#begun.then(()=>readPathFolders({env:this.childEnv(instance),platform:this.platform})).catch(()=>{}).then(()=>new Promise(resolve=>setImmediate(resolve)));
+  }
   // Checks a profile where its answer is due: a harness's own older than KNOWN_REUSE_MS, any on a refresh. One that is switched off is asked
   // only by name. The version is read again on a refresh alone, and its newest release where the last answer is gone (#updateAdvisory).
   #check(instance,{refresh=false,asked=false}={}){
@@ -1548,6 +1558,7 @@ export class AgentRuntimeManager{
     if(!refresh&&!asked&&held?.profile===JSON.stringify(instance)&&this.now()-held.at<KNOWN_REUSE_MS)return null;
     if(refresh&&instance.kind==="muse")this.#museCatalogDue(instance);
     const check=(async()=>{
+      await this.#turnToCheck(instance);
       let status=await this.probe(instance,{environmentId:null,fresh:true,refresh});
       // A server that is still starting is waited out, so that its answer changes the state with nobody asking again.
       if(status.serverStarting)status=await this.probe(instance,{environmentId:null,fresh:true,starting:true});
@@ -1618,7 +1629,7 @@ export class AgentRuntimeManager{
   }
   /** What is known of every harness of this computer, at once. The checks that are due go on behind it, and refresh makes each of them due. */
   known({refresh=false}={}){
-    const instances=this.#inOrder();
+    const instances=this.#inOrder();if(refresh)forgetPathFolders();
     if(refresh)for(const instance of instances)if(!this.harnessOff(instance))this.#startReleaseRead(instance);
     const checks=instances.map(instance=>this.#check(instance,{refresh}));
     // One installed since Trebell started is on the PATH its installer wrote: those the checks did not find are looked for again there.
@@ -1652,6 +1663,7 @@ export class AgentRuntimeManager{
   }
   /** Asks profiles again whose program has just changed, once a check from before that has ended. One that is switched off is asked by name alone. */
   async askAfresh(instances,named){
+    forgetPathFolders();
     await Promise.all(instances.filter(item=>item.id===named||!this.harnessOff(item)).map(async instance=>{await this.#checks.get(instance.id);await this.#check(instance,{refresh:true,asked:true})}));
   }
   /** Tells the windows that the models of a harness may be others now. */
@@ -1659,7 +1671,7 @@ export class AgentRuntimeManager{
   /** Asks one harness again, whether it is switched off or not, and answers with what is known of it then. */
   async checkAgain(instanceId){
     const instance=this.instances().find(item=>item.id===String(instanceId||""));if(!instance)throw new Error("Runtime profile was not found");
-    await this.#check(instance,{refresh:true,asked:true});return this.knownStatus(instance);
+    forgetPathFolders();await this.#check(instance,{refresh:true,asked:true});return this.knownStatus(instance);
   }
   #probeKey(instance,environmentId=undefined){return JSON.stringify([this.activeEnvironment(environmentId)?.id||"local",instance])}
   // The runtime profile and environment an answer is about, whatever fields the profile had when it was asked (#probeKey holds them).

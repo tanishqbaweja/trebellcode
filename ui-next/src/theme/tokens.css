@@ -27,6 +27,8 @@
   --fs-small: 12px;
   --fs-brand: 15px;
   --fs-title: 22px;
+  /* The heading of a part of a window. */
+  --fs-heading: 16px;
   --lh-ui: 1.45;
   --lh-conv: 1.6;
   --lh-title: 1.25;
@@ -154,6 +156,16 @@
   --term-cyan: #5FB4B8;
   --user-bg: #242421;
   --hl: rgba(255, 255, 255, 0.04);
+  /* Each harness's own colour in charts (USAGE-CHART-01), in the order they stand in a bar. Those the person added share the quiet text's. */
+  --chart-native: #3E64BE;
+  --chart-codex: #E18056;
+  --chart-claude: #0DB5B0;
+  --chart-cursor: #786600;
+  --chart-grok: #BF5189;
+  --chart-opencode: #949932;
+  --chart-antigravity: #9F583A;
+  --chart-muse: #4FA1E4;
+  --chart-added: var(--text-3);
   /* The focus ring is the secondary text colour, not the accent, which marks live work only. */
   --focus-ring: var(--text-2);
 }
@@ -188,5 +200,14 @@
   --term-cyan: #15686D;
   --user-bg: #ECE9E1;
   --hl: rgba(255, 255, 255, 0.6);
+  --chart-native: #254CAF;
+  --chart-codex: #DF7546;
+  --chart-claude: #29A4A0;
+  --chart-cursor: #746202;
+  --chart-grok: #B5407E;
+  --chart-opencode: #888D22;
+  --chart-antigravity: #85350E;
+  --chart-muse: #4093D5;
+  --chart-added: var(--text-3);
   --focus-ring: var(--text-2);
 }

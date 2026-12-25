@@ -6,6 +6,7 @@ import { windowTools } from "../requests/window-tools";
 import { harnessChanged } from "../harness/status";
 import { followAttention } from "../shell/attention";
 import { trebellStore } from "../store/store";
+import { usageMoved } from "../usage/open";
 import { followNative, readBootstrap } from "./bootstrap";
 import { AgentSocket, ANSWERED_REQUESTS, HELLO_FEATURES, RpcUnansweredError } from "./agent-socket";
 import { pushed } from "./pushed";
@@ -87,6 +88,7 @@ export function startConnection(): () => void {
         if (status?.kind === "native") followNative(status);
       }
       else if (message.method === "trebell/job/changed") withJobs(jobs => jobs.learnFrom(message.params));
+      else if (message.method === "trebell/usage/changed") usageMoved();
       else pushed.get(message.method)?.(message.params);
       adapter.receive(message);
     },

@@ -3,10 +3,12 @@
 import { createServer } from "node:http";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
+import { commandOnPath } from "../../src/command-on-path.mjs";
 import { createGuiServer } from "../../src/gui-server.mjs";
 import { MODEL_PROVIDERS } from "../../src/provider-manager.mjs";
 import { TrebellStateStore } from "../../src/trebell-state.mjs";
+import { harnessPrograms } from "./harness-programs.mjs";
 import { nextHello, openWindow, submissionEnd, submitOf } from "./next-window.mjs";
 
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"content-type":"application/json"}});
@@ -57,17 +59,19 @@ async function freePort(){const server=createServer();await new Promise((resolve
 /**
  * The real GUI server with every provider played by a stand-in (providerStandIn) and Trebell Native as the app's harness. cleanup: runs a
  * function once the test ends. env and settings: more of the server's. secrets: what provider-secrets.json holds, an object or its text. files: other
- * files that are there as it starts, their texts by name.
+ * files that are there as it starts, their texts by name. programs: what a harness's program answers (harnessPrograms). None of this computer's own is
+ * found or started.
  */
-export async function providerWorld(cleanup,{env={},settings={},secrets=null,files={},standIn=providerStandIn(),mock=false}={}){
+export async function providerWorld(cleanup,{env={},settings={},secrets=null,files={},standIn=providerStandIn(),mock=false,programs={}}={}){
   const root=await mkdtemp(join(tmpdir(),"trebell-providers-")),home=join(root,"home"),cwd=join(root,"parser");
   for(const folder of [home,cwd,join(root,"codex")])await mkdir(folder);
   await writeFile(join(cwd,"parser.js"),"export const offset=1;\n");
-  const serverEnv={...process.env,TREBELL_HOME:home,CODEX_HOME:join(root,"codex"),TREBELL_HISTORY_DISABLE_CLAUDE:"1",TREBELL_GUI_MOCK:"",TREBELL_E2E_OFFLINE:"",...NO_KEYS,...env};delete serverEnv.CLAUDE_CONFIG_DIR;
+  const git=commandOnPath("git"),PATH=[...(process.platform==="win32"?[join(process.env.SystemRoot,"System32")]:["/usr/bin","/bin"]),...(git?[dirname(git)]:[])].join(delimiter);
+  const serverEnv={...Object.fromEntries(Object.entries(process.env).filter(([name])=>name.toUpperCase()!=="PATH")),PATH,TREBELL_HOME:home,CODEX_HOME:join(root,"codex"),TREBELL_HISTORY_DISABLE_CLAUDE:"1",TREBELL_GUI_MOCK:"",TREBELL_E2E_OFFLINE:"",...NO_KEYS,...env};delete serverEnv.CLAUDE_CONFIG_DIR;
   if(secrets!==null)await writeFile(join(home,"provider-secrets.json"),typeof secrets==="string"?secrets:JSON.stringify(secrets));
   for(const [name,text] of Object.entries(files))await writeFile(join(home,name),text);
   const state=new TrebellStateStore(serverEnv);state.updateSettings({agentRuntime:"native",agentRuntimeInstanceId:"native-default",activeEnvironmentId:null,onboardingComplete:true,...settings});state.touchProject(cwd,{environmentId:null});state.close();
-  const [port,appPort]=await Promise.all([freePort(),freePort()]),gui=await createGuiServer({port,appPort,mock,env:serverEnv,fetchFn:standIn.fetchFn}),windows=[];
+  const [port,appPort]=await Promise.all([freePort(),freePort()]),gui=await createGuiServer({port,appPort,mock,env:serverEnv,fetchFn:standIn.fetchFn,harnessRun:harnessPrograms(programs).run}),windows=[];
   cleanup(async()=>{for(const window of windows)await window.close().catch(()=>{});await gui.close();await rm(root,{recursive:true,force:true,maxRetries:20,retryDelay:100})});
   const ask=async(path,body)=>{const response=await fetch(gui.url+path,body===undefined?{}:{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});return {status:response.status,body:await response.json()}};
   return {
