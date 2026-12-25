@@ -1,9 +1,9 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import { useStore } from "zustand";
 import { backToClassic } from "../app/desktop-ui";
 import { useShownHarness } from "../app/shown-harness";
 import { appUpdate, dismissUpdate } from "../app/update";
-import { UpdateQuestion } from "../app/UpdateQuestion";
+import { lazyPart } from "../app/lazy-part";
 import { HarnessAbout } from "../harness/about";
 import { notReady, useStatus } from "../harness/status";
 import { pressOnce } from "../press/press-once";
@@ -15,6 +15,9 @@ import { readBootstrap, setup } from "../socket/bootstrap";
 import { useTrebell } from "../store/store";
 import { t } from "../strings/strings";
 import styles from "./Notices.module.css";
+
+// Asked when a new version goes in, which is seldom: its code comes with the press.
+const UpdateQuestion = lazyPart(async () => ({ default: (await import("../app/UpdateQuestion")).UpdateQuestion }));
 
 interface Notice {
   kind: "connection" | "server-version" | "native-key" | "harness-not-ready" | "setup-unconfirmed" | "save-failed" | "job-failed" | "update";
@@ -106,7 +109,7 @@ export function Notices() {
         </div>
       ))}
       {!expanded && lines.length > 2 && <button type="button" data-tb="notices.more" onClick={pressOnce(() => setExpanded(true))}>{t("notice.more", { count: lines.length - 2 })}</button>}
-      {asking && <UpdateQuestion version={version ?? ""} onEnd={() => setAsking(false)} />}
+      {asking && <Suspense fallback={null}><UpdateQuestion version={version ?? ""} onEnd={() => setAsking(false)} /></Suspense>}
     </div>
   );
 }
