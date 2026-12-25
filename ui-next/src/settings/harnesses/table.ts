@@ -30,7 +30,16 @@ const useOf = (harness: string): ValueSetting => ({
   words: "enable disable hide turn off switch off",
 });
 
+/** Whether Trebell Code looks for new versions of the harnesses at all (SETTINGS-BACKGROUND-01). */
+const looksForVersions = (settings: Settings): boolean => (settings["backgroundChecks"] as { readonly harnessVersions?: unknown } | undefined)?.harnessVersions !== false;
+
 export const HARNESSES: readonly Setting[] = [
+  {
+    id: "harnesses.keepUpdated", name: "harnesses.keepUpdated", about: "harnesses.keepUpdated.about", place: "first", came: false, control: { kind: "switch" },
+    read: settings => settings["harnessAutoUpdate"] === true && looksForVersions(settings), change: value => ({ harnessAutoUpdate: value === true }),
+    off: settings => (looksForVersions(settings) ? null : { id: "harnesses.keepUpdated.off", go: "general.versions" }),
+    words: "automatic updates upgrade newest version by itself",
+  },
   ...HARNESS_SENDERS.flatMap((harness): readonly Setting[] => {
     const row: Setting = { id: `harnesses.${harness}`, name: nameId(harness), of: harness, place: "first", control: { kind: "own" }, words: "install update version state sign in account" };
     return harness === "native" ? [{ ...row, words: "provider key state" }] : [row, useOf(harness)];

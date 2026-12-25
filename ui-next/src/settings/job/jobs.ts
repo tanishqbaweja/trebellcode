@@ -1,5 +1,7 @@
 import { createStore } from "zustand/vanilla";
 import type { Job } from "../../protocol/wire";
+import { harnessWords } from "../../sidebar/rows";
+import { whyNot } from "../harnesses/failures";
 import type { Words } from "../table";
 import { askSettings } from "../values";
 import { failedJobs } from "./failed";
@@ -12,11 +14,26 @@ interface JobKind {
   readonly name: (target: Job["target"]) => Words;
   /** The setting whose row shows how it goes. */
   readonly setting: (target: Job["target"]) => string;
+  /** Why it failed, for a notice, where the window has words of its own for that. */
+  readonly why?: (error: NonNullable<Job["error"]>, target: Job["target"]) => string;
 }
+const harnessIn = (target: Job["target"]): string => String((target as { readonly harness?: unknown } | null)?.harness ?? "");
+/** A slow action of a harness's program, which its row shows (HARNESS-INSTALL-01). */
+const ofHarness = (id: "harnesses.job.install" | "harnesses.job.update" | "harnesses.job.remove"): JobKind => ({
+  name: target => ({ id, values: { harness: harnessWords(harnessIn(target)) } }),
+  setting: target => `harnesses.${harnessIn(target)}`,
+  why: (error, target) => {
+    const { words, said } = whyNot(error, harnessWords(harnessIn(target)));
+    return [words, said].filter(Boolean).join(" ");
+  },
+});
 /** The jobs this window can show. A chapter adds its own. */
 const JOB_KINDS = {
   "storage.clean": { name: () => ({ id: "settings.job.name.clean" }), setting: () => "storage.now" },
   "storage.shrink": { name: () => ({ id: "settings.job.name.shrink" }), setting: () => "storage.shrink" },
+  "harness.install": ofHarness("harnesses.job.install"),
+  "harness.update": ofHarness("harnesses.job.update"),
+  "harness.remove": ofHarness("harnesses.job.remove"),
 } as const satisfies Readonly<Record<string, JobKind>>;
 export type ShownKind = keyof typeof JOB_KINDS;
 /** What this window knows of a kind of job, or nothing of one it does not show. */
@@ -53,9 +70,11 @@ export function learnJob(job: Job): void {
   if (held && (held.id === job.id ? !jobRuns(held) : held.startedAtMs > job.startedAtMs)) return;
   jobs.setState(({ known, refused }) => ({ known: { ...known, [key]: job }, refused: without(refused, key) }));
   if (jobRuns(job)) unsay(key);
-  // One this window saw running, whose end no row says, is the notices'.
+  // One this window saw running, whose end no row says, is the notices'. What Trebell Code began by itself makes none.
   const kind = kindOf(job.kind as string);
-  if (kind && job.state === "failed" && held?.id === job.id && (rows.get(key) ?? 0) === 0) failedJobs.setState({ [key]: { name: kind.name(job.target), reason: job.error?.message ?? "", setting: kind.setting(job.target) } });
+  if (kind && job.state === "failed" && !job.self && held?.id === job.id && (rows.get(key) ?? 0) === 0) {
+    failedJobs.setState({ [key]: { name: kind.name(job.target), reason: job.error ? (kind.why?.(job.error, job.target) ?? job.error.message) : "", setting: kind.setting(job.target) } });
+  }
 }
 /** Takes in what an answer or a frame gives as a job, if it is one. */
 export function learnFrom(answer: unknown): void {

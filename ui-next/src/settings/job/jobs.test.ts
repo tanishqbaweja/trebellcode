@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { Job } from "../../protocol/wire";
-import { startJob, toJob } from "./actions";
+import { startJob, startJobs, toJob } from "./actions";
 import { failedJobs } from "./failed";
 import { jobKey, jobRuns, jobs, learnFrom, readJobs, showJob } from "./jobs";
 
@@ -60,6 +60,29 @@ test("SETTINGS-JOB-01 c: a failure is left to a notice only when this window saw
   assert.deepEqual(unsaid(), [KEY]);
   learnFrom({ job: job("job-4", { startedAtMs: 1_004 }) });
   assert.deepEqual(unsaid(), []);
+});
+
+test("HARNESS-UPDATE-01 f, HARNESS-AUTO-01, LEDGER-HARN-38: an update of a harness that fails out of sight is a notice in the window's words, which leads to that harness, and one that Trebell Code began by itself makes none", t => {
+  fresh(t);
+  const update = (id: string, more: Partial<Job> = {}) => learnFrom({ job: job(id, { kind: "harness.update", target: { harness: "codex", profile: "codex-default" }, step: "Updating with npm", ...more }) });
+  const end = { state: "failed", endedAtMs: 2_000, error: { code: "tool-failed", message: "npm error 503", facts: { tool: "npm" } } } as const;
+  update("job-1");
+  update("job-1", end);
+  assert.deepEqual(Object.values(failedJobs.getState()), [{ name: { id: "harnesses.job.update", values: { harness: "Codex" } }, reason: "npm ended with an error. npm error 503", setting: "harnesses.codex" }]);
+  // Started again it is said no more.
+  update("job-2", { startedAtMs: 3_000, self: true });
+  assert.deepEqual(failedJobs.getState(), {});
+  update("job-2", { startedAtMs: 3_000, self: true, ...end, endedAtMs: 4_000 });
+  assert.deepEqual(failedJobs.getState(), {});
+});
+
+test("HARNESS-UPDATE-01 b: one press that starts several gives each its row, and why none could start", async t => {
+  const target = (harness: string) => ({ harness, profile: `${harness}-default` });
+  const asked = fresh(t, (_, body) => (asked.length > 1 ? { status: 500, json: { error: "The disk is gone" } } : { json: { jobs: [job("a", { kind: "harness.update", target: target("codex") }), job("b", { kind: "harness.update", target: target("claude") })] } }));
+  assert.equal(await startJobs("/api/agent-runtimes", { action: "update-all" }), null);
+  assert.deepEqual(asked, [["/api/agent-runtimes", { job: true, action: "update-all" }]]);
+  assert.deepEqual(["codex", "claude"].map(harness => jobs.getState().known[jobKey("harness.update", target(harness))]?.id), ["a", "b"]);
+  assert.equal(await startJobs("/api/agent-runtimes", { action: "update-all" }), "The disk is gone");
 });
 
 test("SETTINGS-JOB-01, WIRE-JOB-01: a job is started through its chapter's route, one that cannot start says why in its row, an answer and a cancel go to its id, and a window that comes back hears of an end it missed", async t => {

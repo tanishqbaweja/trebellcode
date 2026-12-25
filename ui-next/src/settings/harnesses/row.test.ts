@@ -3,7 +3,9 @@ import test from "node:test";
 import { HARNESS_NOTES, HARNESS_REASONS, HARNESS_STATES } from "../../../../src/ui-protocol/harnesses.mjs";
 import { harnessChanged, learnStatus, notReady, useKnown, type HarnessStatus } from "../../harness/status";
 import { stateAbout, stateWord, versionNumber } from "../../harness/words";
+import { t } from "../../strings/strings";
 import { isOwn, nameOf, PROJECT_SETTINGS, rowName, SETTINGS, type ValueSetting } from "../table";
+import { whyNot } from "./failures";
 import { rowOf, rowOfAll, speaksFor } from "./row";
 
 // What a harness's row says (HARNESS-LIST-01, HARNESS-STATE-01) and its switch (HARNESS-USE-01), as the window works them out.
@@ -13,7 +15,7 @@ const line = (more: Partial<HarnessStatus>) => { const { mark, words, version, n
 test("HARNESS-STATE-01: every state has its word, its mark and the one action that helps, and only a sign-in that was read as missing offers Sign in", () => {
   const drawn = Object.fromEntries(HARNESS_STATES.map(state => [state, [stateWord({ state }), rowOf(status({ state })).mark, rowOf(status({ state })).action?.does ?? null]]));
   assert.deepEqual(drawn, {
-    off: ["Off", "empty", null], checking: ["Checking", "working", null], "not-installed": ["Not installed", "empty", "install"], installing: ["Installing", "working", null], "signed-out": ["Signed out", "needs", "signIn"],
+    off: ["Off", "empty", null], checking: ["Checking", "working", null], "not-installed": ["Not installed", "empty", "install"], installing: ["Installing", "working", "install"], "signed-out": ["Signed out", "needs", "signIn"],
     "signing-in": ["Signing in", "working", null], "no-key": ["No API key", "needs", "addKey"], "key-refused": ["Key refused", "failed", "replaceKey"], "wrong-version": ["This version does not work here", "failed", "refresh"],
     starting: ["Starting", "working", "refresh"], "no-models": ["No models", "needs", "refresh"], "not-answering": ["Not answering", "failed", "refresh"], ready: ["Ready", "done", null],
   });
@@ -38,6 +40,38 @@ test("HARNESS-LIST-01: a row has the version's number, what the harness runs on 
   assert.deepEqual([line({ account: { connectedProviders: 1 } })[4], line({ account: { connectedProviders: 3 } })[4], line({ note: "own-endpoint", authenticated: null })[4], line({ authenticated: null })[4]], ["1 provider", "3 providers", "An address of your own", null]);
   // A harness that is not ready keeps its own next step, whatever is newer.
   assert.deepEqual(line({ state: "signed-out", version: "1.0.0", update: { latest: "1.1.0", newer: true, canUpdate: true } }).slice(3), ["1.1.0", null, "signIn"]);
+});
+
+test("HARNESS-INSTALL-01, HARNESS-UPDATE-01, HARNESS-VERSION-01: while its program is changed a row says how and takes no press, one its maker's page installs leads there, and one that does not work here offers the version that does", () => {
+  const pressed = (more: Partial<HarnessStatus>, installWith?: "npm" | "page") => { const { words, action } = rowOf(status(more), installWith); return [words, action?.does, action && t(action.words.id, action.words.values), action?.busy]; };
+  assert.deepEqual(pressed({ state: "installing", work: "install" }), ["Installing", "install", "Installing", true]);
+  assert.deepEqual(pressed({ state: "installing", work: "update" }), ["Updating", "update", "Updating", true]);
+  assert.deepEqual(pressed({ state: "installing", work: "remove" }), ["Removing", "remove", "Removing", true]);
+  assert.deepEqual(pressed({ kind: "cursor", state: "not-installed" }, "page"), ["Not installed", "page", "Open Cursor's page", undefined]);
+  const faulty = { state: "wrong-version", why: "fault", version: "0.176.0", install: "0.176.1" } as const;
+  assert.deepEqual(pressed({ ...faulty, update: { latest: "0.176.1", newer: true, canUpdate: true } }), ["This version does not work here", "version", "Install 0.176.1", undefined]);
+  assert.deepEqual(pressed({ ...faulty, update: { latest: "0.176.1", newer: true, canUpdate: false } })[1], "refresh");
+  assert.equal(rowOf(status({ ...faulty, update: { latest: "0.176.1", newer: true, canUpdate: false } })).newer, null, "its sentence names the version, which can be an older one");
+  // One that is only being updated takes a message all the same.
+  assert.deepEqual([true, false].map(available => notReady(status({ state: "installing", work: "update", available }))), [false, true]);
+  const both = rowOfAll([status({ state: "installing", work: "update" }), status({ id: "work", state: "installing", work: "update" })]);
+  assert.deepEqual([both.words, both.action?.busy], ["Updating", true]);
+});
+
+test("HARNESS-INSTALL-01, HARNESS-UPDATE-01 e: each reason a program was not changed has its words with what they name, and only where they leave it open stands what the program said", () => {
+  const said = (code: string | null, facts: Record<string, unknown> = {}) => whyNot({ code, message: "the program's words", facts }, "Codex");
+  assert.deepEqual(said("no-room", { neededMb: 764, freeMb: 120, folder: "H:\\trebell" }), { words: "Codex needs 764.0 MB and 120.0 MB is free on the drive of H:\\trebell.", said: null });
+  assert.deepEqual(said("unmoved", { version: "0.181.0", path: "/usr/bin/codex" }), { words: "The update ran, and Codex is still 0.181.0. It runs from /usr/bin/codex.", said: null });
+  assert.deepEqual([said("too-long", { minutes: 10 }).words, said("tool-behind", { tool: "WinGet" }).words], ["It did not finish in 10 minutes, so Trebell Code stopped it.", "WinGet has no newer version yet."]);
+  assert.deepEqual([said("tool-failed", { tool: "npm" }), said("did-not-start"), said(null)], [{ words: "npm ended with an error.", said: "the program's words" }, { words: "Codex was put in place and did not start.", said: "the program's words" }, { words: null, said: "the program's words" }]);
+  for (const code of ["no-npm", "bad-download", "not-for-here", "offline", "in-use"]) assert.deepEqual([typeof said(code).words, said(code).said], ["string", null], code);
+});
+
+test("HARNESS-AUTO-01 d: the switch that keeps harnesses up to date is off as it comes, and cannot be on while new versions are not looked for, which it says with the way there", () => {
+  const setting = SETTINGS.find(({ id }) => id === "harnesses.keepUpdated") as ValueSetting;
+  assert.deepEqual([setting.read({}), setting.read({ harnessAutoUpdate: true }), setting.change(true), setting.off?.({})], [false, true, { harnessAutoUpdate: true }, null]);
+  const none = { harnessAutoUpdate: true, backgroundChecks: { harnessVersions: false } };
+  assert.deepEqual([setting.read(none), setting.off?.(none)], [false, { id: "harnesses.keepUpdated.off", go: "general.versions" }]);
 });
 
 test("HARNESS-LIST-01 e: a harness with several profiles counts the ready ones of those that are on, and what one of them needs is not its row's to do", () => {

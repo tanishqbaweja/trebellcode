@@ -13,7 +13,8 @@ import type { Setting } from "../../settings/table";
 import { settingsValues } from "../../settings/values";
 import { t } from "../../strings/strings";
 import styles from "../Gallery.module.css";
-import { SAMPLE_LIST, SAMPLE_STATES } from "./harness-samples";
+import { Failure, InstallWay, Newer } from "../../settings/harnesses/install";
+import { SAMPLE_FAILURES, SAMPLE_LIST, SAMPLE_STATES, SAMPLE_UPDATES } from "./harness-samples";
 import { drawSampleStorage, SAMPLE_JOBS, SAMPLE_KIND } from "./storage-samples";
 
 // The gallery's page of Settings: a sample setting for each kind of control and each way a row can stand (SETTINGS-ROW-01), then every
@@ -95,6 +96,11 @@ export function SettingsGalleryPage() {
             <p>{t("notice.harnessNotReady", { harness: t("harness.opencode") })}<HarnessAbout status={status} harness={t("harness.opencode")} /></p>
           </li>
         ))}
+      </ul>
+      <ul className={styles.list} data-tb="gallery.harnessPrograms">
+        {SAMPLE_LIST.definitions.slice(1).map(definition => <li key={definition.id}><InstallWay definition={definition} status={{ ...SAMPLE_LIST.statuses[1]!, state: "not-installed", update: null }} harness={t("harness.opencode")} /></li>)}
+        {SAMPLE_UPDATES.map((update, at) => <li key={at}><Newer definition={SAMPLE_LIST.definitions[6]!} status={{ ...SAMPLE_LIST.statuses[1]!, ...update }} harness={t("harness.codex")} /></li>)}
+        {SAMPLE_FAILURES.map(([code, facts]) => <li key={code}><Failure kind="harness.update" error={{ code, message: "npm error 503 Service Unavailable", facts }} harness={t("harness.codex")} /></li>)}
       </ul>
       <RailResults query="thread" index={0} onIndex={nothing} enter={false} onEntered={nothing} />
       <RailResults query="zzz" index={0} onIndex={nothing} enter={false} onEntered={nothing} />

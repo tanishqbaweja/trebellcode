@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent } from "react";
 import { useStore } from "zustand";
 import { useTimes } from "../../format/times";
 import { useKnown, type HarnessStatus } from "../../harness/status";
@@ -7,23 +7,26 @@ import { pressOnce } from "../../press/press-once";
 import { useMayPulse } from "../../shell/motion";
 import { harnessWords } from "../../sidebar/rows";
 import marks from "../../sidebar/Sidebar.module.css";
+import { TipLine, useTooltip } from "../../sidebar/Tooltip";
 import { setup } from "../../socket/bootstrap";
 import { useTrebell } from "../../store/store";
-import { t } from "../../strings/strings";
+import { t, type StringId } from "../../strings/strings";
 import { Aside } from "../Aside";
+import { jobRuns, jobs } from "../job/jobs";
 import { openClassic, openSettings } from "../open";
 import type { ListProps } from "../SettingsBody";
 import { SettingRow } from "../SettingRow";
 import { settled } from "../settled";
 import { rowName, SETTINGS } from "../table";
 import { settingsValues, useSettings } from "../values";
+import { InstallWay, Newer, ProgramLine, ProgramMore, startProgram, useProgramJob } from "./install";
 import { checkHarness, harnessList, readHarnesses, type HarnessDefinition, type HarnessProfile } from "./list";
 import { rowOf, rowOfAll, speaksFor, type Action, type Mark, type RowShown } from "./row";
 import body from "../SettingsBody.module.css";
 import styles from "./Harnesses.module.css";
 
 // The harnesses (HARNESS-LIST-01): one row for each, always in the same order, which opens in its place. Every state comes from the server
-// and shows as it changes. Installing a harness and signing in to one still happen in the classic UI, where their buttons lead.
+// and shows as it changes. Installing and updating them is install.tsx's. Signing in to one still happens in the classic UI, where that button leads.
 
 const DRAWN: Readonly<Record<Mark, string>> = { done: "finished", working: "working", failed: "failed", needs: "approval", empty: "none" };
 function StateMark({ mark }: { readonly mark: Mark }) {
@@ -31,25 +34,52 @@ function StateMark({ mark }: { readonly mark: Mark }) {
   return <span className={mark === "empty" ? `${marks.mark} ${styles.ring}` : marks.mark} data-mark={DRAWN[mark]} data-tb-loop={pulses ? "" : undefined} aria-hidden="true" />;
 }
 
+/** What a button says from its press until the server says how it goes. */
+const PRESSED: Readonly<Partial<Record<Action["does"], StringId>>> = { refresh: "action.refresh.doing", install: "action.install.doing", update: "action.update.doing", version: "action.update.doing" };
+/** What a press runs, for its tooltip: the row says it too once it is open. */
+function runs({ does, busy }: Action, { installCommand, installHost }: HarnessDefinition, { kind, update }: HarnessStatus): string | null {
+  if (busy) return null;
+  const command = does === "install" ? (update?.command ?? installCommand) : does === "update" ? update?.command : null;
+  if (command) return t(does === "install" ? "harnesses.install.runs" : "harnesses.update.runs", { command });
+  return does === "install" && installHost ? t("harnesses.install.gets", { harness: harnessWords(kind), host: installHost }) : null;
+}
+
 /** Presses the one thing a row offers. A refresh asks this harness alone. */
-function MainAction({ action, status, name }: { readonly action: Action | null; readonly status: HarnessStatus; readonly name: string }) {
+function MainAction({ action, definition, status, name }: { readonly action: Action | null; readonly definition: HarnessDefinition; readonly status: HarnessStatus; readonly name: string }) {
   const [asking, setAsking] = useState(false);
+  const says = action && !asking ? runs(action, definition, status) : null;
+  const tip = useTooltip(() => <TipLine>{says}</TipLine>);
   if (action === null) return null;
-  const busy = action.does === "refresh" && (asking || status.checking);
+  const { does, words } = action;
+  const looks = { className: styles.main, "data-tb": "harness.main", "data-tb-action": does, "aria-describedby": name };
+  if (does === "page") return <a {...looks} href={definition.installPage ?? undefined} target="_blank" rel="noreferrer">{t(words.id, words.values)}</a>;
+  const pressed = asking || (does === "refresh" && status.checking), busy = pressed || action.busy === true;
   const press = (): void => {
     if (busy) return;
-    if (action.does === "provider") openSettings("models.provider");
-    else if (action.does !== "refresh") openClassic();
-    else {
-      setAsking(true);
-      void checkHarness(status.id).finally(() => setAsking(false));
-    }
+    if (does === "provider") return openSettings("models.provider");
+    if (does !== "refresh" && does !== "install" && does !== "update" && does !== "version") return openClassic();
+    setAsking(true);
+    void (does === "refresh" ? checkHarness(status.id) : startProgram(status, does === "install" ? "harness.install" : "harness.update", does === "version" ? (status.install ?? undefined) : undefined)).finally(() => setAsking(false));
   };
   return (
-    <button type="button" className={styles.main} data-tb="harness.main" data-tb-action={action.does} aria-disabled={busy || undefined} aria-describedby={name} onClick={pressOnce(press)}>
-      {t(busy ? "action.refresh.doing" : action.words)}
-    </button>
+    <>
+      <button type="button" {...looks} {...(says === null ? {} : tip.handlers)} aria-disabled={busy || undefined} onClick={pressOnce(press)}>
+        {pressed && !action.busy ? t(PRESSED[does]!) : t(words.id, words.values)}
+      </button>
+      {says !== null && tip.tip}
+    </>
   );
+}
+
+/** Keeps the keyboard in a row when what held it goes, as Cancel does at a job's end: on the row's button, else on the row itself (KEYS-RETURN-01). */
+function useKeepsKeyboard() {
+  const part = useRef<HTMLLIElement>(null), held = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    if (held.current === null || held.current.isConnected) return;
+    held.current = null;
+    if (document.activeElement === document.body) (part.current?.querySelector<HTMLElement>('[data-tb="harness.main"]') ?? part.current?.querySelector<HTMLElement>('[data-tb="harness.row"]'))?.focus({ preventScroll: true });
+  });
+  return { ref: part, onFocus: (event: FocusEvent<HTMLLIElement>) => { held.current = event.target; } };
 }
 
 /** The sentence of a state with what the program said under it, and more time for a check that ran out of it (HARNESS-TIME-01). */
@@ -87,9 +117,9 @@ function Facts({ row, provider }: { readonly row: RowShown; readonly provider: s
 }
 
 /** One of a harness's several profiles, which has a state and a next step of its own. */
-function ProfileLine({ status, profile, harness }: { readonly status: HarnessStatus; readonly profile: HarnessProfile; readonly harness: string }) {
+function ProfileLine({ definition, status, profile, harness }: { readonly definition: HarnessDefinition; readonly status: HarnessStatus; readonly profile: HarnessProfile; readonly harness: string }) {
   const label = useId();
-  const row = rowOf(status);
+  const row = rowOf(status, definition.installWith);
   return (
     <li data-tb="harness.profile" data-tb-profile={profile.id} data-tb-state={status.state} data-tb-why={status.why ?? undefined} data-tb-note={status.note ?? undefined}>
       <div className={styles.line}>
@@ -98,19 +128,24 @@ function ProfileLine({ status, profile, harness }: { readonly status: HarnessSta
           <span id={label} className={styles.name} data-tb-data="">{profile.displayName || profile.id}</span>
           <Facts row={row} provider={null} />
         </span>
-        <MainAction action={row.action} status={status} name={label} />
+        <MainAction action={row.action} definition={definition} status={status} name={label} />
       </div>
-      <div className={styles.panel}><About status={status} harness={harness} provider={null} /></div>
+      <div className={styles.panel}>
+        <About status={status} harness={harness} provider={null} />
+        <Newer definition={definition} status={status} harness={harness} />
+      </div>
     </li>
   );
 }
 
-function HarnessRow({ definition, profiles, statuses, opened, marked, onOpen }: {
+function HarnessRow({ definition, profiles, statuses, opened, marked, told, onOpen }: {
   readonly definition: HarnessDefinition;
   readonly profiles: readonly HarnessProfile[];
   readonly statuses: readonly HarnessStatus[];
   readonly opened: boolean;
   readonly marked: string | null;
+  /** The slow actions whose end an earlier look at the section said. */
+  readonly told: ReadonlySet<string>;
   readonly onOpen: () => void;
 }) {
   const { id, off, settings } = definition;
@@ -118,16 +153,19 @@ function HarnessRow({ definition, profiles, statuses, opened, marked, onOpen }: 
   const provider = useStore(setup, state => state.providerName);
   const first = speaksFor(statuses)!;
   const status: HarnessStatus = off ? { ...first, state: "off", why: null, note: null } : first;
-  const row = !off && statuses.length > 1 ? rowOfAll(statuses) : rowOf(status);
+  const row = !off && statuses.length > 1 ? rowOfAll(statuses, definition.installWith) : rowOf(status, definition.installWith);
   // Trebell Native's row leads to its provider, whatever its state.
   const native = id === "native", harness = harnessWords(id), calls = native ? (provider ?? status.provider ?? null) : null;
-  const action: Action | null = native ? { does: "provider", words: "harnesses.providerAndKey" } : row.action;
+  const action: Action | null = native ? { does: "provider", words: { id: "harnesses.providerAndKey" } } : row.action;
   // A harness that is switched off is asked about itself once somebody looks at it.
   const unasked = opened && off && first.checkedAtMs === null && !first.checking;
   useEffect(() => { if (unasked) void checkHarness(first.id); }, [unasked, first.id]);
   const own = SETTINGS.filter(setting => setting.of === id && settings.some(name => rowName(setting) === `harness.${name}`));
+  // The row is drawn anew with each change of the slow action that its line shows.
+  useProgramJob(id);
+  const one = off || statuses.length < 2;
   return (
-    <li className={styles.row} data-tb-setting={`harnesses.${id}`} data-tb-marked={marked === `harnesses.${id}` || undefined}>
+    <li {...useKeepsKeyboard()} className={styles.row} data-tb-setting={`harnesses.${id}`} data-tb-marked={marked === `harnesses.${id}` || undefined}>
       <div className={styles.line}>
         <button type="button" className={styles.facts} data-tb="harness.row" data-tb-harness={id} data-tb-state={status.state} data-tb-why={status.why ?? undefined} data-tb-note={status.note ?? undefined}
           aria-expanded={opened} aria-controls={opened ? panel : undefined} onClick={pressOnce(onOpen)}>
@@ -135,14 +173,18 @@ function HarnessRow({ definition, profiles, statuses, opened, marked, onOpen }: 
           <span id={`${panel}n`} className={styles.name}>{harness}</span>
           <Facts row={row} provider={calls} />
         </button>
-        <MainAction action={action} status={status} name={`${panel}n`} />
+        <MainAction action={action} definition={definition} status={status} name={`${panel}n`} />
       </div>
+      {!native && <ProgramLine kind={id} harness={harness} told={told} />}
       {opened && (
         <div id={panel} className={styles.panel}>
           {native && calls !== null && <p>{t("harnesses.native.calls", { provider: calls })}</p>}
-          {(off || statuses.length < 2) && <About status={status} harness={harness} provider={calls} />}
+          {one && <About status={status} harness={harness} provider={calls} />}
+          {!native && <InstallWay definition={definition} status={status} harness={harness} />}
+          {one && !off && !native && <Newer definition={definition} status={status} harness={harness} />}
           {own.map(setting => <SettingRow key={setting.id} setting={setting} marked={marked === rowName(setting)} />)}
-          {statuses.length > 1 && !off && <ul className={styles.profiles}>{statuses.map((each, at) => <ProfileLine key={each.id} status={each} profile={profiles[at]!} harness={harness} />)}</ul>}
+          {statuses.length > 1 && !off && <ul className={styles.profiles}>{statuses.map((each, at) => <ProfileLine key={each.id} definition={definition} status={each} profile={profiles[at]!} harness={harness} />)}</ul>}
+          {!native && <ProgramMore status={first} harness={harness} />}
         </div>
       )}
     </li>
@@ -170,6 +212,15 @@ function Read({ statuses }: { readonly statuses: readonly HarnessStatus[] }) {
   );
 }
 
+// The slow actions whose end somebody saw here. A row says an end once.
+const said = new Set<string>();
+/** The ends an earlier look at the section said, and those of this one kept for the next. */
+function useTold(): ReadonlySet<string> {
+  const [told] = useState(() => new Set(said));
+  useEffect(() => () => { for (const job of Object.values(jobs.getState().known)) if (!jobRuns(job)) said.add(job.id); }, []);
+  return told;
+}
+
 const READING_MS = 200;
 /** The harness a way leads to: its row, or a setting in it. */
 const harnessOf = (setting: string | undefined): string | null => SETTINGS.find(({ id }) => id === setting)?.of ?? null;
@@ -179,6 +230,7 @@ export function Harnesses({ marked, go }: ListProps) {
   const { of, lists } = useKnown();
   const connected = useTrebell(({ connection }) => connection.status === "ready");
   const times = useTimes();
+  const told = useTold();
   const [opened, setOpened] = useState(() => harnessOf(go?.setting));
   const [way, setWay] = useState(go);
   const [slow, setSlow] = useState(false);
@@ -206,7 +258,7 @@ export function Harnesses({ marked, go }: ListProps) {
       {reason !== "" && <p className={body.failure} role="alert" data-tb="settings.error">{t("harnesses.checkFailed", { time: at.length > 0 ? times.clock(Math.min(...at)) : times.clock(Date.now()) })} <span data-tb-data="">{reason}</span> {again}</p>}
       <ul className={styles.list} aria-label={t("settings.section.harnesses")}>
         {rows.map(({ definition, profiles: its }) => (
-          <HarnessRow key={definition.id} definition={definition} profiles={its} statuses={its.map(({ id }) => of[id]!)} opened={opened === definition.id} marked={marked} onOpen={() => setOpened(opened === definition.id ? null : definition.id)} />
+          <HarnessRow key={definition.id} definition={definition} profiles={its} statuses={its.map(({ id }) => of[id]!)} opened={opened === definition.id} marked={marked} told={told} onOpen={() => setOpened(opened === definition.id ? null : definition.id)} />
         ))}
       </ul>
     </>

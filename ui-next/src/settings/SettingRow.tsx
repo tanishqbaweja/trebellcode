@@ -3,6 +3,7 @@ import { useStore } from "zustand";
 import { pressOnce } from "../press/press-once";
 import { t, type StringValues } from "../strings/strings";
 import { Choice, Field, numberOf, Slider, Switch } from "./controls";
+import { openSettings } from "./open";
 import { useParts } from "./parts";
 import { hasOwn } from "./places";
 import { sameValue } from "./same-value";
@@ -39,7 +40,7 @@ function Row({ setting, words, marked, state, reason, slow = false, failure = nu
   readonly words: string;
   readonly marked: boolean;
   readonly state: "as-came" | "changed" | "saving" | "failed" | "off" | "unread";
-  readonly reason: Words | null;
+  readonly reason: (Words & { readonly go?: string }) | null;
   readonly slow?: boolean;
   readonly failure?: Failure | null;
   readonly onRetry?: () => void;
@@ -63,7 +64,7 @@ function Row({ setting, words, marked, state, reason, slow = false, failure = nu
         {Line && <Line />}
         {project && <Source setting={setting} keys={project} />}
         {takes && <p data-tb="settings.takesEffect">{t(takes)}</p>}
-        {reason && <p id={`${words}r`} className={styles.reason} data-tb="settings.offReason">{say(reason)}</p>}
+        {reason && <p id={`${words}r`} className={styles.reason} data-tb="settings.offReason">{reason.go ? <button type="button" className={styles.link} onClick={pressOnce(() => openSettings(reason.go))}>{say(reason)}</button> : say(reason)}</p>}
       </div>
       <div className={styles.control}>
         {slow && <span className={styles.saving} role="status" data-tb="settings.saving">{t("action.save.doing")}</span>}

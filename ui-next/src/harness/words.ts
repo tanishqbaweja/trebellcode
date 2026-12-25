@@ -55,7 +55,10 @@ const NOTES: Readonly<Partial<Record<NonNullable<HarnessStatus["note"]>, StringI
 /** The number in what a program says its version is: "2.1.330 (Claude Code)" is 2.1.330. */
 export const versionNumber = (version: string | null | undefined): string | null => /\d+(?:\.\d+)+(?:-[\w.]+)?/.exec(version ?? "")?.[0] ?? null;
 
-export const stateWord = ({ state }: Pick<HarnessStatus, "state">): string => t(WORDS[state]);
+const WORK: Readonly<Record<NonNullable<HarnessStatus["work"]>, StringId>> = { install: "action.install.doing", update: "action.update.doing", remove: "action.remove.doing" };
+/** What goes on with its program, for the row's button too. */
+export const workWord = (work: HarnessStatus["work"] = "install"): StringId => WORK[work];
+export const stateWord = ({ state, work }: Pick<HarnessStatus, "state" | "work">): string => t(state === "installing" ? workWord(work) : WORDS[state]);
 
 /** What a state means: the sentence, and under it what the program, its provider or the server said, which is no word of the window's own. */
 export function stateAbout(status: HarnessStatus, harness: string, provider: string | null): { readonly words: string | null; readonly said: string | null } {

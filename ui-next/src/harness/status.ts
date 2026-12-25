@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type { HARNESS_NOTES, HARNESS_REASONS, HARNESS_STATES } from "../../../src/ui-protocol/harnesses.mjs";
+import type { HarnessUpdate } from "../protocol/wire";
 
 // What the server knows of the harnesses of this computer, by profile (HARNESS-STATE-01, WIRE-HARNESS-01). It comes with the app's start,
 // with a harness's models, with the list in Settings, and by itself as a check ends anywhere, so every place says the same of a harness.
@@ -24,7 +25,14 @@ export interface HarnessStatus {
   readonly authenticated?: boolean | null;
   readonly version?: string | null;
   readonly account?: { readonly label?: unknown; readonly connectedProviders?: unknown } | null;
-  readonly update?: { readonly latest?: string | null; readonly newer?: boolean; readonly canUpdate?: boolean } | null;
+  /** What is known of a newer version of its program (HARNESS-UPDATE-01). */
+  readonly update?: Readonly<Partial<HarnessUpdate>> | null;
+  /** The slow action of its program that is on its way, while its state is installing. */
+  readonly work?: "install" | "update" | "remove";
+  /** The version to install in the place of one that does not work here. */
+  readonly install?: string | null;
+  /** Trebell Code's own copy of its program. */
+  readonly copy?: { readonly version: string; readonly bytes: number };
   /** The provider Trebell Native calls. */
   readonly provider?: string | null;
 }
@@ -50,5 +58,5 @@ export function harnessChanged(params: unknown): HarnessStatus | null {
   return null;
 }
 export const useStatus = (profile: string | null | undefined): HarnessStatus | null => useKnown(({ of }) => (profile ? (of[profile] ?? null) : null));
-/** Whether a status says that the harness cannot be used as it is, which its sentence explains. */
-export const notReady = (status: HarnessStatus | null): status is HarnessStatus => status !== null && !["ready", "checking", "off"].includes(status.state);
+/** Whether a status says that the harness cannot be used as it is, which its sentence explains. One that is only being updated still takes a message. */
+export const notReady = (status: HarnessStatus | null): status is HarnessStatus => status !== null && !["ready", "checking", "off"].includes(status.state) && !(status.state === "installing" && status.available);
