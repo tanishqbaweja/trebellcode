@@ -1846,10 +1846,13 @@ export class AgentRuntimeManager{
     const compatibility=this.#judged(instance.kind,fields.version);
     return {id:instance.id,kind:instance.kind,name:RUNTIMES[instance.kind].name,available:false,installed:true,authenticated:false,managed:false,account:null,...fields,message:refusal.message,...(refusal.keyMissing?{keyMissing:true}:{}),...(compatibility?{compatibility}:{})};
   }
-  // Settings saved or removed a key these profiles run on: their kept statuses go (and the Codex account reads), so the next status
-  // asks each harness again on the key it has now.
+  // Settings saved or removed a key these profiles run on, or their program or account is another now: their kept statuses go (and
+  // the Codex account reads), and the models that were listed for the one before, so the next status and the next list ask each
+  // harness again on what it has now.
   forgetProbes(instanceIds=[]){
     const ids=new Set([...instanceIds].map(String));if(!ids.size)return;
+    for(const [lists,at] of [[this.#openCodeCatalogs,0],[this.#acpModelLists,1]])for(const key of [...lists.keys()])if(ids.has(key.split("|")[at]))lists.delete(key);
+    for(const id of ids)this.#museCatalogDue({id});
     for(const [key,entry] of [...this.#probes]){
       if(entry.pending||!entry.owner)continue;
       let owner=null;try{owner=JSON.parse(entry.owner)}catch{}
@@ -2110,8 +2113,9 @@ export class AgentRuntimeManager{
       else if(cached&&Date.now()-cached.at<ACP_MODEL_LIST_REUSE_MS)catalog=cached.value;
       else{
         const pending=load();this.#acpModelLists.set(key,{pending});
-        try{catalog=await pending}finally{if(this.#acpModelLists.get(key)?.pending===pending)this.#acpModelLists.delete(key)}
-        if(catalog?.models?.length)this.#acpModelLists.set(key,{at:Date.now(),value:catalog});
+        // One that was forgotten while it was read is of the account before (forgetProbes).
+        let counts=false;try{catalog=await pending}finally{counts=this.#acpModelLists.get(key)?.pending===pending;if(counts)this.#acpModelLists.delete(key)}
+        if(counts&&catalog?.models?.length)this.#acpModelLists.set(key,{at:Date.now(),value:catalog});
       }
     }catch(error){return {models:[],metadata:[],source:"unavailable",error:`${label} could not list its models: ${error?.message||String(error)}`}}
     if(!catalog?.models?.length)return {models:[],metadata:[],source:"unavailable",error:`${label} lists no models.`};

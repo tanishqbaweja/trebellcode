@@ -2,8 +2,9 @@
 // `cursor-agent login`, `grok login` and `muse login`, each with the lines its maker's prints, as near as they are known, and made-up addresses and
 // codes. Its account is a file in the test's folder. What it does in place of the usual comes from sign-in.json there, by the program's name:
 //   says: other lines; hangs: it prints nothing and never ends; ends: a code to end with at once; refuses: what it says when it does not sign in
-//   already: it asks for nothing while it has an account; account: whom it signs in.
-// It waits for the browser until the file browser-<name> is there, and says in started.log how it was started.
+//   already: it asks for nothing while it has an account; account: whom it signs in, with the model of theirs that Grok Build names (model).
+// It waits for the browser until the file browser-<name> is there, and says in started.log how it was started. Started for its models, Claude Code
+// answers the Agent SDK and Grok Build a client of the Agent Client Protocol, each with one.
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -19,7 +20,17 @@ const refused=words=>{process.stderr.write(words+"\n");process.exit(1)};
 const browser=async()=>{while(!existsSync(join(root,`browser-${name}`)))await pause(25)};
 
 if(args.includes("logout")){rmSync(file,{force:true});say("Successfully logged out.");process.exit(0)}
-if(!args.includes("login"))process.exit(2);
+const GROK=kept()?.model??"grok-fixture",HELLO={claude:{models:[{value:"default",displayName:"Claude Fixture",description:"The one it has"}],commands:[],agents:[],account:{email:kept()?.email,subscriptionType:"max"}},
+  grok:{protocolVersion:1,agentCapabilities:{},_meta:{modelState:{currentModelId:GROK,availableModels:[{modelId:GROK,name:"Grok Fixture"}]}}}};
+if(!args.includes("login")){
+  if(!HELLO[name])process.exit(2);
+  createInterface({input:process.stdin}).on("line",line=>{
+    const {id,type,method,request_id,request}=JSON.parse(line);
+    if(type==="control_request")say(JSON.stringify({type:"control_response",response:{subtype:"success",request_id,response:request.subtype==="initialize"?HELLO.claude:{}}}));
+    else if(method==="initialize")say(JSON.stringify({jsonrpc:"2.0",id,result:HELLO.grok}));
+  }).on("close",()=>process.exit(0));
+  await new Promise(()=>{});
+}
 if(scenario.already&&kept()){say(`Already logged in as ${kept().email}`);process.exit(0)}
 if(scenario.hangs)await new Promise(()=>setInterval(()=>{},1<<30));
 if(scenario.ends!==undefined){say(scenario.says??"");process.exit(scenario.ends)}

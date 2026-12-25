@@ -53,6 +53,12 @@ test("HARNESS-SIGNIN-01 c, e, HARNESS-KEPT-01 c: over the route Codex takes the 
   for(const text of [lines.join("\n"),await filesUnder(w.home)])assert.doesNotMatch(text,/one-time-secret/);clean(window,frameIssues);
 });
 
+test("HARNESS-SIGNIN-01, HARNESS-KEPT-01: once another account is signed in the models of that account are listed, not those kept of the one before",{timeout:120_000},async t=>{
+  const w=await world(t,{}),window=await w.open(),models=async()=>(await w.api("/api/models?harness=grok")).models;await w.signs.inTerminal("grok",{email:"first@example.com",model:"grok-first"});await w.known();assert.equal((await w.settled("grok")).state,"ready");assert.deepEqual(await models(),["grok-first"]);
+  await w.signs.set({grok:{account:{email:"second@example.com",model:"grok-second"}}});const {job}=await w.post(AUTH,{action:"login",instanceId:"grok-default",environmentId:null,job:true,agreed:true});await w.signs.browser("grok");assert.equal((await w.ended(job.id)).state,"done");
+  await window.waitFor(frame=>frame.method==="agentRuntime/models/updated"&&frame.params.runtime==="grok");assert.deepEqual(await models(),["grok-second"]);
+});
+
 test("HARNESS-SIGNIN-01 i, LEDGER-HARN-13: Antigravity opens its own page, so its sign-in waits with nothing but Cancel, goes through however long its start took, and says in the server's codes why it did not",{timeout:180_000},async t=>{
   const fx=await antigravityGui(t,{startDelayMs:2_500,authenticateDelayMs:2_500}),api=async path=>(await fetch(fx.gui.url+path)).json(),job=async id=>(await api("/api/jobs")).jobs.find(item=>item.id===id);
   const start=async()=>{const {status,body}=await fx.post({action:"login",job:true,environmentId:null});assert.equal(status,202,JSON.stringify(body));return body.job},end=async id=>{let now;await untilTrue(async()=>(now=await job(id)).endedAtMs,"the sign-in's end");return now};

@@ -1,5 +1,5 @@
 import { copyFile, mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { test, expect } from "@playwright/test";
 import { antigravityProgramName } from "../../src/antigravity-program.mjs";
@@ -29,7 +29,7 @@ async function app(page,run,{accounts={},signs={},scenario={},settings={},npm=["
     Object.assign(w.programs.answers,signIns.answers);
     await page.context().route(/^https:\/\/(?:[\w-]+\.)+example\//,route=>{opened.push(route.request().url());return route.fulfill({contentType:"text/html",body:"<title>The maker's page</title>Sign in here"})});
     await page.addInitScript(()=>{window.copied=[];Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{window.copied.push(text)}}})});
-    await before(w);await page.goto(w.url()+"/next/");await expect(hook(page,"composer.input")).toBeVisible();
+    await before({...w,signIns});await page.goto(w.url()+"/next/");await expect(hook(page,"composer.input")).toBeVisible();
     await run({...w,signIns,opened});
   }finally{for(const close of closes.reverse())await close()}
 }
@@ -118,16 +118,19 @@ test("HARNESS-SIGNIN-01 e, HARNESS-KEPT-01 c and P-188: Sign out names the threa
 });
 
 test("HARNESS-SIGNIN-01 d, h: OpenCode's row reads its providers once Sign in is pressed, the connected ones first, a key adds a provider's models, a search narrows them, and Disconnect takes one away",async({page})=>{
-  const server=await openCode1Accounts({connected:["opencode"],refuses:(_id,key)=>key==="bad-made-up-key"?`Rejected ${key}`:null});let up=Promise.withResolvers();
+  const server=await openCode1Accounts({connected:["opencode"],refuses:(_id,key)=>key==="bad-made-up-key"?`Rejected ${key}`:null});let up=Promise.withResolvers(),listed=null;
+  const models=async()=>{await hook(page,"composer.model").click();const all=await page.locator('[data-tb="composer.model.option"]').evaluateAll(options=>options.map(option=>option.dataset.tbModel));await page.keyboard.press("Escape");return all};
   try{
     await app(page,async()=>{
+      await page.route(/\/api\/models\?harness=opencode/,async route=>{const answer=await route.fetch();await listed?.promise;await route.fulfill({response:answer})});
+      await pickHarness(page,"opencode");await expect(hook(page,"composer.model")).toBeEnabled({timeout:20_000});await expect.poll(models,{timeout:20_000}).toEqual(["opencode/one"]);
       await openHarnesses(page);await expect(row(page,"opencode")).toContainText("1 provider",{timeout:20_000}).catch(()=>{});await row(page,"opencode").click();await expect(hook(entry(page,"opencode"),"harness.plan")).toHaveText("OpenCode Zen");
       await page.route(/\/api\/agent-runtime-auth$/,async route=>{if(route.request().postDataJSON().action==="ways")await up.promise;await route.continue()});await hook(entry(page,"opencode"),"harness.signIn").click();
       const list=hook(entry(page,"opencode"),"harness.providers"),provider=id=>list.locator(`[data-tb="harness.provider"][data-tb-provider="${id}"]`);await expect(list).toHaveAttribute("data-tb-state","reading");await expect(list).toHaveText("Reading OpenCode's providers");up.resolve();
       await expect(list).toHaveAttribute("data-tb-state","listed");await expect(hook(list,"harness.provider").locator("span")).toHaveText(["OpenCode Zen","Acme Cloud","Anthropic","GitHub Copilot","OpenRouter"]);await expect(provider("opencode")).toHaveAttribute("data-tb-state","connected");
       const search=hook(list,"harness.provider.search");await search.fill("nobody");await expect(list).toContainText("No provider matches “nobody”.");await search.fill("router");await expect(hook(list,"harness.provider")).toHaveCount(1);await provider("openrouter").getByRole("button",{name:"OpenRouter"}).click();
       const key=hook(provider("openrouter"),"harness.provider.key");await expect(provider("openrouter")).toContainText("OpenCode keeps this key itself.");await expect(key).toHaveAttribute("type","password");await key.fill(" bad-made-up-key ");await key.press("Enter");
-      await expect(line(page,"opencode")).toHaveText("Could not connect OpenRouter. Rejected",{timeout:20_000});await expect(key).toHaveValue("bad-made-up-key");await key.fill("or-made-up-key");await provider("openrouter").getByRole("button",{name:"Connect"}).click();
+      await expect(line(page,"opencode")).toHaveText("Could not connect OpenRouter. Rejected",{timeout:20_000});await expect(key).toHaveValue("bad-made-up-key");await key.fill("or-made-up-key");listed=Promise.withResolvers();await provider("openrouter").getByRole("button",{name:"Connect"}).click();
       await expect(provider("openrouter")).toHaveAttribute("data-tb-state","connected",{timeout:20_000});await expect(key).toHaveValue("");await expect(row(page,"opencode")).toContainText("2 providers");expect(server.kept.get("openrouter")).toBe("or-made-up-key");
       // Its entry shows once that it is connected, the end of the sign-in is only read aloud, and it says nothing of it once it is not.
       await expect(line(page,"opencode")).toHaveText("Connected");expect((await line(page,"opencode").locator("..").boundingBox()).width).toBeLessThan(2);
@@ -136,8 +139,10 @@ test("HARNESS-SIGNIN-01 d, h: OpenCode's row reads its providers once Sign in is
       await search.fill("");await provider("github-copilot").getByRole("button",{name:"GitHub Copilot"}).click();const way=hook(provider("github-copilot"),"harness.provider.way"),fields=hook(way,"harness.provider.field");await expect(fields).toHaveCount(1);await fields.first().click();await page.getByRole("option",{name:"GitHub Enterprise"}).or(page.getByRole("menuitemradio",{name:"GitHub Enterprise"})).first().click();
       await expect(fields).toHaveCount(2);await fields.nth(1).fill("acme.example");const popup=page.waitForEvent("popup");await way.getByRole("button",{name:"Login with GitHub Copilot"}).click();await popup;await expect(hook(provider("github-copilot"),"job.show")).toContainText("WDJB-MJHT");server.finish();
       await expect(provider("github-copilot")).toHaveAttribute("data-tb-state","connected",{timeout:20_000});expect(server.kept.get("asked").inputs).toEqual({deployment:"enterprise",enterpriseUrl:"acme.example"});
+      // The composer has the models of what is connected now, though the list that was read as the first was connected comes only here.
+      await closeSettings(page);listed.resolve();await expect.poll(models,{timeout:20_000}).toEqual(["opencode/one","github-copilot/one"]);
     },{npm:["opencode"],settings:{harnessesOff:["antigravity","claude","cursor","grok","muse"],agentRuntimeInstances:[{id:"opencode-default",kind:"opencode",displayName:"OpenCode",enabled:true,serverUrl:server.url,environment:{}}]},programs:{"opencode --version":said("1.18.4")}});
-  }finally{up.resolve();await server.close()}
+  }finally{up.resolve();listed?.resolve();await server.close()}
 });
 
 test("HARNESS-SIGNIN-01 i and LEDGER-HARN-13: Antigravity signed in from its row takes a message at once with its models and no reload, also when the person went on meanwhile",async({page})=>{
@@ -218,6 +223,30 @@ test("HARNESS-KEY-01 b, c, HARNESS-KEPT-01, LEDGER-HARN-10 and LEDGER-HARN-15: a
       await api("/api/agent-runtimes",{action:"upsert",instance:{id:"opencode-default",kind:"opencode",displayName:"OpenCode",enabled:true,auth:"sign-in",serverUrl:"http://127.0.0.1:9"}});await expect(runsOn(page,"opencode")).toContainText("The server at this address has its own sign-in, so it cannot run on a key from here.",{timeout:20_000});await expect(runsOn(page,"opencode")).toHaveAttribute("data-tb-state","off");
     },{options,settings:{harnessesOff:["antigravity","claude","cursor","muse"]},npm:["grok","opencode"],programs:{"opencode --version":said("1.18.4")},scenario:{steps:[{say:"Checked."}]}});
   }finally{delete process.env.XAI_API_KEY}
+});
+
+test("HARNESS-KEPT-01, HARNESS-SIGNIN-01, HARNESS-KEY-01 c and LEDGER-HARN-15: a composer follows Settings with no reload: Claude Code and Grok Build signed in from a terminal or given a key take a message, and on a key that is missing or was removed, also while their models are read for it, they take none",async({page})=>{
+  test.setTimeout(150_000);const {options}=keys(),who={email:"ada@example.com",plan:"max"};let listed=null;
+  await app(page,async({signIns})=>{
+    const send=hook(page,"composer.send"),note=page.locator('[data-tb="composer.note"][data-tb-kind="models"]');
+    const takes=async model=>{await closeSettings(page);await expect(send).toHaveAttribute("data-tb-state","ready",{timeout:20_000});await expect(note).toHaveCount(0);await expect(hook(page,"composer.model")).toContainText(model)};
+    const takesNone=async words=>{await expect(note).toContainText(words,{timeout:20_000});await expect(send).toHaveAttribute("aria-disabled","true")};
+    const reads=(harness,state)=>expect(row(page,harness)).toHaveAttribute("data-tb-state",state,{timeout:20_000}),open=async harness=>{await openHarnesses(page);await row(page,harness).click()};
+    await page.route(/\/api\/models\?harness=/,async route=>{const answer=await route.fetch();if(answer.ok())await listed?.promise;await route.fulfill({response:answer})});
+    for(const [harness,name,provider,model] of [["claude","Claude Code","anthropic","Claude Fixture"],["grok","Grok Build","xai","Grok Fixture"]]){
+      const missing=`${name} is set to run on an API key, and none is saved.`,key=hook(keyOf(page,harness,provider),"settings.keyField"),remove=async()=>{await hook(keyOf(page,harness,provider),"settings.keyRemove").click();await hook(page,"dialog.confirm").click();await reads(harness,"no-key");await closeSettings(page)};
+      await pickHarness(page,harness);await hook(page,"composer.input").fill("Check parser.js");await takesNone(`No account is signed in to ${name}.`);
+      await signIns.inTerminal(harness,who);await openHarnesses(page);await hook(page,"harness.refresh").click();await reads(harness,"ready");await takes(model);
+      await open(harness);await runsOn(page,harness).getByRole("radio",{name:"An API key"}).click();await reads(harness,"no-key");await closeSettings(page);await takesNone(missing);
+      await open(harness);await key.fill(`${provider}-good`);await key.press("Enter");await reads(harness,"ready");await takes(model);
+      // The models read for a key that goes before they are there bring nothing back.
+      await open(harness);await remove();await takesNone(missing);listed=Promise.withResolvers();await open(harness);const came=page.waitForResponse(answer=>answer.url().includes("/api/models?harness=")&&answer.ok());await key.fill(`${provider}-good`);await key.press("Enter");await reads(harness,"ready");await remove();
+      listed.resolve();await came;await takesNone(missing);listed=null;
+    }
+  },{options,before:async({env,api,signIns})=>{
+    // The Agent SDK starts Claude Code's script with the Node.js on PATH, and goes by the place that a profile names.
+    env.PATH+=delimiter+dirname(process.execPath);await api("/api/agent-runtimes",{action:"upsert",instance:{id:"claude-default",kind:"claude",displayName:"Claude Code",enabled:true,environment:{},binaryPath:signIns.at("claude")}});
+  }});
 });
 
 test("HARNESS-SIGNIN-01, HARNESS-STATE-01 and LEDGER-HARN-16: Sign in is there where no account was found, and in the opened row where the harness does not say, but not for one that is slow or fails, nor for one behind an address of the person's own, and Grok Build reads signed in once it renewed its sign-in",async({page})=>{

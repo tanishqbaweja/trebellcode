@@ -4,7 +4,7 @@ import { LOADING_MODELS, nativeModelsOf, type NativeModels } from "../composer/c
 import type { ComposerRuntime } from "../composer/saved-picks";
 import { learnStatus, useStatus, type HarnessStatus } from "../harness/status";
 import { setup } from "../socket/bootstrap";
-import { useTrebell } from "../store/store";
+import { trebellStore, useTrebell } from "../store/store";
 
 // The models, agents and commands of each harness profile the page has shown a composer for (COMPOSER-MODEL-01). A list belongs to one
 // harness and one profile, whichever harness the app has active, so a switch in another window changes none of them. Reading one can start
@@ -47,6 +47,9 @@ async function readHarnessModels(harness: ComposerRuntime, profile: string | nul
     const before = lists[each]?.models;
     return [each, { models: before?.state.state === "ready" && models.state.state !== "ready" ? { ...before, profile: models.profile ?? before.profile ?? null } : models, readAtMs, change }];
   })));
+  // The list changed while it was read, as when two providers of OpenCode are connected one right after the other.
+  const now = trebellStore.getState().modelChanges[harness] ?? 0;
+  if (now !== change) void readHarnessModels(harness, profile, now);
 }
 
 /** What takes a harness's models away: its account, its key or its program is not there. A harness that only does not answer now keeps the list it gave. */
