@@ -16,6 +16,7 @@
 import { CONNECTIONS_STRINGS } from "./connections";
 import { HARNESSES_STRINGS } from "./harnesses";
 import { PROVIDERS_STRINGS } from "./providers";
+import { USAGE_STRINGS } from "./usage";
 import { SETTINGS_STRINGS } from "./settings";
 
 export interface Plural {
@@ -864,6 +865,7 @@ const STRINGS = {
   ...CONNECTIONS_STRINGS,
   ...HARNESSES_STRINGS,
   ...PROVIDERS_STRINGS,
+  ...USAGE_STRINGS,
   "action.edit": "Edit",
   "action.copied": "Copied",
   "action.add": "Add",

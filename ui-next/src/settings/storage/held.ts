@@ -20,5 +20,8 @@ export const held = createReads(async () => (await ask(ROUTE)) as Held);
 /** How many threads a rule of so many days would take steps from now. */
 export const stepsDue = async (days: string): Promise<number> => ((await ask(`${ROUTE}?stepsAfterDays=${days}`)) as { readonly steps: { readonly threads: number } }).steps.threads;
 
+/** How many usage records keeping them for so many days would delete now (USAGE-HISTORY-01). */
+export const usageDue = async (days: string): Promise<number> => ((await ask(`/api/usage/keep?days=${days}`)) as { readonly records: number }).records;
+
 // A rule that was saved is one a cleaning goes by.
-savedListeners.add(patch => { if (("storageCleanup" in patch || "worktreeCleanup" in patch) && held.store.getState().answer !== null) void held.read(); });
+savedListeners.add(patch => { if (("storageCleanup" in patch || "worktreeCleanup" in patch || "usageKeepDays" in patch) && held.store.getState().answer !== null) void held.read(); });
