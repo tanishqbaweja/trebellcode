@@ -65,7 +65,7 @@ export function stateAbout(status: HarnessStatus, harness: string, provider: str
   const { state, why, note, seconds, said = null, detail = null } = status;
   const version = versionNumber(status.version);
   const id = why !== null ? WHY[why] : state === "ready" ? note !== null ? NOTES[note] : undefined : ABOUT[state];
-  // The server's sentence stands in for one this window has no words for.
-  if (id === undefined || (why === "timed-out" && seconds === undefined) || (state === "wrong-version" && version === null)) return { words: null, said: state === "checking" || (state === "ready" && note === null) ? null : detail };
+  // The server's sentence stands in for one this window has no words for. While its program is changed it is of the time before.
+  if (id === undefined || (why === "timed-out" && seconds === undefined) || (state === "wrong-version" && version === null)) return { words: null, said: state === "checking" || state === "installing" || (state === "ready" && note === null) ? null : detail };
   return { words: t(id, { harness, provider: provider ?? harness, count: seconds ?? 0, version: version ?? "" }), said };
 }

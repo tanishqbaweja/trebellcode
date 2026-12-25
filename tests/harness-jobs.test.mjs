@@ -159,6 +159,9 @@ test("HARNESS-UPDATE-01: Trebell Code's own copy of Antigravity has Update once 
   await w.manager.checkAgain("antigravity-default");const status=()=>w.status("antigravity");await until(()=>status().update?.latest,"the listed version");
   const {by,tool,latest,newer,canUpdate}=status().update;assert.deepEqual([by,tool,latest,newer,canUpdate,status().copy],["download","Trebell Code","1.4.4",true,true,{version:"1.4.3",bytes:1000+install.length}]);
   const job=await w.end(w.harnesses.start({action:"remove",runtime:"antigravity"}).job);assert.deepEqual([job.kind,job.state,job.result],["harness.remove","done",{bytes:1000+install.length}]);assert.deepEqual([status().state,status().copy],["not-installed",undefined]);
+  // The row says what goes on now, also for one that waited for another on the same harness.
+  await mkdir(current,{recursive:true});await writeFile(join(current,name),"x");await writeFile(join(current,"install.json"),install);await w.manager.checkAgain("antigravity-default");const works=[];w.manager.watchHarnesses(({status})=>{if(status?.kind==="antigravity"&&status.work!==works.at(-1))works.push(status.work)});
+  const first=w.press("antigravity"),second=w.harnesses.start({action:"remove",runtime:"antigravity"}).job;assert.deepEqual([first.kind,second.state,second.step],["harness.update","waiting","Waiting for Antigravity"]);await w.end(second);assert.equal((await w.end(first)).error.code,"offline");assert.deepEqual(works,["update","remove",undefined]);
   // What the list names from anywhere else is not offered at all.
   assert.equal(await antigravityListed({fetchImpl:w.manager.fetchImpl}),"1.4.4");host="example.com";assert.equal(await antigravityListed({fetchImpl:w.manager.fetchImpl}),null);
 });
