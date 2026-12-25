@@ -57,6 +57,8 @@ test("PROVIDER-SAME-01: a pick can be about every model that ran or that the per
   const models=countableModels({used:[{runtime:"codex",provider:"codex-default",model:"gpt-6-luna-preview"},{runtime:"codex",provider:"codex-work",model:"gpt-6-luna-preview"},{runtime:"codex",provider:"codex-default",model:null},{runtime:"codex",provider:"codex-default",model:"gpt-6-sol"}],own,lists,nameOf:modelNames({own,lists})});
   assert.deepEqual(models.filter(({harness})=>harness==="codex"),[["gpt-6-luna","GPT-6 Luna",false],["gpt-6-sol","GPT-6 Sol",true],["gpt-6-luna-preview","gpt-6-luna-preview",true]].map(([id,name,mine])=>({harness:"codex",provider:null,id,name,mine})));
   assert.deepEqual(models.filter(({provider,mine})=>provider==="meta"&&mine).map(({id,name})=>[id,name]),[["muse-spark-1.3","Spark"]]);assert.ok(models.some(({provider,id,mine})=>provider==="openai"&&id==="gpt-6-luna"&&!mine));
+  // What an entry names has its name there too, whether anything else knows it or not.
+  assert.deepEqual(countableModels({countAs:[{harness:"codex",provider:null,model:"old",as:"gpt-6-astra"},{harness:"codex",provider:null,model:"test",as:null}],nameOf:modelNames()}).filter(({harness})=>harness==="codex").map(({id,name,mine})=>[id,name,mine]),[["gpt-6-astra","GPT-6 Astra",false],["old","old",false],["test","test",false]]);
 });
 
 test("S3-66, S3-74, S3-75, WIRE-USAGE-02 b and d, USAGE-WINDOW-01 f: over the wire a turn that ends is in the sums and the latest turns by its thread's name, and the windows with the feature hear of it, once in two seconds at most",LONG,async t=>{

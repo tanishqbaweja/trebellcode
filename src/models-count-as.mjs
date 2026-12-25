@@ -30,10 +30,10 @@ export function withCountAs(settings,{action,of,as=null}={},{nameOf=({model})=>m
 
 /**
  * The models the setting can be about, by their names: {harness, provider, id, name, mine}. used: every one that ever ran ({runtime, provider, model}).
- * own: the person's models. lists: every list of models the server has read. mine: it ran, or the person added it. The others are there for a model to
- * count as.
+ * own: the person's models. lists: every list of models the server has read. countAs: the setting, whose models are named here too. mine: it ran, or the
+ * person added it. The others are there for a model to count as.
  */
-export function countableModels({used=[],own=[],lists=[],nameOf=({model})=>model}={}){
+export function countableModels({used=[],own=[],lists=[],countAs=[],nameOf=({model})=>model}={}){
   const models=new Map(),add=(harness,named,id,mine)=>{
     if(!id||!MODEL_HARNESSES.has(harness))return;
     const provider=harness==="native"?named??null:null,key=JSON.stringify([harness,provider,id]),held=models.get(key);
@@ -43,5 +43,6 @@ export function countableModels({used=[],own=[],lists=[],nameOf=({model})=>model
   for(const {runtime,provider,id} of own)add(runtime,provider,id,true);
   for(const {agentRuntime,provider,models:listed} of lists)for(const id of listed??[])add(agentRuntime,provider,id,false);
   for(const {provider,model} of MODEL_PRICES)add("native",provider,model,false);
+  for(const {harness,provider,model,as} of countAs)for(const id of [model,as])add(harness,provider,id,false);
   return [...models.values()].sort((a,b)=>a.name.localeCompare(b.name,"en")||a.id.localeCompare(b.id,"en"));
 }

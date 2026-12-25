@@ -3207,7 +3207,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     }
     if(url.pathname==="/api/models-count-as"&&req.method==="GET"){
       const {own,countAs}=state.turnPrices(),lists=knownLists();
-      return json(res,200,{modelsCountAs:countAs,models:countableModels({used:state.usedModels(),own,lists,nameOf:modelNames({own,lists})})});
+      return json(res,200,{modelsCountAs:countAs,models:countableModels({used:state.usedModels(),own,lists,countAs,nameOf:modelNames({own,lists})})});
     }
     if(url.pathname==="/api/models-count-as"&&req.method==="POST"){
       try{
