@@ -22,8 +22,7 @@ async function app(page,run){
 }
 
 test("CONNECT-REACH-01 c, CONV-NOTICE-01: a turn says in one line which server it went without and why, once in the thread, also after a reload, and says it again only after the thread has had the server",async({page})=>{
-  // Tall enough for all its turns: only the rows in view are drawn.
-  await page.setViewportSize({width:1280,height:1800});await app(page,async({web,change,say})=>{
+  await app(page,async({web,change,say})=>{
     const tracker=await web({bearer:"right-key-1"}),{id}=await change({action:"add",server:{name:"tracker",kind:"web",url:tracker.url}});await change({action:"add",server:{name:"files",kind:"program",...programDoing("works"),variables:[{name:"FILES_ROOT",from:"computer"},{name:"FILES_TOKEN",from:"secret"}]}});
     await say("Hello.");await expect(gone(page)).toHaveCount(2);
     await expect(line(page,"tracker")).toHaveText("Went without tracker: it wants a key.");await expect(line(page,"tracker")).toHaveAttribute("data-tb-why","asks-key");await expect(line(page,"tracker")).toHaveAttribute("data-tb-tone","warning");await expect(line(page,"tracker").getByRole("img",{name:"Warning"})).toBeVisible();
@@ -32,7 +31,9 @@ test("CONNECT-REACH-01 c, CONV-NOTICE-01: a turn says in one line which server i
     const under=()=>page.locator('[data-tb="turn.item"]').evaluateAll(items=>items.map(item=>item.dataset.tbKind).slice(0,4));expect(await under()).toEqual(["userMessage","context","notice","notice"]);
     await say("Go on.");await expect(gone(page)).toHaveCount(2);await page.reload();await expect(input(page)).toBeVisible();await expect(gone(page)).toHaveCount(2);expect(await under()).toEqual(["userMessage","context","notice","notice"]);
     // With its key the thread has it, and without it again that is news.
-    await change({action:"key",id,value:"right-key-1"});await say("And now?");await expect(line(page,"tracker")).toHaveCount(1);
-    await change({action:"key",id,value:null});await say("Once more.");await expect(line(page,"tracker")).toHaveCount(2);await expect(line(page,"tracker").last()).toHaveText("Went without tracker: KEY is not set.");
+    // Only the rows in view are drawn, so each turn is looked at while it is the last one.
+    const lastTurn=()=>page.locator('[data-tb="turn.item"]').evaluateAll(items=>{const kinds=items.map(item=>[item.dataset.tbKind,item.innerText.trim()]);return kinds.slice(kinds.findLastIndex(([kind])=>kind==="userMessage")).filter(([kind])=>kind==="notice").map(([,text])=>text)});
+    await change({action:"key",id,value:"right-key-1"});await say("And now?");expect(await lastTurn()).toEqual([]);
+    await change({action:"key",id,value:null});await say("Once more.");expect(await lastTurn()).toEqual(["Went without tracker: KEY is not set."]);
   });
 });
