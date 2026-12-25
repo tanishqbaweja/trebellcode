@@ -733,10 +733,10 @@ export class TrebellStateStore {
   threadParts(threadId){const id=String(threadId||"");return this.collections?this.collections.threadParts(id):this.state.usageRecords.filter(item=>item.threadId===id).flatMap(usagePartRows)}
   /**
    * What was used from one moment until another, added up by steps of time and by what tells parts apart (usageGroups in src/usage-parts.mjs): the
-   * groups, and by the number each has what its key stands for.
+   * groups, and by the number each has what its key stands for. keys: those of an answer before, which are read again only for a number they lack.
    */
-  usageGroups({from,to,step=2**52,offset=0}){
-    if(this.collections)return {keys:this.collections.usageKeys(),groups:this.collections.usageGroups({from,to,step,offset})};
+  usageGroups({from,to,step=2**52,offset=0,keys:held=null}){
+    if(this.collections){const groups=this.collections.usageGroups({from,to,step,offset});return {keys:held&&groups.every(({key})=>held.has(key))?held:this.collections.usageKeys(),groups}}
     const keys=new Map(),groups=[],turns=new Set();
     const first=name=>!turns.has(name)&&Boolean(turns.add(name));
     for(const {at,part,turn_id:turn,thread_id:thread,...row} of this.state.usageRecords.filter(item=>item.at>=from&&item.at<to).flatMap(usagePartRows)){

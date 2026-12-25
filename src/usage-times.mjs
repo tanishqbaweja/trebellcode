@@ -8,10 +8,13 @@ export const USAGE_TIMES=Object.freeze({"24h":{hours:24},"7d":{days:7},"30d":{da
 /** How far a zone's clock is ahead of UTC at a moment, in ms. Throws for a name that is no zone's. */
 export function zoneClock(zone){
   const format=new Intl.DateTimeFormat("en-US",{timeZone:zone,hourCycle:"h23",year:"numeric",month:"numeric",day:"numeric",hour:"numeric",minute:"numeric",second:"numeric"});
-  return ms=>{
+  const ask=ms=>{
     const at=Math.floor(ms/1000)*1000,now=Object.fromEntries(format.formatToParts(at).map(({type,value})=>[type,Number(value)]));
     return Date.UTC(now.year,now.month-1,now.day,now.hour,now.minute,now.second)-at;
   };
+  // Years of days are asked for, so each day in UTC is asked about once: a clock that is as far ahead at both its ends is so all day.
+  const days=new Map(),begins=day=>days.get(day)??days.set(day,ask(day*DAY)).get(day);
+  return ms=>{const day=Math.floor(ms/DAY),ahead=begins(day);return ahead===begins(day+1)?ahead:ask(ms)};
 }
 
 /** The first moment from one to another at which a question has another answer than at the first, to the second. They have to differ. */

@@ -63,9 +63,9 @@ export async function usageSummary({state,time="30d",zone="UTC",place=null,now=D
     if(group.last>=row.lastAtMs){row.lastAtMs=group.last;row.named=group.named}
     if(of.model!==id)row.counted.add(of.model);
   };
-  let keys=new Map();
+  let keys=null;
   for(const piece of pieces(span.ahead,span.fromMs,span.toMs,{cuts:PRICE_CHANGES,most:PIECE_MS})){
-    const read=state.usageGroups({from:piece.from,to:piece.to,step:span.step,offset:piece.ahead}),known=new Map();keys=read.keys;
+    const read=state.usageGroups({from:piece.from,to:piece.to,step:span.step,offset:piece.ahead,keys}),known=new Map();keys=read.keys;
     for(const group of read.groups){
       const of=keys.get(group.key);if(!of)continue;
       const its=known.get(group.key)??known.set(group.key,info(of,piece.from)).get(group.key);if(!its.skip)add(of,its,group,span.placeOf(piece,group.step),piece.from);

@@ -117,6 +117,12 @@ test("USAGE-USED-01: a turn that runs is in the hour that runs with what it used
   const sums=await w.sums({time:"24h",running});assert.deepEqual([sums.turns,sums.tokens.newInput,sums.bars.at(-1).harnesses.native.tokens],[2,2_001_010,2_001_010]);assert.equal((await w.sums({time:"24h",running,place:"wsl-1"})).turns,0);
 });
 
+test("USAGE-USED-01 g: what tells parts apart is read once for a long time, and again where a later piece has another",async t=>{
+  const w=await home(t);for(const [day,model] of [[70,"gpt-6-luna"],[30,"gpt-6-sol"],[2,"gpt-6-luna"]])w.turn(`t${day}`,{at:NOW-day*DAY,model});const whole=w.state.usageGroups({from:0,to:NOW+1}),first=w.state.usageGroups({from:NOW-80*DAY,to:NOW-60*DAY});
+  assert.equal(w.state.usageGroups({from:NOW-10*DAY,to:NOW+1,keys:first.keys}).keys,first.keys);const few=new Map([...whole.keys].filter(([,{model}])=>model==="gpt-6-luna")),again=w.state.usageGroups({from:NOW-40*DAY,to:NOW-20*DAY,keys:few});assert.notEqual(again.keys,few);assert.equal(again.keys.get(again.groups[0].key).model,"gpt-6-sol");
+  assert.deepEqual((await w.sums({time:"90d"})).models.map(({id,turns})=>[id,turns]),[["gpt-6-sol",1],["gpt-6-luna",2]]);
+});
+
 test("USAGE-USED-01 g: a long time is added up in pieces, and the server's other work goes on between them",async t=>{
   const w=await home(t);for(let day=0;day<400;day+=5)w.turn(`t${day}`,{at:NOW-day*DAY});
   let others=0,on=true;const beat=()=>{others++;if(on)setImmediate(beat)};setImmediate(beat);const sums=await w.sums({time:"all"});on=false;
