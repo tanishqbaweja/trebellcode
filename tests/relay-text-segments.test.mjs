@@ -16,7 +16,7 @@ import { claudeResult } from "./fixtures/scripted-claude-sdk.mjs";
 import { assertMatchesGolden, recordRelayTurn } from "./fixtures/relay-golden-recorder.mjs";
 import { CLAUDE_ANSWER, OPENCODE_ANSWER, claudeTurn, openCodeTurn } from "./fixtures/relay-golden-scenarios.mjs";
 import { acpRelay, scriptedAcp, select } from "./fixtures/scripted-acp.mjs";
-import { inTimelineForm } from "./fixtures/timeline-form.mjs";
+import { inTimelineForm, withoutCost } from "./fixtures/timeline-form.mjs";
 import { EVERY_FEATURE, TIMELINE_ALONE, afterRead, catchUp, openWindow } from "./fixtures/timeline-window.mjs";
 
 const CURSOR={initialize:{protocolVersion:1,agentCapabilities:{loadSession:true}},sessionNew:{sessionId:"cursor-session",configOptions:[select("mode","mode","agent",["agent","plan","ask"]),select("model","model","default",[["default","Auto"]])]}};
@@ -762,7 +762,7 @@ for(const [name,golden,scenario,kind,answer,call,callStart] of [["a Claude Code"
     assert.deepEqual([all[end+1].method,all[end+1].params.item?.id],[callStart,call]);
     // Every other frame is the classic window's, in the same order, the reply's deltas and item left out, its steps in the timeline's form.
     assert.deepEqual(all.filter(replyFrame),[],"no reply delta or reply item");
-    assert.deepEqual(withoutItems(all.filter(frame=>!segmentFrame(frame)),isSegment),withOffsets(inTimelineForm(withoutItems(notifications.filter(frame=>!replyFrame(frame)),item=>item?.type==="agentMessage"))));
+    assert.deepEqual(withoutItems(withoutCost(all.filter(frame=>!segmentFrame(frame))),isSegment),withOffsets(inTimelineForm(withoutItems(notifications.filter(frame=>!replyFrame(frame)),item=>item?.type==="agentMessage"))));
     // Its reads give the stretches in place of the reply item.
     const turnRead=record.next.reads.find(read=>read.method==="thread/read"&&read.params.includeTurns!==false).result.thread.turns.find(turn=>turn.id===turnId);
     assert.deepEqual(turnRead.items.filter(isSegment),stretches);
