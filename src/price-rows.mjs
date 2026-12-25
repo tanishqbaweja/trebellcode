@@ -49,12 +49,15 @@ export function priceRows({used=[],own=[],countAs=[],lists=[],find="",now=Date.n
   const prices={own,countAs},sums=sumsOf(used,prices),models=new Map([...sums].map(([key,{harness,provider,id}])=>[key,{harness,provider,id}])),listed=new Map();
   const add=(harness,provider,id)=>{const model={harness,provider:harness==="native"?provider??null:null,id},key=keyOf(model);if(!models.has(key))models.set(key,model);return key};
   for(const entry of own)if(entry?.id&&(find||ownPrice(entry)))add(entry.runtime,entry.provider,entry.id);
-  for(const list of lists)for(const id of list?.models??[]){
-    const row=list.metadata?.models?.find(item=>item?.id===id);
-    // A model that stands in the list only because the person added it is among their own.
-    if(row?.custom)continue;
-    if(row?.name)listed.set(keyOf({harness:list.agentRuntime,provider:list.agentRuntime==="native"?list.provider??null:null,id}),row.name);
-    if(find)add(list.agentRuntime,list.provider,id);
+  for(const list of lists){
+    const told=new Map((list.metadata?.models??[]).map(row=>[row?.id,row]));
+    for(const id of list.models??[]){
+      const row=told.get(id);
+      // A model that stands in the list only because the person added it is among their own.
+      if(row?.custom)continue;
+      if(row?.name)listed.set(keyOf({harness:list.agentRuntime,provider:list.agentRuntime==="native"?list.provider??null:null,id}),row.name);
+      if(find)add(list.agentRuntime,list.provider,id);
+    }
   }
   if(find)for(const {provider,model} of MODEL_PRICES)add("native",provider,model);
   const words=find.toLowerCase().split(/\s+/).filter(Boolean),rows=[];

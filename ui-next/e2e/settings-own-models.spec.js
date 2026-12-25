@@ -23,25 +23,25 @@ async function app(page,run,{codex=null,...options}={}){
 
 test("PROVIDER-OWN-01 b, e and f, LEDGER-SET-46: a model added by its ID and one a provider lists that got a name show in the composer's picker at once, each once, and go again with Undo to bring them back",async({page})=>{
   await app(page,async({posts,own})=>{
-    await expect.poll(()=>picks(page)).toEqual(["GPT-6 Luna","GPT-6 Sol"]);await open(page);await expect(hook(list(page),"settings.empty")).toContainText("No models of your own yet.");
+    await expect.poll(()=>picks(page)).toEqual(["gpt-6-luna","gpt-6-sol"]);await open(page);await expect(hook(list(page),"settings.empty")).toContainText("No models of your own yet.");
     await hook(list(page),"settings.add").click();await expect(hook(form(page),"models.ownOf")).toBeFocused();await expect(hook(form(page),"models.ownOf")).toHaveText("Trebell Native, OpenAI");await expect(hook(form(page),"models.ownThinking")).toHaveCount(0);
     await field(page,"id").fill("gpt-7-preview");await expect(says(page)).toHaveText("Trebell Code cannot check this ID. The first message tells whether OpenAI takes it.");await field(page,"name").fill("Next");await page.keyboard.press("Enter");
     await expect(form(page)).toHaveCount(0);await expect(line(page,"native:openai:gpt-7-preview")).toHaveText("Nextgpt-7-previewTrebell Native, OpenAI");await expect(entry(page,"native:openai:gpt-7-preview")).toHaveAttribute("data-tb-state","added");
     // One of the list is offered as its letters are typed, and needs a name to stand here.
-    await hook(list(page),"settings.add").click();await field(page,"id").pressSequentially("luna");await expect(hook(page,"settings.suggestions").getByRole("option")).toHaveText(["GPT-6 Lunagpt-6-luna"]);await page.keyboard.press("ArrowDown");await page.keyboard.press("Enter");
+    await hook(list(page),"settings.add").click();await field(page,"id").pressSequentially("luna");await expect(hook(page,"settings.suggestions").getByRole("option")).toHaveText(["gpt-6-luna"]);await page.keyboard.press("ArrowDown");await page.keyboard.press("Enter");
     await expect(field(page,"id")).toHaveValue("gpt-6-luna");await expect(hook(page,"settings.suggestions")).toHaveCount(0);await expect(says(page)).toHaveText("OpenAI lists this model. Your name for it shows in its place.");await save(page).click();await expect(field(page,"name")).toBeFocused();expect(posts).toHaveLength(1);
     await page.keyboard.type("Luna");await hook(form(page),"models.ownPrice").click();await form(page).locator('[data-tb="models.priceField"][data-tb-field="newInput"]').fill("0,3");await save(page).click();await expect(line(page,"native:openai:gpt-6-luna")).toHaveText("Lunagpt-6-lunaTrebell Native, OpenAI$0.30 new input");await expect(entry(page,"native:openai:gpt-6-luna")).toHaveAttribute("data-tb-state","named");
-    await page.keyboard.press("Escape");expect(await picks(page)).toEqual(["Luna","GPT-6 Sol","Next"]);
+    await page.keyboard.press("Escape");expect(await picks(page)).toEqual(["Luna","gpt-6-sol","Next"]);
     // Removed, an added one goes whole, and a listed one goes from here and keeps its price.
     await open(page);await line(page,"native:openai:gpt-6-luna").click();await hook(form(page),"settings.remove").click();await expect.poll(()=>listed(page)).toEqual(["native:openai:gpt-7-preview"]);await expect(line(page,"native:openai:gpt-7-preview")).toBeFocused();
     expect((await own()).map(({id,name,inputPrice})=>[id,name,inputPrice])).toEqual([["gpt-7-preview","Next",null],["gpt-6-luna",null,.3]]);await expect(hook(page,"toast.undo")).toContainText("Model removed");await hook(page,"toast.undoButton").click();await expect(line(page,"native:openai:gpt-6-luna")).toContainText("Luna");
-    await line(page,"native:openai:gpt-7-preview").click();await hook(form(page),"settings.remove").click();await expect.poll(()=>listed(page)).toEqual(["native:openai:gpt-6-luna"]);await page.keyboard.press("Escape");expect(await picks(page)).toEqual(["Luna","GPT-6 Sol"]);
+    await line(page,"native:openai:gpt-7-preview").click();await hook(form(page),"settings.remove").click();await expect.poll(()=>listed(page)).toEqual(["native:openai:gpt-6-luna"]);await page.keyboard.press("Escape");expect(await picks(page)).toEqual(["Luna","gpt-6-sol"]);
   });
 });
 
 test("PROVIDER-OWN-01 a: a model added for Codex at Low is in Codex's open picker at once, and a message in it names its ID and that level until another level is picked",async({page})=>{
   await app(page,async({requests,own})=>{
-    await hook(page,"start.harnessPicker").click();await page.locator('[data-tb="start.harness"][data-tb-harness="codex"]').click();await expect.poll(()=>picks(page)).toContain("gpt-6-astra");
+    await hook(page,"start.harnessPicker").click();await page.locator('[data-tb="start.harness"][data-tb-harness="codex"]').click();await expect.poll(()=>picks(page)).toContain("GPT-6-ASTRA");
     await open(page);await hook(list(page),"settings.add").click();await hook(form(page),"models.ownOf").click();await option(page,"codex").click();await field(page,"id").fill("gpt-6-luna-preview");await expect(says(page)).toHaveText("Trebell Code cannot check this ID. The first message tells whether Codex takes it.");await field(page,"name").fill("Luna preview");
     await hook(form(page),"models.ownThinking").click();expect(await hook(page,"settings.option").allInnerTexts()).toEqual(["Default","Minimal","Low","Medium","High","Extra high"]);await option(page,"low").click();await hook(form(page),"models.ownSpeed").click();expect(await hook(page,"settings.option").allInnerTexts()).toEqual(["Default","Standard","Fast"]);await page.keyboard.press("Escape");await save(page).click();
     await expect(line(page,"codex::gpt-6-luna-preview")).toHaveText("Luna previewgpt-6-luna-previewCodexLow");await page.keyboard.press("Escape");

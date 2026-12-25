@@ -12,3 +12,10 @@ export function inTimelineForm(value){
   const read=Object.fromEntries(Object.entries(value).map(([key,entry])=>[key,inTimelineForm(entry)]));
   return Array.isArray(read.items)&&typeof read.status==="string"?withTurnChanges(read):read;
 }
+
+/** What a window of the new UI gets, without what a turn and its thread came to: that stands beside their usage for it alone (S3-79), and tests/thread-costs.test.mjs pins it. */
+export function withoutCost(value){
+  if(Array.isArray(value))return value.map(withoutCost);
+  if(!value||typeof value!=="object")return value;
+  return Object.fromEntries(Object.entries(value).filter(([key,entry])=>!(key==="cost"&&entry?.turn&&entry.thread)).map(([key,entry])=>[key,withoutCost(entry)]));
+}

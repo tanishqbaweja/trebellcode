@@ -123,7 +123,7 @@ function OfProgram({ place, saved, typed, onSave }: { readonly place: string; re
     <>
       <div className={styles.lines}>
         <div>
-          <label htmlFor={`${id}a`}>{t("models.texts.address")}</label>
+          <label htmlFor={`${id}a`}>{t("settings.field.address")}</label>
           <input id={`${id}a`} type="text" autoComplete="off" spellCheck={false} data-tb="models.textsAddress" placeholder={EXAMPLE} value={typed?.address ?? saved?.address ?? ""} aria-invalid={program?.state === "failed" || undefined} aria-describedby={`${id}s`}
             onChange={event => type({ address: event.currentTarget.value, model: null })} onBlur={() => { if (program?.state !== "listed") void askProgram(address); }}
             onKeyDown={event => {
