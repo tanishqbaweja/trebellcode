@@ -34,10 +34,10 @@ const pause=()=>new Promise(resolve=>setImmediate(resolve));
 export class StorageCleanupService{
   /**
    * database and threads: the thread database (thread-database.mjs) and its threads, for the rule that deletes old steps. spared(threadId): a thread
-   * that rule leaves alone, a pinned one or one whose turn runs.
+   * that rule leaves alone, a pinned one or one whose turn runs. usageGone(): usage records were deleted for their age.
    */
-  constructor({state,env=process.env,terminals=null,worktreeCleanup=null,database=null,threads=null,spared=()=>false,log=()=>{}}={}){
-    this.state=state;this.env=env;this.terminals=terminals;this.worktreeCleanup=worktreeCleanup;this.database=database;this.threads=threads;this.spared=spared;this.log=log;
+  constructor({state,env=process.env,terminals=null,worktreeCleanup=null,database=null,threads=null,spared=()=>false,usageGone=()=>{},log=()=>{}}={}){
+    this.state=state;this.env=env;this.terminals=terminals;this.worktreeCleanup=worktreeCleanup;this.database=database;this.threads=threads;this.spared=spared;this.usageGone=usageGone;this.log=log;
   }
 
   settings(){
@@ -131,7 +131,7 @@ export class StorageCleanupService{
   // What each turn used and cost, once it is older than the time it is kept for (USAGE-HISTORY-01).
   async #cleanUsage(now,signal){
     const removed=await this.state.cleanUsage?.({now,signal})??0;
-    if(removed)this.log(`deleted ${removed} old usage record${removed===1?"":"s"}`);
+    if(removed){this.log(`deleted ${removed} old usage record${removed===1?"":"s"}`);this.usageGone()}
     return {removed};
   }
 

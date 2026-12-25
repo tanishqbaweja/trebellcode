@@ -3,6 +3,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createThreadCosts } from "../src/thread-costs.mjs";
+import { TrebellStateStore } from "../src/trebell-state.mjs";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
 import { codexWorld, until } from "./fixtures/codex-world.mjs";
 import { harnessWorld } from "./fixtures/harness-world.mjs";
@@ -56,6 +57,9 @@ test("S3-79: a Codex thread's turns come to what their tokens cost at the public
   const costs=costsOf(window,threadId);near(costs.at(-1).turn.amount,1,"$5 for a million");near(costs.at(-1).thread.amount,1,"the thread");assert.deepEqual((await window.request("trebell/thread/view",{threadId})).thread.cost,costs.at(-1));
   // A price saved through Settings reaches it too.
   await w.api("/api/settings",{customModels:[{runtime:"codex",provider:null,id:"gpt-5.6-sol",inputPrice:10,outputPrice:10}]});await until(()=>costsOf(window,threadId).at(-1).thread.amount===2,"the person's price");
+  // Records that go with age go from what the thread came to at once as well.
+  const records=new TrebellStateStore(w.env);try{records.recordUsage({runtime:"codex",provider:"codex-default",model:"gpt-5.6-sol",threadId,turnId:"long-ago",at:Date.now()-100*86_400_000,usage:{totalTokens:100_000,inputTokens:100_000}})}finally{records.close()}
+  await w.api("/api/settings",{customModels:[{runtime:"codex",provider:null,id:"gpt-5.6-sol",inputPrice:20,outputPrice:10}]});await until(()=>costsOf(window,threadId).at(-1).thread.amount===6,"the older turn");await w.api("/api/settings",{usageKeepDays:90});await until(()=>costsOf(window,threadId).at(-1).thread.amount===4,"without it");
   await fetch(w.url()+"/api/usage",{method:"DELETE"});await until(()=>costsOf(window,threadId).at(-1)===null,"cleared");clean(window);
 });
 
