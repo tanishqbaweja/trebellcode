@@ -206,6 +206,8 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",startingTit
     kept.stale.clear();return kept;
   }
 
+  // What a thread is called: its name, else what it began with.
+  const titleOf=({id,thread,meta})=>text((thread??meta.threadSnapshot)?.name)||text((thread??meta.threadSnapshot)?.preview)||text(startingTitle(id));
   // A thread's record (WIRE-FEED-03). end: how the relay's thread's last turn ended, as its record shows it (shownEnds).
   function recordOf(entry,end){
     const {id,thread,meta}=entry,after=seenAfter(id);
@@ -217,7 +219,7 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",startingTit
       return {
         id,harness:text(thread.runtime)||"external",
         runtimeInstanceId:text(thread.runtimeInstanceId)||text(thread.providerMeta.runtimeInstanceId)||text(meta.runtimeInstanceId),
-        title:text(thread.name)||text(thread.preview)||text(startingTitle(id)),
+        title:titleOf(entry),
         project:!projectless&&cwd?{path:cwd,environmentId:text(thread.providerMeta.environmentId)||text(meta.environmentId)}:null,
         section:feedSection(thread.section?.name||thread.section?.id,projectless),
         snoozedUntil:meta.snoozedUntil||null,archived:thread.archived===true,
@@ -232,7 +234,7 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",startingTit
     const projectless=meta.projectless===true,cwd=text(meta.cwd)||text(snapshot.cwd);
     const sectionName=text(snapshot.section?.name)||text(snapshot.section?.id)||(text(meta.sectionName)==="Active"?null:text(meta.sectionName));
     return {
-      id,harness:"codex",runtimeInstanceId:text(meta.runtimeInstanceId),title:text(snapshot.name)||text(snapshot.preview)||text(startingTitle(id)),
+      id,harness:"codex",runtimeInstanceId:text(meta.runtimeInstanceId),title:titleOf(entry),
       project:!projectless&&cwd?{path:cwd,environmentId:text(meta.environmentId)}:null,
       section:feedSection(sectionName,projectless),snoozedUntil:meta.snoozedUntil||null,archived:Boolean(meta.archived),
       parentThreadId:text(meta.parentThreadId)||text(meta.delegation?.parentThreadId),
@@ -347,6 +349,8 @@ export function createThreadFeed({threads,state,marks,run=()=>"idle",startingTit
   }
   return {
     list,seen,touch,asked,wake,forget,
+    /** What a thread is called, an archived one or a helper's too: "" for one without a name, or null for one that is gone. */
+    title(threadId){const id=String(threadId??""),thread=threads.feedThread(id),meta=metaOf(id);return thread||catalogRuntime(meta)==="codex"?titleOf({id,thread,meta})??"":null},
     close(){closed=true;clearTimeout(timer);clearImmediate(immediate);timer=null;immediate=null;dirty.clear();reads.clear();for(const stop of stops)try{stop()}catch{}},
   };
 }

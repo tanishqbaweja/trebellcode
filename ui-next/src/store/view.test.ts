@@ -41,3 +41,11 @@ test("CONV-SCROLL-04 c: the window keeps the view of the 100 threads read last, 
   assert.deepEqual(selectChoices("th-0")(store.getState()), {});
   assert.equal(store.getState().view.order.length, VIEW_THREADS);
 });
+
+test("USAGE-TURNS-01 e: a way to one of a thread's turns is where it opens, and each way opens it anew with the folds the person left", () => {
+  const store = createTrebellStore();
+  store.getState().choose("th-1", "line-a", true);
+  store.getState().openAtTurn("th-1", "tu-3");
+  store.getState().openAtTurn("th-1", "tu-3");
+  assert.deepEqual(store.getState().view.byThread["th-1"], { choices: { "line-a": true }, place: { end: false, key: null, into: 0, turnId: "tu-3" }, ways: 2 });
+});

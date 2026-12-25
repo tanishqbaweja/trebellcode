@@ -43,3 +43,22 @@ test("SETTINGS-ERROR-01: a read asked for while one is on its way goes once more
   await first;
   assert.deepEqual([asked.length, now().answer, now().reading], [2, "after", false]);
 });
+
+test("USAGE-WINDOW-01 d: a read that asks for another thing gives up the one on its way, whose answer never lands, and a question that stays keeps every answer", async () => {
+  const { reads, asked, now } = played();
+  void reads.anew();
+  await asked[0]!.answer("30 days");
+  void reads.anew();
+  const last = reads.anew();
+  await asked[1]!.answer("90 days");
+  assert.deepEqual([asked.length, now().answer, now().reading], [3, "30 days", true], "the first of two answers is of a question given up");
+  await asked[2]!.answer("7 days");
+  await last;
+  assert.deepEqual([now().answer, now().reading, now().failed], ["7 days", false, null]);
+  void reads.anew();
+  const gone = reads.anew();
+  await asked[3]!.fail("aborted");
+  await asked[4]!.answer("1 year");
+  await gone;
+  assert.deepEqual([now().answer, now().failed], ["1 year", null], "giving up is no failure");
+});

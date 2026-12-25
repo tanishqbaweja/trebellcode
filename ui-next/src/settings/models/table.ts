@@ -38,4 +38,8 @@ export const MODELS: readonly Setting[] = [
   },
   { id: "models.own", name: "models.own", about: "models.own.about", place: "first", control: { kind: "own", wide: true }, words: "add a model custom ID nickname rename effort" },
   { id: "models.prices", name: "models.prices", about: "models.prices.about", place: "first", control: { kind: "own", wide: true }, words: "cost price dollars tokens billing expensive" },
+  {
+    id: "models.countAs", name: "models.countAs", about: "models.countAs.about", place: "more", control: { kind: "own", wide: true },
+    changed: settings => Array.isArray(settings["modelsCountAs"]) && settings["modelsCountAs"].length > 0, words: "preview alias same model merge leave out exclude total usage",
+  },
 ];

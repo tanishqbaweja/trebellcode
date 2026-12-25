@@ -64,7 +64,9 @@ const keyOf = (row: ConversationRow): string => row.key;
 const kindOf = (row: ConversationRow): string => row.kind;
 
 export function Conversation(props: ConversationProps) {
-  return <ThreadConversation key={props.threadId} {...props} />;
+  // A way to one of the thread's turns opens its conversation anew, also where it shows already.
+  const ways = useTrebellStore(props.store, state => state.view.byThread[props.threadId]?.ways ?? 0);
+  return <ThreadConversation key={`${props.threadId} ${String(ways)}`} {...props} />;
 }
 
 /** What the new-content button counts against: the thread's items and rows when the view stopped following, and the rows it counted. */
@@ -113,8 +115,9 @@ function ThreadConversation({ store, threadId, handle, breaks = null, onDraw = c
   // is in, the list opens again at the place, unless the person moved the view or sent meanwhile. Shown, it is the thread read last.
   const [kept] = useState<KeptPlace>(() => store.getState().view.byThread[threadId]?.place ?? AT_END);
   const opening = useRef<Opening | null>(null);
-  // At the person's last message, where they chose that: also a thread they left elsewhere. The choice counts as the thread opens.
-  const [atMessage] = useState(() => openAtOf(settingsValues.store.getState().shown ?? {}) === "lastMessage");
+  // At the person's last message, where they chose that: also a thread they left elsewhere, but for a way to one of its turns. The choice counts as
+  // the thread opens.
+  const [atMessage] = useState(() => (kept.end || kept.key !== null) && openAtOf(settingsValues.store.getState().shown ?? {}) === "lastMessage");
   if (rows.length > 0 && (opening.current === null || opening.current.seek)) {
     const found = atMessage ? lastMessagePlace(rows) : openingPlace(kept, rows, history, onReadEarlier !== null);
     const held = opening.current;

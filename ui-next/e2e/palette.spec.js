@@ -246,8 +246,8 @@ test("PALETTE-RUN-01: rename uses the header, Settings and Usage return focus, B
     await input(page).evaluate(el => el.setSelectionRange(3, 3));
     await open(page);
     await item(page, name).click();
-    await expect(hook(page, name === "settings" ? "modal.settings" : "dialog.classicSettings")).toHaveCount(1);
-    await expect(hook(page, name === "settings" ? "settings.search" : "dialog.cancel")).toBeFocused();
+    await expect(hook(page, `modal.${name}`)).toHaveCount(1);
+    await expect(name === "settings" ? hook(page, "settings.search") : hook(page, "modal.usage").getByRole("heading", { level: 2 })).toBeFocused();
     await page.keyboard.press("Control+k");
     await expect(hook(page, "palette")).toHaveCount(0);
     await page.keyboard.press("Escape");

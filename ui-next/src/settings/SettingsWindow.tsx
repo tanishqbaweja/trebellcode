@@ -1,12 +1,12 @@
-import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
+import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal, flushSync } from "react-dom";
 import { CaretLeftIcon } from "@phosphor-icons/react/dist/csr/CaretLeft";
 import { XIcon } from "@phosphor-icons/react/dist/csr/X";
 import { useStore } from "zustand";
 import { backToClassic } from "../app/desktop-ui";
 import { lazyPart } from "../app/lazy-part";
-import { showModalAtCaret } from "../keys/focus";
 import { ignorePressRest, pressOnce } from "../press/press-once";
+import { useModal } from "../shell/modal";
 import { NARROW_NARROW } from "../shell/sizes";
 import { useWindowWidth } from "../sidebar/layout";
 import { t } from "../strings/strings";
@@ -34,7 +34,6 @@ export function SettingsWindow() {
 }
 
 function Frame({ open, leaving }: { readonly open: OpenSettings; readonly leaving: boolean }) {
-  const dialog = useRef<HTMLDialogElement>(null);
   const field = useRef<HTMLInputElement>(null);
   const rail = useRef<HTMLDivElement>(null);
   const [query, setQuery] = useState("");
@@ -53,13 +52,14 @@ function Frame({ open, leaving }: { readonly open: OpenSettings; readonly leavin
   const aside = open.aside !== undefined;
   const showsRail = !aside && (!narrow || showing === null);
   const searching = query.trim().length >= 2;
-  const aimed = useRef(open.go !== null);
-  useLayoutEffect(() => {
-    const close = showModalAtCaret(dialog.current!);
-    if (!aimed.current) field.current?.focus({ preventScroll: true });
-    setShown(true);
-    return close;
-  }, []);
+  const { dialog, leaves } = useModal({
+    focus: () => {
+      if (open.go === null) field.current?.focus({ preventScroll: true });
+      setShown(true);
+    },
+    escape: () => escape(),
+    close: () => { if (!aside) closeSettings(); },
+  });
   // The keyboard goes from a section in a narrow window back to its place in the rail.
   const back = useRef<string | null>(null);
   useLayoutEffect(() => {
@@ -133,13 +133,9 @@ function Frame({ open, leaving }: { readonly open: OpenSettings; readonly leavin
     if (rest.current !== null) clearTimeout(rest.current);
     if (!narrow) rest.current = setTimeout(() => showSection(next.dataset["tbSection"]!), REST_MS);
   };
-  // A press that began inside the window and ended outside it is a selection, not a wish to close.
-  const outside = useRef(false);
   return (
     <dialog ref={dialog} className={aside ? `${styles.window} ${styles.beside}` : styles.window} data-tb="modal.settings" data-tb-layer="dialog" data-tb-state={aside ? "aside" : state} aria-label={t("sidebar.settings")}
-      onKeyDown={keys} onCancel={event => { event.preventDefault(); if (event.target === event.currentTarget) escape(); }}
-      onPointerDown={(event: PointerEvent) => { outside.current = event.target === event.currentTarget; }}
-      onClick={event => { if (outside.current && event.target === event.currentTarget && !aside) pressOnce(() => closeSettings())(event); }}>
+      onKeyDown={keys} {...leaves}>
       <div className={styles.frame}>
         <div ref={rail} className={styles.rail} hidden={!showsRail}>
           <div className={styles.search}>

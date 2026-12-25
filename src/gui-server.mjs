@@ -40,6 +40,11 @@ import { withNormalizedModelCapabilities } from "./model-capabilities.mjs";
 import { withCustomModels } from "./custom-model-catalog.mjs";
 import { withOwnModel } from "./own-models.mjs";
 import { listPrices, priceRows, USED_DAYS } from "./price-rows.mjs";
+import { countableModels, withCountAs } from "./models-count-as.mjs";
+import { modelNames } from "./model-names.mjs";
+import { usageSummary } from "./usage-sums.mjs";
+import { USAGE_TIMES } from "./usage-times.mjs";
+import { usageTurns } from "./usage-turns.mjs";
 import { AgentRuntimeManager, normalizeAgentRuntime } from "./agent-runtime-manager.mjs";
 import { ANTIGRAVITY_API_KEY_METHOD, prepareAntigravityHome, signInAntigravityProfile } from "./antigravity-auth.mjs";
 import { codexSkillIn, createHarnessSkills } from "./harness-skills.mjs";
@@ -2770,6 +2775,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           const changedModels=req.headers["x-trebell-model-picks"];
           if(changedModels!==undefined)return json(res,200,state.updateModelPicks(patch,JSON.parse(decodeURIComponent(changedModels))));
           if(Object.prototype.hasOwnProperty.call(patch,"remoteAccessToken"))delete patch.remoteAccessToken;
+          // One entry of it changes at a time, on a route of its own (S3-66).
+          delete patch.modelsCountAs;
           if(Object.prototype.hasOwnProperty.call(patch,"remoteAccessEnabled"))delete patch.remoteAccessEnabled;
           if(Object.prototype.hasOwnProperty.call(patch,"remoteAccessPort"))delete patch.remoteAccessPort;
           refuseWrongScoped(patch);
@@ -2789,7 +2796,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             delete patch.agentRuntime;delete patch.agentRuntimeInstanceId;
           }
           const next=state.updateSettings(patch);
-          if("customModels" in patch){agentRelay?.costsChanged?.();ownModelsChanged()}
+          if("customModels" in patch){costsMoved();ownModelsChanged()}
           // Records that are too old by the time just set go now, as a job every window sees (USAGE-HISTORY-01).
           if("usageKeepDays" in patch&&state.usageOlderThan(next.usageKeepDays)>0)startStorageJob("clean",{jobs,cleanup:storageCleanup,database:threadDatabase});
           if("harnessesOff" in patch||"agentRuntimeInstances" in patch)agentRuntimes.harnessesChanged();
@@ -3191,12 +3198,29 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     // How many records a time of so many days would delete, for the question before it is set.
     if(url.pathname==="/api/usage/keep"&&req.method==="GET")return json(res,200,{records:state.usageOlderThan(url.searchParams.get("days"))});
     // What models cost (PROVIDER-PRICE-01): those that ran lately with those the person set a price for, or the ones ?find= names.
-    if(url.pathname==="/api/model-prices"&&req.method==="GET")return json(res,200,priceRows({used:state.usedModels(Date.now()-USED_DAYS*86_400_000),...state.turnPrices(),lists:knownLists(),find:(url.searchParams.get("find")||"").trim().slice(0,200)}));
+    if(url.pathname==="/api/model-prices"&&req.method==="GET")return json(res,200,priceRows({used:state.usageGroups({from:Date.now()-USED_DAYS*86_400_000,to:Date.now()+1,step:86_400_000}),...state.turnPrices(),lists:knownLists(),find:(url.searchParams.get("find")||"").trim().slice(0,200)}));
     if(url.pathname==="/api/own-models"&&req.method==="POST"){
       try{
         const {customModels}=state.updateSettings(withOwnModel(state.settings(),await readJsonBody(req,64*1024),{listed:modelListed}));
-        agentRelay?.costsChanged?.();ownModelsChanged();return json(res,200,{customModels});
+        costsMoved();ownModelsChanged();return json(res,200,{customModels});
       }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(error?.code?{code:error.code}:{}),...(error?.field?{field:error.field}:{})})}
+    }
+    if(url.pathname==="/api/models-count-as"&&req.method==="GET"){
+      const {own,countAs}=state.turnPrices(),lists=knownLists();
+      return json(res,200,{modelsCountAs:countAs,models:countableModels({used:state.usedModels(),own,lists,countAs,nameOf:modelNames({own,lists})})});
+    }
+    if(url.pathname==="/api/models-count-as"&&req.method==="POST"){
+      try{
+        const nameOf=modelNames({own:state.turnPrices().own,lists:knownLists()}),{modelsCountAs}=state.updateSettings(withCountAs(state.settings(),await readJsonBody(req,64*1024),{nameOf}));
+        costsMoved();return json(res,200,{modelsCountAs});
+      }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(error?.code?{code:error.code}:{}),...(error?.field?{field:error.field}:{})})}
+    }
+    // What the turns of a time and a place used and cost (USAGE-USED-01), and the latest of them (USAGE-TURNS-01).
+    if((url.pathname==="/api/usage/summary"||url.pathname==="/api/usage/turns")&&req.method==="GET"){
+      const time=url.searchParams.get("time")||"30d",asked={state,time,zone:url.searchParams.get("zone")||"UTC",place:url.searchParams.get("place")||null,running:agentRelay?.runningUse?.()??[],lists:knownLists()};
+      if(!Object.hasOwn(USAGE_TIMES,time))return json(res,400,{error:`Usage takes ${Object.keys(USAGE_TIMES).join(", ")}.`});
+      try{return json(res,200,url.pathname.endsWith("/turns")?await usageTurns({...asked,titleOf:id=>agentRelay?.threadTitle?.(id)??null}):await usageSummary({...asked,places:id=>state.environmentName(id)}))}
+      catch(error){return json(res,error instanceof RangeError?400:500,{error:error instanceof RangeError?"This server does not know that time zone.":error.message})}
     }
     if(url.pathname==="/api/traces"&&req.method==="GET"){
       return json(res,200,{items:eventJournal.list({
@@ -4699,6 +4723,17 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     },
   });
   // Each window that asked for harnesses is told of one as what is known of it changes (WIRE-HARNESS-01).
+  // What Usage shows is another now: each window with it open reads it again. A turn's record can change with each of its requests, so this is told once
+  // in two seconds at most, the last change too (WIRE-USAGE-02).
+  let usageTold=null,usageAgain=false;
+  const tellUsage=()=>{
+    if(usageTold){usageAgain=true;return}
+    agentRelay?.tell("usage","trebell/usage/changed",{records:true});
+    usageTold=setTimeout(()=>{usageTold=null;if(usageAgain){usageAgain=false;tellUsage()}},2000);usageTold.unref?.();
+  };
+  state.onUsageChange=tellUsage;
+  // A price was saved, or what a model counts as: what turns came to is another now, everywhere it is told.
+  function costsMoved(){agentRelay?.costsChanged?.();tellUsage()}
   if(agentRelay)agentRuntimes.watchHarnesses(change=>agentRelay.tell("harnesses","trebell/harness/changed",change));
 
   // The page, Playwright's request context and Node's keep-alive agent send their next request on a connection they keep open. Node

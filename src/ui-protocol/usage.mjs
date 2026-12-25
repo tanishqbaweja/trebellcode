@@ -33,6 +33,40 @@ export const ownModelsResult=z.object({customModels:z.array(z.object({
   id:name,name:z.string().nullable(),runtime:name,provider:name.nullable(),effort:name.nullable(),serviceTier:name.nullable(),
   inputPrice:dollars,outputPrice:dollars,cacheReadPrice:dollars,cacheWritePrice:dollars,added:z.boolean().optional(),
 }))});
+
+const spent=z.object({newInput:count,storing:count,stored:count,output:count,whole:count}),ofModel=z.object({harness:name,provider:name.nullable(),id:name.nullable(),name:name.nullable()});
+/** GET /api/usage/summary (USAGE-USED-01, S3-74). An amount is null where nobody can know it. */
+export const usageSummaryResult=z.object({
+  time:z.enum(["24h","7d","30d","90d","1y","all"]),fromMs:z.number(),toMs:z.number(),by:z.enum(["hour","day"]),turns:count,chatsOutside:count,
+  tokens:spent.extend({thinking:count}),cost:z.object({amount:dollars,about:z.boolean(),onPlans:z.number().nonnegative(),onPlansAbout:z.boolean()}),
+  /** What stored input saved. It is under nought while storing it has cost more. */
+  saved:z.object({amount:z.number().nullable(),unknown:z.array(ofModel)}),
+  records:z.object({count,firstAtMs:z.number().nullable(),keepDays:count.nullable()}),
+  noPrice:z.object({turns:count,models:z.array(ofModel)}),oneNumber:z.object({turns:count,harnesses:z.array(name)}),noThinking:z.array(name),
+  places:z.array(z.object({id:name,name:name.nullable()})),
+  /** The day the public prices were read. */
+  pricesAsOf:z.string().regex(/^\d{4}-\d\d-\d\d$/),
+  bars:z.array(z.object({startMs:z.number(),harnesses:z.record(z.string(),z.object({tokens:count,cost:dollars,about:z.boolean(),noPrice:count}))})),
+  models:z.array(ofModel.extend({
+    turns:count,noCost:count,onPlan:count,lastAtMs:z.number(),tokens:spent,
+    /** tokens: those of the turns whose cost is known. */
+    cost:z.object({amount:dollars,about:z.boolean(),tokens:count,kinds:z.object({newInput:z.number(),storing:z.number(),stored:z.number(),output:z.number()}).nullable()}),
+    price:four.extend({by:z.enum(["harness","yours","public"]),maker:name.nullable()}).nullable(),countedIn:z.array(name.nullable()),
+  })),
+});
+/** GET /api/usage/turns (USAGE-TURNS-01, S3-75): the newest 100, and how many there are. counts: whether a model counts as itself, as another (as) or not at all. */
+export const usageTurnsResult=z.object({all:count,turns:z.array(z.object({
+  id:name,kind:z.enum(["turn","compaction","text"]),threadId:name.nullable(),turnId:name.nullable(),title:z.string().nullable(),atMs:z.number(),place:name,harness:name,profile:name.nullable(),
+  tokens:count,cost:z.object({amount:dollars,about:z.boolean()}),
+  models:z.array(z.object({id:name.nullable(),name:name.nullable(),provider:name.nullable(),tokens:spent,cost:z.object({amount:dollars,about:z.boolean()}),counts:z.enum(["itself","as","not"]),as:name.nullable()})).min(1),
+}))});
+const countAs=z.array(z.object({harness:name,provider:name.nullable(),model:name,as:name.nullable()}));
+/** POST /api/models-count-as (PROVIDER-SAME-01, S3-66). */
+export const modelsCountAsResult=z.object({modelsCountAs:countAs});
+/** GET /api/models-count-as: the same with the models it can be about. mine: whether one was used, or added by the person. */
+export const countableModelsResult=z.object({modelsCountAs:countAs,models:z.array(ofModel.extend({id:name,name,mine:z.boolean()}))});
+/** trebell/usage/changed (WIRE-USAGE-02), as far as it is built: records were kept or went, or what they come to is another now. */
+export const usageChanged=z.object({records:z.literal(true)});
 /** POST /api/short-texts: a program's models, how a try went, or why neither could be (PROVIDER-TEXTS-01). */
 const textCode=z.enum(["no-key","refused","not-answering","no-model","no-models","empty","not-here","cannot-write"]);
 export const shortTextsResult=z.union([

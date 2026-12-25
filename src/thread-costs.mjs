@@ -55,6 +55,8 @@ export function createThreadCosts({parts,version,prices,tell}){
     of(threadId){const id=String(threadId),cost=costOf(id);told.delete(id);told.set(id,JSON.stringify(cost));forget(told,KEPT);return cost},
     /** What a turn that runs used so far, as its record will hold it. */
     runs(threadId,turnId,record){running.set(String(threadId),{turnId:String(turnId),record})},
+    /** What the turns that run used so far, as records of theirs. counts: false on one that has a record already, of what it used before a restart. */
+    running:()=>[...running].map(([threadId,{turnId,record}])=>({...record,id:`${threadId}:${turnId}:running`,threadId,turnId,counts:!turnsOf(threadId).has(turnId)})),
     /** The turn ended, and its record stands. The windows are told where that changed what they know. */
     ended(threadId,turnId){const id=String(threadId);if(running.get(id)?.turnId===String(turnId))running.delete(id);say(id)},
     /** A price was saved, or records were cleared: what the windows were told of a thread can be another now. */

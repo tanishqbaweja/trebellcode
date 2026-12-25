@@ -10,6 +10,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
 
 - 2026-12-25 (M4-spec): What the second half of step 4 sends, all of it for windows that take the new features alone. New: WIRE-WORK-01, WIRE-GOAL-01 and WIRE-CHECKS-01, a thread's work, its goal and its checks, with the feature `work`; WIRE-TIMETABLE-01 (`timetable`); WIRE-TERMINAL-01, the socket of one terminal, and WIRE-TERMINAL-02 (`terminals`); WIRE-LIST-01, acts on threads and sections; WIRE-PROJECTS-01 (`projects`); WIRE-ROOM-01, a computer that runs low (`room`); WIRE-THREAD-01, a fork, a fresh start and what is to happen after a usage limit; WIRE-AGENT-01, an agent started anew and a fresh session behind the same thread. Their examples stand as lists until their schemas are there. WIRE-SOCKET-01: which sockets a window opens beside the agent's. WIRE-SHAPE-01: where a thread came from, its fresh starts, what it waits for, a suggestion, a snooze that ended early, what ended with a restart; which harness ran a turn and what began it, why a restart or a harness ended it. WIRE-SHAPE-02: who wrote a message, what a thing that went along says of itself, the whole of a long output, the hits of a search, a page an agent shows, a call about another thread or a helper. WIRE-PHASE-01: a harness without a word, a change of network, a fresh session made ready. WIRE-LIMIT-01: a broken connection of Codex's is waited for. WIRE-USAGE-01: `quiet` and `compactsAt`. WIRE-SUBMIT-01, WIRE-SUBMIT-02 and WIRE-SUBMIT-04: goals, comparisons, a hand-over, a send in the background, recipes, terminals of the start screen, places, names and keys in the words, threads in a WSL system or on a linked computer in every harness, a message that brings a thread back, and the refusals of all these. WIRE-FOLDER-01: a folder of several repositories. WIRE-PULL-01: how many pull requests wait for the person's review. WIRE-CODEX-04: a message to a thread that was archived here. WIRE-REQUEST-01: a page to open, a card for a secret, a list of changes, a question that outlived a restart; calls of the app's tools go to the desktop app itself. WIRE-FEED-01 to WIRE-FEED-04: the person's own sections, the further fields of a record, a mark the person put there. WIRE-HISTORY-01: pages of folded turns, `trebell/turn/read`, and a page around a turn. WIRE-COEXIST-01, WIRE-COEXIST-02 and WIRE-COEXIST-04: new keys, and what goes on by itself. Reason: 02-sidebar, 03-conversation, 04-composer, 05-requests, 07-terminal, 08-palette-and-find, 12-desktop, 13-keyboard-and-focus, 16-performance (PERF-P8), 22-work, 23-recovery, 24-projects.
 - 2026-12-25 (M4-spec): What the first half of step 4 sends, all of it for windows that take the new features alone. New items: WIRE-FOLDER-01, WIRE-PULL-01 and WIRE-BACK-01, with the features `folders`, `pulls` and `threadFacts` in WIRE-HELLO-01; their examples stand as lists until their schemas are there. WIRE-SHAPE-02: a step of Trebell's browser says which page and which part it was about. WIRE-JOB-01: a job has the last line its program wrote. WIRE-SUBMIT-01, WIRE-SUBMIT-02 and WIRE-SUBMIT-04: a new worktree, its set-up, a wait for a Git action, and why each was refused. WIRE-FEED-03: `folder` and `issues`. WIRE-COEXIST-01: `trebell-next:panel` holds each thread's panel, `trebell-next:pages` a project's earlier pages, and `trebell-next:typed` is a database of words not saved or sent. WIRE-COEXIST-02: the further keys. Reason: 06-right-panel, 20-git, 21-browser.
+- 2026-12-25 (S3-10): WIRE-USAGE-02: the feature `usage` is there with `{"records":true}`, for the sums and the latest turns. Its other members come with S3-70 and S3-78.
 - 2026-12-25 (S2-land): WIRE-SUBMIT-01: a message to a thread that names no model goes to the thread's own.
 - 2026-12-25 (S3-7): WIRE-USAGE-01: `cost` is built, on the frame and on the thread an answer opens, for windows with `phases` alone. A frame of its own says it where it changes with no word on the tokens, `trebell/thread/cost`: as a turn's record stands (Grok Build gives its tokens with its answer, and no usage frame), a price is saved, or records are cleared.
 - 2026-12-25 (S3-9): WIRE-HARNESS-01: a status names the slow action of its program (`work`) and Trebell Code's own copy of it (`copy`). WIRE-JOB-01: a job that one press started with others names its place among them (`batch`).
@@ -140,7 +141,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   | `harnesses` | `trebell/harness/changed`, `trebell/codex/said` (M3) | WIRE-HARNESS-01 | S3-20, S3-34 |
   | `addedHarnesses` | The harnesses the person added: their definitions, profiles and threads, and sends to them (M3) | HARNESS-ADD-01 | S3-35 |
   | `connections` | `trebell/connection/changed` (M3) | WIRE-CONNECT-01 | S3-42 |
-  | `usage` | `trebell/usage/changed` (M3) | WIRE-USAGE-02 | S3-70, S3-78 |
+  | `usage` | `trebell/usage/changed` (M3) | WIRE-USAGE-02 | S3-74, S3-70, S3-78 |
   | `folders` | `trebell/folder/watch`, `trebell/folder/changed` (M4) | WIRE-FOLDER-01 | S4-2 |
   | `pulls` | `trebell/pull/watch`, `trebell/pull/changed` (M4) | WIRE-PULL-01 | S4-37 |
   | `threadFacts` | The further fields of a thread's record (M4): `folder`, `issues`, `goal`, `helpers`, `background`, `checks`, `waits`, `from`, `own`, `place`, `runSinceMs`, `wokeAtMs`, `private`, `stays`, `moves`, `createdAtMs` and `archivedAtMs`, those M4 adds to `section`, `unseen`, `attention` and `pullRequests`, and what an opened thread has more (WIRE-SHAPE-01); the person's own sections with the list; `trebell/threads/do` and `trebell/sections/do`; `trebell/thread/facts`, `trebell/thread/suggestion` and `trebell/request/page` | WIRE-FEED-03, WIRE-LIST-01, COMPOSER-SUGGEST-01, REQUEST-APP-01 | S4-5, S4-44, S4-47, S4-60, S4-103, S4-104, S4-110 |
@@ -921,10 +922,15 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - After `{"records":true}` a window reads the sums and the latest turns again while Usage is open, and nothing else. After a reconnect it reads what it shows once.
   - No key, no sign-in and no text of a thread is in any of it.
   - A window that did not take `usage` gets none of this.
-- **Example** (a list for now: with its schemas, S3-70, it moves into a block, which the wire test then checks):
+- **Example:**
+
+  ```
+  ← {"method":"trebell/usage/changed","params":{"records":true}}
+  ```
+
+  The others are a list for now: with their schemas, S3-70, they move into the block, which the wire test checks.
   - `← {"method":"trebell/usage/changed","params":{"account":{"id":"codex-work","harness":"codex","profiles":["codex-work"],"account":{"by":"sign-in","label":"ChatGPT Plus","address":"sam@example.com","organization":null},"maker":"OpenAI","page":"https://chatgpt.com/codex/settings/usage","state":"read","from":"harness","readAtMs":1766550000000,"reading":false,"failure":null,"limits":[{"id":"codex:primary","windowMins":300,"month":false,"money":false,"name":null,"model":null,"usedPercent":65,"amount":null,"startsAtMs":1766543700000,"resetsAtMs":1766561700000,"then":null}],"gateway":null,"stop":null,"credits":{"kind":"none"},"resets":null}}}`
   - `← {"method":"trebell/usage/changed","params":{"gone":"claude-work"}}`
-  - `← {"method":"trebell/usage/changed","params":{"records":true}}`
   - `← {"method":"trebell/usage/changed","params":{"budget":{"amount":50,"currency":"USD","used":40.1,"about":true,"noPrice":0,"startsAtMs":1764527400000,"resetsAtMs":1767205800000,"at":80}}}`
 
 - **Checks:**
@@ -932,7 +938,7 @@ In the examples, `→` marks a message from the window to the server and `←` o
   - b. Given five turns that end within a second, then a window gets at most two `{"records":true}`.
   - c. Given an account pushed while a read sent before it is on its way, when that read lands with an older `readAtMs`, then the pushed one stays shown.
   - d. Given a classic window, then it gets no frame of this method.
-- **Test hooks:** schema to come with S3-70: `usageChanged`.
+- **Test hooks:** schema `usageChanged`, so far of `records`; the others to come with S3-70.
 - **Sources:** USAGE-LEFT-01; USAGE-WINDOW-01; USAGE-BUDGET-01; WIRE-HELLO-01; `src/window-hello.mjs:17-42`.
 
 ### WIRE-JOB-01 `trebell/job/changed`

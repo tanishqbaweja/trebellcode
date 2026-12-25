@@ -15,6 +15,8 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 **Changelog.**
 
 - 2026-12-25 (M4-spec): USAGE-LEFT-01: accounts signed in inside a WSL system or on a linked computer stand here under their place's name. USAGE-WINDOW-01 and USAGE-USED-01: a key opens Usage, and one switches between cost and tokens. Reason: 24-projects (PROJECT-ENV-01), 13-keyboard-and-focus (KEYS-TABLE-02).
+- 2026-12-25 (S3-10): The window is there, but for What is left (USAGE-LEFT-01), whose part leads to the classic UI meanwhile. USAGE-WINDOW-01: `/usage` opens it too. The way to one spot puts the keyboard on that part's heading. USAGE-CHART-01: a week in the tooltip and in the table reads from its first day to its last, and the drawing is in whole pixels, so what is left over of the width stays free at the left. USAGE-TURNS-01: "Open the thread" puts the turn's message under the lane's top, as a message just sent stands. USAGE-HISTORY-01: a price, a time and a clearing give up the read on its way, so that no older answer lands after them.
+- 2026-12-25 (S3-10): USAGE-USED-01, USAGE-TURNS-01: the sums and the latest turns are there (S3-74, S3-75). What parts are told apart by, and what a price hangs on, stands once in a table of its own (`state_usage_keys`), and a part names it by a number: adding up by the words took over four seconds for 200,000 turns, by the number it takes under half of one. Days and hours are cut by the zone's own clock as they are added up, so nothing is kept by the quarter of an hour. In the latest turns each model's cost says whether it is about.
 - 2026-12-25 (S3-7): USAGE-HISTORY-01: how records are kept is built (S3-73). Deleting what is too old is a job (SETTINGS-JOB-01), the one that Clean up now starts, which the server starts by itself as a shorter time is saved; it goes some at a time, so that turns write in between. What a goal still counts is kept apart from the records, in `state_usage_goals`. An older Trebell Code can work on the same database: it keeps its 5,000 there, and the parts keep the rest in the sums.
 - 2026-12-25 (S3-7): USAGE-COUNT-01: every harness's record is built. An OpenCode turn is its steps together, its subagents' too, each under the model it ran on: OpenCode's answer has the last step alone, and OpenCode 2 tells what the whole session took so far, which counted every earlier turn again. A turn that a forced Stop or the retry watch ended counts too, and so does what a turn used before a restart cut it, beside what it uses as it goes on. A compaction the person asked for counts for Claude Code and OpenCode as it does for Trebell Native. A turn that failed before its first answer used nothing, and costs nothing.
 - 2026-12-25 (S3-7): USAGE-COUNT-01: a reopened Claude Code conversation counts right whichever way Claude Code counts it (S3-76). The totals are a note of the server's own beside the thread, not a part of it. They are let go when the conversation went on outside Trebell Code, as nobody can tell how much of them that is, and the next turn then counts its own requests alone, like the first of a chat that was brought in.
@@ -86,7 +88,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
 
   | From | Goes to |
   |---|---|
-  | The sidebar's Usage; the palette's Usage; from M4 a key of the person's for `usage` (KEYS-TABLE-02), which closes it too | the top, with the keyboard on the window's name, so that Page Down scrolls and the first Tab is Refresh |
+| The sidebar's Usage; the palette's Usage; `/usage` in the composer; from M4 a key of the person's for `usage` (KEYS-TABLE-02), which closes it too | the top, with the keyboard on the window's name, so that Page Down scrolls and the first Tab is Refresh |
   | "Usage" at a limit line (CONV-LIMIT-01) | that account's card |
   | The notice about the budget (USAGE-BUDGET-01) | the budget |
   | A setting of this window picked in Settings' search, with Enter or a click | that setting |
@@ -111,6 +113,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - e. Given a server that answers "the usage file is read-only", then the part reads "Could not read what you used." and that reason, once.
   - f. Given Usage open and nothing running, then for 10 s no request goes out; given a turn that ends behind it, then the figures and the latest turns follow within 3 s, with no press.
   - g. Given "Usage" pressed at a Claude Code turn's limit line, then Usage opens with Claude Code's card in view and marked; after Escape the keyboard is on that button again.
+- **Until USAGE-LEFT-01 is built:** the first part says "What is left of your plans is still in the classic UI in this version." with "Open the classic UI" (`data-tb="usage.classic"`), and there are two reads.
 - **Test hooks:** `data-tb="modal.usage"` with `data-tb-layer="dialog"` and `data-tb-state="opening|failed|open"`; `data-tb="usage.part"` with `data-tb-part="left|used|turns|records"` and `data-tb-state="unread|reading|read|refreshing|failed"`; inside a part `settings.reading`, `settings.readFailed`, `settings.retry`; `settings.refresh`, `settings.readAt`; `modal.close`; `data-tb-marked`.
 - **Sources:** `ui/src/components/UsagePage.jsx:41-61`, `:98-133`, `:249-252`; `src/gui-server.mjs:2731-2739`, `:2914-2921`; LAYOUT-MODAL-01; SIDEBAR-FOOTER-01; PALETTE-RUN-01; LEDGER-USAGE-13, LEDGER-USAGE-16, LEDGER-USAGE-18, LEDGER-USAGE-21.
 
@@ -462,16 +465,16 @@ They stand here, and the search of Settings finds them and opens Usage at them (
      "records":{"count":4211,"firstAtMs":1741717800000,"keepDays":null},
      "noPrice":{"turns":12,"models":[{"harness":"native","provider":"hcnsec","id":"glm-5.3","name":"glm-5.3"}]},
      "oneNumber":{"turns":0,"harnesses":[]},"noThinking":["claude"],
-     "places":[{"id":"local","name":null},{"id":"wsl-ubuntu","name":"Ubuntu"}],
+     "places":[{"id":"local","name":null},{"id":"wsl-ubuntu","name":"Ubuntu"}],"pricesAsOf":"2025-12-25",
      "bars":[{"startMs":1764009000000,"harnesses":{"codex":{"tokens":1800000,"cost":0.62,"about":true,"noPrice":0}}},{"startMs":1764095400000,"harnesses":{}}],
      "models":[{"harness":"codex","provider":null,"id":"gpt-6-luna","name":"GPT-6 Luna","turns":140,"noCost":0,"onPlan":140,"lastAtMs":1766549000000,
-        "tokens":{"newInput":800000,"storing":0,"stored":17000000,"output":600000,"whole":0},"cost":{"amount":1.825,"about":true,"kinds":{"newInput":0.2,"storing":0,"stored":0.425,"output":1.2}},
-        "price":{"by":"public","newInput":0.25,"storing":null,"stored":0.025,"output":2},"countedIn":["gpt-6-luna-preview"]}]}
+        "tokens":{"newInput":800000,"storing":0,"stored":17000000,"output":600000,"whole":0},"cost":{"amount":1.825,"about":true,"tokens":18400000,"kinds":{"newInput":0.2,"storing":0,"stored":0.425,"output":1.2}},
+        "price":{"by":"public","maker":"openai","newInput":0.25,"storing":null,"stored":0.025,"output":2},"countedIn":["gpt-6-luna-preview"]}]}
   ```
 
-  `newInput` leaves out what was stored for later, `storing`; the figure New input is both together. `whole` are the tokens of turns that came with one number (USAGE-COUNT-01). `onPlans` is what plans cover of the cost, and `onPlansAbout` whether any of that was worked out. `saved.unknown`, `noPrice.models` and `oneNumber.harnesses` name who the line under a figure names, and `noThinking` the harnesses of that time that count thinking in their output with no number for it (Claude Code today, `ui/src/components/UsagePage.jsx:25-27`). `records` is for the last part (USAGE-HISTORY-01). `bars` has every hour or day of the time, empty ones too, and for All starts with the first record's day; the example cuts it short. `models` has one row more for each model and carries what the closer look shows (PROVIDER-LOOK-01); `kinds` is null where the harness named one sum. The numbers here are made up.
+  `newInput` leaves out what was stored for later, `storing`; the figure New input is both together. `whole` are the tokens of turns that came with one number (USAGE-COUNT-01). `onPlans` is what plans cover of the cost, and `onPlansAbout` whether any of that was worked out. `saved.unknown`, `noPrice.models` and `oneNumber.harnesses` name who the line under a figure names, and `noThinking` the harnesses of that time that count thinking in their output with no number for it (Claude Code today, `ui/src/components/UsagePage.jsx:25-27`). `records` is for the last part (USAGE-HISTORY-01). `bars` has every hour or day of the time, empty ones too, and for All starts with the first record's day; the example cuts it short. `models` has one row more for each model and carries what the closer look shows (PROVIDER-LOOK-01); `kinds` is null where the harness named one sum, and `cost.tokens` are those of the turns whose cost is known. The numbers here are made up.
 
-  The server adds up in the database, by the quarter of an hour, as the hours of some time zones begin at 30 or 45 minutes past, and by what a price hangs on (S3-73). It works the costs out of those sums with `turnCost` (S3-64) and `modelsCountAs` (S3-66), so no window and no answer holds the single records. It reads a month at a time and lets the server's other work in between.
+  The server adds up in the database (`src/usage-sums.mjs`), by the hours or days of the window's zone (`src/usage-times.mjs`) and by what a price hangs on (`src/usage-parts.mjs`). A time is cut where the zone's clock is put forward or back and where a public price changes, so that each piece has one of both. It works the costs out of those sums with `turnCost` (S3-64) and `modelsCountAs` (S3-66), so no window and no answer holds the single records. It reads two weeks at a time and lets the server's other work in between. A turn that runs is in it with what it used so far.
 - **Rules:**
   - A time counts whole hours or days of the window's own calendar: "Last 24 hours" is the running hour and the 23 before it, "7 days" today and the 6 before. A turn belongs to the hour in which it ended, and one that runs to this one, with its use so far where its harness says it.
   - Every token counts once, whichever way a harness's record holds it (LEDGER-USAGE-11, LEDGER-USAGE-28): Claude Code's and OpenCode's leave what was stored out of the input, the others' hold it in (`usageTokens`, `ui/src/usage-pricing.js:3-11`), and OpenCode's leave the thinking out of the output (`src/agent-relay.mjs:463-465`). The four kinds and the turns with one number add up to Tokens.
@@ -552,7 +555,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - e. Given 1 year in a modal 920 px wide, then there are 365 bars of 2 px; given a 700 px window, then 53 bars and "By the week".
   - f. Given Cost and a day with only unpriced turns, then that day has no bar and the line counts them; given Tokens, it has one.
   - g. Given the keyboard on the chart, when ArrowLeft is pressed twice, then the tooltip stands at the third bar from the right, and Escape takes it away before it closes Usage (COMPONENT-TIP-01).
-- **Test hooks:** `data-tb="usage.chart"` with `data-tb-by="hour|day|week|month"` and `data-tb-unit`; `data-tb="usage.bar"` with `data-tb-start`; `data-tb="usage.barPart"` with `data-tb-harness`; `data-tb="usage.chartName"` with `data-tb-harness` and `aria-pressed`; `data-tb="tooltip"` over a bar; `data-tb="usage.numbers"` with `aria-expanded`.
+- **Test hooks:** `data-tb="usage.chart"` with `data-tb-by="hour|day|week|month"` and `data-tb-unit`; `data-tb="usage.bar"` with `data-tb-start`; `data-tb="usage.barPart"` with `data-tb-harness`; `data-tb="usage.chartName"` with `data-tb-harness` and `aria-pressed`; `data-tb="tooltip"` over a bar; `data-tb="usage.mark"` for a number of the scale; `data-tb="usage.chartLine"` with `data-tb-says="hidden|noPrice"`; `data-tb="usage.numbers"` with `aria-expanded`.
 - **Sources:** `ui/src/components/UsagePage.jsx:178-189`, `:295`; PRIN-LOOK-01; PRIN-MOTION-01; HARNESS-PROFILE-01; LEDGER-USAGE-22.
 
 ### USAGE-MODELS-01 By model
@@ -584,13 +587,13 @@ They stand here, and the search of Settings finds them and opens Usage at them (
 
   ```
   ← {"all":2140,"turns":[{"id":"th-41:tu-8","kind":"turn","threadId":"th-41","turnId":"tu-8","title":"Fix the parser's offsets","atMs":1766549000000,"place":"local","harness":"claude","profile":"claude-default","tokens":61900,
-      "cost":{"amount":0.0525,"about":false},"models":[{"id":"claude-opus-5-5","name":"Claude Opus 5.5","provider":null,"tokens":{"newInput":900,"storing":2000,"stored":56000,"output":2000,"whole":0},"cost":0.05,"counts":"itself","as":null},
-      {"id":"claude-haiku-5-5","name":"Claude Haiku 5.5","provider":null,"tokens":{"newInput":600,"storing":0,"stored":0,"output":400,"whole":0},"cost":0.0025,"counts":"itself","as":null}]}]}
+      "cost":{"amount":0.0525,"about":false},"models":[{"id":"claude-opus-5-5","name":"Claude Opus 5.5","provider":null,"tokens":{"newInput":900,"storing":2000,"stored":56000,"output":2000,"whole":0},"cost":{"amount":0.05,"about":false},"counts":"itself","as":null},
+      {"id":"claude-haiku-5-5","name":"Claude Haiku 5.5","provider":null,"tokens":{"newInput":600,"storing":0,"stored":0,"output":400,"whole":0},"cost":{"amount":0.0025,"about":false},"counts":"itself","as":null}]}]}
   ```
 
 - **Rules:**
   - The rows are one list for the keyboard (SETTINGS-LIST-01).
-  - A turn is one row however many models it used, the one it used most first (LEDGER-USAGE-4). Its cost reads "About" when any part was worked out, and "No price" only when no part has one. `title` is the thread's name as the feed gives it (WIRE-FEED-03), an archived one's too, and null once it was deleted. `atMs` is when the turn ended, and of one that runs its last report.
+  - A turn is one row however many models it used, the one it used most first (LEDGER-USAGE-4). Its cost reads "About" when any part was worked out, and "No price" only when no part has one. `title` is the thread's name as the feed gives it (WIRE-FEED-03), an archived one's too, empty for one without a name, which reads "Untitled thread", and null once it was deleted. `atMs` is when the turn ended, and of one that runs its last report.
   - What is no turn says what it is: a compaction Trebell Native made, "Compacting a thread"; a text a provider's model wrote, "A short text" (PROVIDER-TEXTS-01).
   - A model that counts as another, or not at all, is named as it ran, with "Counts as GPT-6 Luna" or "Not counted".
   - A thread that was deleted reads "A thread that is gone", and has nothing to open.
@@ -601,7 +604,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - c. Given a turn on two models of which one has a price, then its cost reads "About" with that part.
   - d. Given a turn in the WSL system Ubuntu and one here, then their rows read "Ubuntu" and "This computer" (LEDGER-USAGE-6).
   - e. Given a row opened with Enter and "Open the thread" pressed, then Usage closes and that turn is in view.
-- **Test hooks:** `data-tb="usage.turn"` with `data-tb-turn-id`, `data-tb-kind="turn|compaction|text"` and `aria-expanded`; `data-tb="usage.turnModel"` with `data-tb-model`; `data-tb="usage.turnOpen"`.
+- **Test hooks:** `data-tb="usage.turn"` with `data-tb-turn-id`, `data-tb-kind="turn|compaction|text"` and `aria-expanded`; `data-tb="usage.turnModel"` with `data-tb-model`, in it `data-tb="usage.turnCounts"`; `data-tb="usage.turnOpen"`; `data-tb="usage.newest"`.
 - **Sources:** `ui/src/components/UsagePage.jsx:14-17`, `:230-243`, `:298`; CONV-SCROLL-01; LEDGER-USAGE-3, LEDGER-USAGE-4, LEDGER-USAGE-6.
 
 ## What counts
@@ -703,7 +706,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
 - **States:** no records yet, "There are no records yet." / records since a day / asking / clearing / cleared / could not be cleared, with the reason.
 - **Data:** today the newest 5,000 records are kept, and older ones go without a word as new ones come (`LIMITS`, `src/sqlite-state-collections.mjs:9`, `:167`; without SQLite, `src/trebell-state.mjs:654`). S3-73:
   - That ceiling is gone, and every turn's record stays (`state_usage`, `src/sqlite-state-collections.mjs:68-74`). `GET /api/usage` goes on giving the classic UI the newest 5,000 of the time it asks for (`:168-174`).
-  - A second table, `state_usage_parts`, has a row for each part of a record (S3-65) and for each chat, quarter of an hour and model from outside, with what the sums need as columns: the time, what it is (`turn`, `compaction` or `text`), harness, profile, provider, model, place, speed, length, `billed`, `split`, `outside`, the counts by kind and the cost the harness named. The sums (S3-74) are made from it alone. It is filled from the records that are there as the server first opens the database, and again with what an older Trebell Code wrote, took out or cleared there since.
+  - A second table, `state_usage_parts`, has a row for each part of a record (S3-65) and for each chat, quarter of an hour and model from outside, with what the sums need as columns: the time, whether it is the first of its turn and of its model there, `outside`, the counts by kind and the cost the harness named. What it is (`turn`, `compaction` or `text`), harness, profile, provider, model, place, speed, length, `billed` and `split` stand once for all parts that have them alike, in `state_usage_keys`, by whose number a part goes. The sums (S3-74) are made from it alone. It is filled from the records that are there as the server first opens the database, and again with what an older Trebell Code wrote, took out or cleared there since.
   - The setting `usageKeepDays`, `null` for always, `365` or `90`, any other value refused with `setting-refused`. The hourly run that cleans up (`src/gui-server.mjs:4408-4409`) deletes what is older, and a shorter time does so as it is saved. `GET /api/usage/keep?days=90` answers how many records that would take, `{"records":3120}`, for the question. The deleting is a part of the job `storage.clean` (SETTINGS-STORAGE-01), 500 records at a time.
   - `DELETE /api/usage` (`src/gui-server.mjs:2920`) clears both tables and keeps when it did, `usageClearedAtMs`, in the same database, so that chats from outside that are read again leave out what was written before (USAGE-OUTSIDE-01). `GET /api/storage-cleanup` has the count and the first day (S3-17), and so has `records` in the sums, `{"count":4211,"firstAtMs":1741717800000,"keepDays":null}`.
 - **Rules:**
@@ -719,7 +722,7 @@ They stand here, and the search of Settings finds them and opens Usage at them (
   - d. Given a server that answers "the usage file is read-only" to the clearing, then everything stays, and the line says that and "Could not clear the records." (LEDGER-USAGE-21).
   - e. Given 90 days picked in Storage with 3,120 older records, then the question names 3,120; Escape leaves Always; confirmed, they are gone at once and the line reads "They are kept for 90 days."
   - f. Given a thread at $3.00 of a goal of $5.00, when the records are cleared, then Usage has none of it and the goal still reads $3.00.
-- **Test hooks:** `data-tb="usage.records"` with `data-tb-count` and `data-tb-since`; `data-tb="usage.clear"` with `data-tb-state="idle|clearing|failed"`; `data-tb="dialog.clearUsage"` and `data-tb="dialog.keepUsage"` with `dialog.confirm` and `dialog.cancel`; `settings.row` with `data-tb-setting="storage.usage"`; schema `usageKeepResult`.
+- **Test hooks:** `data-tb="usage.records"` with `data-tb-count` and `data-tb-since`; `data-tb="usage.keepChange"`; `data-tb="usage.clear"` with `data-tb-state="idle|clearing|failed"`; `data-tb="dialog.clearUsage"` and `data-tb="dialog.keepUsage"` with `dialog.confirm` and `dialog.cancel`; `settings.row` with `data-tb-setting="storage.usage"`; schema `usageKeepResult`.
 - **Sources:** `src/sqlite-state-collections.mjs:9`, `:68-74`, `:166-176`; `src/trebell-state.mjs:634-683`; `ui/src/components/UsagePage.jsx:190-201`, `:244-246`; SETTINGS-STORAGE-01; LEDGER-USAGE-14, LEDGER-USAGE-21.
 
 ## The server work of this chapter

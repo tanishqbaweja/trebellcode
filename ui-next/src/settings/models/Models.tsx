@@ -19,6 +19,7 @@ import type { OwnControl, Parts, PickControl } from "../parts";
 import { ReadState } from "../read";
 import { useReads } from "../reads";
 import { savers, settingsValues } from "../values";
+import { CountAs } from "./CountAs";
 import { ModelsLine, openLists } from "./List";
 import { OwnModels } from "./Own";
 import { Prices } from "./Prices";
@@ -217,4 +218,5 @@ export const MODELS_PARTS: Readonly<Record<string, Parts>> = {
   "models.shortTexts": { Pick: TextsPick, Below: TextsBelow },
   "models.own": { Own: OwnModels },
   "models.prices": { Own: Prices },
+  "models.countAs": { Own: CountAs },
 };

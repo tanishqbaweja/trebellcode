@@ -68,6 +68,10 @@ export type ThreadNameUpdatedParams = z.infer<typeof feed.threadNameUpdated>;
 
 /** What models cost (PROVIDER-PRICE-01). */
 export type ModelPrices = z.infer<typeof usage.modelPricesResult>;
+/** What the turns of a time and a place used and cost (USAGE-USED-01), the latest of them (USAGE-TURNS-01), and which models count as another (PROVIDER-SAME-01). */
+export type UsageSums = z.infer<typeof usage.usageSummaryResult>;
+export type LatestTurns = z.infer<typeof usage.usageTurnsResult>;
+export type CountableModels = z.infer<typeof usage.countableModelsResult>;
 
 /** A slow action the server runs (SETTINGS-JOB-01). */
 export type Job = z.infer<typeof jobs.job>;
