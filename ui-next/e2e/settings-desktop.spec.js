@@ -62,9 +62,9 @@ test("SETTINGS-DESKTOP-01, LEDGER-DESK-7: what the desktop app could not read sh
   },{desktop:{unreadable:true},open:null});
 });
 
-test("SETTINGS-DESKTOP-01 e, SETTINGS-ALERTS-01 e: Linux has no pictures of windows, and a browser tab neither Desktop nor Notifications",async({page,context})=>{
+test("SETTINGS-DESKTOP-01 e, SETTINGS-ALERTS-01 e, LEDGER-SET-52: Linux has no pictures of windows, and a browser tab neither Desktop nor Notifications, nor anything of theirs in its search",async({page,context})=>{
   await app(page,async()=>{expect(await rows(page)).toEqual(["desktop.keep"])},{desktop:{platform:"linux"}});
-  const tab=await context.newPage();await app(tab,async()=>{expect(await hook(tab,"settings.section").evaluateAll(all=>all.map(each=>each.dataset.tbSection))).toEqual(["harnesses","models","git","access","general","appearance","shortcuts","projects","storage","about"])},{desktop:null,open:null});
+  const tab=await context.newPage();await app(tab,async()=>{expect(await hook(tab,"settings.section").evaluateAll(all=>all.map(each=>each.dataset.tbSection))).toEqual(["harnesses","models","git","access","general","appearance","shortcuts","projects","storage","about"]);await hook(tab,"settings.search").fill("window pictures");await expect(hook(tab,"settings.result")).toHaveCount(0);await hook(tab,"settings.search").fill("times");await expect(hook(tab,"settings.result").first()).toBeVisible()},{desktop:null,open:null});
 });
 
 test("SETTINGS-ALERTS-01, LEDGER-SET-47: the alerts and the sounds are each a switch, what neither can do says so, and a sound is heard before it is picked, once for a press",async({page})=>{

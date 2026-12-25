@@ -22,8 +22,8 @@ test("SETTINGS-ACCESS-01, SETTINGS-PROJECTS-01: agents are kept from Trebell's b
   await app(page,async({posts,saved,sources})=>{
     expect(await rows(page)).toEqual(["access.level","access.browser","access.computer"]);const browser=control(page,"access.browser"),computer=control(page,"access.computer");
     for(const each of [browser,computer]){await expect(each).toHaveAttribute("aria-checked","true");await expect(each).toBeEnabled()}
-    await expect(row(page,"access.browser")).toContainText("For Trebell Native, Codex.");await expect(row(page,"access.browser")).toContainText("A browser that a harness or an MCP server brings along has its own switch, in Harnesses or Connections.");
-    await expect(row(page,"access.computer")).toContainText("use the mouse and keyboard only at Full access. For Trebell Native, Codex.");await expect(hook(row(page,"access.computer"),"settings.takesEffect")).toHaveText("From the next message");
+    await expect(row(page,"access.browser")).toContainText("For Trebell Native and Codex.");await expect(row(page,"access.browser")).toContainText("A browser that a harness or an MCP server brings along has its own switch, in Harnesses or Connections.");
+    await expect(row(page,"access.computer")).toContainText("use the mouse and keyboard only at Full access. For Trebell Native and Codex.");await expect(hook(row(page,"access.computer"),"settings.takesEffect")).toHaveText("From the next message");
     await browser.click();await expect(browser).toHaveAttribute("aria-checked","false");await expect.poll(()=>posts).toEqual([{agentBrowser:false}]);expect((await saved()).agentBrowser).toBe(false);
     await section(page,"projects").click();await expect(control(page,"access.browser")).toHaveAttribute("aria-checked","false");await control(page,"access.browser").click();
     await expect.poll(async()=>(await sources()).projects.map(({name,overrides})=>[name,overrides])).toEqual([["parser",{agentBrowser:true}]]);expect((await saved()).agentBrowser).toBe(false);

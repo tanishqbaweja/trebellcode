@@ -181,6 +181,14 @@ test("SETTINGS-WINDOW-01 h: a narrow window shows the rail alone, then the secti
 });
 const openSettingsNarrow=async page=>{await page.keyboard.press("Control+,");await expect(modal(page)).toBeVisible();await expect(search(page)).toBeFocused()};
 
+test("SETTINGS-WINDOW-01: a section opens at its top, however far down the one before it was read",async({page})=>{
+  await page.setViewportSize({width:1100,height:600});
+  await app(page,async()=>{
+    await openGeneral(page);await hook(page,"settings.more").click();const scrolled=()=>page.locator("[data-tb-page]").evaluate(list=>{for(let box=list.parentElement;box;box=box.parentElement)if(box.scrollHeight>box.clientHeight+1&&getComputedStyle(box).overflowY!=="visible")return Math.round(box.scrollTop);return 0});
+    await page.locator("[data-tb-page]").hover();await page.mouse.wheel(0,400);await expect.poll(scrolled).toBeGreaterThan(200);await page.locator('[data-tb="settings.section"][data-tb-section="shortcuts"]').click();await expect(page.locator('[data-tb-page="shortcuts"]')).toBeVisible();expect(await scrolled()).toBe(0);
+  });
+});
+
 test("SETTINGS-WINDOW-01: Settings shows at once while its code loads, and says so in its place when that code cannot be had",async({page})=>{
   await app(page,async()=>{
     let hold=true;const waits=[];await page.route(/\/assets\/SettingsBody-[^/]*\.js$/,route=>hold?waits.push(route):route.abort("failed"));

@@ -32,7 +32,7 @@ const packages = createReads(async () => ((await ask("/api/licenses")) as { read
 /** Whether the list stands in About's place. */
 export const licences = createStore<{ readonly open: boolean }>(() => ({ open: false }));
 export const OpenLicences = ({ labelledBy, describedBy }: OwnControl) => (
-  <button type="button" className={body.back} data-tb="about.licences" aria-labelledby={labelledBy} aria-describedby={describedBy} onClick={pressOnce(() => licences.setState({ open: true }))}>{t("action.open")}</button>
+  <button type="button" className={body.link} data-tb="about.licences" aria-labelledby={labelledBy} aria-describedby={describedBy} onClick={pressOnce(() => licences.setState({ open: true }))}>{t("action.open")}</button>
 );
 
 /** The package whose text shows, and how the read of that text stands. */

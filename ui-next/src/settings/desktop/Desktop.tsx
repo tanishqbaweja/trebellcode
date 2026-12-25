@@ -85,7 +85,7 @@ function PictureKey({ value, labelledBy, describedBy, off, onChange }: PickContr
   }
   const keys = keyLabel(keyOf(String(value)), onMac());
   return (
-    <button ref={button} type="button" className={styles.picker} data-tb="settings.control" aria-labelledby={`${labelledBy} ${labelledBy}v`} aria-describedby={describedBy} aria-disabled={off || undefined} title={t("settings.shortcuts.change", { keys })}
+    <button ref={button} type="button" className={styles.keys} data-tb="settings.control" aria-labelledby={`${labelledBy} ${labelledBy}v`} aria-describedby={describedBy} aria-disabled={off || undefined} title={t("settings.shortcuts.change", { keys })}
       onClick={pressOnce(() => { if (!off) setRecording(true); })}><span id={`${labelledBy}v`} data-tb-data="">{keys}</span></button>
   );
 }

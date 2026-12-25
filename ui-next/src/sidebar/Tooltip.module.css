@@ -24,8 +24,11 @@
   display: block;
 }
 
-.key {
+.tip .key {
   align-self: flex-start;
+}
+
+.key {
   padding: 0 var(--space-1);
   border: var(--border-w) solid var(--border);
   border-radius: var(--radius-ctl);

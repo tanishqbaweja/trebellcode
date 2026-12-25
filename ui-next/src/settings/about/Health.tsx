@@ -98,7 +98,7 @@ export function RefreshHealth({ labelledBy }: OwnControl) {
   const { reading } = useStore(health.store);
   const slow = useSlow(reading);
   return (
-    <button type="button" className={styles.back} data-tb="about.healthRefresh" aria-describedby={labelledBy} aria-disabled={reading || undefined} onClick={pressOnce(() => { if (!reading) refresh(); })}>
+    <button type="button" className={styles.link} data-tb="about.healthRefresh" aria-describedby={labelledBy} aria-disabled={reading || undefined} onClick={pressOnce(() => { if (!reading) refresh(); })}>
       {t(reading && slow ? "action.refresh.doing" : "action.refresh")}
     </button>
   );

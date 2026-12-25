@@ -35,6 +35,10 @@ test("SETTINGS-TIME-01: a date carries its year only when that is not this year'
   const day = 24 * 60 * 60_000;
   assert.deepEqual([british.comingDay(AT + day, AT), british.comingDay(AT + 20 * day, AT)], ["Friday", "13 January"]);
   assert.match(plain(british.coming(AT + 20 * day, AT)), /^13 Jan, 17:45$/);
+  // Early in the morning a time beside a date reads as one that stands alone.
+  const early = new Date(2026, 11, 25, 4, 52, 57).getTime();
+  assert.deepEqual([british.clock(early), british.log(early), british.coming(early, early - 20 * day)].map(plain), ["04:52", "25 Dec, 04:52:57", "25 Dec, 04:52"]);
+  assert.deepEqual([timesIn("en-US").log(early), timesIn("en-US").coming(early, early - 20 * day)].map(plain), ["Dec 25, 4:52:57 AM", "Dec 25, 4:52 AM"]);
 });
 
 test("SETTINGS-TIME-01 a and b: the desktop app's word on the region counts before the window's language, with its clock where the person changed that alone, and a component hears of each change once", t => {

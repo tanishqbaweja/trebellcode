@@ -172,7 +172,8 @@ function Frame({ open, leaving }: { readonly open: OpenSettings; readonly leavin
           </p>
         </div>
         {aside && <Suspense fallback={null}><Beside /></Suspense>}
-        <div className={styles.page} hidden={section === null || aside}>
+        {/* One for each section, so that a section opens at its top. */}
+        <div key={section?.id} className={styles.page} hidden={section === null || aside}>
           <header className={styles.head}>
             {narrow && <button type="button" className={styles.back} data-tb="settings.back" onClick={pressOnce(() => { back.current = open.section; showSection(null); })}><CaretLeftIcon aria-hidden="true" focusable="false" />{t("action.back")}</button>}
             <h2>{section && t(section.name)}</h2>

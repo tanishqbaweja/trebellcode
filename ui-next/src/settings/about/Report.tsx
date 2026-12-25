@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { CaretRightIcon } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { createStore } from "zustand/vanilla";
 import { useStore } from "zustand";
 import { BUILD_ID } from "../../build-info";
@@ -65,7 +67,7 @@ export function CopyReport({ labelledBy, describedBy }: OwnControl) {
     return () => clearTimeout(timer);
   }, [state]);
   return (
-    <button type="button" className={styles.back} data-tb="about.report" data-tb-state={state} aria-describedby={[labelledBy, describedBy].filter(Boolean).join(" ")} onClick={pressOnce(() => void copy())}>
+    <button type="button" className={styles.link} data-tb="about.report" data-tb-state={state} aria-describedby={[labelledBy, describedBy].filter(Boolean).join(" ")} onClick={pressOnce(() => void copy())}>
       {t(state === "copied" ? "action.copied" : state === "refused" ? "error.copyFailed" : "action.copy")}
     </button>
   );
@@ -73,13 +75,16 @@ export function CopyReport({ labelledBy, describedBy }: OwnControl) {
 /** What was copied, folded, and open where the clipboard refused it, to be selected there. */
 export function ReportText() {
   const { state, text, failed } = useStore(report);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<boolean | null>(null);
+  const shown = open ?? state === "refused", Caret = shown ? CaretDownIcon : CaretRightIcon;
+  // Refused again, it opens again, whatever the person did with it before.
+  useEffect(() => { if (state === "refused") setOpen(null); }, [state]);
   if (failed !== null) return <p className={styles.failure} role="alert" data-tb-data="">{failed}</p>;
   if (text === null) return null;
   return (
-    <details className={own.report} open={open || state === "refused"} onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary>{t("settings.about.report.read")}</summary>
-      <pre tabIndex={0} data-tb="about.reportText" data-tb-data="">{text}</pre>
-    </details>
+    <div className={own.news}>
+      <button type="button" className={styles.back} aria-expanded={shown} onClick={pressOnce(() => setOpen(!shown))}><Caret aria-hidden="true" focusable="false" />{t("settings.about.report.read")}</button>
+      {shown && <pre className={own.report} tabIndex={0} data-tb="about.reportText" data-tb-data="">{text}</pre>}
+    </div>
   );
 }

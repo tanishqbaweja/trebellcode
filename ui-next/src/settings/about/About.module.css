@@ -82,12 +82,7 @@
 }
 
 /* What was copied for a report, and the lines of a log. */
-.report summary {
-  color: var(--text-2);
-  cursor: pointer;
-}
-
-.report pre,
+.report,
 .log {
   width: 100%;
   max-height: 20rem;

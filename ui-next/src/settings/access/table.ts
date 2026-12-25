@@ -1,4 +1,5 @@
 import { runtimeCapabilityKinds, sharedRuntimeCapabilities } from "../../../../src/runtime-capabilities.mjs";
+import { listed } from "../../format/names";
 import { desktopTools } from "../../requests/window-tools";
 import { harnessWords } from "../../sidebar/rows";
 import type { Setting } from "../table";
@@ -13,7 +14,7 @@ const LEVELS = [
 ] as const;
 
 /** The harnesses whose agents are given Trebell's own tools, by what each can do and never by its name. */
-const givenTools = () => ({ harnesses: runtimeCapabilityKinds.filter(kind => sharedRuntimeCapabilities(kind).dynamicTools === true).map(harnessWords).join(", ") });
+const givenTools = () => ({ harnesses: listed(runtimeCapabilityKinds.filter(kind => sharedRuntimeCapabilities(kind).dynamicTools === true).map(harnessWords)) });
 
 export const ACCESS: readonly Setting[] = [
   {

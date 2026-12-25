@@ -74,6 +74,10 @@ export function setClock(next: Clock): void {
   changed();
 }
 
+/** Whether a region writes 04:52 and not 4:52, which it forgets where a time is asked for by its parts. */
+const leadingNought = (region: string | undefined): boolean =>
+  new Intl.DateTimeFormat(region, { timeStyle: "short" }).formatToParts(new Date(2000, 0, 1, 4)).some(({ type, value }) => type === "hour" && value.length === 2);
+
 // One format is made once for each way of writing: making one takes longer than using it a thousand times. The region's own styles carry its
 // clock, a leading nought and all, so with another clock the time is asked for by its parts.
 function written(at: Date, options: Intl.DateTimeFormatOptions, given?: string): string {
@@ -83,7 +87,7 @@ function written(at: Date, options: Intl.DateTimeFormatOptions, given?: string):
     const { timeStyle, dateStyle, ...parts } = options;
     const timed = timeStyle !== undefined || parts.hour !== undefined;
     const shown = given === undefined ? clockNow() : clock;
-    const asked: Intl.DateTimeFormatOptions = !timed || shown === "computer" ? options : {
+    const asked: Intl.DateTimeFormatOptions = !timed || shown === "computer" ? (parts.hour === undefined ? options : { ...options, hour: leadingNought(given ?? locale) ? "2-digit" : "numeric" }) : {
       ...(dateStyle ? { day: "numeric", month: "short", year: "numeric" } : {}), ...parts, minute: "2-digit",
       ...(shown === "12h" ? { hour: "numeric", hourCycle: "h12" } : { hour: "2-digit", hourCycle: "h23" }),
     };

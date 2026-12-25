@@ -181,6 +181,10 @@
   justify-items: start;
 }
 
+.fields > div input {
+  width: 100%;
+}
+
 .fields > div > span {
   color: var(--text-2);
 }

@@ -5,6 +5,10 @@ import { t, type StringId } from "../strings/strings";
 // picker's list name the provider Trebell Native calls by its id (src/provider-manager.mjs MODEL_PROVIDERS; CONV-RETRY-01,
 // COMPOSER-MODEL-01).
 
+const list = new Intl.ListFormat("en-GB", { type: "conjunction" });
+/** Names as a sentence lists them: Codex, Cursor and Grok Build. */
+export const listed = (names: readonly string[]): string => list.format(names);
+
 export const ACCESS_NAMES: Readonly<Record<string, StringId>> = Object.freeze({
   supervised: "access.supervised",
   edits: "access.edits",
