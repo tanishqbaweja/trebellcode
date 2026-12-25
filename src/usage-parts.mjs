@@ -46,18 +46,18 @@ export function createUsageParts(db){
 }
 
 /**
- * Writes a record's parts in the place of those it had. turn stands at the first record that is kept of a turn, and model_turn at the first of each
- * model of it, so that adding both up counts each turn once: a turn can have a record for each of its models, and one more from before a restart.
+ * Writes a record's parts in the place of those it had. turn stands at the first record that is kept of a turn, or of a compaction or a text, and
+ * model_turn at the first of each model of it, so that adding both up counts each once: a turn can have a record for each of its models, and one more
+ * from before a restart.
  */
 export function usagePartsWriter(db){
   const list=columns=>`(${columns.join(",")}) VALUES(${columns.map(()=>"?").join(",")})`;
   const drop=db.prepare("DELETE FROM state_usage_parts WHERE record_id=?"),keep=db.prepare(`INSERT OR IGNORE INTO state_usage_keys${list(["name",...KEY])}`),keyOf=db.prepare("SELECT id FROM state_usage_keys WHERE name=?"),put=db.prepare(`INSERT INTO state_usage_parts${list(PART)}`);
-  const held=db.prepare("SELECT p.turn,k.model FROM state_usage_parts p JOIN state_usage_keys k ON k.id=p.key_id WHERE p.record_id=? AND p.part=0");
-  const others=db.prepare("SELECT k.model FROM state_usage_parts p JOIN state_usage_keys k ON k.id=p.key_id WHERE p.thread_id=? AND p.turn_id=? AND p.part=0 AND p.record_id<>? AND k.kind='turn'");
+  const held=db.prepare("SELECT turn FROM state_usage_parts WHERE record_id=? AND part=0");
+  const others=db.prepare("SELECT k.model FROM state_usage_parts p JOIN state_usage_keys k ON k.id=p.key_id WHERE p.thread_id=? AND p.turn_id=? AND p.part=0 AND p.record_id<>?");
   return record=>{
-    const rows=usagePartRows(record),[first]=rows,before=held.get(first.record_id),counts=first.kind==="turn";
-    const beside=counts&&first.thread_id&&first.turn_id?others.all(first.thread_id,first.turn_id,first.record_id):[];
-    const turn=counts?before?.turn??Number(beside.length===0):0,modelTurn=Number(counts&&!beside.some(({model})=>model===first.model));
+    const rows=usagePartRows(record),[first]=rows,before=held.get(first.record_id),beside=first.thread_id&&first.turn_id?others.all(first.thread_id,first.turn_id,first.record_id):[];
+    const turn=before?.turn??Number(beside.length===0),modelTurn=Number(!beside.some(({model})=>model===first.model));
     drop.run(first.record_id);
     for(const row of rows){
       const key=KEY.map(name=>row[name]),name=JSON.stringify(key);keep.run(name,...key);
@@ -91,14 +91,17 @@ export const threadUsageParts=(db,threadId)=>db.prepare(`SELECT p.record_id,p.pa
 // A step, a key and what is known of the cost in one number, by which SQLite adds up four times as fast as by several columns.
 const KEYS_MOST=2**22,KNOWN=3;
 /**
- * What was used from one moment until another, added up by steps of time and by what tells parts apart: {step, key, named, turns, modelTurns, last,
- * and the seven sums}. step counts steps of so many ms, from where offset puts the first. named: 2 where the harness said a cost, 1 where it said 0
+ * What was used from one moment until another, added up by steps of time and by what tells parts apart: {step, key, named, turns, modelTurns, last
+ * and the seven sums}. turns and modelTurns count compactions and texts too, whose keys say what they are. step counts steps of so many ms, from where offset puts the first. named: 2 where the harness said a cost, 1 where it said 0
  * and 0 where it said none.
  */
 export function usageGroups(db,{from,to,step=2**52,offset=0}){
-  const rows=db.prepare(`SELECT ((at+?)/?)*${KEYS_MOST*KNOWN}+key_id*${KNOWN}+COALESCE((cost_usd>0)+1,0) AS name,SUM(turn) AS turns,SUM(model_turn) AS modelTurns,MAX(at) AS last,${SUMMED.map(name=>`SUM(${name}) AS ${name}`).join(",")}
-    FROM state_usage_parts INDEXED BY state_usage_parts_sums_idx WHERE at>=? AND at<? GROUP BY name`).all(BigInt(offset),BigInt(step),from,to);
-  return rows.map(({name,...sums})=>({...sums,step:Math.floor(name/(KEYS_MOST*KNOWN)),key:Math.floor(name%(KEYS_MOST*KNOWN)/KNOWN),named:name%KNOWN}));
+  // Whole numbers in the text itself, as a number that is bound to a statement is a floating one, whose division leaves a rest.
+  const rows=db.prepare(`SELECT ((at+${Math.trunc(offset)})/${Math.trunc(step)})*${KEYS_MOST*KNOWN}+key_id*${KNOWN}+COALESCE((cost_usd>0)+1,0) AS name,SUM(turn) AS turns,SUM(model_turn) AS modelTurns,MAX(at) AS last,${SUMMED.map(name=>`SUM(${name}) AS ${name}`).join(",")}
+    FROM state_usage_parts INDEXED BY state_usage_parts_sums_idx WHERE at>=? AND at<? GROUP BY name`).all(from,to);
+  // Years of days by every key are tens of thousands of rows, so each is told apart where it is and not copied.
+  for(const row of rows){const own=row.name%(KEYS_MOST*KNOWN);row.step=(row.name-own)/(KEYS_MOST*KNOWN);row.named=own%KNOWN;row.key=(own-row.named)/KNOWN}
+  return rows;
 }
 /** What tells parts apart, by the number a part has of it. */
 export const usageKeys=db=>new Map(db.prepare(`SELECT id,${KEY.join(",")} FROM state_usage_keys`).all().map(({id,...key})=>[id,key]));

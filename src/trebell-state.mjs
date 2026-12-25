@@ -725,11 +725,13 @@ export class TrebellStateStore {
     const keys=new Map(),groups=[],turns=new Set();
     const first=name=>!turns.has(name)&&Boolean(turns.add(name));
     for(const {at,part,turn_id:turn,thread_id:thread,...row} of this.state.usageRecords.filter(item=>item.at>=from&&item.at<to).flatMap(usagePartRows)){
-      const counts=part===0&&row.kind==="turn",of=turn?`${thread} ${turn}`:row.record_id;
+      const counts=part===0,of=turn?`${thread} ${turn}`:row.record_id;
       keys.set(groups.length,row);groups.push({...row,key:groups.length,step:Math.floor((at+offset)/step),named:row.cost_usd===null?0:1+Number(row.cost_usd>0),turns:Number(counts&&first(of)),modelTurns:Number(counts&&first(`${of} ${row.model}`)),last:at});
     }
     return {keys,groups};
   }
+  /** How many records there are. */
+  usageCount(){return this.collections?this.collections.usageCount():this.state.usageRecords.length}
   /** When the oldest record is from, or null. */
   firstUsageAt(){return this.collections?this.collections.firstUsageAt():this.state.usageRecords.reduce((first,{at})=>first===null||at<first?at:first,null)}
   /** What a cost hangs on beside the public prices: the person's models with their prices, and which count as another. The same objects until one changes. */

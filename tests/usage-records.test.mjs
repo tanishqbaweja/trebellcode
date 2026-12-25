@@ -84,12 +84,13 @@ test("USAGE-COUNT-01, S3-65: a record keeps its parts, its profile and what it i
     {part:0,speed:null,over:0,fresh:100,stored:0,output:10,whole:0,cost:null},{part:0,speed:null,over:0,fresh:0,stored:0,output:0,whole:12_000,cost:.02}]);
 });
 
-test("USAGE-MODELS-01, S3-74: adding up counts a turn once however many records it has, and once for each of its models, and a compaction as none",async t=>{
+test("USAGE-MODELS-01, S3-74: adding up counts a turn once however many records it has, and once for each of its models, and knows a compaction from a turn",async t=>{
   const w=await home(t),state=w.open(),haiku={runtime:"claude",model:"claude-haiku-5-5"},opus={runtime:"claude",model:"claude-opus-5-5"};
   // A turn with a side model, one that was cut by a restart and went on, two of one id in two threads, and a compaction. The first is written again as it goes on.
   for(const [id,more] of [["one",{turnId:"tu-1",...opus}],["one:haiku",{turnId:"tu-1",...haiku}],["one",{turnId:"tu-1",...opus,usage:counts(200,20)}],["two:until-1",{turnId:"tu-2"}],["two",{turnId:"tu-2"}],["three",{threadId:"th-2",turnId:"tu-2"}],["four",{turnId:"compaction:1",kind:"compaction"}]])state.recordUsage(record(id,more));
   const {keys,groups}=state.usageGroups({from:0,to:NOW+1}),of=model=>groups.filter(({key})=>keys.get(key).model===model),sum=(some,name)=>some.reduce((all,group)=>all+group[name],0);
-  assert.equal(sum(groups,"turns"),3);assert.deepEqual(["claude-opus-5-5","claude-haiku-5-5","gpt-6-luna"].map(model=>[sum(of(model),"modelTurns"),sum(of(model),"new_input")]),[[1,200],[1,100],[2,400]]);
+  const turns=groups.filter(({key})=>keys.get(key).kind==="turn");
+  assert.deepEqual([sum(turns,"turns"),sum(groups,"turns")],[3,4]);assert.deepEqual(["claude-opus-5-5","claude-haiku-5-5","gpt-6-luna"].map(model=>[sum(of(model).filter(group=>turns.includes(group)),"modelTurns"),sum(of(model),"new_input")]),[[1,200],[1,100],[2,400]]);
   // Its rows are found by an index that holds all a sum needs, in the order of their time.
   const plan=rows(w.file,"EXPLAIN QUERY PLAN SELECT key_id,SUM(turn),SUM(model_turn),SUM(new_input),SUM(storing),SUM(stored),SUM(output),SUM(thinking),SUM(whole),SUM(cost_usd) FROM state_usage_parts INDEXED BY state_usage_parts_sums_idx WHERE at>=0 AND at<9 GROUP BY key_id").map(({detail})=>detail).join();
   assert.match(plan,/USING COVERING INDEX state_usage_parts_sums_idx/);

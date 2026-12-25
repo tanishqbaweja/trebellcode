@@ -33,3 +33,21 @@ export const ownModelsResult=z.object({customModels:z.array(z.object({
   id:name,name:z.string().nullable(),runtime:name,provider:name.nullable(),effort:name.nullable(),serviceTier:name.nullable(),
   inputPrice:dollars,outputPrice:dollars,cacheReadPrice:dollars,cacheWritePrice:dollars,added:z.boolean().optional(),
 }))});
+
+const spent=z.object({newInput:count,storing:count,stored:count,output:count,whole:count}),ofModel=z.object({harness:name,provider:name.nullable(),id:name.nullable(),name:name.nullable()});
+/** GET /api/usage/summary (USAGE-USED-01, S3-74). An amount is null where nobody can know it. */
+export const usageSummaryResult=z.object({
+  time:z.enum(["24h","7d","30d","90d","1y","all"]),fromMs:z.number(),toMs:z.number(),by:z.enum(["hour","day"]),turns:count,chatsOutside:count,
+  tokens:spent.extend({thinking:count}),cost:z.object({amount:dollars,about:z.boolean(),onPlans:z.number().nonnegative(),onPlansAbout:z.boolean()}),
+  /** What stored input saved. It is under nought while storing it has cost more. */
+  saved:z.object({amount:z.number().nullable(),unknown:z.array(ofModel)}),
+  records:z.object({count,firstAtMs:z.number().nullable(),keepDays:count.nullable()}),
+  noPrice:z.object({turns:count,models:z.array(ofModel)}),oneNumber:z.object({turns:count,harnesses:z.array(name)}),noThinking:z.array(name),
+  places:z.array(z.object({id:name,name:name.nullable()})),
+  bars:z.array(z.object({startMs:z.number(),harnesses:z.record(z.string(),z.object({tokens:count,cost:dollars,about:z.boolean(),noPrice:count}))})),
+  models:z.array(ofModel.extend({
+    turns:count,noCost:count,onPlan:count,lastAtMs:z.number(),tokens:spent,
+    cost:z.object({amount:dollars,about:z.boolean(),kinds:z.object({newInput:z.number(),storing:z.number(),stored:z.number(),output:z.number()}).nullable()}),
+    price:four.extend({by:z.enum(["harness","yours","public"])}).nullable(),countedIn:z.array(name.nullable()),
+  })),
+});

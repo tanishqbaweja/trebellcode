@@ -72,9 +72,11 @@ export function publicPriceOf({runtime,provider,model,at}){
 const partsIn=record=>record.parts?.length?record.parts:[{speed:null,over:0,usage:record.usage}];
 const usedAny=record=>partsIn(record).some(part=>Object.values(part.tokens??tokensByKind(part.usage,record.runtime)).some(value=>value>0));
 
+/** What a model counts as: the ID of another of its harness, null where it is left out of every total, or undefined for one that counts for itself. */
+export const countedAs=(countAs,of)=>(countAs??[]).find(({harness,provider,model})=>harness===of.runtime&&model===of.model&&(!byProvider(harness)||provider===of.provider))?.as;
 // The price a record counts at: the person's, the maker's on its day, then the same two of the model it counts as (PROVIDER-SAME-01).
 function priceFor(record,own,countAs,listedAt){
-  const same=(countAs??[]).find(({harness,provider,model})=>harness===record.runtime&&model===record.model&&(!byProvider(harness)||provider===record.provider))?.as;
+  const same=countedAs(countAs,record);
   for(const model of [record.model,same]){
     if(!model)continue;
     const mine=ownPrice(ownEntry(own,{...record,model}));if(mine)return {by:"yours",of:()=>mine};
@@ -87,6 +89,12 @@ export function countedPrice(of,{own=[],countAs=[],listed=publicPriceOf}={}){
   const price=priceFor(of,own,countAs,listed);if(!price)return null;
   const usual=price.of({speed:null,over:0});return {by:price.by,price:Object.fromEntries(PRICED_KINDS.map(kind=>[kind,usual[kind]])),listed:price.listed??null};
 }
+/** The price of a model at a moment, which turnCost takes in the place of looking it up for each of many (price). */
+export const priceAt=(of,{own=[],countAs=[],listed=publicPriceOf}={})=>priceFor(of,own,countAs,listed);
+/** The harnesses that say what each turn cost. */
+const NAMES_COSTS=new Set(["claude","opencode"]);
+/** Who a model's cost comes from: harness, yours, public or null. named: how its last cost was known (usageGroups). counts: what it counts at (countedPrice). */
+export const costBy=(harness,named,counts)=>(NAMES_COSTS.has(harness)||named>0)&&!(harness==="opencode"&&named===1&&counts)?"harness":counts?.by??null;
 // A request at Fast counts at the prices of Fast, and one with a long prompt whole at those of its length. Where the maker names none for a speed
 // or a length, it counts at the usual ones.
 function rates(price,{speed,over}){const at=speed==="fast"&&price.fast?price.fast:price;return at.long&&over>=at.long.over?at.long:at}
@@ -100,18 +108,18 @@ function rates(price,{speed,over}){const at=speed==="fast"&&price.fast?price.fas
  * - saved: what a provider's stored input took off, less what storing it cost more (USAGE-SAVED-01), always from prices, or null when no price of
  *   stored input is known.
  * own: the person's models (customModels). countAs: which count as another (modelsCountAs). listed: who gives a public price, for tests with
- * prices of their own.
+ * prices of their own. price: the record's price where it was looked up already (priceAt).
  */
-export function turnCost(record,{own=[],countAs=[],listed=publicPriceOf}={}){
+export function turnCost(record,{own=[],countAs=[],listed=publicPriceOf,price:known}={}){
   const named=record?.cost?.currency==="USD"&&Number.isFinite(Number(record.cost.amount))?Number(record.cost.amount):null;
   // One number for all of a turn's tokens does not say what was new and what was stored, so no price can tell what they cost.
-  const split=isSplit(record??{}),price=split?priceFor(record??{},own,countAs,listed):null;
+  const split=isSplit(record??{}),price=!split?null:known===undefined?priceFor(record??{},own,countAs,listed):known;
   // A turn that failed before its first answer used nothing, which costs nothing whatever the price is.
   if(!price&&named===null&&split&&record&&!usedAny(record))return {amount:0,about:false,by:null,kinds:null,saved:0};
   if(!price)return {amount:named,about:false,by:named===null?null:"harness",kinds:null,saved:null};
   // OpenCode says 0 for a model it knows no price of, and for one a plan covers, so its 0 is no word against a price.
   const says=named!==null&&!(named===0&&record.runtime==="opencode");
-  const kinds=Object.fromEntries(PRICED_KINDS.map(kind=>[kind,0]));let saved=0;
+  const kinds={newInput:0,storing:0,stored:0,output:0};let saved=0;
   for(const part of partsIn(record)){
     const tokens=part.tokens??tokensByKind(part.usage,record.runtime),at=price.of(part),newInput=at.newInput??0,storing=at.storing??newInput,stored=at.stored??newInput;
     kinds.newInput+=tokens.newInput*newInput/1e6;kinds.storing+=tokens.storing*storing/1e6;kinds.stored+=tokens.stored*stored/1e6;kinds.output+=tokens.output*(at.output??0)/1e6;
@@ -119,8 +127,12 @@ export function turnCost(record,{own=[],countAs=[],listed=publicPriceOf}={}){
     else if(saved!==null)saved+=(tokens.stored*(newInput-stored)+tokens.storing*(newInput-storing))/1e6;
   }
   if(says)return {amount:named,about:false,by:"harness",kinds:null,saved};
-  return {amount:PRICED_KINDS.reduce((sum,kind)=>sum+kinds[kind],0),about:true,by:price.by,kinds,saved};
+  return {amount:kinds.newInput+kinds.storing+kinds.stored+kinds.output,about:true,by:price.by,kinds,saved};
 }
+
+/** What a group of parts cost (usageGroups): of is what its key stands for, at when it was, and price its price then where that is known already. */
+export const groupCost=({runtime,provider,model,split,speed,over_tokens:over},{named,cost_usd:said,new_input:newInput,storing,stored,output},{at,price,...prices})=>
+  turnCost({runtime,provider,model,at,split:split===1,cost:named>0?{amount:said,currency:"USD"}:null,parts:[{speed,over,tokens:{newInput,storing,stored,output}}]},{...prices,price});
 
 /** Several costs as one: {amount, about}, the amount null when none of them is known. */
 export function sumOfCosts(costs){
