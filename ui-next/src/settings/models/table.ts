@@ -2,8 +2,8 @@ import { providerWords } from "../../format/names";
 import type { Setting } from "../table";
 import type { Settings } from "../values";
 
-// Models: whose models Trebell Native calls and the key that opens them (PROVIDER-CHOOSE-01, PROVIDER-KEY-01). What new threads start with,
-// short texts, the person's own models and prices are still the classic UI's.
+// Models: whose models Trebell Native calls, the key that opens them, and what models cost (PROVIDER-CHOOSE-01, PROVIDER-KEY-01,
+// PROVIDER-PRICE-01). What new threads start with, short texts and the person's own models are still the classic UI's.
 
 /** The provider picked for Trebell Native, as the settings hold it. */
 export const pickedProvider = (settings: Settings): string => (typeof settings["modelProvider"] === "string" && settings["modelProvider"] ? settings["modelProvider"] : "openai");
@@ -18,4 +18,5 @@ export const MODELS: readonly Setting[] = [
     id: "models.key", name: "harnesses.key", about: "models.key.about", namedBy: settings => ({ provider: providerWords(pickedProvider(settings)) }), place: "first", control: { kind: "own", wide: true },
     words: "token secret credential OPENAI_API_KEY ANTHROPIC_API_KEY GEMINI_API_KEY GOOGLE_API_KEY XAI_API_KEY META_API_KEY AGENTROUTER_API_KEY JUSTWORKER_API_KEY JUST_WORKER_API_KEY HCNSEC_API_KEY HNSEC_API_KEY VYCEAI_API_KEY VYCE_API_KEY",
   },
+  { id: "models.prices", name: "models.prices", about: "models.prices.about", place: "first", control: { kind: "own", wide: true }, words: "cost price dollars tokens billing expensive" },
 ];

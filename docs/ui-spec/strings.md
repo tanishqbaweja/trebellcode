@@ -6,6 +6,7 @@ This part holds the strings of `01-layout.md` (with the principles' strings its 
 
 **Changelog.**
 
+- 2026-12-25 (S3-7): Prices: `models.prices.more`, under a search that finds more than it shows; `models.price.removed`, the toast with Undo; `models.price.oneNumber`, for a model no price can turn into a cost. Storage says how many usage records went (`settings.storage.now.usage`). The strings of Usage that are used so far are in a module of their own, `ui-next/src/strings/usage.ts`, which the string module takes in.
 - 2026-12-25 (S3-1): `settings.look.contrast.softerBy` and `settings.look.contrast.strongerBy`: the slider says at every step how far it stands from the middle, where its two ends alone had a word.
 - 2026-12-25 (S3-4): `settings.key.cannotTell`, for a saved key whose test could not be made, and two of the gallery's page of Settings. The strings of a harness's key are in `ui-next/src/strings/harnesses.ts` and those of Models in `ui-next/src/strings/providers.ts`.
 - 2026-12-25 (S3-3): Storage: what could not all be cleaned is a sentence for each kind (`settings.storage.now.*.failed`) in the place of one with a gap for its name. `settings.storage.steps.days` is for a number of days that was not set in Settings. A size stands in brackets after its count, as in what was deleted: "1,840, 2.3 GB" read as one number. `settings.storage.shrink.noSpace` is gone, since no database is written anew as a whole, and `settings.storage.failed.again`: a second failure reads "Still could not read this." in every section (`settings.readFailed.again`).
@@ -1547,10 +1548,12 @@ The name and sentence of Keep usage records are 10-usage's.
 | `settings.storage.now.terminals` | one: Deleted the text of {count} terminal.; other: Deleted the text of {count} terminals. | The same |
 | `settings.storage.now.worktrees` | one: Removed {count} worktree.; other: Removed {count} worktrees. | The same, and what came of Remove unused worktrees now |
 | `settings.storage.now.steps` | one: Deleted {count} old step.; other: Deleted {count} old steps. | The same |
+| `settings.storage.now.usage` | one: Deleted {count} usage record.; other: Deleted {count} usage records. | The same |
 | `settings.storage.now.nothing` | There was nothing to delete. | The same |
 | `settings.storage.now.files.failed` | Could not delete every attached file. | The same, followed by the reason |
 | `settings.storage.now.worktrees.failed` | Could not remove every worktree. | The same |
 | `settings.storage.now.steps.failed` | Could not delete every old step. | The same |
+| `settings.storage.now.usage.failed` | Could not delete every old usage record. | The same |
 | `settings.storage.files` | Delete attached files after | The setting's name |
 | `settings.storage.files.about` | Files a draft or a queued message still needs stay. | Its sentence |
 | `settings.storage.terminals` | Delete the text of closed terminals after | The setting's name |
@@ -2915,6 +2918,7 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `models.prices.none` | No model was used in the last 90 days. Find one to see its price. | The list with nothing in it |
 | `models.prices.find` | Find a model | The name and hint of its search field |
 | `models.prices.noMatch` | No model matches “{words}”. | The search with no match |
+| `models.prices.more` | one: {count} more model matches. Type more of its name.; other: {count} more models match. Type more of the name. | Under a search that finds more than it shows |
 | `models.price.short` | {newInput} new input, {output} output | A row's prices in short |
 | `models.price.shortInput` | {newInput} new input | The same, when output has no price |
 | `models.price.shortOutput` | {output} output | The same, when new input has none |
@@ -2923,6 +2927,7 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `models.price.public` | Public price of {provider}, {date} | The same |
 | `models.price.none` | No price | The same; in Usage and in the closer look, in a cost's place |
 | `models.price.set` | Set a price | Beside it; in Usage and in the closer look |
+| `models.price.removed` | Your price was removed | The toast after Put back and Remove, with Undo |
 | `models.price.change` | Change the price | In the closer look, for a model that has one |
 | `models.price.newInput` | New input | A field of a price, and a row of the closer look |
 | `models.price.newInput.about` | Sent fresh with a request. | Under the field |
@@ -2937,6 +2942,7 @@ It uses these too, which stand elsewhere in this file: `action.retry`, `action.c
 | `models.price.fast` | Fast: {newInput} new input, {output} output | The same |
 | `models.price.yours.about` | Your price counts for every length of prompt and every speed, and for past turns too. | Over the fields |
 | `models.price.harness.about` | {harness} names the cost of a turn itself. Your price counts only where it names none. | The same, for a harness that names its costs |
+| `models.price.oneNumber` | {harness} gave one number for the tokens of each turn, so no price can tell what they cost. | The same, for a model whose turns all came with one number |
 | `models.price.badNumber` | A price is a number of 0 or more. | Under a field |
 | `models.price.empty` | Fill in new input, output or both. | Under the fields |
 

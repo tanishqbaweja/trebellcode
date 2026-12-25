@@ -15,6 +15,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 **Changelog.**
 
 - 2026-12-25 (S3-7): PROVIDER-PRICE-01: the list of public prices is there (S3-64), from the makers' pages of this day, each named beside its prices. A fourth length joined the three, 100,000 tokens, from which Claude Haiku 5.5 costs more. A model's first row counts for every day before the next, as its maker's page names no older price; a name a maker took back and answers with a newer model has its price from that day on, and none before it. `turnCost` works out every cost: a long prompt at Fast whose maker names no price for both counts at Fast's, and a cost a harness names in another currency than dollars is not taken for one.
+- 2026-12-25 (S3-7): PROVIDER-PRICE-01: Prices is in the section, after the keys until the settings between them come. A model keeps its place while Settings is open, two of one name show their IDs, and what was typed for a price stays as in any form. Put back and Remove go at once, with Undo.
 - 2026-12-25 (S3-7): PROVIDER-PRICE-01: `GET /api/model-prices` is built, and of S3-61 the part that changes one model's price. A row says besides whether the price is the person's for that very model (`own`), and whether its harness gave one number for the tokens of each turn (`oneNumber`), which no price can turn into a cost: such a model does not stand among those that lack one, and its form says so. `listed` is gone, as nothing in Prices hangs on it. OpenCode says 0 for a model it knows no price of and for one a plan covers, so a price goes before its 0. Finding asks the providers with a key for their lists, and starts no harness. An entry made for a price alone is marked `added: false`, so that a price brings no model into a list.
 - 2026-12-25 (S3-4): the section is built with its provider, its keys and their models, and S3-60 with it. S3-60's answers hold a little more: a pick's answer has the settings it changed (`settings`), so that the picks of the other harnesses' models that moved with it are known without another read; a provider's state says whether its models are fixed (`fixedModels`) and which variable's key counts once the saved one is removed (`variableBehind`); `GET` says in `keysUnreadable` why no key can be saved, and `keyCheck` has the refusal's `code` and `reason`. `usedBy.shortTexts` is false until short texts have a writer of their own (S3-63). Every window hears when a thread goes to another provider (PROVIDER-CHOOSE-01). PROVIDER-MODELS-01 says when another provider's models are counted under its key, and that a list that cannot be read is not said beside a key the provider refused. The models `models.own`, the prices and what new threads start with come with their groups; until then those rows are not there.
 - First written for `spec-M3` (M3-spec).
@@ -407,7 +408,9 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   | Trebell Code's list | "Public price of OpenAI, 24 Dec" |
   | Nowhere | "No price", with "Set a price" |
 
-  Opened, a row has four fields under "Dollars for a million tokens", filled with what counts now, and Save:
+  The ID stands under the name where another model of the list has the same name in the same place. Under a search that finds more than 50, a line says how many more there are: "12 more models match. Type more of the name."
+
+  Opened, a row has four fields under "Dollars for a million tokens", filled with what counts now, and Save with Cancel:
 
   | Field | Under it |
   |---|---|
@@ -478,6 +481,10 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   - Find a model looks through the names, the IDs, the harnesses and the providers. As the first letters are typed the providers with a key are asked for the lists the window has not read yet. Of a harness it knows the lists that were read since Trebell Code started: none starts for it.
   - A price alone brings no model into a list, and taking one back leaves a name, a level and a speed the person gave the model.
   - The list comes with Trebell Code. Nothing is asked for it over the network, and its day stands at each public price.
+  - While Settings is open a model keeps its place, also once a price would put it elsewhere, and one that was not there comes at the end. Refresh puts each where it belongs.
+  - Set a price opens the row with the keyboard in New input. A field takes a dollar sign, and a comma for the point where it cannot part thousands. What is typed stays until it is saved or left on purpose (SETTINGS-LIST-01), and a price is saved once the list with it was read again.
+  - Put back and Remove take the person's price away at once, with Undo. A model that nobody used lately leaves the list with it, and Undo brings it back to its place.
+  - Save under a public price that was not changed makes that price the person's, one for every length and speed.
   - A turn on a plan is not billed. What it shows is what the same tokens cost by use, and the closer look says so (PROVIDER-LOOK-01).
   - Costs are dollars. A cost a harness names in another currency is none here, and the prices count. A price shows with two decimals, or as many as it has ("$0.025").
   - The classic UI goes on with the person's prices alone.
@@ -491,7 +498,7 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   - g. Given a second row of a model that counts from 1 Dec at half the price, then a turn on 30 Nov counts at the first and one on 1 Dec at the second.
   - h. Given a Codex turn on `gpt-6-luna-acme`, then it has no price, and one on `gpt-6-luna-20251001` has GPT-6 Luna's.
   - i. Given a price saved for Trebell Native's `muse-spark-1.3` on Meta, then a Muse Code turn on that ID counts at the public price, or has none.
-- **Test hooks:** `settings.list` with `data-tb-setting="models.prices"`; `settings.entry` with `data-tb-entry` (`<harness>:<provider>:<id>`) and `data-tb-state="harness|yours|public|none"`; `data-tb="models.findPrice"`; `data-tb="models.priceField"` with `data-tb-field="newInput|storing|stored|output"`; `data-tb="models.priceMore"` with `data-tb-for="long|fast"`; `data-tb="models.setPrice"`; schemas `modelPricesResult`, `usageRecord`; unit tests of `turnCost`.
+- **Test hooks:** `settings.list` with `data-tb-setting="models.prices"`; `settings.entry` with `data-tb-entry` (`<harness>:<provider>:<id>`) and `data-tb-state="harness|yours|public|none"`; `data-tb="models.findPrice"`; `data-tb="models.priceField"` with `data-tb-field="newInput|storing|stored|output"`; `data-tb="models.priceMore"` with `data-tb-for="long|fast"`; `data-tb="models.setPrice"`; `settings.putBack` and `settings.remove`; `settings.form` with `settings.formSave` and `settings.formCancel`; `settings.fieldError` with `data-tb-field` (a field's, or `price` for all four); `data-tb="models.pricesNone"`; schemas `modelPricesResult`, `ownModelsResult`, `usageRecord`; unit tests of `turnCost` and `priceRows`.
 - **Sources:** `ui/src/usage-pricing.js:1-33`; `src/trebell-state.mjs:634-655`; `src/agent-relay.mjs:461-479`, `:2236-2249`; `src/gui-server.mjs:4296-4304`; `src/codex-turn-usage.mjs:1-60`; `src/claude-agent-session.mjs:254-269`; `ui/src/components/SettingsPage.jsx:202-213`, `:1305-1309`; HARNESS-SIGNIN-01; USAGE-COUNT-01; LEDGER-NATIVE-9.
 
 ### PROVIDER-SAME-01 A model that counts as another, or not at all

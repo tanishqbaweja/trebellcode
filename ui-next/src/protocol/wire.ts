@@ -10,6 +10,7 @@ import type * as requests from "../../../src/ui-protocol/requests.mjs";
 import type * as stream from "../../../src/ui-protocol/stream.mjs";
 import type * as submit from "../../../src/ui-protocol/submit.mjs";
 import type * as timeline from "../../../src/ui-protocol/timeline.mjs";
+import type * as usage from "../../../src/ui-protocol/usage.mjs";
 
 export type UserMessageItem = z.infer<typeof items.userMessageItem>;
 export type TextSegmentItem = z.infer<typeof items.textSegmentItem>;
@@ -63,6 +64,9 @@ export type ThreadFeedRecord = z.infer<typeof feed.threadRecord>;
 export type ThreadsListResult = z.infer<typeof feed.threadsListResult>;
 export type ThreadsChangedParams = z.infer<typeof feed.threadsChanged>;
 export type ThreadNameUpdatedParams = z.infer<typeof feed.threadNameUpdated>;
+
+/** What models cost (PROVIDER-PRICE-01). */
+export type ModelPrices = z.infer<typeof usage.modelPricesResult>;
 
 /** A slow action the server runs (SETTINGS-JOB-01). */
 export type Job = z.infer<typeof jobs.job>;
