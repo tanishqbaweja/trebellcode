@@ -553,7 +553,7 @@ Lines in this chapter's data and sources lines are as of `land-218` at `d6177073
   - A reading belongs to its thread: another thread's frames never move this thread's meter, and readings that came while the page was hidden show when it is visible again.
   - Compact sends one request however it is pressed (COMPONENT-PRESS-01).
   - A cost the harness named has no "about", one below a cent reads "under $0.01", and a thread with a turn that has no price "This thread cost at least $3.10 so far" (M3). A cost of nothing says nothing, and neither does a thread below a cent beside a turn that has no price.
-  - A price that is saved or taken back in Settings, and records that are cleared, change both lines at once, with no reload (P-314). They stand there without a reading too, as for a harness that gives its tokens with its answer alone.
+  - A price that is saved or taken back in Settings, and records that are cleared or go with age, change both lines at once, with no reload (P-314). They stand there without a reading too, as for a harness that gives its tokens with its answer alone.
 - **Checks:**
   - a. Given a Native turn of three model calls reading 40k, 45k and 49.1k tokens against 272k, then after each the meter reads 15%, 17% and 18%, and its tooltip ends with the turn's total.
   - b. Given a reading for thread A, when the person opens thread B, then B's meter shows B's reading or none.

@@ -9,7 +9,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { GOLDEN_EPOCH_MS, NEXT_HELLO, assertMatchesGolden, countingIds, normaliseRelayRecord, recordRelayTurn } from "./fixtures/relay-golden-recorder.mjs";
 import { NATIVE_ANSWER, NATIVE_PREAMBLE, claudeTurn, nativeTurn, openCodeTurn } from "./fixtures/relay-golden-scenarios.mjs";
-import { inTimelineForm } from "./fixtures/timeline-form.mjs";
+import { inTimelineForm, withoutCost } from "./fixtures/timeline-form.mjs";
 import { frameIssues } from "../src/ui-protocol/index.mjs";
 
 test("a Trebell Native turn with text, a tool call and more text sends a classic window what its golden holds",{timeout:60_000},async t=>{
@@ -77,9 +77,9 @@ async function assertSameFramesWithNextWindow(t,name,scenario,said,starts=[]){
   const notifications=classicFrames.filter(frame=>frame.method!==undefined);
   assert.ok(notifications.some(frame=>frame.method==="item/commandExecution/outputDelta"),"the turn streams a command's output");
   assert.deepEqual(notifications.filter(frame=>isOffsetDelta(frame)&&"offset" in frame.params),[],"the classic window's deltas carry no offset");
-  assert.deepEqual(frames,withOffsets(inTimelineForm(notifications)),"the new UI's window gets every frame but the classic window's own answers, its output and reasoning deltas with their offsets");
-  for(const frame of frames.filter(isOffsetDelta))assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
-  assert.deepEqual(reads,inTimelineForm(classicReads));
+  assert.deepEqual(withoutCost(frames),withOffsets(inTimelineForm(notifications)),"the new UI's window gets every frame but the classic window's own answers, its output and reasoning deltas with their offsets, its usage with the cost");
+  for(const frame of frames.filter(frame=>isOffsetDelta(frame)||frame.method==="thread/tokenUsage/updated"))assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
+  assert.deepEqual(withoutCost(reads),inTimelineForm(classicReads));
   const ended=list=>list.find(frame=>frame.method==="item/completed"&&frame.params.item.type==="commandExecution").params.item;
   assert.deepEqual(ended(frames),{...ended(notifications),...said});
 }
@@ -115,8 +115,8 @@ test("a Trebell Native turn sends a classic window what its golden holds while a
   const feedFrames=assertFeedFrames(all,notifications.find(frame=>frame.method==="turn/started").params.threadId);
   assert.deepEqual(all.filter(frame=>String(frame.method).startsWith("trebell/")),all.filter(frame=>phaseFrames.includes(frame)||feedFrames.includes(frame)),"the new UI's own frames are the turn's phases and the feed's changes of its thread");
   assert.equal(usage.length,3,"the new UI's window gets the usage after each of the two model calls, then the turn's end as every window gets it");
-  assert.deepEqual(usage.at(-1),ending[0]);
-  const frames=all.filter(frame=>!phaseFrames.includes(frame)&&!feedFrames.includes(frame)&&!(isUsage(frame)&&frame!==usage.at(-1)));
+  assert.deepEqual(withoutCost(usage.at(-1)),ending[0]);
+  const frames=all.filter(frame=>!phaseFrames.includes(frame)&&!feedFrames.includes(frame)&&!(isUsage(frame)&&frame!==usage.at(-1))).map(withoutCost);
   for(const frame of [...phaseFrames,...usage])assert.deepEqual(frameIssues(frame,{from:"server"}),[],JSON.stringify(frame));
   assert.deepEqual(withoutItems(frames.filter(frame=>!segmentFrame(frame)),isSegment),inTimelineForm(withoutItems(notifications.filter(frame=>!classicTextFrame(frame)),item=>item?.type==="agentMessage")));
   // Its read is told as the file it read, which the classic window reads as the call's answer.
