@@ -64,7 +64,7 @@ async function relayOn(t,{provider="openai",model="gpt-5.6",options={},beforeClo
   const classic=await openWindow(url),next=await openWindow(url,{protocol:PROTOCOL_VERSION,accepts:[...HELLO_FEATURES],answers:[]});
   const timeline=await openWindow(url,{protocol:PROTOCOL_VERSION,accepts:["timeline"],answers:[]});
   t.after(async()=>{beforeClose?.();classic.close();next.close();timeline.close();await relay.close().catch(()=>{});await new Promise(resolve=>server.close(()=>resolve()));threadStore.close?.();state.close?.();await rm(root,{recursive:true,force:true,maxRetries:8,retryDelay:100})});
-  assert.deepEqual(next.hello.features,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses","jobs"]);
+  assert.deepEqual(next.hello.features,["timeline","streamIdentity","segments","phases","submit","threadFeed","itemRead","toolAccess","harnesses","jobs","connections"]);
   assert.deepEqual(timeline.hello.features,["timeline"]);
   const settings={model,modelProvider:provider,permissionProfile:"auto"};
   // Starts a thread and its turn from the classic window; ended resolves once every window has the turn's end.

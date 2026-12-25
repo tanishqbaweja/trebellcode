@@ -6,6 +6,7 @@ import { agentMessageDelta, commandOutputDelta, forceStopParams, forceStopResult
 import { cancelParams, cancelResult, queueChanged, submissionFailed, submissionPhase, submissionReadParams, submissionReadResult, submitParams, submitResult } from "./submit.mjs";
 import { itemsListParams, itemsListResult, resumeParams, resumeResult, threadCompacted, threadFeedbackParams, threadFeedbackResult, threadReadParams, threadReadResult, threadSettingsParams, threadSettingsResult, threadSettingsUpdated, threadViewParams, turnChangesUpdated, turnContinueParams, turnContinueResult, turnPlanUpdated, turnRetryUpdated, turnsListParams, turnsListResult } from "./timeline.mjs";
 import { harnessChanged } from "./harnesses.mjs";
+import { connectionChanged } from "./connections.mjs";
 import { jobChangedParams } from "./jobs.mjs";
 import { threadNameSetParams, threadNameSetResult, threadNameUpdated, threadSeenParams, threadSeenResult, threadsChanged, threadsListParams, threadsListResult } from "./feed.mjs";
 
@@ -18,6 +19,7 @@ export * from "./about.mjs";
 export * from "./coexist.mjs";
 export * from "./feed.mjs";
 export * from "./harnesses.mjs";
+export * from "./connections.mjs";
 export * from "./jobs.mjs";
 export * from "./hello.mjs";
 export * from "./items.mjs";
@@ -77,6 +79,7 @@ export const SERVER_NOTIFICATIONS=Object.freeze({
   "trebell/threads/changed":threadsChanged,
   "trebell/harness/changed":harnessChanged,
   "trebell/job/changed":jobChangedParams,
+  "trebell/connection/changed":connectionChanged,
   "serverRequest/resolved":serverRequestResolved,
 });
 // The server's requests to a window and the window's answers.

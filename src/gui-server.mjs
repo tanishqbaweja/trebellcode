@@ -24,6 +24,7 @@ import { createAbout } from "./about-service.mjs";
 import { createReleaseCheck } from "./release-notes.mjs";
 import { settingsSources } from "./settings-sources.mjs";
 import { createTurnTools, threadStartWithout } from "./tool-switches.mjs";
+import { Connections } from "./connection-service.mjs";
 import { NEW_SETTINGS, SettingRefused } from "./new-settings.mjs";
 import { scopedRefusal, stateFileUnreadableMessage, TrebellStateStore } from "./trebell-state.mjs";
 import { CheckpointService } from "./checkpoint-service.mjs";
@@ -1304,6 +1305,9 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   }
   // The slow actions the server runs, which each window that asked for jobs is told of (SETTINGS-JOB-01, WIRE-JOB-01).
   const jobs=new Jobs({env,changed:job=>agentRelay?.tell("jobs","trebell/job/changed",{job})});
+  // The person's MCP servers, one list for every harness, which each window that asked for connections is told of (CONNECT-SERVERS-01, WIRE-CONNECT-01).
+  const agentServers=new Connections({state,env,fetchFn,version:TREBELL_VERSION,tell:params=>agentRelay?.tell("connections","trebell/connection/changed",params),log:message=>says("connections",message),
+    baseEnv:()=>{const native=agentRuntimes.instances().find(({kind})=>kind==="native");return native?agentRuntimes.childEnv(native):{}}});
   const cleanupLogs=[];
   const worktreeCleanup=new WorktreeCleanupService({state,environments,getUsage:worktreeUsage,log:message=>{cleanupLogs.push({at:Date.now(),stream:"cleanup",text:safeLogText(String(message)+"\n")});if(cleanupLogs.length>100)cleanupLogs.splice(0,cleanupLogs.length-100)}});
   const threadDatabase=new ThreadDatabase(agentThreads.path);
@@ -2789,6 +2793,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           const next=state.updateSettings(patch);
           // Records that are too old by the time just set go now, as a job every window sees (USAGE-HISTORY-01).
           if("customModels" in patch){agentRelay?.costsChanged?.();ownModelsChanged()}
+          if("mcpServers" in patch)agentServers.changed();
           if("usageKeepDays" in patch&&state.usageOlderThan(next.usageKeepDays)>0)startStorageJob("clean",{jobs,cleanup:storageCleanup,database:threadDatabase});
           if("harnessesOff" in patch||"agentRuntimeInstances" in patch)agentRuntimes.harnessesChanged();
           if("backgroundChecks" in patch)background.look();
@@ -3190,6 +3195,13 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(url.pathname==="/api/usage/keep"&&req.method==="GET")return json(res,200,{records:state.usageOlderThan(url.searchParams.get("days"))});
     // What models cost (PROVIDER-PRICE-01): those that ran lately with those the person set a price for, or the ones ?find= names.
     if(url.pathname==="/api/model-prices"&&req.method==="GET")return json(res,200,priceRows({used:state.usedModels(Date.now()-USED_DAYS*86_400_000),...state.turnPrices(),lists:knownLists(),find:(url.searchParams.get("find")||"").trim().slice(0,200)}));
+    // The person's MCP servers with what is known of each (CONNECT-SERVERS-01), one change of one of them (CONNECT-SERVER-01), and one asked now.
+    if(url.pathname==="/api/connections"&&req.method==="GET"){if(url.searchParams.get("refresh")==="1")void agentServers.lookAll();return json(res,200,agentServers.list())}
+    if(url.pathname==="/api/connections"&&req.method==="POST"){const {status,value}=await agentServers.change(await readJsonBody(req));return json(res,status,value)}
+    if(url.pathname==="/api/connections/offers"&&req.method==="GET"){
+      const id=url.searchParams.get("id");if(url.searchParams.get("refresh")==="1")await agentServers.look(id);
+      const server=agentServers.list().servers.find(item=>item.id===id);return server?json(res,200,{server}):json(res,404,{error:"This server is not in the list any more.",code:"no-server"});
+    }
     if(url.pathname==="/api/own-models"&&req.method==="POST"){
       try{
         const {customModels}=state.updateSettings(withOwnModel(state.settings(),await readJsonBody(req,64*1024),{listed:modelListed}));
@@ -4640,7 +4652,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     threadOpened:threadId=>threadDatabase.opened(threadId),
     runtimeManager:agentRuntimes,
     harnessTextSegments:GUI_RELAY_TEXT_SEGMENTS,
-    harnessSends:HARNESS_SENDERS,
+    harnessSends:HARNESS_SENDERS,connections:agentServers,
     threadStore:agentThreads,
     terminals,
     state,
@@ -4775,7 +4787,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       terminalWs?.close();
       await Promise.allSettled([
         cloneJobs.shutdown(),
-        jobs.close(),harnessAutoUpdates.close(),
+        jobs.close(),agentServers.close(),harnessAutoUpdates.close(),
         terminals?.shutdown(),
         // A file capture still hashing in the background ends with every git process it started.
         checkpoints.close(),

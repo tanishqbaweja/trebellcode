@@ -1021,7 +1021,9 @@ function tokenUsageOf(update){
 // of the threads Codex keeps, which the relay does not hold (WIRE-FEED-03); null where no Codex runs.
 // codexHost: makes the host of the Codex threads the new UI reads and sends to (src/codex-threads.mjs), given what it asks of the relay:
 // send, ask, touch and turnEnded. Without one no window is given Codex.
-export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,nativeThreadTools={},prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null,codexHost=null,harnessTextSegments=[],harnessSends=[],windowsChanged=()=>{},threadOpened=()=>{}}={}){
+export function attachAgentRelay(server,{runtimeManager,threadStore,state,environments=null,contextEngine=null,repositoryKnowledge=null,nativeProviderTurn=null,nativeModelContextWindow=null,version="0.0.0",path="/api/agent/ws",log=()=>{},onThreadDeleted=null,journal=null,checkpoints=null,nativeThreadTools={},prepareDelegationWorkspace=null,cleanupDelegationWorkspace=null,claudeSdk=null,nativeProviderWaitNoticeMs=30_000,liveReplySaveMs=3000,stopConfirmMs=15_000,retryStallMs=15*60_000,now=()=>Date.now(),newId=randomUUID,submitServices={},submissionKeepMs=SUBMISSION_KEEP_MS,codexThreads=null,codexHost=null,harnessTextSegments=[],harnessSends=[],windowsChanged=()=>{},threadOpened=()=>{},connections=null}={}){
+  // The person's MCP servers as sessions take them: from their list, each variable in its place and those that lack one left out (CONNECT-KEYS-01).
+  const sessionServers=(pick,target)=>connections?pick(connections.sessionEntries(),{...target,whole:true}):pick(state?.settings?.().mcpServers||[],target);
   const wss=new WebSocketServer({noServer:true});
   // Each change to sessions arms or stops the idle sweep below (armSessionSweep), as does a session the sweep comes to keep (keepSession).
   const sessions=new (class extends Map{set(key,value){super.set(key,value);armSessionSweep();return this}delete(key){const had=super.delete(key);if(had)armSessionSweep();return had}clear(){super.clear();armSessionSweep()}})();
@@ -1698,7 +1700,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
     if(session instanceof NativeAgentSession&&session.__trebellWithout!==without&&!session.turnActive){await session.close().catch(()=>{});sessions.delete(thread.id);session=null}
     if(session instanceof NativeAgentSession){
       const environmentId=sessionEnvironment(thread);
-      const currentServers=nativeMcpServersForSession(state?.settings?.().mcpServers||[],{environmentId}),currentFingerprint=JSON.stringify(currentServers);
+      const currentServers=sessionServers(nativeMcpServersForSession,{environmentId}),currentFingerprint=JSON.stringify(currentServers);
       if(session.__trebellMcpFingerprint!==currentFingerprint&&!session.turnActive){
         await session.close().catch(()=>{});sessions.delete(thread.id);session=null;
         journal?.record?.({runtime:"native",provider:thread.providerMeta?.modelProvider||null,environmentId,threadId:thread.id,category:"mcp",name:"native.mcp.reloaded",status:"completed",data:{serverCount:currentServers.length}});
@@ -1751,7 +1753,7 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       }}));
       const repoIo=remoteIo?createRemoteContextIo({environments,environmentId,root:runtimeCwd}):null;
       const environmentProfile=environmentId&&environments?environments.get(environmentId):null;
-      const mcpServers=nativeMcpServersForSession(state?.settings?.().mcpServers||[],{environmentId});
+      const mcpServers=sessionServers(nativeMcpServersForSession,{environmentId});
       const tools=[...platformTools];
       const exposeToolNamespaces=namespaces=>{
         for(const namespace of Array.isArray(namespaces)?namespaces:[]){
@@ -1775,6 +1777,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       });
       const mcpBroker=new NativeMcpBroker({
         servers:mcpServers,cwd:runtimeCwd,environments,environmentId,localEnvironment:runtimeManager.childEnv(instance),remoteEnvironmentNames:runtimeManager.childEnvironmentKeys(instance),version,
+        // What this session learns of a server on this computer is what is known of it (CONNECT-SERVERS-01).
+        ...(connections?{cover:text=>connections.cover(text),onServer:environmentId?null:(server,told)=>void connections.learnedFrom(server,told)}:{}),
         onElicitation:async({server,params})=>context.serverRequest("mcpServer/elicitation/request",{
           ...params,threadId:thread.id,serverName:server.name,_meta:{...(params?._meta||{}),trebell_source:"native",mcp_server_id:server.id},
         }),
@@ -1927,8 +1931,8 @@ export function attachAgentRelay(server,{runtimeManager,threadStore,state,enviro
       sessions.set(thread.id,runtime);return runtime;
     }
     const projectless=Boolean(thread.providerMeta?.projectless),repositoryMcp=!projectless&&!remoteIo&&contextEngine?repositoryMcpProcessConfig({root:runtimeCwd,env:runtimeManager.env||process.env}):null;
-    const acpMcpServers=mergeAcpMcpServers(acpMcpServersForSession(state?.settings?.().mcpServers||[],{runtime:instance.kind,environmentId}),repositoryMcp);
-    const claudeMcpServers=claudeMcpServersForSession(state?.settings?.().mcpServers||[],{environmentId});
+    const acpMcpServers=mergeAcpMcpServers(sessionServers(acpMcpServersForSession,{runtime:instance.kind,environmentId}),repositoryMcp);
+    const claudeMcpServers=sessionServers(claudeMcpServersForSession,{environmentId});
     if(instance.kind==="claude"&&contextEngine){
       const repoIo=remoteIo?createRemoteContextIo({environments,environmentId,root:runtimeCwd}):null;
       claudeMcpServers.trebell_repository=await createClaudeRepositoryMcp({contextEngine,root:runtimeCwd,io:repoIo,knowledgeService:repositoryKnowledge,environmentId,version});
