@@ -17,6 +17,7 @@ import { useSlow } from "../read";
 import { useScope, useShown } from "../scope";
 import type { Option, SettingValue } from "../table";
 import { halfFilled } from "../window";
+import { shortWords } from "./Prices";
 import { askProgram, kindOfWriter, programs, tryWriter, typedWriters, typeWriter, writerOf, type TextWriter, type Tried, type TypedWriter, type WriterCode, type WriterKind } from "./text-writer";
 import body from "../SettingsBody.module.css";
 import styles from "./Models.module.css";
@@ -76,7 +77,7 @@ function Test({ writer }: { readonly writer: TextWriter }) {
 function OfProvider({ saved, onSave }: { readonly saved: { readonly provider: string; readonly model: string } | null; readonly onSave: (writer: NonNullable<TextWriter>) => void }) {
   const picked = useStore(setup, state => state.provider), rows = useStore(setup, state => state.providers) ?? NO_ROWS, inUse = saved?.provider ?? picked;
   const { models } = useListOf(inUse ?? ""), others = useOtherLists(rows, inUse);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(false), id = useId();
   const label = saved === null ? null : (models.models.find(({ id }) => id === saved.model)?.label ?? saved.model);
   const look = useCallback(() => {
     void readKeys();
@@ -86,8 +87,10 @@ function OfProvider({ saved, onSave }: { readonly saved: { readonly provider: st
   return (
     <>
       <div className={styles.picks}>
+        <span id={`${id}m`} className={styles.named}>{t("models.model")}</span>
         <ModelPicker models={models} others={others} choice={{ id: saved?.model ?? null, label, source: "picked" }} harness={t("models.model")} asking={false} open={open} onOpen={setOpen} onLook={look} onRead={id => void readProviderModels(id)}
-          setting={{ hook: "models.textsModel", data: { "data-tb-provider": saved?.provider ?? "" }, look: body.picker, words: <span>{label === null ? t("composer.model.choose") : <span data-tb-data="">{label}</span>}</span> }}
+          setting={{ hook: "models.textsModel", data: { "data-tb-provider": saved?.provider ?? "" }, look: body.picker, labelledBy: `${id}m ${id}v`, words: <span id={`${id}v`}>{label === null ? t("composer.model.choose") : <span data-tb-data="">{label}</span>}</span>,
+            note: (model, { prices }) => (prices?.[model] ? shortWords(prices[model]) : null) }}
           onPick={(model, of) => {
             const provider = of ?? inUse;
             if (provider !== null) onSave({ provider, model });
@@ -115,14 +118,14 @@ function OfProgram({ place, saved, typed, onSave }: { readonly place: string; re
     return () => void halfFilled.delete(`texts/${place}`);
   }, [changed, place]);
   const whole = address !== "" && model !== null && program?.state !== "failed" && program?.state !== "none" ? { address, model } : null;
-  const offered = program?.models ?? (model === null ? [] : [model]);
+  const offered = program?.state === "listed" ? program.models : model === null ? [] : [model];
   return (
     <>
       <div className={styles.lines}>
         <div>
           <label htmlFor={`${id}a`}>{t("models.texts.address")}</label>
           <input id={`${id}a`} type="text" autoComplete="off" spellCheck={false} data-tb="models.textsAddress" placeholder={EXAMPLE} value={typed?.address ?? saved?.address ?? ""} aria-invalid={program?.state === "failed" || undefined} aria-describedby={`${id}s`}
-            onChange={event => type({ address: event.currentTarget.value, model: null })} onBlur={() => void askProgram(address)}
+            onChange={event => type({ address: event.currentTarget.value, model: null })} onBlur={() => { if (program?.state !== "listed") void askProgram(address); }}
             onKeyDown={event => {
               if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
               event.preventDefault();

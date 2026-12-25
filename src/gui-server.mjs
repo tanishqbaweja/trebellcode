@@ -39,7 +39,7 @@ import { nativeContextWindows } from "./native-context-windows.mjs";
 import { withNormalizedModelCapabilities } from "./model-capabilities.mjs";
 import { withCustomModels } from "./custom-model-catalog.mjs";
 import { withOwnModel } from "./own-models.mjs";
-import { priceRows, USED_DAYS } from "./price-rows.mjs";
+import { listPrices, priceRows, USED_DAYS } from "./price-rows.mjs";
 import { AgentRuntimeManager, normalizeAgentRuntime } from "./agent-runtime-manager.mjs";
 import { ANTIGRAVITY_API_KEY_METHOD, prepareAntigravityHome, signInAntigravityProfile } from "./antigravity-auth.mjs";
 import { codexSkillIn, createHarnessSkills } from "./harness-skills.mjs";
@@ -4219,6 +4219,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       return json(res,200,{skills:skills.map(({name,description})=>({name,description}))});
     }
     if(url.pathname==="/api/models"){
+      // Beside the models of a provider stands what each costs, for a place that says it (PROVIDER-MODELS-01). The list itself, which a send is checked against, has none.
+      const costs=payload=>payload.agentRuntime==="native"?{prices:listPrices(payload,state.turnPrices())}:{};
       // harness, with its profile or Native's provider, asks for that one's own list. Without it the list is the active harness's.
       const harness=url.searchParams.get("harness");
       if(harness!==null){
@@ -4239,14 +4241,14 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           const kept=url.searchParams.get("kept")==="1"?harnessCatalog(destination).known():null;
           const [payload,said]=await Promise.all([kept??selectedModelsPayload(destination),Object.hasOwn(HARNESS_MODELS,harness)?agentRuntimes.versionHere(destination.instance):null]);version=said;
           if(!kept)harnessCatalog(destination).keep(destinationKey(destination),payload);
-          return json(res,200,{...payload,...known(payload)});
+          return json(res,200,{...payload,...costs(payload),...known(payload)});
         }catch(error){return json(res,503,{...none(error instanceof Error?error.message:String(error)),...known()})}
       }
       const runtime=selectedAgentRuntime,provider=selectedProvider,scope=submitScope(runtime,provider);
       try{
         // The list belongs to the selection at the start of the read, not to a profile picked while it loaded.
         const payload=await selectedModelsPayload();submitCatalog.keep(scope,payload);
-        return json(res,200,payload);
+        return json(res,200,{...payload,...costs(payload)});
       }catch(error){
         return json(res,503,{...(runtime==="native"?{provider}:{}),agentRuntime:runtime,ready:false,models:[],defaultModel:null,error:error instanceof Error?error.message:String(error)});
       }

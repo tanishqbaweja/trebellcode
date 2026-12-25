@@ -213,6 +213,16 @@
   color: var(--text);
 }
 
+/* What names a picker to a screen reader, where its row names it to the eye. */
+.named {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .tried {
   display: inline-flex;
   flex-wrap: wrap;

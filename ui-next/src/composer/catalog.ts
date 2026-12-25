@@ -45,7 +45,10 @@ export interface NativeModels {
   readonly defaultModel: string | null;
   /** The models that need a newer version of the harness. None of them can be picked. */
   readonly toCome?: readonly ModelToCome[];
+  /** What a million tokens of new input and of output cost in dollars, by the ID of each model of a provider's that has a price. */
+  readonly prices?: Readonly<Record<string, ModelCosts>>;
 }
+export interface ModelCosts { readonly newInput: number | null; readonly output: number | null }
 
 export const LOADING_MODELS: NativeModels = Object.freeze({
   state: Object.freeze({ state: "loading", reason: null }),
@@ -108,6 +111,7 @@ export function nativeModelsOf(answer: unknown, ok: boolean, relay?: { runtime: 
   const defaultModel = text(body["defaultModel"]);
   const inventory = isRecord(body["inventory"]) ? body["inventory"] : {};
   const toCome = (Array.isArray(body["needsUpdate"]) ? body["needsUpdate"].filter(isRecord) : []).flatMap(({ id, name, from }): readonly ModelToCome[] => (text(id) && text(name) && text(from) ? [{ id: text(id)!, name: text(name)!, from: text(from)! }] : []));
-  return { state: { state: "ready", reason: null }, provider, models,
+  const prices = relay ? {} : { prices: (isRecord(body["prices"]) ? body["prices"] : {}) as Readonly<Record<string, ModelCosts>> };
+  return { state: { state: "ready", reason: null }, provider, models, ...prices,
     ...(relay ? { relay: true, agents: entriesOf(inventory["agents"]), commands: entriesOf(inventory["commands"]), ...(toCome.length > 0 ? { toCome } : {}) } : {}), defaultModel: defaultModel !== null && listed.includes(defaultModel) ? defaultModel : null };
 }

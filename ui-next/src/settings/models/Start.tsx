@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import { useCallback, useId, useMemo, useState, useSyncExternalStore } from "react";
 import { CaretDownIcon } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { useStore } from "zustand";
 import { appComposerSession } from "../../app/app-composer";
@@ -67,7 +67,7 @@ function StartPick({ value, onChange, ...shared }: PickControl) {
 
 /** The two pickers of a named start: the harness with its profile, and the model, whose first entry is the one used last there. */
 function StartPickers({ use, value, choices, onChange }: { readonly use: "start" | "fallback"; readonly value: NamedStart; readonly choices: readonly HarnessChoice[]; readonly onChange: (value: NamedStart) => void }) {
-  const { harness, profile, provider, model } = value, native = harness === "native", folder = useFolder();
+  const { harness, profile, provider, model } = value, native = harness === "native", folder = useFolder(), id = useId();
   const [open, setOpen] = useState<"harness" | "model" | null>(null);
   const picked = useStore(setup, state => state.provider), rows = useStore(setup, state => state.providers) ?? NO_ROWS;
   const held = useHeldModels(harness, profile), own = useListOf(provider ?? picked ?? "").models, others = useOtherLists(rows, provider ?? picked);
@@ -81,20 +81,22 @@ function StartPickers({ use, value, choices, onChange }: { readonly use: "start"
   }, [native, harness, profile, inUse]);
   const list = (native ? own : held) ?? LOADING_MODELS, label = model === null ? null : (list.models.find(({ id }) => id === model)?.label ?? model);
   return (
-    <div className={styles.picks} data-tb="models.pick" data-tb-for={use} data-tb-harness={harness} data-tb-profile={profile ?? ""} data-tb-provider={provider ?? ""} data-tb-model={model ?? ""}>
-      <Picker hook="models.pickHarness" look={body.picker} listName={t("start.harness")} open={open === "harness"} onOpen={next => { if (next) void readHarnessChoices(folder); setOpen(next ? "harness" : null); }}
+    <div className={styles.picks} role="group" aria-label={t("models.start")} data-tb="models.pick" data-tb-for={use} data-tb-harness={harness} data-tb-profile={profile ?? ""} data-tb-provider={provider ?? ""} data-tb-model={model ?? ""}>
+      <span id={`${id}h`} className={styles.named}>{t("start.harness")}</span>
+      <Picker hook="models.pickHarness" look={body.picker} labelledBy={`${id}h ${id}hv`} listName={t("start.harness")} open={open === "harness"} onOpen={next => { if (next) void readHarnessChoices(folder); setOpen(next ? "harness" : null); }}
         options={entries.map((entry, at) => ({ value: String(at), checked: entry.harness === harness && (entry.profile ?? first) === (profile ?? first), hook: "settings.option", data: { "data-tb-value": entry.harness, ...(entry.profile ? { "data-tb-profile": entry.profile } : {}) }, children: entry.name === null ? harnessWords(entry.harness) : t("start.harness.named", { harness: harnessWords(entry.harness), profile: entry.name }) }))}
         onPick={next => {
           const entry = entries[Number(next)];
           if (entry) onChange({ harness: entry.harness, profile: entry.profile, provider: entry.harness === "native" ? picked : null, model: null });
           return false;
         }}>
-        <span>{startWords({ harness, provider: null }, { profile: profileWords(choices, value) })}</span>
+        <span id={`${id}hv`}>{startWords({ harness, provider: null }, { profile: profileWords(choices, value) })}</span>
         <CaretDownIcon aria-hidden="true" focusable="false" />
       </Picker>
+      <span id={`${id}m`} className={styles.named}>{t("models.model")}</span>
       <ModelPicker models={list} others={native ? others : []} choice={{ id: model, label, source: "picked" }} harness={native ? t("models.model") : harnessWords(harness)} asking={false} open={open === "model"} onOpen={next => setOpen(next ? "model" : null)}
         onLook={look} onRead={id => void readProviderModels(id)}
-        setting={{ hook: "models.pickModel", look: body.picker, first: t("models.start.lastThere"), words: <span>{label === null ? t("models.start.lastThere") : <span data-tb-data="">{label}</span>}</span> }}
+        setting={{ hook: "models.pickModel", look: body.picker, labelledBy: `${id}m ${id}mv`, first: t("models.start.lastThere"), words: <span id={`${id}mv`}>{label === null ? t("models.start.lastThere") : <span data-tb-data="">{label}</span>}</span> }}
         onPick={(next, of) => {
           onChange({ ...value, provider: !native || next === "" ? provider : (of ?? provider ?? picked), model: next === "" ? null : next });
           return false;

@@ -73,6 +73,8 @@ export interface SettingModel {
   readonly words: ReactNode;
   /** An entry before the models, for none of them picked. */
   readonly first?: string;
+  /** What stands under a model's name, of the list it is in: what it costs. */
+  readonly note?: (model: string, list: NativeModels) => string | null;
   readonly off?: boolean;
 }
 
@@ -136,6 +138,7 @@ export function ModelPicker({ models, others = [], onLook, onRead, keyless = nul
     </>
   ));
   const provider = models.relay ? null : nameOf(PROVIDER_NAMES, models.provider);
+  const noteOf = (model: string, of?: string): string | null => setting?.note?.(model, others.find(({ id }) => id === of)?.models ?? models) ?? null;
   const option = (model: NativeModel, of?: string): PickerOption => ({
     value: of === undefined ? model.id : `${model.id}\n${of}`,
     checked: of === undefined && model.id === choice.id,
@@ -146,6 +149,7 @@ export function ModelPicker({ models, others = [], onLook, onRead, keyless = nul
     children: (
       <>
         <span data-tb-data="">{model.label}</span>
+        {noteOf(model.id, of) !== null && <span className={styles.note} data-tb="composer.model.cost">{noteOf(model.id, of)}</span>}
         {typeof model.row["description"] === "string" && <span className={styles.note} data-tb="composer.model.about" data-tb-data="">{model.row["description"]}</span>}
       </>
     ),
