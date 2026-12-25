@@ -14,6 +14,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b` (branch `ui-
 
 **Changelog.**
 
+- 2026-12-25 (M4-spec): PROVIDER-TEXTS-01: the names of threads come from the same writer. A row more in Models, the models in the picker. What waited for M4 names its items. Reason: 02-sidebar (SIDEBAR-NAME-01), 04-composer (COMPOSER-MODEL-01, COMPOSER-DICTATE-01).
 - 2026-12-25 (S3-11): PROVIDER-OWN-01, PROVIDER-START-01 and PROVIDER-TEXTS-01 are built, and with them S3-61 whole, `newThread` of S3-62, and S3-63. What was settled on the way: a list that was read is joined to the person's own models again as one of them changes, and no provider is asked for it (`kept=1` on `GET /api/models`). An entry counts as an added model when it says so, or when its harness is known not to list it. The answer of a provider's list says what each model costs (`prices`), which the picker for short texts shows under its name. The answer of a test that went wrong has its words too (`error`). A provider named for new threads whose key is gone is a fourth reason in that row (`no-key`), with the way to the key.
 - 2026-12-25 (S3-7): PROVIDER-PRICE-01: the list of public prices is there (S3-64), from the makers' pages of this day, each named beside its prices. A fourth length joined the three, 100,000 tokens, from which Claude Haiku 5.5 costs more. A model's first row counts for every day before the next, as its maker's page names no older price; a name a maker took back and answers with a newer model has its price from that day on, and none before it. `turnCost` works out every cost: a long prompt at Fast whose maker names no price for both counts at Fast's, and a cost a harness names in another currency than dollars is not taken for one.
 - 2026-12-25 (S3-7): PROVIDER-PRICE-01: Prices is in the section, after the keys until the settings between them come. A model keeps its place while Settings is open, two of one name show their IDs, and what was typed for a price stays as in any form. Put back and Remove go at once, with Undo.
@@ -65,6 +66,7 @@ More
 | `models.prices` | Prices | list, the makers' public prices | the person's own in `customModels` (S3-61, S3-64) | First | | cost, price, dollars, tokens, billing, expensive | PROVIDER-PRICE-01 |
 | `models.countAs` | Count a model as another | list, none | `modelsCountAs` (S3-66) | More | | preview, merge, alias, leave out, exclude, totals | PROVIDER-SAME-01 |
 | `models.gatewayLimits` | Limits from a gateway | list, none | `gatewayLimits` (S3-67) | More | | company, proxy, quota, budget, allowance | PROVIDER-GATEWAY-01 |
+| `models.shown` | Models in the picker (M4) | list: the first ones and the hidden ones; all of them as it comes | `shownModels` (S4-128) | More | | favourite, star, hide, model list | COMPOSER-MODEL-01 |
 
 "What you changed" (SETTINGS-CHANGED-01) counts `newThread`, `planFallback` and `shortTexts`. The provider, keys, models, prices, models that count as another and gateways are the person's own and are never put back.
 
@@ -332,6 +334,7 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
   - Who writes is the person's own choice, as the changes of the project go there. When it cannot write, no other takes its place: the place that asked says why, with Retry and "Settings", which opens this row.
   - The prompt and the style are the same whoever writes (`gitTextStyleNote`, `src/git-text-style.mjs:27-34`). The writer gets that prompt alone: no tools, no files, no thread.
   - Nothing a thread runs on changes with it, nor what Trebell Native sends for its own work.
+  - From M4 the names of threads come from the same writer, where "Name threads by what they are about" is on or the person asks for one (SIDEBAR-NAME-01, S4-105). With "The harness in use" that is the thread's own harness, and a harness that writes no short texts (`cannot-write`) leaves the first words. Such a request has a prompt of its own, no style of Git's, and counts as a text does.
   - Leaving the place that asked, or Cancel there, ends the writing at once (`requestAbortController`, `src/gui-server.mjs:3396`).
   - An address elsewhere is refused, and a program that sends the request on to another address is not followed.
   - A text a provider's model wrote stands in the sums and the latest turns of Usage, on Trebell Native with that provider, without a thread, and is not counted as a turn (USAGE-COUNT-01).
@@ -637,7 +640,7 @@ Its lists are ordered by harness, in the usual order, and then by name, so that 
 
 ## Later
 
-- **M4:** the names of threads (P-366) and tidied dictation (P-567) written by the model for short texts; commit and pull request texts asked for in the Git tab; what is left of a plan beside the thread and in the model picker (P-395); the few models a person uses first in the picker (P-394).
+- **M4:** the names of threads (P-366, SIDEBAR-NAME-01) and tidied dictation (P-567, `dictation.tidy`, COMPOSER-DICTATE-01) written by the model for short texts; commit and pull request texts asked for in the Git tab (GIT-TEXT-01); what is left of a plan beside the thread (PANEL-OVERVIEW-01) and in the model picker (COMPOSER-MODEL-01); the few models a person uses first in the picker (COMPOSER-MODEL-01).
 
 ## Carried
 
