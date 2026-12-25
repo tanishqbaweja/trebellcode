@@ -414,7 +414,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-.control .picker {
+.control .picker,
+.below .picker {
   height: 32px;
   border: var(--border-w) solid var(--border);
   color: var(--text);

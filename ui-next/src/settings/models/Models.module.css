@@ -189,6 +189,10 @@
   justify-self: end;
 }
 
+.priced.whole {
+  grid-column: 1 / -1;
+}
+
 /* What an opened model shows stands under its line, in the width of its words. */
 .form {
   display: grid;
@@ -196,6 +200,79 @@
   gap: var(--space-2);
   padding: 0 var(--space-2) var(--space-4);
   color: var(--text-2);
+}
+
+/* The two pickers of a start, side by side while there is room. */
+.picks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.unusable {
+  color: var(--text);
+}
+
+/* What names a picker to a screen reader, where its row names it to the eye. */
+.named {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tried {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  color: var(--text-2);
+}
+
+.tried button[aria-disabled] {
+  color: var(--text-3);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* A form's fields, each on a line of its own with its name before it, and what is said of it under it. */
+.lines {
+  display: grid;
+  gap: var(--space-2);
+  width: 100%;
+}
+
+.lines > div {
+  display: grid;
+  grid-template-columns: 7rem minmax(0, 1fr);
+  gap: var(--space-1) var(--space-3);
+  align-items: center;
+  justify-items: start;
+}
+
+.lines > div > div {
+  grid-column: 2;
+}
+
+.lines label {
+  color: var(--text);
+}
+
+.lines input {
+  width: 100%;
+  max-width: 22rem;
+  height: 32px;
+  padding: 0 var(--space-2);
+  border: var(--border-w) solid var(--border);
+  border-radius: var(--radius-ctl);
+  background: var(--raised);
+  color: var(--text);
+}
+
+.lines input[aria-invalid] {
+  border-color: var(--fail);
 }
 
 .fields {
@@ -247,6 +324,7 @@
 }
 
 .form .wrong {
+  scroll-margin-block-end: var(--space-4);
   color: var(--text);
   font-size: inherit;
 }
@@ -255,9 +333,15 @@
   display: flex;
   align-items: center;
   gap: var(--space-4);
+  margin-block-start: var(--space-1);
+}
+
+.last {
+  margin-inline-start: auto;
 }
 
 .save {
+  justify-self: start;
   height: 32px;
   padding: 0 var(--space-4);
   border: var(--border-w) solid var(--border-strong);

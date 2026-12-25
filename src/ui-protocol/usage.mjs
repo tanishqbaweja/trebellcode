@@ -33,3 +33,11 @@ export const ownModelsResult=z.object({customModels:z.array(z.object({
   id:name,name:z.string().nullable(),runtime:name,provider:name.nullable(),effort:name.nullable(),serviceTier:name.nullable(),
   inputPrice:dollars,outputPrice:dollars,cacheReadPrice:dollars,cacheWritePrice:dollars,added:z.boolean().optional(),
 }))});
+/** POST /api/short-texts: a program's models, how a try went, or why neither could be (PROVIDER-TEXTS-01). */
+const textCode=z.enum(["no-key","refused","not-answering","no-model","no-models","empty","not-here","cannot-write"]);
+export const shortTextsResult=z.union([
+  z.object({models:z.array(name).min(1)}).strict(),
+  z.object({ok:z.literal(true),durationMs:count,model:name}).strict(),
+  z.object({ok:z.literal(false),code:textCode,reason:z.string().nullable(),error:z.string().min(1)}).strict(),
+  z.object({error:z.string().min(1),code:textCode.optional(),reason:z.string().optional()}).strict(),
+]);

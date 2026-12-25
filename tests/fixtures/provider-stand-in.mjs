@@ -11,8 +11,8 @@ import { nextHello, openWindow, submissionEnd, submitOf } from "./next-window.mj
 
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{"content-type":"application/json"}});
 const events=list=>new Response(list.map(event=>`event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""),{status:200,headers:{"content-type":"text/event-stream"}});
-/** An answer of Anthropic's to a turn, as it streams one. */
-const anthropicReply=(model,text)=>events([
+/** An answer of Anthropic's to a turn, as a stream where the request asks for one. */
+const anthropicReply=({model,stream},text)=>!stream?json({id:"msg_1",type:"message",role:"assistant",model,content:[{type:"text",text}],stop_reason:"end_turn",usage:{input_tokens:9,output_tokens:3}}):events([
   {type:"message_start",message:{id:"msg_1",type:"message",role:"assistant",model,content:[],usage:{input_tokens:9,output_tokens:0}}},
   {type:"content_block_start",index:0,content_block:{type:"text",text:""}},{type:"content_block_delta",index:0,delta:{type:"text_delta",text}},{type:"content_block_stop",index:0},
   {type:"message_delta",delta:{stop_reason:"end_turn"},usage:{output_tokens:3}},{type:"message_stop"},
@@ -45,7 +45,7 @@ export function providerStandIn({keys={},lists={},answers={}}={}){
     const other=await state.answers[provider.id]?.({...call,times:asked.filter(item=>item.provider===provider.id&&item.what===what).length,signal:init.signal});if(other)return other;
     if(!takes(provider.id,key))return json({error:{type:"authentication_error",message:"invalid x-api-key"}},401);
     if(what==="list")return provider.staticModels&&!state.lists[provider.id]?json({error:"not found"},404):json({data:state.lists[provider.id]});
-    return provider.id==="anthropic"?anthropicReply(body.model,"Done."):responsesReply(body,"Done.");
+    return provider.id==="anthropic"?anthropicReply(body,"Done."):responsesReply(body,"Done.");
   }
   return {fetchFn,asked,answers:state.answers,lists:state.lists,json,of:(provider,what)=>asked.filter(item=>item.provider===provider&&(!what||item.what===what))};
 }

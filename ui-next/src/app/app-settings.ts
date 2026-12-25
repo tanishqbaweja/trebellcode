@@ -1,8 +1,9 @@
+import { refreshProjects } from "./projects";
 import { workspaceFetch } from "./startup-reads";
 import { followLook } from "../appearance/appearance";
 import { isClock, refreshTimes, setClock, setRegion, type Region } from "../format/times";
 import { setCommandRules } from "../keys/commands";
-import { nextUiOf, settingsValues, type Settings } from "../settings/values";
+import { nextUiOf, savedListeners, settingsValues, type Settings } from "../settings/values";
 import { coverPrivate } from "../private/switch";
 import { desktopPart } from "../shell/desktop";
 import { soundsOf } from "../shell/sounds";
@@ -205,6 +206,10 @@ function followPanels({ panelAnimationMs: duration }: Readonly<Record<string, un
   if (typeof duration === "number") panelAnimationMs = Math.max(0, Math.min(400, duration));
 }
 
+// What a new draft goes by of the settings. A project that has none of its own takes them from here, so what counts in each is read again as one changes.
+const DRAFTS = ["newThread", "defaultPermissionMode"];
+savedListeners.add(patch => { if (DRAFTS.some(key => key in patch)) void refreshProjects(); });
+
 /**
  * Follows the settings for as long as the shell shows: what a change of them alters outside Settings, and a change another window made, which
  * is read as the window gets the focus. Returns the way to stop.
@@ -227,7 +232,8 @@ export function watchSettings(): () => void {
   const stop = settingsValues.store.subscribe(follow);
   const focused = (): void => {
     refreshTimes();
-    void settingsValues.refresh();
+    const drafts = (): string => JSON.stringify(DRAFTS.map(key => settingsValues.store.getState().shown?.[key] ?? null)), before = drafts();
+    void settingsValues.refresh().then(() => { if (drafts() !== before) void refreshProjects(); });
   };
   window.addEventListener("focus", focused);
   // The desktop app reads the region of the computer itself, and tells of a change while the window stays in front.

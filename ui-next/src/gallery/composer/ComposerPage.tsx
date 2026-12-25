@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { TimelineAdapter } from "../../adapter/timeline-adapter";
 import { nativeModelsOf, type NativeModels } from "../../composer/catalog";
 import { savedKey } from "../../composer/choices";
@@ -243,6 +243,8 @@ export function ComposerGalleryPage() {
   // The list the page offers once ready, and the models as the composer sees them: that list, or a state with none to offer.
   const listed = useRef<NativeModels>(nativeModelsOf(CATALOG, true));
   const [models, setModels] = useState<NativeModels>(listed.current);
+  const startNow = () => session.settings.get().newThread;
+  const named = useSyncExternalStore(listener => session.settings.subscribe(listener), startNow, startNow);
   const [followUpMode, setFollowUpMode] = useState<"queue" | "steer">("queue");
   const [inBrowser, setInBrowser] = useState(false);
   const handle = useRef<VirtualListHandle | null>(null);
@@ -365,6 +367,7 @@ export function ComposerGalleryPage() {
             harness={t("harness.native")}
             models={models}
             saved={session.settings}
+            namedModel={named?.model ?? null}
             followUpMode={followUpMode}
             onSend={send}
             onStop={stop}

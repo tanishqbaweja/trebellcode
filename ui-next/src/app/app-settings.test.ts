@@ -84,7 +84,7 @@ test("WIRE-COEXIST-02: the settings are read once, with the Thinking levels and 
   assert.equal(calls.length, 1, "one read at a time");
   calls[0]?.answer(200, SAVED);
   await read;
-  assert.deepEqual(source.get(), { state: "ready", efforts: SAVED.modelReasoningEfforts, tiers: SAVED.modelServiceTiers, defaultModel: "gpt-5.6", defaultAccess: "auto" });
+  assert.deepEqual(source.get(), { state: "ready", efforts: SAVED.modelReasoningEfforts, tiers: SAVED.modelServiceTiers, newThread: null, defaultAccess: "auto" }, "the classic's Default model is the classic's alone");
   await source.read();
   assert.equal(calls.length, 1, "settings read are not read again");
 });

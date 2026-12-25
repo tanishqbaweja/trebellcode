@@ -4,7 +4,8 @@ import { LOADING_MODELS, nativeModelsOf, type NativeModels } from "../composer/c
 import type { ComposerRuntime } from "../composer/saved-picks";
 import { learnStatus, useStatus } from "../harness/status";
 import { setup } from "../socket/bootstrap";
-import { useTrebell } from "../store/store";
+import { trebellStore, useTrebell } from "../store/store";
+import { joins } from "./own-models";
 
 // The models, agents and commands of each harness profile the page has shown a composer for (COMPOSER-MODEL-01). A list belongs to one
 // harness and one profile, whichever harness the app has active, so a switch in another window changes none of them. Reading one can start
@@ -22,21 +23,34 @@ const useLists = create<Readonly<Record<string, Listed>>>(() => ({}));
 const reading = new Set<string>();
 const keyOf = (harness: ComposerRuntime, profile: string | null | undefined): string => `${harness} ${profile ?? ""}`;
 
+/** kept: the list the server has already, joined to the person's own models as they are now, which asks no harness. */
+async function listOf(harness: ComposerRuntime, profile: string | null, kept = false): Promise<NativeModels> {
+  const query = new URLSearchParams({ harness, ...(profile ? { profile } : {}), ...(kept ? { kept: "1" } : {}) });
+  const response = await fetch(`/api/models?${query.toString()}`, { cache: "no-store", headers: { accept: "application/json" } });
+  const answer = await response.json().catch(() => null) as { readonly status?: unknown } | null;
+  return { ...nativeModelsOf(answer, response.ok, { runtime: harness, provider: null }), profile: learnStatus(answer?.status)?.id ?? null };
+}
+joins.add(() => {
+  for (const [key, held] of Object.entries(useLists.getState())) {
+    if (held.models.state.state !== "ready") continue;
+    const [harness, profile] = key.split(" ") as [ComposerRuntime, string];
+    listOf(harness, profile || null, true).then(models => {
+      if (models.state.state === "ready" && useLists.getState()[key] === held) useLists.setState({ [key]: { ...held, models } });
+    }, () => {});
+  }
+});
+
 async function readHarnessModels(harness: ComposerRuntime, profile: string | null, change: number): Promise<void> {
   const key = keyOf(harness, profile);
   const held = useLists.getState()[key];
   const ready = held?.models.state.state === "ready";
   if (reading.has(key) || (ready && held.change === change && Date.now() - held.readAtMs < KEEP_MS)) return;
   reading.add(key);
-  const of = { runtime: harness, provider: null };
   let models: NativeModels;
   try {
-    const query = new URLSearchParams({ harness, ...(profile ? { profile } : {}) });
-    const response = await fetch(`/api/models?${query.toString()}`, { cache: "no-store", headers: { accept: "application/json" } });
-    const answer = await response.json().catch(() => null) as { readonly status?: unknown } | null;
-    models = { ...nativeModelsOf(answer, response.ok, of), profile: learnStatus(answer?.status)?.id ?? null };
+    models = await listOf(harness, profile);
   } catch (error) {
-    models = nativeModelsOf({ error: error instanceof Error ? error.message : null }, false, of);
+    models = nativeModelsOf({ error: error instanceof Error ? error.message : null }, false, { runtime: harness, provider: null });
   } finally {
     reading.delete(key);
   }
@@ -48,6 +62,11 @@ async function readHarnessModels(harness: ComposerRuntime, profile: string | nul
     return [each, { models: before?.state.state === "ready" && models.state.state !== "ready" ? { ...before, profile: models.profile ?? before.profile ?? null } : models, readAtMs, change }];
   })));
 }
+
+/** What the window has of a harness's models, or null. It reads nothing. */
+export const useHeldModels = (harness: ComposerRuntime, profile: string | null): NativeModels | null => useLists(state => state[keyOf(harness, profile)]?.models ?? null);
+/** Reads a harness's models, unless a list of them is here that is fresh. */
+export const readModelsOf = (harness: ComposerRuntime, profile: string | null): void => void readHarnessModels(harness, profile, trebellStore.getState().modelChanges[harness] ?? 0);
 
 /**
  * The list for a composer that shows this harness and profile. A failed one is tried again once the app has checked its setup again, or once

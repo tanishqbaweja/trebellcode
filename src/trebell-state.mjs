@@ -159,6 +159,8 @@ export const PROJECT_SCOPED_SETTING_KEYS=Object.freeze([
   "harnessesOff",
   "agentBrowser",
   "agentComputer",
+  "newThread",
+  "shortTexts",
 ]);
 function normalizeScopedSetting(key,value){
   if(key==="defaultModel"){const text=String(value??"").trim();return text||null}
@@ -174,11 +176,15 @@ function normalizeScopedSetting(key,value){
   if(key==="autoPull")return Boolean(value);
   if(key==="harnessesOff")return harnessList(value);
   if(key==="agentBrowser"||key==="agentComputer")return value!==false;
+  // A window's own patch with one of these that cannot be used was refused before (scopedRefusal). One in the file is left out.
+  if(key==="newThread"||key==="shortTexts")try{return NEW_SETTINGS[key].keep(value)}catch{return undefined}
   return undefined;
 }
+/** Refuses a scoped patch that holds what one of the new settings does not take, saying so. */
+export function scopedRefusal(patch={}){for(const key of ["newThread","shortTexts"])if(Object.hasOwn(patch,key))NEW_SETTINGS[key].keep(patch[key])}
 function normalizeScopedObject(value={}){
   const out={};if(!value||typeof value!=="object"||Array.isArray(value))return out;
-  for(const key of PROJECT_SCOPED_SETTING_KEYS)if(Object.prototype.hasOwnProperty.call(value,key))out[key]=normalizeScopedSetting(key,value[key]);
+  for(const key of PROJECT_SCOPED_SETTING_KEYS)if(Object.prototype.hasOwnProperty.call(value,key)){const kept=normalizeScopedSetting(key,value[key]);if(kept!==undefined)out[key]=kept}
   return out;
 }
 
@@ -314,6 +320,7 @@ export class TrebellStateStore {
       harnessesOff:normalizeScopedSetting("harnessesOff",this.state.settings.harnessesOff),
       agentBrowser:normalizeScopedSetting("agentBrowser",this.state.settings.agentBrowser),
       agentComputer:normalizeScopedSetting("agentComputer",this.state.settings.agentComputer),
+      ...Object.fromEntries(["newThread","shortTexts"].map(key=>[key,normalizeScopedSetting(key,this.state.settings[key]??null)??null])),
     };
     const id=normalizeEnvironmentId(environmentId);if(!id)return clone(base);
     return {...clone(base),...clone(this.state.settings.environmentDefaults?.[id]||{})};

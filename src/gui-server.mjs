@@ -24,7 +24,8 @@ import { createAbout } from "./about-service.mjs";
 import { createReleaseCheck } from "./release-notes.mjs";
 import { settingsSources } from "./settings-sources.mjs";
 import { createTurnTools, threadStartWithout } from "./tool-switches.mjs";
-import { stateFileUnreadableMessage, TrebellStateStore } from "./trebell-state.mjs";
+import { NEW_SETTINGS, SettingRefused } from "./new-settings.mjs";
+import { scopedRefusal, stateFileUnreadableMessage, TrebellStateStore } from "./trebell-state.mjs";
 import { CheckpointService } from "./checkpoint-service.mjs";
 import { TerminalManager } from "./terminal-manager.mjs";
 import { EnvironmentManager, remoteTransportEnvironment } from "./environment-manager.mjs";
@@ -38,7 +39,7 @@ import { nativeContextWindows } from "./native-context-windows.mjs";
 import { withNormalizedModelCapabilities } from "./model-capabilities.mjs";
 import { withCustomModels } from "./custom-model-catalog.mjs";
 import { withOwnModel } from "./own-models.mjs";
-import { priceRows, USED_DAYS } from "./price-rows.mjs";
+import { listPrices, priceRows, USED_DAYS } from "./price-rows.mjs";
 import { AgentRuntimeManager, normalizeAgentRuntime } from "./agent-runtime-manager.mjs";
 import { ANTIGRAVITY_API_KEY_METHOD, prepareAntigravityHome, signInAntigravityProfile } from "./antigravity-auth.mjs";
 import { codexSkillIn, createHarnessSkills } from "./harness-skills.mjs";
@@ -52,6 +53,7 @@ import { HARNESS_SENDERS } from "./relay-thread-view.mjs";
 import { createCodexThreads } from "./codex-threads.mjs";
 import { CodexTurnNotes } from "./codex-turn-notes.mjs";
 import { harnessChoices, harnessProfile } from "./harness-profile.mjs";
+import { createShortTexts, ShortTextFailure } from "./short-texts.mjs";
 import { keptModelCatalog } from "./turn-submit.mjs";
 import { nativeProviderTurn as sharedNativeProviderTurn } from "./native-provider-turn.mjs";
 import { nativeDefaultModel } from "./native-configuration.mjs";
@@ -2482,7 +2484,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       const merged=mergeCustom(catalog);
       const normalized={...merged,metadata:{...(merged.metadata||{}),models:(merged.metadata?.models||[]).map(withNormalizedModelCapabilities)}};
       if(runtime==="native")rememberNativeModelContextWindows(normalized);
-      return {...normalized,scope:{agentRuntime:runtime,provider}};
+      // joined: the same list with the person's own models as they are when it is asked for (ownModelsChanged).
+      return {...normalized,scope:{agentRuntime:runtime,provider},joined:()=>finish(catalog)};
     };
     if(runtime==="codex"){
       if(mock)return finish({models:["gpt-6-astra","gpt-5.6-sol","gpt-5.6-terra"],metadata:{provider:"codex",agentRuntime:"codex",source:"mock-codex",models:["gpt-6-astra","gpt-5.6-sol","gpt-5.6-terra"].map(id=>({id,name:id,provider:"codex",agent:"Codex"}))}});
@@ -2551,9 +2554,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(!destination)throw new Error("This profile is turned off or gone.");
     return harnessCatalog(destination).models({fresh});
   }
-  async function selectedModelsPayload(of=null){
-    const catalog=await selectedModels({of}),runtime=catalog.scope.agentRuntime;
-    return {
+  const joinedAgain=new WeakMap();
+  // The person changed a model of their own (PROVIDER-OWN-01): every list that was read is joined to them again, and none is read for it.
+  const ownModelsChanged=()=>{for(const kept of [submitCatalog,...harnessCatalogs.values()])kept.renew(payload=>joinedAgain.get(payload)?.()??payload)};
+  async function selectedModelsPayload(of=null){return modelsPayload(of,await selectedModels({of}))}
+  function modelsPayload(of,catalog){
+    const runtime=catalog.scope.agentRuntime,payload={
       ...(runtime==="native"?{provider:catalog.scope.provider}:{}),
       agentRuntime:runtime,
       ...(of?.instance?{agentRuntimeInstanceId:of.instance.id}:{}),
@@ -2564,6 +2570,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       error:catalog.error||null,
       ...(catalog.inventory?{inventory:catalog.inventory}:{}),
     };
+    joinedAgain.set(payload,()=>modelsPayload(of,catalog.joined()));
+    return payload;
   }
   async function runtimeRefreshPayload(req,{agentSnapshot=null}={}){
     const runtime=selectedAgentRuntime,provider=selectedProvider;
@@ -2601,7 +2609,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     const {name,official,hasKey,keySource,keyVariable,keyCheck,test}=providers.status(id),profiles=profilesOnKey(agentRuntimes.instances(),id).filter(item=>item.enabled!==false).map(item=>item.id);
     const inCodex=[...codexRunningTurns.keys()].filter(threadId=>profiles.includes(String(state.threadMeta(threadId).runtimeInstanceId||""))).length;
     return {id,name,official,fixedModels:Boolean(providers.get(id).staticModels),hasKey,keySource,keyVariable,variableBehind:providers.variableBehind(id),keyCheck,test:mock&&hasKey?{ok:true,atMs:Date.now(),status:200,reason:null}:test,
-      usedBy:{native:id===selectedProvider,profiles,shortTexts:false,threads:(agentRelay?.workingOn?.({provider:id,instanceIds:profiles}).length||0)+inCodex}};
+      usedBy:{native:id===selectedProvider,profiles,shortTexts:writesShortTexts(id),threads:(agentRelay?.workingOn?.({provider:id,instanceIds:profiles}).length||0)+inCodex}};
   }
   // What About tells when something is wrong (src/about-service.mjs). Codex and its app-server write to one log with Trebell's messages.
   const about=createAbout({
@@ -2634,15 +2642,34 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       :null;
     return {subjects,instructions,reviewTemplate};
   }
+  // Short texts by a model the person picked for them (PROVIDER-TEXTS-01). What a provider's model used for one stands in the records, on no thread and as no turn.
+  const shortTexts=createShortTexts({
+    providers,fetchImpl,rowOf:(provider,model)=>knownLists().find(list=>list.agentRuntime==="native"&&list.provider===provider)?.metadata?.models?.find(row=>row?.id===model)??null,
+    used:({provider,model,usage})=>state.recordUsage({id:"text:"+randomUUID(),runtime:"native",provider,model,usage,kind:"text",billed:"use"}),
+  });
+  // Whether a provider writes them for any project, for the question before its key goes.
+  function writesShortTexts(id){
+    const settings=state.settings();
+    return [settings,...Object.values(settings.environmentDefaults||{}),...state.projects().map(project=>project.settingsOverrides)].some(own=>own?.shortTexts?.provider===id);
+  }
   function sourceControlTextGenerator(){
     if(selectedAgentRuntime==="native")return {runtime:"native",generatedWith:MODEL_PROVIDERS[selectedProvider]?.name||selectedProvider};
     return {runtime:selectedAgentRuntime,generatedWith:agentRuntimes.definitions().find(item=>item.id===selectedAgentRuntime)?.name||selectedAgentRuntime};
   }
-  async function sourceControlTextRequest({cwd,environmentId,kind,model=null,signal=null}){
+  // Who writes a text for a thread of of's harness, profile and provider: the model the person picked for short texts, else that harness, else, for a
+  // request that names none, as the classic UI's, the active one with its own Git text model first.
+  function textWriter({harness=null,profile=null,provider=null,model=null},{shortTexts:choice,sourceControlTextModel}){
+    const named=harness?harnessDestination({harness,profile,provider}):null;
+    if(harness&&!choice&&!named)throw new Error("This thread's profile is turned off or gone, so it cannot write this text.");
+    if(choice)return {choice,generator:choice.address?{runtime:"program",generatedWith:"A program on this computer"}:{runtime:"native",generatedWith:MODEL_PROVIDERS[choice.provider].name},instance:null,provider:choice.provider??null,models:[choice.model]};
+    if(named)return {choice:null,generator:named.instance?{runtime:harness,generatedWith:named.instance.name||agentRuntimes.nameOf(harness)}:{runtime:"native",generatedWith:MODEL_PROVIDERS[named.provider]?.name||named.provider},instance:named.instance,provider:named.provider,models:[model]};
+    const generator=sourceControlTextGenerator();
+    return {choice:null,generator,instance:generator.runtime==="native"?null:agentRuntimes.activeInstance(),provider:selectedProvider,models:[sourceControlTextModel,model]};
+  }
+  async function sourceControlTextRequest({cwd,environmentId,kind,of={},signal=null}){
     // Snapshot the writer first so a harness switch during the diff cannot route this prompt somewhere else.
-    const generator=sourceControlTextGenerator(),harnessInstance=generator.runtime==="native"?null:agentRuntimes.activeInstance();
-    const scoped=state.projectSettings(cwd,environmentId).effective;
-    const style=scoped.sourceControlTextStyle||"repository";const selectedModel=scoped.sourceControlTextModel||model||null;
+    const scoped=state.projectSettings(cwd,environmentId).effective,{choice,generator,instance:harnessInstance,provider:writingProvider,models}=textWriter(of,scoped);
+    const style=scoped.sourceControlTextStyle||"repository";const selectedModel=models.find(Boolean)||null;
     // Trebell Native assumes no model: with no Git text model set and none chosen in the composer (a provider that names no
     // default), it says what to do instead of the provider's "Provider turn requires a model.", before the diff is read.
     if(generator.runtime==="native"&&!selectedModel)throw new Error("Choose a model in the composer first, or set a Git text model in Settings.");
@@ -2677,21 +2704,29 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(mock)return kind==="review"
       ?{text:JSON.stringify({title:"Mock generated review",body:"Mock generated description."}),style,model:selectedModel,prompt,...generator}
       :{text:"Mock generated commit",style,model:selectedModel,prompt,...generator};
+    if(choice)return {text:await shortTexts.write(choice,prompt,{signal}),style,model:choice.model,prompt,...generator};
     if(harnessInstance){
       // An external harness writes the text with its own account and current/default model, and the diff never reaches the
       // Native provider. Codex threads are ephemeral, Claude Code sessions are not saved and OpenCode sessions are deleted; ACP
       // has no delete, so Cursor, Grok Build and Antigravity keep the temp-folder session in their own store (see harness-text-generation.mjs).
       const generated=await harnessTextGenerator({
         runtimeManager:agentRuntimes,instance:harnessInstance,prompt,cwd,environmentId,signal,version:TREBELL_VERSION,timeoutMs:HARNESS_TEXT_TIMEOUT_MS,
-        models:[scoped.sourceControlTextModel,model].filter(Boolean),
+        models:models.filter(Boolean),
         codexAppServer:options=>dedicatedCodexAppServer(harnessInstance.id,environmentId,options),
       });
       return {text:String(generated?.text||"").trim(),style,model:generated?.model||null,prompt,runtime:harnessInstance.kind,generatedWith:generated?.name||generator.generatedWith};
     }
-    const answer=await providers.directChat(selectedProvider,{prompt,model:selectedModel});
+    const answer=await providers.directChat(writingProvider,{prompt,model:selectedModel});
     return {text:String(answer.text||"").trim(),style,model:selectedModel,prompt,...generator};
   }
-  function sourceControlTextStatus(error){return error?.code==="HARNESS_TEXT_TIMEOUT"?504:400}
+  function sourceControlTextStatus(error){return error?.code==="HARNESS_TEXT_TIMEOUT"||error?.late?504:400}
+  // A patch for the computer, a system or a project that holds what a setting does not take, or a profile there is none of, is refused before anything of it is used.
+  function refuseWrongScoped(patch){
+    scopedRefusal(patch);const {harness,profile=null}=patch.newThread??{};
+    if(profile!==null&&!agentRuntimes.instances().some(item=>item.kind===harness&&item.id===profile))throw new SettingRefused("newThread","a profile of that harness, or null","profile");
+  }
+  const textRefusal=error=>({error:error.message,...(error instanceof ShortTextFailure?{code:error.code}:{})});
+  const textFor=body=>Object.fromEntries(["harness","profile","provider","model"].map(name=>[name,typeof body[name]==="string"&&body[name]||null]));
 
   // A page on another site, or on a site whose name was made to resolve to 127.0.0.1, is refused before any route or socket sees its
   // request (local-request-guard.mjs says which and why). Its port is the one the server listens on once it does.
@@ -2735,6 +2770,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           if(Object.prototype.hasOwnProperty.call(patch,"remoteAccessToken"))delete patch.remoteAccessToken;
           if(Object.prototype.hasOwnProperty.call(patch,"remoteAccessEnabled"))delete patch.remoteAccessEnabled;
           if(Object.prototype.hasOwnProperty.call(patch,"remoteAccessPort"))delete patch.remoteAccessPort;
+          refuseWrongScoped(patch);
           if("modelProvider" in patch) patch.modelProvider=normalizeProviderId(patch.modelProvider);
           if("agentRuntime" in patch) patch.agentRuntime=normalizeAgentRuntime(patch.agentRuntime);
           const previous=selectedProvider;
@@ -2752,7 +2788,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           }
           const next=state.updateSettings(patch);
           // Records that are too old by the time just set go now, as a job every window sees (USAGE-HISTORY-01).
-          if("customModels" in patch)agentRelay?.costsChanged?.();
+          if("customModels" in patch){agentRelay?.costsChanged?.();ownModelsChanged()}
           if("usageKeepDays" in patch&&state.usageOlderThan(next.usageKeepDays)>0)startStorageJob("clean",{jobs,cleanup:storageCleanup,database:threadDatabase});
           if("harnessesOff" in patch||"agentRuntimeInstances" in patch)agentRuntimes.harnessesChanged();
           if("backgroundChecks" in patch)background.look();
@@ -3157,7 +3193,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
     if(url.pathname==="/api/own-models"&&req.method==="POST"){
       try{
         const {customModels}=state.updateSettings(withOwnModel(state.settings(),await readJsonBody(req,64*1024),{listed:modelListed}));
-        agentRelay?.costsChanged?.();return json(res,200,{customModels});
+        agentRelay?.costsChanged?.();ownModelsChanged();return json(res,200,{customModels});
       }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(error?.code?{code:error.code}:{}),...(error?.field?{field:error.field}:{})})}
     }
     if(url.pathname==="/api/traces"&&req.method==="GET"){
@@ -3275,6 +3311,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       if(req.method==="POST"){
         try{
           const body=await readJsonBody(req);const projectId=String(body.projectId||"").trim();const patch=body.patch&&typeof body.patch==="object"?body.patch:{};const resetKeys=Array.isArray(body.resetKeys)?body.resetKeys:[];
+          refuseWrongScoped(patch);
           const listed="harnessesOff" in patch||resetKeys.includes("harnessesOff");
           if(projectId){
             const project=state.projects().find(item=>item.id===projectId);if(!project)throw new Error("Project was not found");
@@ -3286,7 +3323,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           state.updateEnvironmentDefaults(environmentId,patch,resetKeys);const defaults=state.environmentDefaults(environmentId);
           if(listed)agentRuntimes.harnessesChanged();
           return json(res,200,{scope:"environment",environmentId,defaults,overrides:{},effective:defaults});
-        }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(error?.code==="setting-not-saved"?{code:error.code}:{})});}
+        }catch(error){return json(res,error?.code==="setting-not-saved"?500:400,{error:error.message,...(/^setting-/.test(error?.code)?{code:error.code}:{}),...(error?.setting?{setting:error.setting}:{})});}
       }
     }
     if(url.pathname==="/api/worktree/cleanup"&&req.method==="POST"){
@@ -3632,19 +3669,32 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       }catch(error){return json(res,400,{ok:false,error:error.message,...(control?.signal.aborted?{cancelled:true}:{})});}
       finally{control?.done()}
     }
+    // A program's models, and a try of who is to write short texts before or after that is saved (PROVIDER-TEXTS-01).
+    if(url.pathname==="/api/short-texts"&&req.method==="POST"){
+      const cancellation=requestAbortController(req,res),{signal}=cancellation;
+      try{
+        const body=await readJsonBody(req);
+        if(body.action==="models")return json(res,200,{models:await shortTexts.models(body.address,{signal})});
+        const choice=body.action==="test"?NEW_SETTINGS.shortTexts.keep(body.shortTexts??null):null;if(!choice)throw new Error("There is nothing to test.");
+        return json(res,200,await shortTexts.test(choice,{signal}));
+      }catch(error){
+        if(signal.aborted)return;
+        return json(res,sourceControlTextStatus(error),{...textRefusal(error),...(error?.reason?{reason:error.reason}:{})});
+      }finally{cancellation.dispose()}
+    }
     if(url.pathname==="/api/git/commit-message" && req.method==="POST"){
       const cancellation=requestAbortController(req,res);
       try{
         const body=await readJsonBody(req);
         const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")?requestedEnvironmentId(body.environmentId,{fallback:false}):requestedEnvironmentId(null);
         const cwd=environmentPath(body.cwd||remoteEnvironmentProfile(environmentId)?.cwd||process.cwd(),environmentId);
-        const generated=await sourceControlTextRequest({cwd,environmentId,kind:"commit",model:body.model||null,signal:cancellation.signal});
+        const generated=await sourceControlTextRequest({cwd,environmentId,kind:"commit",of:textFor(body),signal:cancellation.signal});
         const subject=commitSubjectIn(generated.text);if(!subject)throw new Error("The model did not return a commit subject");
         const message=generated.style==="conventional"?conventionalSubject(subject):subject;
         return json(res,200,{message,style:generated.style,model:generated.model,runtime:generated.runtime,generatedWith:generated.generatedWith});
       }catch(error){
         if(cancellation.signal.aborted)return;
-        return json(res,sourceControlTextStatus(error),{error:error.message});
+        return json(res,sourceControlTextStatus(error),textRefusal(error));
       }finally{cancellation.dispose()}
     }
     if(url.pathname==="/api/git/review-text" && req.method==="POST"){
@@ -3653,7 +3703,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         const body=await readJsonBody(req);
         const environmentId=Object.prototype.hasOwnProperty.call(body,"environmentId")?requestedEnvironmentId(body.environmentId,{fallback:false}):requestedEnvironmentId(null);
         const cwd=environmentPath(body.cwd||remoteEnvironmentProfile(environmentId)?.cwd||process.cwd(),environmentId);
-        const generated=await sourceControlTextRequest({cwd,environmentId,kind:"review",model:body.model||null,signal:cancellation.signal});
+        const generated=await sourceControlTextRequest({cwd,environmentId,kind:"review",of:textFor(body),signal:cancellation.signal});
         const raw=generated.text.replace(/^```(?:json)?\s*/i,"").replace(/\s*```$/i,"").trim();
         let parsed=null;try{parsed=JSON.parse(raw)}catch{
           const start=raw.indexOf("{"),end=raw.lastIndexOf("}");if(start>=0&&end>start)try{parsed=JSON.parse(raw.slice(start,end+1))}catch{}
@@ -3665,7 +3715,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         return json(res,200,{title,body:reviewBody,style:generated.style,model:generated.model,runtime:generated.runtime,generatedWith:generated.generatedWith});
       }catch(error){
         if(cancellation.signal.aborted)return;
-        return json(res,sourceControlTextStatus(error),{error:error.message});
+        return json(res,sourceControlTextStatus(error),textRefusal(error));
       }finally{cancellation.dispose()}
     }
     if(url.pathname==="/api/checkpoints"){
@@ -4169,6 +4219,8 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       return json(res,200,{skills:skills.map(({name,description})=>({name,description}))});
     }
     if(url.pathname==="/api/models"){
+      // Beside the models of a provider stands what each costs, for a place that says it (PROVIDER-MODELS-01). The list itself, which a send is checked against, has none.
+      const costs=payload=>payload.agentRuntime==="native"?{prices:listPrices(payload,state.turnPrices())}:{};
       // harness, with its profile or Native's provider, asks for that one's own list. Without it the list is the active harness's.
       const harness=url.searchParams.get("harness");
       if(harness!==null){
@@ -4185,16 +4237,18 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
         if(!destination)return json(res,200,none("This profile is turned off or gone. Choose another one in Settings."));
         let version=null;
         try{
-          const [payload,said]=await Promise.all([selectedModelsPayload(destination),Object.hasOwn(HARNESS_MODELS,harness)?agentRuntimes.versionHere(destination.instance):null]);version=said;
-          harnessCatalog(destination).keep(destinationKey(destination),payload);
-          return json(res,200,{...payload,...known(payload)});
+          // kept=1: the list as it was read last, joined to the person's own models of now, which asks no harness and no provider.
+          const kept=url.searchParams.get("kept")==="1"?harnessCatalog(destination).known():null;
+          const [payload,said]=await Promise.all([kept??selectedModelsPayload(destination),Object.hasOwn(HARNESS_MODELS,harness)?agentRuntimes.versionHere(destination.instance):null]);version=said;
+          if(!kept)harnessCatalog(destination).keep(destinationKey(destination),payload);
+          return json(res,200,{...payload,...costs(payload),...known(payload)});
         }catch(error){return json(res,503,{...none(error instanceof Error?error.message:String(error)),...known()})}
       }
       const runtime=selectedAgentRuntime,provider=selectedProvider,scope=submitScope(runtime,provider);
       try{
         // The list belongs to the selection at the start of the read, not to a profile picked while it loaded.
         const payload=await selectedModelsPayload();submitCatalog.keep(scope,payload);
-        return json(res,200,payload);
+        return json(res,200,{...payload,...costs(payload)});
       }catch(error){
         return json(res,503,{...(runtime==="native"?{provider}:{}),agentRuntime:runtime,ready:false,models:[],defaultModel:null,error:error instanceof Error?error.message:String(error)});
       }
