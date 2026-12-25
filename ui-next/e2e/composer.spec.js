@@ -596,6 +596,40 @@ test("COMPOSER-SEND-01 c (the composer's part; the models' read is COMPOSER-MODE
   await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
 });
 
+test("COMPOSER-SEND-01 f: Enter while the models load waits for them, says so and sends once by itself, and a changed text or a list that fails ends the wait and keeps the draft",async({page})=>{
+  await openPage(page);
+  await driver(page,"models","loading","");
+  await input(page).fill("Fix the offsets");
+  await expect(sendButton(page)).toHaveText("Send");
+  await input(page).press("Enter");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-state","waiting");
+  await expect(sendButton(page)).toHaveText("Waiting");
+  await expect(sendButton(page)).toHaveAttribute("title","Sends once the models are loaded");
+  // The text changed: it goes with the next press, not with this one.
+  await page.keyboard.press("End");
+  await page.keyboard.type("!");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-state","off");
+  await driver(page,"models","ready","");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
+  expect(await sends(page)).toEqual([]);
+  // The list fails, or comes, once the button was pressed.
+  for(const comes of ["failed","ready"]){
+    await driver(page,"models","loading","");
+    await expect(sendButton(page)).toHaveAttribute("data-tb-reason","models-loading");
+    await sendButton(page).click({force:true});
+    await expect(sendButton(page)).toHaveAttribute("data-tb-state","waiting");
+    await expect(input(page)).toBeFocused();
+    await driver(page,"models",comes,comes==="failed"?"The provider answered 503: Service Unavailable":"");
+    if(comes==="failed"){
+      await expect(sendButton(page)).toHaveAttribute("data-tb-state","off");
+      await expect(input(page)).toHaveValue("Fix the offsets!");
+      expect(await sends(page)).toEqual([]);
+    }
+  }
+  await expect.poll(()=>sends(page)).toHaveLength(1);
+  await expect(input(page)).toHaveValue("");
+});
+
 test("COMPOSER-SEND-01 d: a double click on Send sends one trebell/turn/submit, and the Stop that comes under the pointer is not pressed",async({page})=>{
   await openPage(page);
   await driver(page,"holdSends",true);

@@ -552,6 +552,8 @@ const STRINGS = {
   "composer.attach.failed": "Could not attach {name}.",
   "composer.attach.leftOut": { one: "A message holds up to 100 files, so 1 was left out.", other: "A message holds up to 100 files, so {count} were left out." },
   "composer.waitingFile": "Sends once {file} is attached",
+  "composer.waitingModels": "Sends once the models are loaded",
+  "composer.waiting": "Waiting",
   "composer.chip.attaching": "Attaching",
   "composer.mention.label": "Files",
   "composer.mention.searching": "Searching",
