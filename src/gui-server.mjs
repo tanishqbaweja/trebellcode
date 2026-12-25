@@ -789,7 +789,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
       enabled:profile?.enabled!==false,
     }:{id:null,name:"Local machine",type:"local"},effectiveSettings:state.projectSettings(project.path,project.environmentId).effective};
   }
-  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,releasesAge:()=>background.age("harnessVersions"),...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{}),nativeState:()=>({ready:providerReady(),provider:selectedProvider,refused:nativeRefusal()})});
+  const agentRuntimes=new AgentRuntimeManager({state,env,environments,fetchImpl,providers,refreshPath:pathRefresh&&!mock&&!offlineE2E?refreshEnvironmentPath:null,releasesAge:()=>background.age("harnessVersions"),...(offlineE2E?{runFn:offlineE2eHarnessRun,claudeCapabilitiesCache:offlineE2eClaudeCapabilities}:{}),...(harnessRun?{runFn:harnessRun}:{}),nativeState:()=>({ready:providerReady(),provider:selectedProvider,refused:nativeRefusal()}),refusedKey:refusalOf});
   // Settings' Antigravity sign-in that runs, whichever window asked: one at a time (/api/agent-runtime-auth).
   let antigravitySignIn=null;
   const codexThreadModels=new Map();
@@ -813,11 +813,12 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
   let selectedProvider=normalizeProviderId(state.settings().modelProvider);
   // What the provider picked for Trebell Native said as it refused the saved key, or null. A window that asked for harnesses is told as that,
   // the provider or whether there is a key changes (WIRE-HARNESS-01).
-  function nativeRefusal(){const test=providers.keyTest(selectedProvider);return test?.ok===false?test.reason||`HTTP ${test.status}`:null}
+  function refusalOf(provider){const test=providers.keyTest(provider);return test?.ok===false?test.reason||`HTTP ${test.status}`:null}
+  const nativeRefusal=()=>refusalOf(selectedProvider);
   const nativeStands=()=>JSON.stringify([selectedProvider,providerReady(),nativeRefusal()]);
   let nativeTold=nativeStands();
   function tellNative(){const now=nativeStands();if(now===nativeTold)return;nativeTold=now;agentRuntimes.nativeChanged()}
-  providers.onKey=tellNative;
+  providers.onKey=()=>{tellNative();agentRuntimes.keysTold()};
   if(state.settings().modelProvider!==selectedProvider) state.updateSettings({modelProvider:selectedProvider});
   // A model whose list names no window is not asked again before each of its turns (native-context-windows.mjs).
   const nativeWindows=nativeContextWindows({models:provider=>mock?{metadata:[]}:providers.models(provider)});
@@ -2889,12 +2890,16 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
           const {instance:saved,changed}=agentRuntimes.setAuthMethod(target.id,body.method);
           // Antigravity's home names the method it starts with: the key method on an API key, none a key left on Sign in.
           if(saved.kind==="antigravity"&&!mock)await prepareAntigravityHome({env,method:harnessAuthMethod(saved)==="api-key"?ANTIGRAVITY_API_KEY_METHOD:null});
-          const stoppedChats=changed?await agentRelay?.closeRuntimeSessions?.(saved.kind,{everywhere:true,instanceIds:[saved.id]})||0:0;
+          // A window of the new UI picks it for the next message (apply): a turn that runs ends as it began, and only this profile is asked again.
+          const goesOn=body.apply==="next-message";let stoppedChats=0;
+          if(changed&&goesOn){await agentRelay?.closeRuntimeSessions?.(null,{everywhere:true,instanceIds:[saved.id],working:"goes-on"});await harnessUse.close([saved])}
+          else if(changed)stoppedChats=await agentRelay?.closeRuntimeSessions?.(saved.kind,{everywhere:true,instanceIds:[saved.id]})||0;
           // What the move of Antigravity's old key said on its row has been seen to: the person chose its method since.
           if(changed&&saved.kind==="antigravity"&&state.settings().antigravityKeyNote)state.updateSettings({antigravityKeyNote:null});
-          if(changed&&saved.kind==="codex")await restartCodexProfileServers([saved.id]);
+          if(changed&&saved.kind==="codex"&&!goesOn)await restartCodexProfileServers([saved.id]);
           // A Codex profile back on Sign in keeps no copy of the key in its home of Trebell's own for it.
           if(changed&&saved.kind==="codex"&&harnessAuthMethod(saved)!=="api-key"&&!mock)await agentRuntimes.codexApiKeyLogout(saved);
+          if(goesOn){if(changed)await harnessUse.changed([saved]);return json(res,200,{ok:true,instanceId:saved.id,method:harnessAuthMethod(saved),status:await agentRuntimes.checkAgain(saved.id)})}
           return json(res,200,{ok:true,instanceId:saved.id,method:harnessAuthMethod(saved),stoppedChats,agentSnapshot:await agentRuntimes.snapshot()});
         }
         const instance=agentRuntimes.instances().find(item=>item.id===String(body.instanceId||""))
@@ -3006,6 +3011,7 @@ export async function createGuiServer({port=3210,appPort=null,host="127.0.0.1",m
             // nowhere). The active profile's catalog then signs in again with the key saved now, and any other at its next start.
             if(provider==="openai"&&!mock){if(goesOn)await renewCodexProfileServers(codexOnKey);else await stopCodexProfileServers(codexOnKey);await agentRuntimes.codexApiKeyLogoutAll()}
             if(!goesOn)await restartCodexProfileServers(codexOnKey);
+            if(!mock)void agentRuntimes.keyChanged(onKey).catch(error=>console.warn("A harness was not asked again with its key:",error?.message||error));
           }
           // select:false (a key saved for a harness on its API key, from its row) keeps the provider Native calls.
           const changed=provider!==selectedProvider&&body.select!==false&&body.test!==true,picked=changed?pickOfProvider(state.settings(),provider):null;

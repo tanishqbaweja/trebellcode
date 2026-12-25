@@ -8,14 +8,14 @@ export const missing=Object.freeze({ok:false,code:null,error:"spawn ENOENT",stdo
 export const ranOut=Object.freeze({ok:false,code:null,error:"probe timed out",stdout:"",stderr:""});
 export const ended=stderr=>({ok:false,code:1,error:null,stdout:"",stderr});
 /**
- * answers: what a program answers, by its name and first word ("claude --version"): a result, or a function that is given its limit and all its
- * words and gives one, or nothing for a program that is not there. real: programs that run after all, by their path. ran: what was asked, each with its limit. run goes to the server as harnessRun.
+ * answers: what a program answers, by its name and first word ("claude --version"): a result, or a function that is given its limit, all its
+ * words and how it was started, and gives one, or nothing for a program that is not there. real: programs that run after all, by their path. ran: what was asked, each with its limit. run goes to the server as harnessRun.
  */
 export function harnessPrograms(answers={},real=[]){
   const ran=[];
   return {ran,answers,run:async(command,args=[],options={})=>{
     if(real.includes(command))return runHarnessProgram(command,args,options);
     const asked=`${basename(command).replace(/\.(?:exe|cmd|bat)$/i,"")} ${args[0]}`,answer=answers[asked];ran.push([asked,options.timeoutMs]);
-    return (typeof answer==="function"?await answer(options.timeoutMs,args):answer)??missing;
+    return (typeof answer==="function"?await answer(options.timeoutMs,args,options):answer)??missing;
   }};
 }

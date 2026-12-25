@@ -28,7 +28,7 @@ test("HARNESS-SIGNIN-01 a, g and P-181: Claude Code is signed in inside the app:
   const job=await w.signIn("claude");assert.deepEqual([job.kind,job.target,job.canCancel],["harness.signIn",{harness:"claude",profile:"claude-default"},true]);assert.equal(w.status("claude").state,"signing-in");
   await until(()=>w.job(job.id).needs?.paste,"the question for a code");w.jobs.answer(job.id,"good-code#page-secret-1");const end=await w.end(job);
   assert.deepEqual([end.state,end.result,end.error],["done",{},null]);const {state,account}=w.status("claude");
-  assert.deepEqual([state,account],["ready",{by:"sign-in",label:"Claude Max",address:"new-claude@example.com",organization:null,everywhere:true}]);
+  assert.deepEqual([state,account],["ready",{by:"sign-in",label:"Claude Max",address:"new-claude@example.com",organization:null,own:true,everywhere:true}]);
   assert.deepEqual(w.used,[["close","claude-default"],["changed","claude-default"]]);
   const told=JSON.stringify([w.told.filter(({state})=>state!=="needs-you"),w.statuses]);assert.doesNotMatch(told,/page-secret|good-code/);
 });
@@ -48,7 +48,7 @@ test("HARNESS-SIGNIN-01 c: Codex signs in through its own app-server in the prof
   for(const [name,value] of [["hostname","evil.example"],["port","1"],["pathname","/other"],["search","?code=one-time&state=another"]]){const other=new URL(back);other[name]=value;assert.throws(()=>w.jobs.answer(job.id,other.href),refused,name)}
   assert.throws(()=>w.jobs.answer(job.id,"not an address"),refused);assert.equal(w.job(job.id).state,"needs-you");
   w.jobs.answer(job.id,` ${back.href}\n`);assert.equal((await w.end(job)).state,"done");
-  assert.deepEqual(w.status("codex").account,{by:"sign-in",label:"ChatGPT Plus",address:"sam@example.com",organization:null,everywhere:true});assert.equal(w.status("codex").state,"ready");
+  assert.deepEqual(w.status("codex").account,{by:"sign-in",label:"ChatGPT Plus",address:"sam@example.com",organization:null,own:true,everywhere:true});assert.equal(w.status("codex").state,"ready");
   assert.deepEqual((await w.codexAsked()).map(({method,type})=>[method,type]),[["start","chatgpt"]]);
 });
 
@@ -86,10 +86,10 @@ test("HARNESS-SIGNIN-01: a profile on an API key has no sign-in, a harness that 
 
 test("HARNESS-SIGNIN-01: Cursor and Grok Build sign in with their own command and name their account, and one that keeps the account it has is signed out for another",slow,async t=>{
   const w=await world(t,{accounts:{grok:{email:"old@example.com"}},scenario:{grok:{already:true},"cursor-agent":{account:{email:"sam@example.com",plan:"pro"}}},settings:{harnessesOff:["antigravity","muse","opencode"]}});
-  await w.manager.checkAgain("cursor-default");await w.manager.checkAgain("grok-default");assert.equal(w.status("cursor").state,"signed-out");assert.deepEqual(w.status("grok").account,{by:"sign-in",label:null,address:null,organization:null,everywhere:true});
+  await w.manager.checkAgain("cursor-default");await w.manager.checkAgain("grok-default");assert.equal(w.status("cursor").state,"signed-out");assert.deepEqual(w.status("grok").account,{by:"sign-in",label:null,address:null,organization:null,own:true,everywhere:true});
   const cursor=await w.signIn("cursor"),grok=await w.signIn("grok");assert.equal((await w.needs(cursor)).opened,true);assert.match((await w.needs(grok)).open,/auth\.x\.example/);
   await w.programs.browser("cursor-agent");await w.programs.browser("grok");for(const job of [cursor,grok])assert.equal((await w.end(job)).state,"done");
-  assert.deepEqual(w.status("cursor").account,{by:"sign-in",label:"Cursor Pro",address:"sam@example.com",organization:null,everywhere:true});assert.equal((await w.programs.account("grok")).email,"new-grok@example.com");
+  assert.deepEqual(w.status("cursor").account,{by:"sign-in",label:"Cursor Pro",address:"sam@example.com",organization:null,own:true,everywhere:true});assert.equal((await w.programs.account("grok")).email,"new-grok@example.com");
   assert.deepEqual((await w.programs.started()).filter(({name})=>name==="grok").map(({args})=>args.join(" ")),["login","login"]);
 });
 
@@ -114,7 +114,7 @@ test("HARNESS-SIGNIN-01 d, g: OpenCode is connected to one provider at a time, b
 test("HARNESS-SIGNIN-01 and P-188: signing out runs the harness's own command, ends what runs in the profiles of that sign-in, keeps nothing of the account, and says why where it does not go through",slow,async t=>{
   const w=await world(t,{accounts:{claude:{email:"ada@example.com",plan:"team",organization:"Lovelace Ltd"},grok:{email:"ada@example.com"}},instances:[{id:"claude-default",kind:"claude",displayName:"Claude Code",enabled:true,environment:{}},{id:"claude-work",kind:"claude",displayName:"Work",enabled:true,homePath:"~/.claude-work",environment:{}},{id:"claude-too",kind:"claude",displayName:"Too",enabled:true,environment:{}}]});
   for(const id of ["claude-default","claude-work","grok-default","codex-default"])await w.manager.checkAgain(id);
-  assert.deepEqual(w.status("claude").account,{by:"sign-in",label:"Claude Team",address:"ada@example.com",organization:"Lovelace Ltd",everywhere:true});assert.equal(w.manager.knownStatus(w.manager.instances().find(({id})=>id==="claude-work")).account.everywhere,undefined,"a folder of its own is not the terminal's");
+  assert.deepEqual(w.status("claude").account,{by:"sign-in",label:"Claude Team",address:"ada@example.com",organization:"Lovelace Ltd",own:true,everywhere:true});assert.equal(w.manager.knownStatus(w.manager.instances().find(({id})=>id==="claude-work")).account.everywhere,undefined,"a folder of its own is not the terminal's");
   await assert.rejects(w.account.signOut(w.profile("claude")),error=>error.code==="ask"&&error.status===409&&error.facts.count===0&&error.facts.everywhere===true);assert.deepEqual([w.used,w.ran.some(line=>/logout$/.test(line))],[[],false],"the terminal's sign-in goes only once the person agreed");
   const out=kind=>w.account.signOut(w.profile(kind),{agreed:true});assert.deepEqual(await out("claude"),{ok:true,stopped:0});assert.deepEqual([w.status("claude").state,w.status("claude").account],["signed-out",null]);assert.deepEqual(w.used[0],["stop","claude-default","claude-too"]);
   assert.deepEqual(await out("codex"),{ok:true,stopped:0});assert.deepEqual([w.status("codex").state,(await w.codexAsked()).map(({method})=>method)],["signed-out",["logout"]]);

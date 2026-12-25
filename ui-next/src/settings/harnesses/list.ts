@@ -27,6 +27,10 @@ export interface HarnessProfile {
   readonly displayName?: string | null;
   /** The harness's own command to sign in, as it is typed in a terminal. */
   readonly signInCommand?: string | null;
+  /** What it runs on, for one that can run on a key, and the providers whose key that can be (HARNESS-KEY-01). */
+  readonly signIn?: { readonly method: "sign-in" | "api-key"; readonly keys: readonly { readonly provider: string }[] } | null;
+  /** The address of an OpenCode server of the person's own. */
+  readonly serverUrl?: string | null;
 }
 interface HarnessList {
   readonly state: "unread" | "failed" | "ready";

@@ -26,7 +26,7 @@ export function createHarnessSignIn({jobs,runtimes,use,version="0.0.0",serverEnv
   const allMs=times.allMs??SIGN_IN_MS,otherWays=new Map();
   const nameOf=({kind})=>runtimes.nameOf(kind),commandOf=(instance,action)=>runtimes.authCommand(instance,{action,environmentId:null});
   const openCode=async instance=>openCodeProviders(await runtimes.openCodeServer(instance));
-  const signedIn=instance=>runtimes.knownStatus(instance).account?.by==="sign-in";
+  const signedIn=instance=>runtimes.knownStatus(instance).account?.own===true;
 
   // The person has allMs where a harness itself sets no limit. A wait that is cut off ends with that.
   async function withinTime(act,work){

@@ -20,8 +20,12 @@ test("SETTINGS-SEARCH-01 a, b, f: a setting is found by its name, by other words
   assert.deepEqual([found("12-hours")[0], plainWords("  Größe, Café!  ")], ["general.clock", "große cafe"]);
 });
 
-test("SETTINGS-SEARCH-01 g: the name of any setting typed whole finds that setting first", () => {
-  for (const setting of SETTINGS) assert.equal(found(nameNow(setting, {}))[0], setting.id);
+test("SETTINGS-SEARCH-01 g: the name of any setting typed whole finds that setting first, with the others of that name where each harness has one", () => {
+  for (const setting of SETTINGS) {
+    const name = nameNow(setting, {}), named = SETTINGS.filter(each => nameNow(each, {}) === name).map(({ id }) => id);
+    assert.deepEqual(found(name).slice(0, named.length), named, name);
+  }
+  assert.deepEqual([found("codex api key")[0], found("log out grok build")[0]], ["harnesses.codex.runsOn", "harnesses.grok"]);
 });
 
 test("SETTINGS-SEARCH-01 a, PROVIDER-CHOOSE-01: Trebell Native's provider is found by the name and the id of every provider, and its key by its variables and by the provider that is picked", () => {

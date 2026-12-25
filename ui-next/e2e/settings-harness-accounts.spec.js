@@ -7,21 +7,25 @@ import { codexWorld } from "../../tests/fixtures/codex-world.mjs";
 import { npmBin } from "../../tests/fixtures/harness-computer.mjs";
 import { said } from "../../tests/fixtures/harness-programs.mjs";
 import { openCode1Accounts } from "../../tests/fixtures/opencode-accounts.mjs";
+import { providerStandIn } from "../../tests/fixtures/provider-stand-in.mjs";
 import { signInPrograms } from "../../tests/fixtures/sign-in-programs.mjs";
 import { hook } from "./helpers.js";
 
-// Signing in to the harnesses and out of them in Settings, and the account each runs on (17-harnesses HARNESS-SIGNIN-01, 09-settings SETTINGS-ADDRESS-01).
+// Signing in to the harnesses and out of them in Settings, the account each runs on, and running on a key (17-harnesses HARNESS-SIGNIN-01,
+// HARNESS-KEY-01, 09-settings SETTINGS-ADDRESS-01). No key of the computer the tests run on counts, and those here are made up.
 // The server is the GUI server's own. Every program is a stand-in in a folder of the test's own, which alone is on PATH, so nothing is signed in to
 // anywhere, and a page that opens is answered by the test.
 const modal=page=>hook(page,"modal.settings"),section=(page,id)=>page.locator(`[data-tb="settings.section"][data-tb-section="${id}"]`);
 const row=(page,harness)=>page.locator(`[data-tb="harness.row"][data-tb-harness="${harness}"]`),entry=(page,harness)=>page.locator(`[data-tb-setting="harnesses.${harness}"]`),main=(page,harness)=>hook(entry(page,harness),"harness.main"),line=(page,harness)=>hook(entry(page,harness),"job");
 const account=(page,harness)=>hook(entry(page,harness),"harness.account"),address=(page,harness)=>hook(entry(page,harness),"settings.address");
 
+for(const name of ["ANTHROPIC_API_KEY","GEMINI_API_KEY","GOOGLE_API_KEY","META_API_KEY","OPENAI_API_KEY","XAI_API_KEY"])delete process.env[name];
+
 /** accounts, signs: who the stand-ins of the programs have signed in, and what else than usual they do. scenario: Codex's. */
-async function app(page,run,{accounts={},signs={},scenario={},settings={},npm=["claude","grok"],programs={},before=async()=>{}}={}){
+async function app(page,run,{accounts={},signs={},scenario={},settings={},npm=["claude","grok"],programs={},options={},before=async()=>{}}={}){
   const closes=[],opened=[];
   try{
-    const w=await codexWorld(close=>closes.push(close),scenario,{npm,programs,settings:{harnessesOff:["antigravity","cursor","muse","opencode"],...settings}}),signIns=await signInPrograms({bin:npmBin(join(w.root,"npm")),root:w.root,accounts,scenario:signs});
+    const w=await codexWorld(close=>closes.push(close),scenario,{npm,programs,options,settings:{harnessesOff:["antigravity","cursor","muse","opencode"],...settings}}),signIns=await signInPrograms({bin:npmBin(join(w.root,"npm")),root:w.root,accounts,scenario:signs});
     Object.assign(w.programs.answers,signIns.answers);
     await page.context().route(/^https:\/\/(?:[\w-]+\.)+example\//,route=>{opened.push(route.request().url());return route.fulfill({contentType:"text/html",body:"<title>The maker's page</title>Sign in here"})});
     await page.addInitScript(()=>{window.copied=[];Object.defineProperty(navigator,"clipboard",{value:{writeText:async text=>{window.copied.push(text)}}})});
@@ -67,13 +71,13 @@ test("HARNESS-SIGNIN-01 c: Codex's page is opened once by the window that presse
   },{scenario:{account:SIGNED_OUT,steps:[{say:"Checked."}]}});
 });
 
-test("HARNESS-SIGNIN-01: Use a code instead shows the code to type large with Copy beside its own page, and Cancel ends the sign-in and gives the keyboard back to the row",async({page})=>{
+test("HARNESS-SIGNIN-01: Use a code instead shows the code to type large with Copy beside its own page, and Cancel ends the sign-in and gives the keyboard back to the row's button",async({page})=>{
   await app(page,async({opened,release})=>{
     await openHarnesses(page);const first=page.waitForEvent("popup");await main(page,"codex").click();await first;const second=page.waitForEvent("popup");await hook(entry(page,"codex"),"harness.signIn.useCode").click();await second;
     expect(opened[1]).toBe("https://auth.openai.example/codex/device");const shown=hook(entry(page,"codex"),"job.show");await expect(shown).toHaveText("Type this code on the page: QZ4T-8KPWN");await expect(hook(entry(page,"codex"),"job.code")).toHaveCount(0);await expect(hook(entry(page,"codex"),"harness.signIn.useCode")).toHaveCount(0);
     expect(await shown.locator("strong").evaluate(code=>parseFloat(getComputedStyle(code).fontSize))).toBeGreaterThan(await shown.evaluate(words=>parseFloat(getComputedStyle(words).fontSize)));
     await hook(entry(page,"codex"),"job.copy").click();expect(await page.evaluate(()=>window.copied)).toEqual(["QZ4T-8KPWN"]);
-    await hook(entry(page,"codex"),"job.cancel").focus();await page.keyboard.press("Enter");await expect(line(page,"codex")).toHaveText("Cancelled");await expect(row(page,"codex")).toHaveAttribute("data-tb-state","signed-out");await expect(row(page,"codex")).toBeFocused();
+    await hook(entry(page,"codex"),"job.cancel").focus();await page.keyboard.press("Enter");await expect(line(page,"codex")).toHaveText("Cancelled");await expect(row(page,"codex")).toHaveAttribute("data-tb-state","signed-out");await expect(main(page,"codex")).toBeFocused();
     await main(page,"codex").click();await hook(entry(page,"codex"),"harness.signIn.useCode").click();await expect(shown).toBeVisible();await release("code-typed");await expect(row(page,"codex")).toContainText("ChatGPT Plus",{timeout:20_000});
   },{scenario:{account:SIGNED_OUT}});
 });
@@ -98,7 +102,7 @@ test("HARNESS-SIGNIN-01 e, HARNESS-KEPT-01 c and P-188: Sign out names the threa
     // Another account asks the same way, as the one there is goes.
     await hook(entry(page,"codex"),"harness.otherAccount").click();await expect(dialog).toContainText("Use another account in Codex?");await expect(dialog).toContainText("1 thread is working in it and is stopped.");await hook(dialog,"dialog.cancel").click();
     await out.click();await hook(dialog,"dialog.confirm").click();await expect(row(page,"codex")).toHaveAttribute("data-tb-state","signed-out",{timeout:20_000});await expect(account(page,"codex")).toHaveCount(0);await expect(main(page,"codex")).toHaveText("Sign in");await expect(main(page,"codex")).toBeFocused();
-    await closeSettings(page);await expect(hook(page,"turn.working")).toHaveCount(0);await expect(page.getByText("Reading it.")).toBeVisible();
+    await closeSettings(page);await expect(page.getByText("Codex stopped while this turn ran. Send a message to go on.")).toBeVisible();await expect(page.getByText("Reading it.")).toBeVisible();
   },{scenario:{scripts:{"Check parser.js":[{say:"Reading it."},{wait:"go"},{say:"Checked."}]}}});
 });
 
@@ -151,4 +155,54 @@ test("SETTINGS-ADDRESS-01, SETTINGS-PRIVATE-01 and P-234: while private details 
     await section(page,"harnesses").click();await row(page,"claude").click();await expect(address(page,"claude")).toHaveText("Address covered");await expect(hook(page,"settings.addressShow")).toHaveCount(0);
     await row(page,"grok").click();await expect(account(page,"grok")).toContainText("Signed in");await expect(address(page,"grok")).toHaveCount(0);
   },{accounts:{claude:{email:"ada@example.com",plan:"team",organization:"Lovelace Ltd"},grok:{email:"ada@example.com"}}});
+});
+
+const runsOn=(page,harness)=>page.locator(`[data-tb="settings.row"][data-tb-setting="harness.runsOn"][data-tb-harness="${harness}"]`),keyOf=(page,harness,provider)=>runsOn(page,harness).locator(`[data-tb="settings.key"][data-tb-provider="${provider}"]`);
+/** The providers as stand-ins, and no key of the computer the test runs on. */
+function keys(more){const standIn=providerStandIn(more);return {standIn,options:{fetchFn:standIn.fetchFn}}}
+const ON_A_KEY=["codex","claude","grok","opencode","antigravity","muse"];
+
+test("HARNESS-KEY-01 a, d, LEDGER-HARN-8, LEDGER-HARN-9, LEDGER-HARN-12 and P-285: each harness but Cursor runs on its own sign-in or its maker's key, a key is added on its row for Trebell Native too, and both stand after a reload",async({page})=>{
+  const {options}=keys();
+  await app(page,async({api})=>{
+    await openHarnesses(page);
+    for(const harness of [...ON_A_KEY,"cursor"]){
+      await row(page,harness).click();await expect(hook(entry(page,harness),"settings.row").first()).toBeVisible();const choice=runsOn(page,harness);
+      if(harness==="cursor"){await expect(choice).toHaveCount(0);continue}
+      await expect(choice.getByRole("radio",{name:"Its own sign-in"}),harness).toHaveAttribute("aria-checked","true");await expect(choice.getByRole("radio",{name:"An API key"}),harness).toHaveAttribute("aria-checked","false");await expect(hook(choice,"settings.takesEffect")).toHaveText("From the next message");
+    }
+    await row(page,"claude").click();await expect(account(page,"claude")).toBeVisible();await runsOn(page,"claude").getByRole("radio",{name:"An API key"}).click();
+    await expect(row(page,"claude")).toHaveAttribute("data-tb-state","no-key",{timeout:20_000});await expect(row(page,"claude")).toContainText("No API key");await expect(account(page,"claude")).toHaveCount(0);await expect(hook(entry(page,"claude"),"harness.about")).toHaveText("Claude Code is set to run on an API key, and none is saved.");
+    await expect(runsOn(page,"claude")).toContainText("Anthropic API key Billed by use");await expect(runsOn(page,"claude")).toContainText("The same key Trebell Native uses. Saved or removed here, it is for both.");await expect(keyOf(page,"claude","anthropic")).toHaveAttribute("data-tb-state","none");
+    // Its one next step leads to the key's field, also from a row that is closed. A key the maker refuses is not kept.
+    await row(page,"claude").click();await expect(main(page,"claude")).toHaveText("Add a key");await main(page,"claude").click();const field=hook(keyOf(page,"claude","anthropic"),"settings.keyField");await expect(field).toBeFocused();
+    await field.fill("wrong");await field.press("Enter");await expect(keyOf(page,"claude","anthropic")).toHaveAttribute("data-tb-state","refused");await expect(row(page,"claude")).toHaveAttribute("data-tb-state","no-key");
+    await field.fill("anthropic-good");await field.press("Enter");await expect(keyOf(page,"claude","anthropic")).toHaveAttribute("data-tb-state","saved",{timeout:20_000});await expect(row(page,"claude")).toHaveAttribute("data-tb-state","ready",{timeout:20_000});await expect(row(page,"claude")).toContainText("Anthropic API key");
+    expect((await api("/api/providers")).providers.find(({id})=>id==="anthropic").hasKey).toBe(true);await page.reload();await expect(hook(page,"composer.input")).toBeVisible();await openHarnesses(page);await expect(row(page,"claude")).toContainText("Anthropic API key");await row(page,"claude").click();
+    await expect(runsOn(page,"claude").getByRole("radio",{name:"An API key"})).toHaveAttribute("aria-checked","true");await expect(keyOf(page,"claude","anthropic")).toHaveAttribute("data-tb-state","saved");
+    // The same key stands in Models, and going back to the sign-in brings the account back.
+    await section(page,"models").click();await hook(page,"models.otherKeys").click();const native=page.locator('[data-tb-setting="models.key"][data-tb-provider="anthropic"]');await expect(hook(native,"settings.key")).toHaveAttribute("data-tb-state","saved");await expect(hook(native,"models.keyUsedBy")).toContainText("Claude Code");
+    await section(page,"harnesses").click();await row(page,"claude").click();await runsOn(page,"claude").getByRole("radio",{name:"Its own sign-in"}).click();await expect(account(page,"claude")).toContainText("Claude Max",{timeout:20_000});await expect(keyOf(page,"claude","anthropic")).toHaveCount(0);
+    expect(await page.evaluate(()=>document.documentElement.outerHTML.includes("anthropic-good"))).toBe(false);
+  },{accounts:{claude:{email:"ada@example.com",plan:"max"}},options,settings:{harnessesOff:[]},npm:["claude"]});
+});
+
+test("HARNESS-KEY-01 b, c, HARNESS-KEPT-01, LEDGER-HARN-10 and LEDGER-HARN-15: a key of a variable is named by it and cannot be removed here, a composer on the harness follows its key with no reload, and OpenCode shows one field for each provider or that its server has a sign-in of its own",async({page})=>{
+  const {standIn,options}=keys();process.env.XAI_API_KEY="xai-good";
+  try{
+    await app(page,async({api})=>{
+      const note=page.locator('[data-tb="composer.note"][data-tb-kind="models"]');await pickHarness(page,"codex");await expect(hook(page,"composer.model")).toContainText("GPT-6-ASTRA",{timeout:20_000});await hook(page,"composer.input").fill("Check parser.js");
+      await openHarnesses(page);await row(page,"codex").click();await runsOn(page,"codex").getByRole("radio",{name:"An API key"}).click();await expect(row(page,"codex")).toHaveAttribute("data-tb-state","no-key",{timeout:20_000});await closeSettings(page);
+      await expect(note).toContainText("Codex is set to run on an API key, and none is saved.",{timeout:20_000});await expect(hook(page,"composer.send")).toHaveAttribute("aria-disabled","true");
+      await hook(note,"composer.configure").click();const field=hook(keyOf(page,"codex","openai"),"settings.keyField");await field.fill("openai-good");await hook(keyOf(page,"codex","openai"),"settings.keySave").click();await expect(row(page,"codex")).toHaveAttribute("data-tb-state","ready",{timeout:20_000});await expect(row(page,"codex")).toContainText("OpenAI API key");
+      await closeSettings(page);await expect(note).toHaveCount(0,{timeout:20_000});await send(page,"Check parser.js");await expect(page.getByText("Checked.")).toBeVisible({timeout:20_000});
+      // Its provider takes the key no more: Test says so, and the row, whose next step opens the field again.
+      await openHarnesses(page);await row(page,"codex").click();standIn.answers.openai=({what})=>what==="list"?standIn.json({error:{message:"This key was turned off"}},401):null;await hook(keyOf(page,"codex","openai"),"settings.keyTest").click();
+      await expect(row(page,"codex")).toHaveAttribute("data-tb-state","key-refused",{timeout:20_000});await expect(hook(entry(page,"codex"),"harness.about")).toHaveText("OpenAI refused the saved key.");await row(page,"codex").click();await expect(main(page,"codex")).toHaveText("Replace the key");await main(page,"codex").click();await expect(field).toBeFocused();
+      standIn.answers.openai=null;await page.keyboard.press("Escape");await hook(keyOf(page,"codex","openai"),"settings.keyRemove").click();const question=hook(page,"dialog.removeKey");await expect(question).toContainText("Codex");await hook(question,"dialog.confirm").click();await expect(row(page,"codex")).toHaveAttribute("data-tb-state","no-key",{timeout:20_000});
+      await row(page,"grok").click();await runsOn(page,"grok").getByRole("radio",{name:"An API key"}).click();await expect(keyOf(page,"grok","xai")).toContainText("From the variable XAI_API_KEY",{timeout:20_000});await expect(hook(keyOf(page,"grok","xai"),"settings.keyRemove")).toHaveCount(0);
+      await row(page,"opencode").click();await runsOn(page,"opencode").getByRole("radio",{name:"An API key"}).click();await expect(runsOn(page,"opencode")).toContainText("One of these keys is enough.",{timeout:20_000});await expect(hook(runsOn(page,"opencode"),"settings.key")).toHaveCount(4);
+      await api("/api/agent-runtimes",{action:"upsert",instance:{id:"opencode-default",kind:"opencode",displayName:"OpenCode",enabled:true,auth:"sign-in",serverUrl:"http://127.0.0.1:9"}});await expect(runsOn(page,"opencode")).toContainText("The server at this address has its own sign-in, so it cannot run on a key from here.",{timeout:20_000});await expect(runsOn(page,"opencode")).toHaveAttribute("data-tb-state","off");
+    },{options,settings:{harnessesOff:["antigravity","claude","cursor","muse"]},npm:["grok","opencode"],programs:{"opencode --version":said("1.18.4")},scenario:{steps:[{say:"Checked."}]}});
+  }finally{delete process.env.XAI_API_KEY}
 });

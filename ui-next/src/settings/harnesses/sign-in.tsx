@@ -200,7 +200,7 @@ export function Account({ status, harness }: { readonly status: HarnessStatus; r
   const went = useStore(leaving, each => each[status.id] ?? null);
   const [asks, setAsks] = useState<AsksFirst | null>(null);
   const goes = went !== null && went.failed === null, off = goes || busy || state === "signing-in" || state === "installing";
-  const own = account?.by === "sign-in";
+  const own = account?.own === true;
   if (note === "sign-in-unchecked" && !account) {
     return (
       <div>

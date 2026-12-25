@@ -555,7 +555,7 @@ export class AgentRuntimeManager{
   // refreshEnvironmentPath), which Settings' own listing does; the desktop app's server gives it, and tests their own or none.
   // claudeManagedFolder: the folder of the settings an administrator manages for Claude Code on this machine (claude-managed-mcp.mjs),
   // which a test gives as a folder of its own.
-  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,releasesAge=()=>undefined,now=Date.now,runFn=run,providers=null,refreshPath=null,claudeManagedFolder=null,releases=HARNESS_RELEASES,nativeState=()=>({ready:true})}={}){this.releases=releases;this.state=state;this.nativeState=nativeState;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.releasesAge=releasesAge;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null;this.claudeManagedFolder=claudeManagedFolder||managedSettingsFolder(platform)}
+  constructor({state,env=process.env,environments=null,platform=process.platform,arch=process.arch,fetchImpl=globalThis.fetch,claudeCapabilitiesCache=claudeCapabilities,releasesAge=()=>undefined,now=Date.now,runFn=run,providers=null,refreshPath=null,claudeManagedFolder=null,releases=HARNESS_RELEASES,nativeState=()=>({ready:true}),refusedKey=()=>null}={}){this.releases=releases;this.state=state;this.nativeState=nativeState;this.refusedKey=refusedKey;this.env=env;this.environments=environments;this.platform=platform;this.arch=arch;this.fetchImpl=fetchImpl;this.claudeCapabilitiesCache=claudeCapabilitiesCache;this.releasesAge=releasesAge;this.now=now;this.runFn=runFn;this.#providers=providers;this.refreshPath=typeof refreshPath==="function"?refreshPath:null;this.claudeManagedFolder=claudeManagedFolder||managedSettingsFolder(platform)}
   #providers=null;
   // A provider's key for a harness on API key (ProviderManager.keyFor): the key saved in Settings, else Native's environment variable.
   providerKey(providerId){
@@ -1539,6 +1539,18 @@ export class AgentRuntimeManager{
   #tell(change){for(const told of [...this.#watchers])try{told(change)}catch(error){console.warn("A change of a harness was not passed on:",error?.message||error)}}
   /** Trebell Native's provider or its key changed, or the provider refused the key or took it again. */
   nativeChanged(){const instance=this.instances().find(item=>item.kind==="native");if(instance)this.#tell({status:this.knownStatus(instance)})}
+  // What the provider said as it refused the key a profile runs on, when it was asked last, or null. An OpenCode has the others too.
+  #refusedKey(instance){return harnessAuthMethod(instance)===HARNESS_API_KEY&&instance.kind!=="opencode"?this.refusedKey(Object.keys(HARNESS_KEY_VARIABLES[instance.kind])[0]):null}
+  /** A provider took a key, or refused it: the profiles that read otherwise for it now are told of. */
+  keysTold(){
+    for(const instance of this.instances())if(harnessAuthMethod(instance)===HARNESS_API_KEY){const status=this.knownStatus(instance);if(this.#keyStates.get(instance.id)!==status.state){this.#keyStates.set(instance.id,status.state);this.#tell({status})}}
+  }
+  #keyStates=new Map();
+  /** A key these profiles run on was saved or removed: they read so at once, are asked again with the key there is, and their models are read again. */
+  async keyChanged(instances){
+    for(const instance of instances)this.#tell({status:this.knownStatus(instance)});
+    await this.askAfresh(instances,null);for(const instance of instances)this.modelsChanged(instance);
+  }
   /** The list changed: a profile was added, changed or removed, or a harness switched off or on. */
   harnessesChanged(){this.#tell({list:true})}
   #here(environmentId){const place=this.activeEnvironment(environmentId);return !place||place.type==="local"}
@@ -1584,10 +1596,11 @@ export class AgentRuntimeManager{
       return {id:instance.id,kind:"native",name:RUNTIMES.native.name,available:ready,installed:true,version:null,account:null,provider,...read,said:read.said??null,detail:null,checking:false,checkedAtMs:this.now()};
     }
     const held=this.#known.get(instance.id),entry=held?.profile===JSON.stringify(instance)?held:null,name=RUNTIMES[instance.kind].name;
-    const value=entry&&this.#keyGate(instance,structuredClone(entry.value),null);
+    // An answer from while its key was missing says nothing of it with the key that is there now.
+    const value=entry&&!(entry.value.keyMissing&&!this.keyRefusal(instance,null))?this.#keyGate(instance,structuredClone(entry.value),null):null;
     const folder=this.folderTrouble(instance)!==null;
     const {message=null,found,...status}=value||{id:instance.id,kind:instance.kind,name,available:false,installed:null,version:null,account:null};
-    const work=this.workOf(instance),read=harnessState(value&&{...status,found:{...found,...(folder?{folder}:{})}},{off:this.harnessOff(instance),work:work&&(work==="signIn"?"signing-in":"installing")});
+    const work=this.workOf(instance),read=harnessState(value&&{...status,found:{...found,...(folder?{folder}:{})}},{off:this.harnessOff(instance),work:work&&(work==="signIn"?"signing-in":"installing"),keyRefused:value&&this.#refusedKey(instance)});
     // What became of an older key stands alone, without what the server says before it.
     const detail=read.note==="old-key"?found.keyNote:message;
     return {...status,account:this.#account(instance,value),...read,said:read.said??null,detail:detail&&redactSecretText(detail),checking:this.#checks.has(instance.id),checkedAtMs:entry?.at??null,...(entry?.update?{update:{...entry.update,...this.#byItself(instance,entry.update)}}:{}),...(entry?.copy?{copy:entry.copy}:{}),...(read.state==="installing"?{work}:{}),
@@ -1596,7 +1609,7 @@ export class AgentRuntimeManager{
   // The account a profile runs on, for a window (harness-account.mjs): everywhere, when its program is signed in with it in a terminal too; oneAtATime,
   // when it is signed out before another; and signsOut false for a program without a command for that.
   #account(instance,value){
-    const account=harnessAccount(instance,value);if(account?.by!=="sign-in")return account;
+    const account=harnessAccount(instance,value);if(!account?.own)return account;
     return {...account,...(this.#signedInEverywhere(instance)?{everywhere:true}:{}),...(instance.kind==="antigravity"?{oneAtATime:true}:{}),...(this.#noWayOut.get(this.#programOfVersion(instance,value))?{signsOut:false}:{})};
   }
   // Whether a program has the command that signs out is read once for each version from its own help: one whose help names the sign-in and no way
@@ -1605,7 +1618,7 @@ export class AgentRuntimeManager{
   #programOfVersion(instance,{version,binary}){return JSON.stringify([instance.kind,binary??null,version??null])}
   async #learnWayOut(instance,status){
     const key=this.#programOfVersion(instance,status),above=ACCOUNT_COMMANDS[instance.kind]?.logout?.slice(0,-1);
-    if(!above||instance.kind==="codex"||!status.version||this.#noWayOut.has(key)||harnessAccount(instance,this.#known.get(instance.id)?.value)?.by!=="sign-in")return;
+    if(!above||instance.kind==="codex"||!status.version||this.#noWayOut.has(key)||!harnessAccount(instance,this.#known.get(instance.id)?.value)?.own)return;
     const {stdout="",stderr=""}=await this.#run(instance,[...above,"--help"],{timeoutMs:8000*this.checkTime(),environmentId:null}).catch(()=>({})),help=`${stdout}\n${stderr}`;
     if(/\blogin\b/i.test(help))this.#noWayOut.set(key,!/\blogout\b/i.test(help));
   }
@@ -1831,7 +1844,7 @@ export class AgentRuntimeManager{
   #refusedAfterVersion(instance,environmentId,fields={}){
     const refusal=this.keyRefusal(instance,environmentId);if(!refusal)return null;
     const compatibility=this.#judged(instance.kind,fields.version);
-    return {id:instance.id,kind:instance.kind,name:RUNTIMES[instance.kind].name,available:false,installed:true,authenticated:false,managed:false,account:null,...fields,message:refusal.message,...(compatibility?{compatibility}:{})};
+    return {id:instance.id,kind:instance.kind,name:RUNTIMES[instance.kind].name,available:false,installed:true,authenticated:false,managed:false,account:null,...fields,message:refusal.message,...(refusal.keyMissing?{keyMissing:true}:{}),...(compatibility?{compatibility}:{})};
   }
   // Settings saved or removed a key these profiles run on: their kept statuses go (and the Codex account reads), so the next status
   // asks each harness again on the key it has now.

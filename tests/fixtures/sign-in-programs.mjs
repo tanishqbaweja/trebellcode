@@ -24,10 +24,11 @@ export async function signInPrograms({bin,root,accounts={},scenario={}}){
     started:async()=>(await readFile(join(root,"started.log"),"utf8").catch(()=>"")).split("\n").filter(Boolean).map(line=>JSON.parse(line))};
   const out=async name=>{if(world.keeps.has(name))return failed(`Error: could not reach https://${name}.example/logout?token=page-secret-9`);await rm(file(name),{force:true});return said("Successfully logged out.\n")};
   const VERSIONS={"cursor-agent":"2026.09.26-dd393fe",muse:"muse 1.4.14"},byName={
-    async claude(args){
+    async claude(args,{env={}}={}){
       if(args.includes("--help"))return said(world.help);
       if(args[1]==="logout")return out("claude");
       const who=await account("claude");if(args[0]!=="auth")return null;
+      if(env.ANTHROPIC_API_KEY)return said(JSON.stringify({loggedIn:true,authMethod:"api_key",apiProvider:"firstParty",apiKeySource:"ANTHROPIC_API_KEY"}));
       return who?said(JSON.stringify({loggedIn:true,authMethod:"claude.ai",apiProvider:"firstParty",email:who.email,orgName:who.organization??`${who.email}'s Organization`,subscriptionType:who.plan})):failed("",JSON.stringify({loggedIn:false,authMethod:"none",apiProvider:"firstParty"}));
     },
     async "cursor-agent"(args){
@@ -43,8 +44,8 @@ export async function signInPrograms({bin,root,accounts={},scenario={}}){
     },
     async muse(args){if(args.includes("--help"))return said(world.help);return args[0]==="logout"?out("muse"):null},
   };
-  for(const [name,version] of Object.entries(VERSIONS)){const answer=byName[name];byName[name]=async args=>args[0]==="--version"?said(version+"\n"):answer(args)}
+  for(const [name,version] of Object.entries(VERSIONS)){const answer=byName[name];byName[name]=async(args,options)=>args[0]==="--version"?said(version+"\n"):answer(args,options)}
   return Object.assign(world,{byName,
     /** The same for harnessPrograms, with the version each says it is. */
-    answers:Object.fromEntries([["claude","2.1.330 (Claude Code)"],["cursor-agent","2026.09.26-dd393fe"],["grok","grok 1.0.41"]].flatMap(([name,version])=>[[`${name} --version`,said(version+"\n")],...["auth","about","models","logout","--help"].map(word=>[`${name} ${word}`,(_ms,args)=>byName[name](args)])]))});
+    answers:Object.fromEntries([["claude","2.1.330 (Claude Code)"],["cursor-agent","2026.09.26-dd393fe"],["grok","grok 1.0.41"]].flatMap(([name,version])=>[[`${name} --version`,said(version+"\n")],...["auth","about","models","logout","--help"].map(word=>[`${name} ${word}`,(_ms,args,options)=>byName[name](args,options)])]))});
 }

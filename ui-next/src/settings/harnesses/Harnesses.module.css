@@ -327,3 +327,21 @@ button.facts:hover .name {
   background: var(--raised);
   color: var(--text);
 }
+
+/* A key in a harness's row: whose it is, and under that its field. */
+.key {
+  display: grid;
+  gap: var(--space-1);
+  justify-self: stretch;
+  border-radius: var(--radius-ctl);
+}
+
+.key[data-tb-marked] {
+  background: var(--raised);
+}
+
+.key small {
+  margin-inline-start: var(--space-2);
+  color: var(--text-3);
+  font-size: var(--fs-small);
+}

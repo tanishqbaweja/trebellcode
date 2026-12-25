@@ -1,3 +1,4 @@
+import { harnessTakesApiKey } from "../../../../src/harness-auth.mjs";
 import { HARNESS_SENDERS } from "../../../../src/relay-thread-view.mjs";
 import { harnessName, harnessWords } from "../../sidebar/rows";
 import type { StringId } from "../../strings/strings";
@@ -30,6 +31,14 @@ const useOf = (harness: string): ValueSetting => ({
   words: "enable disable hide turn off switch off",
 });
 
+/** The harnesses that can run on an API key in place of their own sign-in (HARNESS-KEY-01). */
+export const ON_A_KEY: readonly string[] = OTHERS.filter(harness => harnessTakesApiKey(harness));
+export const runsOnId = (harness: string): string => `harnesses.${harness}.runsOn`;
+const runsOnOf = (harness: string): Setting => ({
+  id: runsOnId(harness), name: "harnesses.runsOn", about: "harnesses.runsOn.about", takes: "settings.takes.message", of: harness, place: "first", control: { kind: "own" }, more: () => harnessWords(harness),
+  words: "API key plan billing how it pays subscription",
+});
+
 /** Whether Trebell Code looks for new versions of the harnesses at all (SETTINGS-BACKGROUND-01). */
 const looksForVersions = (settings: Settings): boolean => (settings["backgroundChecks"] as { readonly harnessVersions?: unknown } | undefined)?.harnessVersions !== false;
 
@@ -41,8 +50,8 @@ export const HARNESSES: readonly Setting[] = [
     words: "automatic updates upgrade newest version by itself",
   },
   ...HARNESS_SENDERS.flatMap((harness): readonly Setting[] => {
-    const row: Setting = { id: `harnesses.${harness}`, name: nameId(harness), of: harness, place: "first", control: { kind: "own" }, words: "install update version state sign in account" };
-    return harness === "native" ? [{ ...row, words: "provider key state" }] : [row, useOf(harness)];
+    const row: Setting = { id: `harnesses.${harness}`, name: nameId(harness), of: harness, place: "first", control: { kind: "own" }, words: "install update version state sign in sign out log in login log out logout account password switch account" };
+    return harness === "native" ? [{ ...row, words: "provider key state" }] : [row, useOf(harness), ...(ON_A_KEY.includes(harness) ? [runsOnOf(harness)] : [])];
   }),
   {
     id: "harnesses.checkTime", name: "harnesses.checkTime", about: "harnesses.checkTime.about", place: "more", came: "1",

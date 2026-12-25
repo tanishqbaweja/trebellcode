@@ -64,7 +64,7 @@ Of one harness, in its row:
 | `harness.install` | Install, Update, Remove this copy | action | S3-22 | First; Remove in More | set up, download, uninstall, version | HARNESS-INSTALL-01, HARNESS-UPDATE-01 |
 | `harness.runsOn` | Runs on | choice, Its own sign-in | the profile's `auth` | First; not for Cursor | API key, plan, billing, how it pays | HARNESS-KEY-01 |
 | `harness.signIn` | Sign in, Sign out, Use another account | action | the harness's own program (S3-26) | First, on its own sign-in | log in, login, log out, logout, account, password, switch account | HARNESS-SIGNIN-01 |
-| `harness.key` | {Provider} API key | key, none | the provider's one key (PROVIDER-KEY-01) | First, on an API key | token, secret | HARNESS-KEY-01 |
+| `harness.key` | {Provider} API key | key, none | the provider's one key (PROVIDER-KEY-01) | First, on an API key | what finds "Runs on"; "token" and "secret" find the key in Models | HARNESS-KEY-01 |
 | `harness.profiles` | Profiles | list, the harness's own one | `agentRuntimeInstances` (S3-28) | First | second account, work account, private account, several accounts | HARNESS-PROFILE-01 |
 | `harness.own` | Codex's own features | list, as Codex has them | Codex itself (S3-34) | More | plugins, marketplace, memory, hooks, apps, connectors, experimental, sandbox, config.toml | HARNESS-CODEX-01 |
 

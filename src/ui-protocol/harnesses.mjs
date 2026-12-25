@@ -33,8 +33,9 @@ export const harnessAccount=z.object({
   by:z.enum(["sign-in","key","service","endpoint","provider"]),label:z.string().min(1).nullable(),
   /** The account's mail address, which a window keeps covered (SETTINGS-ADDRESS-01), and its team's or company's name. count: how many providers an OpenCode has. */
   address:z.string().min(1).nullable(),organization:z.string().min(1).nullable(),count:z.int().positive().optional(),
-  /** The program is signed in with it in a terminal too; it is signed out before another account; the program has no command to sign out. */
-  everywhere:z.literal(true).optional(),oneAtATime:z.literal(true).optional(),signsOut:z.literal(false).optional(),
+  /** It is the harness's own sign-in, which can be left for another account. The program is signed in with it in a terminal too; it is signed out before
+      another account; the program has no command to sign out. */
+  own:z.literal(true).optional(),everywhere:z.literal(true).optional(),oneAtATime:z.literal(true).optional(),signsOut:z.literal(false).optional(),
 });
 /** The model providers an OpenCode can be connected to, as `action:"ways"` of POST /api/agent-runtime-auth gives them (HARNESS-SIGNIN-01, S3-26). */
 const wayField=z.object({
