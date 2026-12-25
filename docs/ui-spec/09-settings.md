@@ -10,6 +10,7 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 **Changelog.**
 
+- 2026-12-25 (S3-1): SETTINGS-PRIVATE-01 is built. The browser itself lays the bars over the text that is there, so no part of the window draws one and nothing in the page changes: the hook `cover` is gone, a screen reader reads the text as it is, and a selection shows on the bar. New are the tooltip, a chart in its frame, what shows while the cover loads and when it cannot (check e). SETTINGS-REPORT-01: the answer with the facts holds no `app`, since the window knows whether it is the desktop app or a browser tab, and a list of harnesses that could not be read says so (`settings.about.health.failed`). SETTINGS-LICENCES-01 is built on the two reads the classic UI has.
 - 2026-12-25 (S3-1): SETTINGS-ACCESS-01's switches, SETTINGS-DESKTOP-01, SETTINGS-ALERTS-01, SETTINGS-BACKGROUND-01, SETTINGS-ABOUT-01 and the region of SETTINGS-TIME-01 are built. A worktree Trebell made goes by its project's switches, not by the copy it holds. Windows keeps the region's name beside its short time, and both are read from there, since what Electron reads does not follow a change. The state of an update says which step failed. What the desktop app cannot read stands in the place of the section's rows.
 - 2026-12-25 (S3-1): SETTINGS-KEYS-01 is built, the key of window pictures left to SETTINGS-DESKTOP-01. SETTINGS-SEARCH-01: the 61 commands come after the other settings unless their name is what was typed or starts with it, and project actions are found from M4 on, where they run in the new UI.
 - 2026-12-25 (S3-1): Appearance is built: SETTINGS-LOOK-01, SETTINGS-THEMES-01, SETTINGS-LIBRARY-01, SETTINGS-TYPE-01 and SETTINGS-MOTION-01. The fold Code colours comes with M4, where code shows in them: before that a change there would show nowhere. A copy of Trebell names three colours, so a new background takes the others along. A deleted theme that was in use leaves its mode's pick as it is, which is all that Undo needs to show it again. Contrast says how far it stands from the middle (`settings.look.contrast.softerBy` and its pair). The library's sets of icons are told from its themes by each package's own `package.json`. Keep both makes an edited theme the person's own.
@@ -527,29 +528,33 @@ Lines in this chapter's data and sources lines are as of `aa57768b`.
 
 - **Milestone:** M3.
 - **What the person sees:** while "Cover private details" is on, a solid bar lies over what others should not read, wherever Trebell Code draws text: addresses of mail and network, keys, and sums of money. It covers replies, the person's own messages, steps with their commands and output, thread titles, Settings, Usage and the alerts. The palette has the same switch as "Cover private details" and "Show private details". It is a cover and nothing more: what is copied, sent, saved or given to an agent is unchanged, and what the person is typing stays as typed.
-- **States:** off / on.
-- **Data:** `nextUi.coverPrivate`, `true` or `false`. What is found in a text, by the window alone:
+- **States:** off / starting, while the search for these pieces loads / on / failed, when it cannot be had.
+- **Data:** `nextUi.coverPrivate`, `true` while it is on. The browser keeps a copy of it (`trebell-next:private`), so that a window that opens again knows before the settings are read. What is found in a text, by the window alone:
 
   | Kind | What counts |
   |---|---|
   | Mail address | A name, @ and a domain with a dot |
   | Network address | An IPv4 address, an IPv6 address, a hardware address; not this computer's own `127.0.0.1`, `0.0.0.0` and `::1`, and not a version number |
-  | Key | What has the shape of a key or a token in text for people (`PEOPLE_SHAPES`, `src/secret-redactor.mjs:280-289`); those shapes move to a module of their own, without Node's parts, that the window loads too |
+  | Key | What has the shape of a key or a token in text for people (`PEOPLE_SHAPES`). Those shapes stand in `src/people-secrets.mjs`, without Node's parts, which the window loads too |
   | Money | A number with a currency sign or a currency's three letters beside it |
 
 - **Rules:**
   - A bar is as wide as the text under it and as plain as the look's strong line: nothing of the text shows through, unlike a blur.
-  - The text under a bar can be selected and copies as it is. A screen reader hears "Covered".
+  - The text under a bar is still the page's text: it can be selected, and copies as it is. While it is selected its bar stays, a shade darker. A screen reader reads it, since the cover is for those who watch the screen.
+  - The browser's own tooltip has five blocks in the place of a piece while the pointer rests on what it names.
+  - What draws itself in a frame of its own, as a chart of a reply does, is covered whole, since no bar can lie on a piece of it.
   - While a reply or an output streams, its last word is not drawn until it is whole, and a number not until the word after it is, as "USD" makes it a sum. So nothing shows before its bar.
   - In an alert, which cannot hold a bar, five full blocks (█████) stand in the place of the piece.
-  - The search for these pieces runs only while the switch is on, once for each finished block of text, and its code loads with the switch.
+  - The search for these pieces runs only while the switch is on, over each block of text as it comes or changes, before that is painted. Its code loads with the switch.
+  - A window that opens with the switch on shows no words until that code is there. When it cannot be had, everything is hidden but a question: Reload, its safe answer, tries again, and "Show everything" turns the switch off.
   - An account's address stays covered with the switch off too (SETTINGS-ADDRESS-01), and with the switch on it has no Show.
 - **Checks:**
   - a. Given a reply "Write to ada@example.com or 10.0.0.5, it costs $12.40 (v1.2.3.4 runs)" with the switch on, then the address, the network address and the sum are covered and the version is not; the reply's Copy gives the whole text.
   - b. Given that reply streaming a character at a time, then no frame shows a part of the address.
   - c. Given the switch turned on in the palette while a thread shows, then its rows are covered in the next frame, and Settings shows it on.
   - d. Given a turn sent with the switch on, then the submit's text is what was typed.
-- **Test hooks:** `data-tb="cover"` with `data-tb-kind="mail|network|key|money"`; `data-tb-private="true"` on the root element.
+  - e. Given the switch on and its code gone, then nothing shows but the question; "Show everything" shows the window and turns the switch off, and Reload, once the code is back, covers what is private.
+- **Test hooks:** `data-tb-private="starting|true|failed"` on the root element; `data-tb="dialog.uncovered"`. The bars are no elements: the browser lays them over the text as its highlight `tb-cover`, and hides the last word of a growing text by `tb-wait`.
 - **Sources:** `src/secret-redactor.mjs:584`; `ui/src/components/UsagePage.jsx:256`; PRIN-CALM-01; PALETTE-LIST-01.
 
 ### SETTINGS-TIME-01 Times, dates and sizes
@@ -1169,12 +1174,12 @@ The section's order: `about.version`, `about.update`, what leaves this computer,
      "provider":{"id":"openai","key":"saved","state":"ready","detail":null,"checkedAtMs":1766550000000},
      "trebell":[{"atMs":1766548000000,"from":"auto-pull","text":"Skipped a project: fetch_failed"}]}
   → GET /api/about/facts
-  ← {"version":"2.1.6","app":"desktop","os":{"name":"Windows 11 Home","version":"10.0.26300","arch":"x64"},
+  ← {"version":"2.1.6","os":{"name":"Windows 11 Home","version":"10.0.26300","arch":"x64"},
      "harnesses":[{"harness":"native","version":"2.1.6","state":"ready"},{"harness":"claude","version":"2.1.316","state":"signed-out"}],
      "provider":"openai","errors":[{"atMs":1766549000000,"from":"claude","text":"API Error: 529 Overloaded"}]}
   ```
 
-  `state`, `why`, `note` and `detail` are HARNESS-STATE-01's (S3-30). Without `fresh` the server answers from its last checks and starts no harness. At most the newest 100 lines of each. In both a harness with several profiles stands there once for each; the facts give them no name.
+  Whether it is the desktop app or a browser tab, and which build of the window, the window adds itself. `state`, `why`, `note` and `detail` are HARNESS-STATE-01's (S3-30). Without `fresh` the server answers from its last checks and starts no harness. At most the newest 100 lines of each. In both a harness with several profiles stands there once for each; the facts give them no name.
 - **Rules:**
   - Nothing of a key, a token, a setting's value, a project or a thread is in either answer. In the facts every path, address of mail or network, and name of a person, a project, a thread or a profile is left out of the errors too: a path reads "(path)", an address "(address)".
   - The report is English and the same wherever it is pasted: one line for each fact, written by the window from the facts.

@@ -217,7 +217,7 @@ The parts of step 3: Settings, Usage and Welcome. The setting row, the choice, t
 | Part | What it is | Items | Hooks |
 |---|---|---|---|
 | Sample line | A clock time, a date or a font as it reads now | SETTINGS-TIME-01, SETTINGS-TYPE-01 | `settings.sample`, `settings.fontSample` |
-| Cover | The bar over a private detail | SETTINGS-PRIVATE-01 | `cover` with `data-tb-kind="mail\|network\|key\|money"`; `data-tb-private` on the root element |
+| Cover | The bar over a private detail, which the browser lays over the text, and the question when that cannot be had | SETTINGS-PRIVATE-01 | `data-tb-private="starting\|true\|failed"` on the root element, `dialog.uncovered` |
 | Questions before an action | Unpin and Archive, when they ask | SETTINGS-ASK-01, COMPONENT-DIALOG-01 | `dialog.unpin`, `dialog.archive`, beside M1's `dialog.delete` |
 | Theme picker | Themes with a sample of each | SETTINGS-LOOK-01 | `settings.themeSample`; `data-tb-theme` and `data-tb-theme-id` on the root element |
 | Theme editor | The card a theme is made in | SETTINGS-THEMES-01 | `settings.themeEditor`, `settings.themeColour` with `data-tb-role`, `settings.themePoint` |
