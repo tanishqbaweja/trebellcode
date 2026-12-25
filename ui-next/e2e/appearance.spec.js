@@ -158,7 +158,8 @@ test("WIRE-COEXIST-01 a: opening, sending, resizing and switching mode preserve 
   const local={[CLASSIC]:'{ "mode" : "light" }',"trebell-layout-v1":"{ }","trebell-last-model:native":"saved","unrelated":"other app"};
   const session={"trebell-window-key":"first","trebell-navigation-v1":"[]"};
   await withStorage(page,local,session);await routeNativeModels(page);
-  await page.route(/\/api\/settings$/,route=>route.fulfill({json:{appearanceMode:"dark"}}));
+  // A save is answered with what was saved, as the server answers it.
+  let appearanceMode="dark";await page.route(/\/api\/settings$/,route=>{appearanceMode=route.request().postDataJSON()?.appearanceMode??appearanceMode;return route.fulfill({json:{appearanceMode}})});
   const socket=await agentStandIn(page,{features:[...WITH_FEED,"submit"],answer:method=>{
     if(method==="trebell/threads/list")return {threads:[feedRecord("test")],seq:1,nextCursor:null};
     if(method==="thread/resume")return {thread:storedThread("test",{model:"gpt-5.6",providerMeta:{permissionProfile:"supervised",modelProvider:"agentrouter"}})};

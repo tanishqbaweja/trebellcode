@@ -612,6 +612,15 @@ test("COMPOSER-SEND-01 f: Enter while the models load waits for them, says so an
   await driver(page,"models","ready","");
   await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
   expect(await sends(page)).toEqual([]);
+  // Without the settings nobody knows what a send would go with, so a press waits for nothing and does nothing.
+  await driver(page,"settings",null);
+  await driver(page,"models","loading","");
+  await input(page).press("Enter");
+  await expect(sendButton(page)).toHaveAttribute("data-tb-state","off");
+  await driver(page,"models","ready","");
+  await driver(page,"settings",{defaultPermissionMode:"supervised",defaultModel:null});
+  await expect(sendButton(page)).toHaveAttribute("data-tb-state","ready");
+  expect(await sends(page)).toEqual([]);
   // The list fails, or comes, once the button was pressed.
   for(const comes of ["failed","ready"]){
     await driver(page,"models","loading","");
